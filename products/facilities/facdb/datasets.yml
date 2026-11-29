@@ -203,10 +203,6 @@ datasets:
     scripts:
       - foodbankny_foodbanks.sql
 
-  - name: hhc_hospitals
-    scripts:
-      - hhc_hospitals.sql
-
   - name: moeo_socialservicesitelocations
     scripts:
       - moeo_socialservicesitelocations.sql
