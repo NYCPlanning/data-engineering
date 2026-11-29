@@ -30,6 +30,10 @@ sources:
         description: "ZAP project IDs to include in KPDB. Any ZAP project not listed is removed."
       - name: corrections_main
         description: "Field-level corrections. field = 'remove' drops a record from combined."
+      - name: corrections_project
+        description: "Moves records between projects: reassign, or combine two projects"
+      - name: corrections_dob_match
+        description: "Adds or removes matches between DOB records and projects, loaded from corrections_dob.csv"
 
   - name: build_tables
     description: "Tables built by bash/02_build.sh outside of dbt"
@@ -37,3 +41,7 @@ sources:
     tables:
       - name: review_no_geometry
         description: "Records dropped from kpdb for having no geometry"
+      - name: corrections_applied
+        description: "corrections_main rows apply_correction applied, with the value they replaced"
+      - name: corrections_not_applied
+        description: "corrections_main rows whose old_value didn't match the record's current value"

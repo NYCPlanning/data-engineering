@@ -110,6 +110,8 @@ gives you its units without double counting.
 Corrections get applied at a few points from reviewed CSVs. How to write,
 review, and ingest them is in the
 [wiki](https://github.com/NYCPlanning/data-engineering/wiki/Product:-KPDB).
+`corrections_reference` in `review.zip` has one row per correction, from every
+corrections file, with whether it took effect in kpdb and why not.
 
 ### Assigning projects to geographies
 
