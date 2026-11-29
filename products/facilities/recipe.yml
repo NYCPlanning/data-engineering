@@ -226,10 +226,6 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
-  - name: hhc_hospitals
-    preprocessor:
-      module: facdb.pipelines
-      function: dispatch
   - name: moeo_socialservicesitelocations_sites
     preprocessor:
       module: facdb.pipelines

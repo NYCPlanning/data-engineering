@@ -439,26 +439,6 @@ def foodbankny_foodbanks(df: pd.DataFrame):
     return df
 
 
-def hhc_hospitals(df: pd.DataFrame):
-    df["spatial"] = df["location_1"].apply(
-        lambda x: str(x).split("(")[-1].replace(")", "")
-    )
-    df["longitude"] = df.spatial.apply(lambda x: x.split(",")[-1])
-    df["latitude"] = df.spatial.apply(lambda x: x.split(",")[0])
-    df["location_1"] = df["location_1"].apply(lambda x: str(x).replace("\n", " "))
-    df = sanitize_df(df)
-    df = FunctionBN(bin_field="bin").geocode_a_dataframe(df)
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = parse_address(df, raw_address_field="location_1")
-    df = Function1B(
-        street_name_field="parsed_sname",
-        house_number_field="parsed_hnum",
-        borough_field="borough",
-        zipcode_field="postcode",
-    ).geocode_a_dataframe(df)
-    return df
-
-
 def hra_snapcenters(df: pd.DataFrame):
     df = sanitize_df(df)
     df = FunctionBN(bin_field="bin").geocode_a_dataframe(df)
