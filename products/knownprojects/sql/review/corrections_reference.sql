@@ -99,6 +99,19 @@ project_corrections AS (
     FROM {{ source('corrections', 'corrections_project') }}
 ),
 
+-- "its own project" still lets in records that other rows move into it
+expected_members AS (
+    SELECT
+        c.correction_row,
+        c.listed
+        || COALESCE(ARRAY_AGG(moved_in.record_id) FILTER (WHERE moved_in.record_id IS NOT NULL), '{}')
+            AS expected
+    FROM project_corrections AS c
+    LEFT JOIN project_corrections AS other ON other.record_id_match = ANY(c.listed)
+    LEFT JOIN LATERAL UNNEST(other.listed) AS moved_in (record_id) ON TRUE
+    GROUP BY c.correction_row, c.listed
+),
+
 project_status AS (
     SELECT
         c.correction_row,
@@ -108,8 +121,9 @@ project_status AS (
         listed_record.record_id,
         record_group.group_id,
         match_group.group_id AS match_group_id,
-        members.members <@ c.listed AS project_only_has_listed
+        members.members <@ expected_members.expected AS project_only_has_expected
     FROM project_corrections AS c
+    INNER JOIN expected_members ON c.correction_row = expected_members.correction_row
     CROSS JOIN LATERAL UNNEST(c.listed) AS listed_record (record_id)
     LEFT JOIN non_dob AS record_group ON listed_record.record_id = record_group.record_id
     LEFT JOIN non_dob AS match_group ON c.record_id_match = match_group.record_id
@@ -137,7 +151,7 @@ project_reference AS (
             WHEN action NOT IN ('reassign', 'combine') THEN FALSE
             WHEN record_id_match IS NOT NULL THEN COALESCE(group_id = match_group_id, FALSE)
             WHEN action = 'combine' THEN FALSE
-            ELSE project_only_has_listed AND n_listed_projects = 1
+            ELSE project_only_has_expected AND n_listed_projects = 1
         END AS applied,
         CASE
             WHEN group_id IS NULL THEN 'record not in kpdb'
@@ -146,7 +160,7 @@ project_reference AS (
             WHEN record_id_match IS NOT NULL AND group_id != match_group_id THEN 'not in match project'
             WHEN record_id_match IS NOT NULL THEN NULL
             WHEN action = 'combine' THEN 'no match record'
-            WHEN NOT project_only_has_listed THEN 'project has other records'
+            WHEN NOT project_only_has_expected THEN 'project has other records'
             WHEN n_listed_projects > 1 THEN 'split from other listed records'
         END AS reason,
         NULL AS value_before,
