@@ -14,7 +14,6 @@ inputs:
   - name: dcp_boroboundaries
     version: 25a
   - name: dcp_housing
-    version: 24Q4
     file_type: parquet
   - name: dcp_zoningmapamendments
     version: "20250331"

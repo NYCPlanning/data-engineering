@@ -25,7 +25,7 @@ date in `python/__init__.py`.
 
 | Source | From | How it arrives |
 |---|---|---|
-| DOB permits and jobs | [Housing Database](../developments) (`dcp_housing`) | recipe, pinned |
+| DOB permits and jobs | [Housing Database](../developments) (`dcp_housing`) | recipe, latest |
 | DCP Applications | ZAP (`dcp_projects` and friends) | recipe, latest |
 | HPD RFPs | HPD | agency file |
 | EDC projected projects | EDC | agency file |
