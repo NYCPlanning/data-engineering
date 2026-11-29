@@ -43,6 +43,9 @@ Everything else is intermediate, and all logic lives there.
 
 Exposed tables have finished values: nothing an analyst would have to recompute in their own tool.
 Every column has a description, units where relevant, and its SSOT if it's a measure.
+A description tells a reader what the value means: whether it describes the row or something larger (a building's lot), what a null means, and where it comes from when that isn't obvious.
+Step-by-step derivations, test notes, history and plans belong in the SQL, the PR or the docs, not the description.
+A caveat that applies to many columns goes in the table description once.
 
 ### Core shapes
 
