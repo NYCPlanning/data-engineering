@@ -31,6 +31,7 @@ mkdir -p output
         csv_export review_no_geometry &
         csv_export corrections_applied &
         csv_export corrections_not_applied &
+        csv_export corrections_reference &
         csv_export corrections_dob_match &
         csv_export corrections_project &
         csv_export zap_record_ids &

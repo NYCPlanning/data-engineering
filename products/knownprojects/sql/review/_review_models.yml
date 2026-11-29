@@ -1,6 +1,68 @@
 version: 2
 
 models:
+  - name: corrections_reference
+    description: >
+      One row per correction, from every corrections file, saying whether it
+      took effect in kpdb. For corrections_main that means apply_correction
+      applied it. For the other files it means the record ended up where the
+      correction says: in the match record's project, on its own, or in kpdb.
+    columns:
+      - name: correction_file
+        description: "Which corrections file the row came from"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['corrections_main', 'corrections_project', 'corrections_dob', 'zap_record_ids']
+      - name: record_id
+        description: >
+          The record the correction changes. For corrections_dob that's the DOB
+          record. A corrections_project row listing several records becomes one
+          row per record.
+        tests: [not_null]
+      - name: correction
+        description: "What the correction asks for, in words"
+      - name: applied
+        description: "Whether the correction is in effect in kpdb"
+        tests: [not_null]
+      - name: reason
+        description: "Why the correction isn't in effect. Null when it is."
+        tests:
+          - accepted_values:
+              values:
+                - 'record not in kpdb'
+                - 'still in kpdb'
+                - 'old_value does not match'
+                - 'field not correctable'
+                - 'match record not in kpdb'
+                - 'not in match project'
+                - 'still in match project'
+                - 'project has other records'
+                - 'split from other listed records'
+                - 'no match record'
+                - 'unknown action'
+                - 'not in ZAP'
+                - 'removed by correction'
+                - 'no geometry'
+                - 'other'
+              config:
+                severity: warn
+      - name: value_before
+        description: "corrections_main only: the record's value when the correction was checked"
+      - name: in_kpdb
+        description: "Whether record_id is in kpdb"
+        tests: [not_null]
+      - name: editor
+        description: "corrections_main only"
+      - name: date
+        description: "corrections_main only"
+      - name: notes
+        description: "corrections_main only"
+    tests:
+      - dbt_utils.expression_is_true:
+          name: corrections_reference_reason_iff_not_applied
+          expression: "applied = (reason IS NULL)"
+
   - name: review_zap_projects
     description: >
       All ZAP projects (dcp_projects) with an application filed, noticed,
