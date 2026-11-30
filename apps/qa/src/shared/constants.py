@@ -18,13 +18,11 @@ PAGES = {
     "PLUTO": "pluto",
     "Template DB": "template",
     "Zoning Tax Lots": "ztl",
-    # "Geosupport Demo": "geocode",
     "GRU QAQC": "gru",
     "CSCL": "cscl",
     "Source Data": "source_data",
     "Data Distribution": "distribution",
     "Inbox Ingest": "inbox_ingest",
-    "CSCL Builds": "cscl_builds",
     "Connection Checks": "connection_checks",
 }
 
