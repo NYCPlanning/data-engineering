@@ -24,11 +24,14 @@ REQUIRED_ENV_VARS = [
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
     "AWS_S3_ENDPOINT",
-    "BUILD_ENGINE_SERVER",
     "GHP_TOKEN",
     "PUBLISHING_BUCKET",
 ]
 OPTIONAL_ENV_VARS = ["RECIPES_BUCKET"]
+
+# The only Postgres the app uses is edm-qaqc on DigitalOcean (the ZTL source report), which isn't
+# reachable from Azure. Off until the app has a Postgres it needs.
+POSTGRES_CHECK_ENABLED = False
 
 
 @dataclass(frozen=True)
@@ -178,7 +181,7 @@ def check_repo_paths() -> list[CheckResult]:
 def run_all_checks() -> list[CheckResult]:
     return [
         *check_env_vars(),
-        check_postgres(),
+        *([check_postgres()] if POSTGRES_CHECK_ENABLED else []),
         *check_s3(),
         check_github(),
         *check_repo_paths(),
