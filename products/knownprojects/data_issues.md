@@ -29,6 +29,7 @@ output, not yet confirmed directly).
 | [KPDB-COR-01](#kpdb-cor-01) | Corrections | Most `corrections_main` rows never apply | Open | 2026 dev build |
 | [KPDB-COR-02](#kpdb-cor-02) | Corrections | `apply_correction` reports corrections to missing records as applied | Open | 2026 dev build |
 | [KPDB-COR-03](#kpdb-cor-03) | Corrections | Some `corrections_project` rows don't hold in `kpdb` | Open | 2026 dev build |
+| [KPDB-DOC-01](#kpdb-doc-01) | Docs | Docs and build disagree about projects and corrections | Open | 2026 dev build |
 | [KPDB-DOB-01](#kpdb-dob-01) | DOB matching | An unreviewed DOB record matched to two projects counts in both | Open | 2026 dev build |
 | [KPDB-ZAP-01](#kpdb-zap-01) | ZAP | Projects in `zap_record_ids` dropped for having no geometry | Open | 2026 dev build |
 
@@ -81,31 +82,72 @@ drop `corrections_applied` and `corrections_not_applied` from the export in favo
 ### KPDB-COR-03
 
 **Some `corrections_project` rows don't hold in `kpdb`** · Open · Last verified 2026 dev build ·
-Evidence: measured (outcome), cause not traced
+Evidence: measured
 
-17 records from `corrections_project` end up somewhere other than where their correction puts
-them:
+12 records named in `corrections_project` end up somewhere other than where their correction
+puts them. There are four causes. Three are in `correct_projects.sql`, and one is in the file.
 
-| Reason | Records |
+| Cause | Records | Units effect, published 2026-10-01 |
+|---|---|---|
+| A. `combine` of two records already in one cluster deletes the cluster | `P2011R0038`, `P2014R0149`, `2019R0150` | 0 |
+| B. `combine` with a comma-separated list deletes the match's cluster | `P2015R0071`, `P2014R0246`, `P2015R0072` | 0 |
+| C. a correction can't act on a record that isn't in a cluster | `2019M0352` + `8f94679748fef563dd4f2c6496533f12`, `P2014R0032` + `P2007R0363` | +330 overcounted |
+| D. rows contradict each other | `2019M0215`, `2019M0453`, `2020K0316`, `2020M0414`, `P2007R0109` | not measured. These records have 51 gross units between them. |
+
+**A.** `apply_combine` deletes the cluster holding the match record, then adds the merged list
+to the cluster holding the other record. When both are already in one cluster, the delete
+removes it and the update matches nothing. Every record in it falls out, and
+`project_record_ids.sql` adds each back as a project of one. Here a `reassign` row had already
+put all three records together before a `combine` row named two of them.
+
+**B.** `apply_combine` doesn't split comma-separated lists the way `apply_reassign` does. The
+whole string never matches a record, so only the delete runs. Here it deleted `P2015R0072`,
+which an earlier row had made a cluster of one.
+
+**C.** Corrections act on `_project_record_ids`, the overlap clusters, before DOB records are
+attached and before projects of one exist. None of these four records overlaps another non-DOB
+record, so none is in a cluster, and the `combine` rows do nothing. The docs say corrections
+work on projects (see [KPDB-DOC-01](#kpdb-doc-01)). The duplicated `2019M0352` row is harmless.
+
+`2019M0352` (ZAP, 323 gross units) and planner-added `8f94679748fef563dd4f2c6496533f12` (370) are
+in separate projects in the published release, so the 370 planner-added units count in full. As
+one project, the DOB record matched to `2019M0352` would absorb all but 40 of them.
+
+**D.** These records are each named in two rows that disagree, like "reassign with `2019M0185`"
+and "reassign to its own project". All `reassign` rows run before all `combine` rows, and the
+`reassign` loop has no `ORDER BY`, so which row wins depends on how Postgres stores the table.
+21 records are named in more than one row.
+
+Units effects come from rerunning `dedup_units.py`'s rule on the published `kpdb.csv` with the
+records grouped as the file intends. The rerun reproduces the published `units_net` for every
+record in a multi-record project.
+
+**What would settle it:** in the build, have `apply_combine` do nothing when both records already
+share a cluster, split comma-separated lists, and loop over rows in file order. Housing resolves
+the rows behind D. C needs a decision about what corrections can group (see
+[KPDB-DOC-01](#kpdb-doc-01)).
+
+## Docs
+
+### KPDB-DOC-01
+
+**Docs and build disagree about projects and corrections** · Open · Last verified 2026 dev build
+· Evidence: read
+
+Where the README or wiki and the code differ. Which one is intended is open for each, so neither
+gets changed until it's decided.
+
+| Docs say | Build does |
 |---|---|
-| not in match project | 8 |
-| project has other records | 6 |
-| split from other listed records | 3 |
+| Corrections work on projects (README "Concepts") | `corrections_project` acts on overlap clusters only, so records outside one can't be grouped ([KPDB-COR-03](#kpdb-cor-03) C) |
+| A record that matches nothing becomes a project by itself (README, wiki) | true for non-DOB records only. An unmatched DOB record gets no project. Its units are the same either way. |
+| Neighborhood Study Rezoning Commitments aren't deduplicated (README) | they're ranked 6th in `dedup_units.py`, but they're always a project of one, so the rank never applies |
 
-Two checked directly in `kpdb`: `2019M0352` (combine with `8f94679748fef563dd4f2c6496533f12`) is
-in project 105 and its match is in 969. `2019M0215` (reassign with `2019M0185`) is in project
-108 and its match is in 109.
+All the definitions of "project" in the docs agree that it means records describing the same
+development, grouped so their units count once.
 
-Some of these come from rows that contradict each other. `P2011R0038` is listed for "combine with
-`P2014R0149`" and also, together with `P2014R0149`, for "reassign to its own project". Both rows
-say the two records belong together, but they end up in different projects. `2019M0352` is
-listed twice.
-
-`correct_projects.sql` applies every `reassign` row, then every `combine` row, each against the
-result of the ones before.
-
-**What is still open:** which step separates these records. Until that's known, it isn't clear
-whether the fix is in the corrections file, the build, or both.
+**What is still open:** confirming with the Housing team whether corrections should be able to
+group records that don't overlap.
 
 ## DOB matching
 
@@ -116,8 +158,11 @@ dev build · Evidence: measured
 
 A DOB record that overlaps more than one project is flagged `dob_multimatch` in `review_dob`.
 If no `corrections_dob` row resolves it, the build adds it to every project it matched, so its
-units count once per project. On the 2026 dev build, 41 DOB records are in two projects, adding
-3,145 net units. None of them have a `corrections_dob` row. `unique_kpdb_record_id` warns on
+units count once per project. On the 2026 dev build, 41 DOB records are in two projects. None of
+them have a `corrections_dob` row. Moving each into just one of its projects lowers total
+`units_net` by 407 to 2,279, depending on which project each belongs to. That's less than the
+DOB records' own units because, once a DOB record leaves a project, that project's other records
+keep units it had absorbed. `unique_kpdb_record_id` warns on
 these but doesn't fail the build until there are more than 250
 (`max_duplicate_project_records`).
 
