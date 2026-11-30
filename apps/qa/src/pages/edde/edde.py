@@ -1,15 +1,10 @@
 import streamlit as st
 
-from dcpy.utils.git import github
+from shared.components import sidebar
 
-from .components import (
-    branch_selectbox,
-    column_comparison_table,
-    output_selectbox,
-)
+from .components import column_comparison_table
 from .helpers import (
     PRODUCT,
-    REPO_NAME,
     demographic_categories,
     geographies,
     get_demographics_data,
@@ -21,21 +16,11 @@ from .helpers import (
 def edde():
     st.title("EDDE QAQC")
 
-    default_branch = github.get_default_branch(REPO_NAME)
-    branch = branch_selectbox(
-        repo=REPO_NAME,
-        s3_folder=PRODUCT,
-        label="Select a branch (will use latest)",
-        default=default_branch,
-    )
-    branch_for_comp = branch_selectbox(
-        repo=REPO_NAME,
-        s3_folder=PRODUCT,
-        label="Select a branch for comparison",
-        default=default_branch,
-    )
-
-    date_for_comp = output_selectbox(repo=PRODUCT, branch=branch_for_comp)
+    product_key = sidebar.data_selection(PRODUCT, "Choose a version to QA")
+    reference_key = sidebar.data_selection(PRODUCT, "Choose a version to compare to")
+    if not product_key or not reference_key:
+        st.header("Select a version to QA and a version to compare to.")
+        return
 
     category_type = st.sidebar.selectbox(
         "Select category type", ["Demographics", "Housing/Quality of Life"]
@@ -48,22 +33,25 @@ def edde():
             help="Each build, exports are made for each ACS year. Comparisons can be made between same export files (ACS year) for different builds OR between different ACS years in the current build",
         )
 
-        old_data = get_demographics_data(branch_for_comp, date_for_comp)
-        new_data = get_demographics_data(branch, "latest")
+        old_data = get_demographics_data(reference_key)
+        new_data = get_demographics_data(product_key)
 
         for category in demographic_categories:
             for geography in geographies:
                 old = old_data[category][geography]
                 new = new_data[category][geography]
-                keys = list(new.keys())
-                keys.sort(key=lambda x: x[-2:])
+                if not new:
+                    st.header(f"{category} {geography}")
+                    st.warning("No files found in the version to QA")
+                    continue
+                keys = sorted(new.keys(), key=lambda x: x[-2:])
                 if comparison_type == "Between versions":
                     for year in keys:
                         st.header(f"{category}_{year}_{geography}.csv")
                         if year in old:
                             column_comparison_table(old[year], new[year])
                         else:
-                            st.write("File not present in comparison build")
+                            st.write("File not present in comparison version")
 
                 elif comparison_type == "Between ACS years":
                     for i in range(len(keys) - 1):
@@ -75,14 +63,17 @@ def edde():
                         column_comparison_table(new[old_acs_year], new[new_acs_year])
 
     elif category_type == "Housing/Quality of Life":
-        old_data = get_other_data(branch_for_comp, date_for_comp)
-        new_data = get_other_data(branch, "latest")
+        old_data = get_other_data(reference_key)
+        new_data = get_other_data(product_key)
 
         for category in other_categories:
             for geography in geographies:
                 st.header(f"{category}_{geography}.csv")
                 old = old_data[category][geography]
                 new = new_data[category][geography]
-                column_comparison_table(old, new)
-
-    ## Columns - dropped or added from last version
+                if new is None:
+                    st.warning("File not present in the version to QA")
+                elif old is None:
+                    st.write("File not present in comparison version")
+                else:
+                    column_comparison_table(old, new)

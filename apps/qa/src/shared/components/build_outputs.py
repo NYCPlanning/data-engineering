@@ -32,7 +32,7 @@ class BuildOutput:
     metadata: dict
     dataframe: pd.DataFrame | None = None
     geodataframe: gpd.GeoDataFrame | None = None
-    geodataframe_for_display: gpd.GeoDataFrame | None = None
+    geodataframe_for_display: pd.DataFrame | None = None
     map: lmf.Map | None = None
     qa_warnings: list[str] = field(default_factory=list)
 
@@ -75,13 +75,11 @@ def generate_geo_data(build_outputs: list[BuildOutput]) -> list[BuildOutput]:
                     build_output.dataframe, geom
                 )
 
-                build_output.geodataframe_for_display = build_output.geodataframe.copy()
-                # st.dataframe fails if a column is type gpd.GeoSeries
-                astype_str = pd.Series(
-                    build_output.geodataframe_for_display["geometry_generated"],
-                    dtype="string",
+                # st.dataframe fails if a column is type gpd.GeoSeries, so show geometries as text
+                gdf = build_output.geodataframe
+                build_output.geodataframe_for_display = pd.DataFrame(gdf).assign(
+                    **{gdf.geometry.name: gdf.geometry.to_wkt()}
                 )
-                build_output.geodataframe_for_display["geometry_generated"] = astype_str
     return build_outputs
 
 
