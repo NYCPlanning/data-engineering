@@ -92,7 +92,7 @@ main_reference AS (
 
 project_corrections AS (
     SELECT
-        ROW_NUMBER() OVER () AS correction_row,
+        file_row AS correction_row,
         LOWER(TRIM(action)) AS action,
         NULLIF(TRIM(record_id_match), '') AS record_id_match,
         STRING_TO_ARRAY(REGEXP_REPLACE(record_id, '\s', '', 'g'), ',') AS listed
