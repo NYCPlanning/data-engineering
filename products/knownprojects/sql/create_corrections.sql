@@ -3,10 +3,12 @@ DROP TABLE IF EXISTS corrections_project;
 CREATE TABLE corrections_project (
     record_id text,
     action text,
-    record_id_match text
+    record_id_match text,
+    -- COPY inserts rows in file order, so this numbers them the way the file does
+    file_row serial
 );
 
-\COPY corrections_project FROM 'data/corrections/corrections_project.csv' DELIMITER ',' CSV HEADER;
+\COPY corrections_project (record_id, action, record_id_match) FROM 'data/corrections/corrections_project.csv' DELIMITER ',' CSV HEADER;
 
 -- second round of corrections -> dob to project
 DROP TABLE IF EXISTS corrections_dob_match;

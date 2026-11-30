@@ -101,32 +101,33 @@ END
 $$ LANGUAGE plpgsql;
 
 /*
-Combines all record_ids from two distinct projects into a single project.
+Combines the projects containing record_id (one record_id or a comma-separated
+list) and record_id_match into a single project. Rebuilding from every matching
+project, rather than updating one and deleting the other, keeps a combine of
+records that already share a project from deleting it.
 */
 CREATE OR REPLACE PROCEDURE apply_combine(
     record_id text,
     record_id_match text
 ) AS $$
 DECLARE
+    _records text[];
     new_record_ids text[];
 BEGIN
-	
-	SELECT 
-		array_agg(rid) AS record_ids
-	INTO new_record_ids
-	FROM (
-		SELECT 1 as col, unnest(b.project_record_ids) as rid
-		FROM _project_record_ids b 
-		WHERE record_id = any(b.project_record_ids)
-		OR record_id_match = any(b.project_record_ids)
-	) a GROUP BY col;
-	
-	DELETE FROM _project_record_ids
-	WHERE record_id_match=any(project_record_ids);
+	_records := string_to_array(REPLACE(record_id, ' ', ''), ',') || record_id_match;
 
-	UPDATE _project_record_ids
-	SET project_record_ids = new_record_ids
-	WHERE record_id = any(project_record_ids);
+	SELECT array_agg(DISTINCT rid)
+	INTO new_record_ids
+	FROM _project_record_ids b, unnest(b.project_record_ids::text[]) AS rid
+	WHERE b.project_record_ids::text[] && _records;
+
+	DELETE FROM _project_record_ids
+	WHERE project_record_ids::text[] && _records;
+
+	IF new_record_ids IS NOT NULL THEN
+		INSERT INTO _project_record_ids(project_record_ids)
+		VALUES (new_record_ids);
+	END IF;
 END
 $$ LANGUAGE plpgsql;
 
@@ -134,6 +135,8 @@ $$ LANGUAGE plpgsql;
 Loop through entire corrections_project table and
 apply the appropriate correction. If action = 'combine', calls
 apply_combine. If action = 'reassign', calls apply_reassign.
+Every reassign runs before every combine, each group in file order, so when
+rows disagree the later one wins.
 */
 CREATE OR REPLACE PROCEDURE correct_project_record_ids() AS
 $$
@@ -143,12 +146,12 @@ DECLARE
 
 BEGIN
 	<<reassign>>
-	FOR _record_id, _record_id_match IN (SELECT record_id, record_id_match FROM corrections_project WHERE action='reassign') LOOP
+	FOR _record_id, _record_id_match IN (SELECT record_id, record_id_match FROM corrections_project WHERE action='reassign' ORDER BY file_row) LOOP
 	    CALL apply_reassign(_record_id, _record_id_match);
 	END LOOP reassign;
 	
 	<<combine>>
-	FOR _record_id, _record_id_match IN (SELECT record_id, record_id_match FROM corrections_project WHERE action='combine') LOOP
+	FOR _record_id, _record_id_match IN (SELECT record_id, record_id_match FROM corrections_project WHERE action='combine' ORDER BY file_row) LOOP
 	    CALL apply_combine(_record_id, _record_id_match);
 	END LOOP combine;
 
