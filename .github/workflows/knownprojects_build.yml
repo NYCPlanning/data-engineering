@@ -98,7 +98,5 @@ jobs:
 
       - name: Upload
         run: |
-          # recipe exports.groups with zip: true ship as <group>.zip
-          uv run python3 -m dcpy lifecycle builds export zip-groups output --recipe-path ${{ inputs.recipe_file }}.lock.yml
           uv run python3 -m dcpy.connectors.edm.publishing upload \
             --product db-kpdb --acl "$(uv run python3 -m dcpy lifecycle builds build acl db-kpdb)"

@@ -111,7 +111,7 @@ gives you its units without double counting.
 Corrections get applied at a few points from reviewed CSVs. How to write,
 review, and ingest them is in the
 [wiki](https://github.com/NYCPlanning/data-engineering/wiki/Product:-KPDB).
-`corrections_reference` in `review/` has one row per correction, from every
+`corrections_reference` has one row per correction, from every
 corrections file, with whether it took effect in kpdb and why not.
 
 ### Assigning projects to geographies
@@ -163,16 +163,16 @@ later calendar year moves it. See issue #2629.
 
 ## Outputs
 
-Files are in `dataset_files/`, with `source_data_versions.csv` in `attachments/`.
+Every file is directly in `dataset_files/`, with `source_data_versions.csv` in
+`attachments/`. Only the shapefiles and the file geodatabase are zipped.
 
 | Output | What's in it |
 |---|---|
 | `kpdb` (`.csv`, `.shp.zip`, `.gdb.zip`) | one row per project record, the main product |
-| `aggregation.zip` | project-level and summary tables by census tract, NTA, CDTA, and community district |
-| `sca_aggregation.zip` | the same by school district, elementary school zone, and school subdistrict |
-| `cpp_housing_growth/` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
-| `review/` | tables for reviewing matches and corrections by hand |
-| `summary/summary_record_phasing.csv` | phasing summary |
+| `longform_*_output.csv`, `future_units_by_*.csv` | project-level and summary tables by census tract, NTA, CDTA, community district, school district, elementary school zone, and school subdistrict |
+| `cpp_housing_growth_*.csv` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
+| `corrections_*.csv`, `review_*`, `combined`, `zap_record_ids.csv` | tables for reviewing matches and corrections by hand |
+| `summary_record_phasing.csv` | phasing summary |
 
 ### Capital Projects Portal outputs
 

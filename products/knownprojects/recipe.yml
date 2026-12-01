@@ -36,9 +36,6 @@ inputs:
 
 exports:
   output_folder: output
-  groups:
-    aggregation: { zip: true }
-    sca_aggregation: { zip: true }
   datasets:
   - name: kpdb
     format: csv
@@ -53,60 +50,53 @@ exports:
     custom: { geom_column: geometry }
 
   # tables for reviewing matches and corrections by hand
-  - { name: corrections_reference, format: csv, group: review }
+  - { name: corrections_reference, format: csv }
   - name: combined
     format: csv
-    group: review
     custom: { exclude_columns: [geom] }
   - name: combined
     filename: combined.shp.zip
     format: shp
-    group: review
   - name: review_project
     format: csv
-    group: review
     custom: { exclude_columns: [geom] }
   - name: review_project
     filename: review_project.shp.zip
     format: shp
-    group: review
   - name: review_dob
     format: csv
-    group: review
     custom: { exclude_columns: [geometry] }
   - name: review_dob
     filename: review_dob.shp.zip
     format: shp
-    group: review
     custom: { geom_column: geometry }
   - name: review_no_geometry
     format: csv
-    group: review
     custom: { exclude_columns: [geometry] }
-  - { name: review_zap_projects, format: csv, group: review }
-  - { name: corrections_main, format: csv, group: review }
-  - { name: corrections_applied, format: csv, group: review }
-  - { name: corrections_not_applied, format: csv, group: review }
-  - { name: corrections_project, format: csv, group: review }
-  - { name: corrections_dob_match, format: csv, group: review }
-  - { name: zap_record_ids, format: csv, group: review }
+  - { name: review_zap_projects, format: csv }
+  - { name: corrections_main, format: csv }
+  - { name: corrections_applied, format: csv }
+  - { name: corrections_not_applied, format: csv }
+  - { name: corrections_project, format: csv }
+  - { name: corrections_dob_match, format: csv }
+  - { name: zap_record_ids, format: csv }
 
-  - { name: longform_ct_output, format: csv, group: aggregation }
-  - { name: future_units_by_ct, format: csv, group: aggregation }
-  - { name: longform_nta_output, format: csv, group: aggregation }
-  - { name: future_units_by_nta, format: csv, group: aggregation }
-  - { name: longform_cdta_output, format: csv, group: aggregation }
-  - { name: future_units_by_cdta, format: csv, group: aggregation }
-  - { name: longform_cd_output, format: csv, group: aggregation }
-  - { name: future_units_by_cd, format: csv, group: aggregation }
+  - { name: longform_ct_output, format: csv }
+  - { name: future_units_by_ct, format: csv }
+  - { name: longform_nta_output, format: csv }
+  - { name: future_units_by_nta, format: csv }
+  - { name: longform_cdta_output, format: csv }
+  - { name: future_units_by_cdta, format: csv }
+  - { name: longform_cd_output, format: csv }
+  - { name: future_units_by_cd, format: csv }
 
-  - { name: longform_csd_output, format: csv, group: sca_aggregation }
-  - { name: longform_es_zone_output, format: csv, group: sca_aggregation }
-  - { name: longform_subdist_output_cp_assumptions, format: csv, group: sca_aggregation }
+  - { name: longform_csd_output, format: csv }
+  - { name: longform_es_zone_output, format: csv }
+  - { name: longform_subdist_output_cp_assumptions, format: csv }
 
-  - { name: cpp_housing_growth_nta, format: csv, group: cpp_housing_growth }
-  - { name: cpp_housing_growth_cd, format: csv, group: cpp_housing_growth }
-  - { name: cpp_housing_growth_boro, format: csv, group: cpp_housing_growth }
-  - { name: cpp_housing_growth_layers, format: csv, group: cpp_housing_growth }
+  - { name: cpp_housing_growth_nta, format: csv }
+  - { name: cpp_housing_growth_cd, format: csv }
+  - { name: cpp_housing_growth_boro, format: csv }
+  - { name: cpp_housing_growth_layers, format: csv }
 
-  - { name: summary_record_phasing, format: csv, group: summary }
+  - { name: summary_record_phasing, format: csv }

@@ -73,7 +73,7 @@ of the 901 "record not in kpdb" rows in [KPDB-COR-01](#kpdb-cor-01) have a blank
 were logged this way.
 
 `corrections_reference` already reports these as not applied, so reviewers see the right
-answer there. `corrections_applied` is still exported in `review.zip` and still says otherwise.
+answer there. `corrections_applied` is still exported and still says otherwise.
 
 **What would settle it:** have `correction` check that the record exists before comparing, or
 drop `corrections_applied` and `corrections_not_applied` from the export in favor of
