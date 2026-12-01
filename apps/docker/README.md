@@ -36,10 +36,7 @@ apps/docker/
 
 ### Via GitHub Actions (Recommended)
 
-The "Azure ACR - Build and Publish App Images" workflow builds the `de-apps` image (dagster, qa, notebook apps) and pushes it as `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`. It runs:
-- on every push to `main` that changes `apps/docker/**` (or the workflow file)
-- nightly, but only builds if `nycplanning/build-geosupport:latest` has changed since the last build (tracked with the `org.nycplanning.base-digest` image label)
-- by hand from the Actions tab
+The "Azure ACR - Build and Publish App Images" workflow builds the `de-apps` image (dagster, qa, notebook apps) and pushes it as `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`. It runs on every push to `main`, and by hand from the Actions tab.
 
 Note: pushing a new image doesn't restart the running Container Apps. They pick it up on their next restart or new revision.
 

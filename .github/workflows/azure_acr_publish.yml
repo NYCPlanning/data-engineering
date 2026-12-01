@@ -3,19 +3,11 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "apps/docker/**"
-      - ".github/workflows/azure_acr_publish.yml"
-  schedule:
-    - cron: "0 8 * * *" # 3 AM New York time (EST)
   workflow_dispatch:
 
 concurrency:
   group: azure-acr-publish
   cancel-in-progress: false
-
-env:
-  BASE_IMAGE: nycplanning/build-geosupport:latest
 
 jobs:
   de-apps:
@@ -47,52 +39,20 @@ jobs:
           username: ${{ env.AZURE_ACR_USERNAME }}
           password: ${{ env.AZURE_ACR_PASSWORD }}
 
-      - name: Check whether a build is needed
-        id: check
-        env:
-          IMAGE: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
-        run: |
-          # Current digest of the base image on Docker Hub
-          base=$(docker buildx imagetools inspect "$BASE_IMAGE" --format '{{.Manifest.Digest}}')
-
-          # Base digest we stamped on our image last time (empty if missing)
-          ours=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2>/dev/null \
-            | jq -r '[.. | objects | .config?.Labels?["org.nycplanning.base-digest"]? // empty] | first // ""' \
-            || true)
-
-          echo "Base image digest:     $base"
-          echo "Digest on our image:   ${ours:-<none>}"
-          echo "base_digest=$base" >> "$GITHUB_OUTPUT"
-
-          if [[ "${{ github.event_name }}" != "schedule" ]]; then
-            echo "Push or manual run, building."
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          elif [[ "$base" != "$ours" ]]; then
-            echo "Base image changed, building."
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Base image unchanged, skipping build."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Build de-apps image
-        if: steps.check.outputs.build == 'true'
         run: |
           cd apps
           docker build \
             --pull \
-            --build-arg BASE_DIGEST=${{ steps.check.outputs.base_digest }} \
             -f docker/Dockerfile \
             -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest \
             .
 
       - name: Push de-apps to ACR
-        if: steps.check.outputs.build == 'true'
         run: |
           docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
 
       - name: Image info
-        if: steps.check.outputs.build == 'true'
         run: |
           echo "Image pushed: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest"
           echo "Image size: $(docker images ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest --format '{{.Size}}')"
