@@ -39,8 +39,18 @@ geom_sources AS (
         facdb_base_geom.geom_1b,
         facdb_base_geom.geom_bl,
         facdb_base_geom.geom_bn,
-        ST_CENTROID(dcp_mappluto_wi.geom) AS geom_pluto,
-        ST_CENTROID(doitt_buildingfootprints.wkb_geometry) AS geom_bldg,
+        -- the centroid of an irregular lot or building (a courtyard, an L shape) can fall outside it
+        (CASE
+            WHEN ST_INTERSECTS(dcp_mappluto_wi.geom, ST_CENTROID(dcp_mappluto_wi.geom))
+                THEN ST_CENTROID(dcp_mappluto_wi.geom)
+            ELSE ST_POINTONSURFACE(dcp_mappluto_wi.geom)
+        END) AS geom_pluto,
+        (CASE
+            WHEN
+                ST_INTERSECTS(doitt_buildingfootprints.wkb_geometry, ST_CENTROID(doitt_buildingfootprints.wkb_geometry))
+                THEN ST_CENTROID(doitt_buildingfootprints.wkb_geometry)
+            ELSE ST_POINTONSURFACE(doitt_buildingfootprints.wkb_geometry)
+        END) AS geom_bldg,
         (CASE WHEN facdb_base_geom.wkb_geometry IS NOT null THEN 'wkb_geometry' END) AS source_wkb,
         (CASE WHEN geom_1b IS NOT null THEN '1b' END) AS source_1b,
         (CASE WHEN geom_bl IS NOT null THEN 'bl' END) AS source_bl,
