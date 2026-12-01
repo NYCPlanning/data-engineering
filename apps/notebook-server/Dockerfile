@@ -5,8 +5,8 @@ FROM nycplanning/build-geosupport:latest
 WORKDIR /app
 
 # dcpy-app-notebook-server's full closure (its own deps like marimo/uvicorn, plus everything
-# dcpy-lifecycle needs transitively) resolved from the workspace uv.lock - see
-# apps/bash/smoke_test.sh. Already satisfied by build-geosupport for the dcpy-lifecycle
+# dcpy-lifecycle needs transitively) resolved from the workspace uv.lock with
+# `uv export --package dcpy-app-notebook-server`. Already satisfied by build-geosupport for the dcpy-lifecycle
 # portion; this just adds/pins the app's own extras.
 COPY --link apps/notebook-server/dcpy_requirements.txt apps/notebook-server/
 RUN uv pip install --system -r apps/notebook-server/dcpy_requirements.txt

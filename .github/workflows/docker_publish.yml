@@ -41,11 +41,6 @@ on:
         type: boolean
         required: true
         default: false
-      qa-streamlit:
-        description: "Build 'qa-streamlit' image"
-        type: boolean
-        required: true
-        default: false
 
 jobs:
   base:
@@ -173,30 +168,6 @@ jobs:
 
       - name: Build and publish dev
         run: ./admin/ops/docker_build_and_publish.sh dev
-
-  qa-streamlit:
-    runs-on: ubuntu-22.04
-    # apps/qa/Dockerfile builds FROM nycplanning/build-geosupport (needs dcpy-lifecycle's
-    # full closure), not build-base - must wait for that job too, or this can pull a
-    # stale build-geosupport:latest that hasn't picked up this same push's changes yet.
-    needs: [base, build-geosupport]
-    if: inputs.qa-streamlit || github.event_name == 'push'
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Load Secrets
-        uses: 1password/load-secrets-action@v5
-        with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          DOCKER_USERNAME: "op://Data Engineering/Dockerhub/username"
-          DOCKER_PASSWORD: "op://Data Engineering/Dockerhub/password"
-
-      - name: Build and publish qa-streamlit
-        run: ./apps/qa/bash/docker_build_and_publish.sh
 
   docker-geosupport:
     runs-on: ubuntu-22.04

@@ -1,5 +1,21 @@
 name: Azure ACR - Build and Publish App Images
 on:
+  # de-apps bakes in the repo, so rebuild it whenever anything it copies in changes on main.
+  # Keep these paths in sync with apps/docker/Dockerfile.dockerignore.
+  push:
+    branches:
+      - main
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - python/**
+      - apps/**
+      - product-metadata/**
+      - products/**
+      - ingest_templates/**
+      - '!**/test/**'
+      - '!**/tests/**'
+      - '!**/*.md'
   workflow_dispatch:
     inputs:
       de-apps:
@@ -7,16 +23,21 @@ on:
         type: boolean
         required: true
         default: true
-      nginx-azure:
-        description: "Build and push 'nginx-azure' image"
+      mirror-images:
+        description: "Copy pinned third-party images (versitygw) into ACR"
         type: boolean
         required: true
         default: false
 
+# Queue rather than cancel, so back-to-back merges push :latest in order.
+concurrency:
+  group: azure-acr-publish
+  cancel-in-progress: false
+
 jobs:
   de-apps:
     runs-on: ubuntu-22.04
-    if: inputs.de-apps
+    if: inputs.de-apps || github.event_name == 'push'
     defaults:
       run:
         shell: bash
@@ -46,9 +67,9 @@ jobs:
 
       - name: Build de-apps image
         run: |
-          cd apps
-          docker build \
-            -f docker/Dockerfile \
+          docker build --load \
+            -f apps/docker/Dockerfile \
+            --build-arg GIT_SHA=${{ github.sha }} \
             -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest \
             .
 
@@ -56,21 +77,37 @@ jobs:
         run: |
           docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
 
+      # Only :latest is pushed, so the digest is what pins a deploy to this build. The registry
+      # keeps the digest after :latest moves on, until untagged images are cleaned up.
       - name: Image info
         run: |
-          echo "Image pushed: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest"
-          echo "Image size: $(docker images ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest --format '{{.Size}}')"
+          IMAGE=${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' $IMAGE:latest | cut -d@ -f2)
+          {
+            echo "### de-apps pushed"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Size: $(docker images $IMAGE:latest --format '{{.Size}}')"
+            echo "- Deploy:"
+            echo '```bash'
+            echo "az containerapp update --name de-tools --resource-group rg-azu-e2-dcp-de-nonprod \\"
+            echo "  --image $IMAGE@$DIGEST --revision-suffix ${GITHUB_SHA::7}"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
-  nginx-azure:
+  # Container Apps in the VNet pull from ACR, not Docker Hub. Images are pinned: bump the tag here
+  # to upgrade, then deploy the new tag.
+  mirror-images:
     runs-on: ubuntu-22.04
-    if: inputs.nginx-azure
+    if: inputs.mirror-images
+    strategy:
+      matrix:
+        image:
+          - source: docker.io/versity/versitygw:v1.10.0
+            target: versitygw:v1.10.0
     defaults:
       run:
         shell: bash
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
       - name: Load Secrets
         uses: 1password/load-secrets-action@v5
         with:
@@ -91,19 +128,10 @@ jobs:
           username: ${{ env.AZURE_ACR_USERNAME }}
           password: ${{ env.AZURE_ACR_PASSWORD }}
 
-      - name: Build nginx-azure image
+      # Registry-to-registry copy of the full manifest list; nothing is pulled locally.
+      - name: Copy ${{ matrix.image.source }}
         run: |
-          cd apps/nginx_azure
-          docker build \
-            -f Dockerfile \
-            -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/nginx-azure:latest \
-            .
-
-      - name: Push nginx-azure to ACR
-        run: |
-          docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/nginx-azure:latest
-
-      - name: Image info
-        run: |
-          echo "Image pushed: ${{ env.AZURE_ACR_LOGIN_SERVER }}/nginx-azure:latest"
-          echo "Image size: $(docker images ${{ env.AZURE_ACR_LOGIN_SERVER }}/nginx-azure:latest --format '{{.Size}}')"
+          docker buildx imagetools create \
+            --tag ${{ env.AZURE_ACR_LOGIN_SERVER }}/${{ matrix.image.target }} \
+            ${{ matrix.image.source }}
+          docker buildx imagetools inspect ${{ env.AZURE_ACR_LOGIN_SERVER }}/${{ matrix.image.target }}
