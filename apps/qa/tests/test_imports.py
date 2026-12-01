@@ -3,8 +3,7 @@
 The qa app loads page modules lazily (per page), so a moved/removed dependency — e.g. an
 import of a dcpy module that has since been relocated — only surfaces when someone navigates
 to that page. Importing every module here turns that into a deterministic, docker-free
-collection-time failure. Complements the container boot smoke test (which checks "does it
-serve", not "does every page import").
+collection-time failure.
 """
 
 import ast

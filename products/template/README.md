@@ -60,7 +60,7 @@ Template DB is a mock data product and is meant to be:
 
 ## QAQC
 
-Please refer to the [EDM QAQC web application](https://edm-data-engineering.nycplanningdigital.com) for cross version comparisons
+Please refer to the [DE Tools QA app](https://de-tools.itd-data.dcp.nycnet) for cross version comparisons
 
 ---
 
