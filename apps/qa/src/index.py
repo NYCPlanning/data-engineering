@@ -18,23 +18,21 @@ def run():
     )
 
     page_list = list(PAGES.keys())
-    query_params = st.query_params.to_dict()
 
-    if query_params:
-        name = query_params["page"]
-    else:
-        name = "Home"
+    # Seed the page picker from the URL once. Passing a changing `index` instead
+    # makes Streamlit treat it as a new widget, so every other page switch was ignored.
+    if "page" not in st.session_state:
+        requested = st.query_params.get("page", "Home")
+        st.session_state["page"] = requested if requested in page_list else "Home"
 
-    name = st.sidebar.selectbox(
-        "Select a page to navigate to", page_list, index=page_list.index(name)
-    )
+    name = st.sidebar.selectbox("Select a page to navigate to", page_list, key="page")
+    st.query_params["page"] = name
     st.sidebar.divider()
 
-    st.query_params["page"] = page_list[page_list.index(name)]
-
-    dataset_module = importlib.import_module(f"pages.{PAGES[name]}.{PAGES[name]}")
-    dataset_page = getattr(dataset_module, PAGES[name])
-    dataset_page()
+    with st.spinner(f"Loading {name} ..."):
+        dataset_module = importlib.import_module(f"pages.{PAGES[name]}.{PAGES[name]}")
+        dataset_page = getattr(dataset_module, PAGES[name])
+        dataset_page()
 
 
 if __name__ == "__main__":
