@@ -255,10 +255,16 @@ python -m build_scripts.transform
 Local credentials and runtime config live in `.env` (loaded by `bash/bin/export_recipe_env.sh` and
 by direnv). **Don't commit secrets** — CI uses 1Password and GitHub Secrets.
 
+S3 needs `AWS_S3_ENDPOINT` (e.g. `https://nyc3.digitaloceanspaces.com`), `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`. There's no default endpoint: an S3 call without one fails.
+`DCPY_S3_ENDPOINT_DENYLIST` (comma-separated hosts) makes dcpy refuse those endpoints outright.
+
 For SQL, prefer `run_sql_command` (on `PATH` via `bash/bin`). Otherwise use `BUILD_ENGINE_SERVER`, a
 Postgres connection string of the form `postgresql://{user}:{password}@{host}:{port}`.
 
 ## Apps & notebooks
 
-- Run the app stack locally: `cd apps && ./scripts/local-start.sh` (needs env vars from root `.env`).
+- QA app: `cd apps/qa && streamlit run src/index.py`, or run the `de-apps` image the way Azure does
+  (`apps/docker/README.md`).
+- Dagster: `apps/azure-local/` runs a local copy of the Azure stack (Dagster, blob gateway, Postgres).
 - Marimo notebooks live in `notebooks/marimo/`, organized by `lifecycle/` and `products/`.

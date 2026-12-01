@@ -1,20 +1,19 @@
 import re
-from itertools import groupby
 
 import pandas as pd
 import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
-
-# TODO: publishing connector refactor - EDDE uses non-standard folder structure, decide if we should keep legacy wrapper
-from dcpy.connectors.edm import publishing
+from dcpy.connectors.edm.models import ProductKey
 from dcpy.utils import s3
-from dcpy.utils.git import github
+from shared.utils.publishing import read_csv_cached
 
-REPO_NAME = "db-equitable-development-tool"
 PRODUCT = "db-eddt"
 assert PUBLISHING_BUCKET, "PUBLISHING_BUCKET must be defined"
 BUCKET = PUBLISHING_BUCKET
+
+# Builds write their CSVs to <version>/dataset_files/<category>/
+DATA_FOLDER = "dataset_files"
 
 demographic_categories = ["demographics", "economics"]
 
@@ -27,61 +26,48 @@ other_categories = [
 geographies = ["citywide", "borough", "puma"]
 
 
-## phased out for other data products, eventually should use edm.publishing instead of s3
+def list_category_files(product_key: ProductKey, category: str) -> set[str]:
+    return s3.get_filenames(BUCKET, f"{product_key.path}/{DATA_FOLDER}/{category}")
+
+
 @st.cache_data
-def get_active_s3_folders(repo: str, s3_folder: str | None = None):
-    default_branch = github.get_default_branch(repo=repo)
-    all_branches = github.get_branches(repo=repo, branches_blacklist=[])
-    all_folders = s3.get_subfolders(BUCKET, (s3_folder or repo))
-    folders = sorted(list(set(all_folders).intersection(set(all_branches))))
-    folders.remove(default_branch)
-    folders = [default_branch] + folders
-    return folders
-
-
-## TODO - this needs cleaning ideally to get rid of s3 reference, but EDDE needs some rework in versioning, data export
-def get_demographics_data(branch: str, version: str):
+def get_demographics_data(
+    product_key: ProductKey,
+) -> dict[str, dict[str, dict[str, pd.DataFrame]]]:
+    """Returns {category: {geography: {year: DataFrame}}} for demographics and economics."""
     data = {}
     for category in demographic_categories:
-        category_data: dict[str, dict[str, pd.DataFrame]] = {}
-        files = s3.get_filenames(BUCKET, f"{PRODUCT}/{branch}/{version}/{category}")
-        pattern = r"^(demographics|economics)_(\d{4})_(citywide|borough|puma).csv$"
-        match_objs = [re.match(pattern, file) for file in files]
-        matches = [match for match in match_objs if match]
-
-        def key(m):
-            return (m.group(1), m.group(3))
-
-        for (category_match, geography), grouped_matches in groupby(
-            sorted(matches, key=key), key=key
-        ):
-            if category_match != category:
-                raise Exception(f'Unknown demographics category "{category_match}"')
-            category_data[geography] = {}
-            for match in grouped_matches:
-                year = match.group(2)
-                # TODO: publishing connector refactor - EDDE non-standard path structure
-                category_data[geography][year] = publishing.read_csv_legacy(
-                    PRODUCT,
-                    f"{branch}/{version}",
-                    f"{category}/{category}_{year}_{geography}.csv",
-                )
-
+        category_data: dict[str, dict[str, pd.DataFrame]] = {
+            geography: {} for geography in geographies
+        }
+        pattern = rf"^{category}_(\d{{4}})_({'|'.join(geographies)}).csv$"
+        for file in sorted(list_category_files(product_key, category)):
+            match = re.match(pattern, file)
+            if not match:
+                continue
+            year, geography = match.groups()
+            category_data[geography][year] = read_csv_cached(
+                product_key, f"{DATA_FOLDER}/{category}/{file}"
+            )
         data[category] = category_data
-
     return data
 
 
-def get_other_data(branch: str, version: str):
+@st.cache_data
+def get_other_data(
+    product_key: ProductKey,
+) -> dict[str, dict[str, pd.DataFrame | None]]:
+    """Returns {category: {geography: DataFrame or None if the file is missing}}."""
     data = {}
     for category in other_categories:
-        category_data = {}
+        files = list_category_files(product_key, category)
+        category_data: dict[str, pd.DataFrame | None] = {}
         for geography in geographies:
-            # TODO: publishing connector refactor - EDDE non-standard path structure
-            category_data[geography] = publishing.read_csv_legacy(
-                PRODUCT,
-                f"{branch}/{version}",
-                f"{category}/{category}_{geography}.csv",
+            file = f"{category}_{geography}.csv"
+            category_data[geography] = (
+                read_csv_cached(product_key, f"{DATA_FOLDER}/{category}/{file}")
+                if file in files
+                else None
             )
         data[category] = category_data
     return data

@@ -1,3 +1,5 @@
+import os
+
 import streamlit as st
 
 from .helpers import run_all_checks
@@ -8,6 +10,8 @@ def connection_checks():
     st.markdown(
         "Live, read-only checks of each external dependency. Secret values are never shown."
     )
+    # Set at image build time (apps/docker/Dockerfile).
+    st.caption(f"Running commit: `{os.environ.get('GIT_SHA', 'unknown')}`")
     if st.button("Run checks"):
         with st.spinner("Running checks..."):
             results = run_all_checks()

@@ -1,7 +1,7 @@
 import plotly.graph_objects as go
 import streamlit as st
 
-from dcpy.connectors.edm.models import ProductKey, PublishKey
+from dcpy.connectors.edm.models import ProductKey
 from shared.constants import COLOR_SCHEME
 from shared.utils.publishing import read_csv_cached
 from shared.utils.source_report import get_source_data_versions_cached
@@ -9,39 +9,37 @@ from shared.utils.source_report import get_source_data_versions_cached
 PRODUCT = "db-zoningtaxlots"
 
 ZONING_FIELD_CATEGORIES = {
-    "Commercial Overlay": ["commercialoverlay1", "commercialoverlay2"],
+    "Commercial Overlay": ["commercial_overlay_1", "commercial_overlay_2"],
     "Zoning Districts": [
-        "zoningdistrict1",
-        "zoningdistrict2",
-        "zoningdistrict3",
-        "zoningdistrict4",
+        "zoning_district_1",
+        "zoning_district_2",
+        "zoning_district_3",
+        "zoning_district_4",
     ],
     "Special Districts": [
-        "specialdistrict1",
-        "specialdistrict2",
-        "specialdistrict3",
+        "special_district_1",
+        "special_district_2",
+        "special_district_3",
     ],
-    "Other": ["zoningmapcode", "zoningmapnumber", "limitedheightdistrict"],
-    "All": [
-        "commercialoverlay1",
-        "commercialoverlay2",
-        "zoningdistrict1",
-        "zoningdistrict2",
-        "zoningdistrict3",
-        "zoningdistrict4",
-        "specialdistrict1",
-        "specialdistrict2",
-        "specialdistrict3",
-        "zoningmapcode",
-        "zoningmapnumber",
-        "limitedheightdistrict",
-    ],
+    "Other": ["zoning_map_code", "zoning_map_number", "limited_height_district"],
+}
+ZONING_FIELD_CATEGORIES["All"] = [
+    field for fields in ZONING_FIELD_CATEGORIES.values() for field in fields
+]
+
+# Versions built before the switch to snake_case use the old column names
+OLD_TO_NEW_COLUMNS = {
+    "boroughcode": "borough_code",
+    "taxblock": "tax_block",
+    "taxlot": "tax_lot",
+    **{field.replace("_", ""): field for field in ZONING_FIELD_CATEGORIES["All"]},
 }
 
 
 def output_report(product_key: ProductKey):
     def read_ztl_csv(file, **kwargs):
-        return read_csv_cached(product_key, file, **kwargs)
+        df = read_csv_cached(product_key, file, **kwargs)
+        return df.rename(columns=OLD_TO_NEW_COLUMNS)
 
     bbldiff = read_ztl_csv(
         "qc_bbldiffs.csv",
@@ -63,7 +61,7 @@ def output_report(product_key: ProductKey):
     )
 
     # TOTAL QAQC DIFF BY BOROUGH =============================
-    total_diff_by_borough = bbldiff.groupby(["boroughcode"]).size().to_dict()
+    total_diff_by_borough = bbldiff.groupby(["borough_code"]).size().to_dict()
     st.header("Total BBL Counts with Value Changes by Borough")
     st.markdown(
         f"""
@@ -83,20 +81,7 @@ def output_report(product_key: ProductKey):
     # Aggregated QAQC MISMATCH ===============================
     total_mismatch = qaqc_mismatch[["version", "version_prev"]]
     total_mismatch["total difference"] = qaqc_mismatch[
-        [
-            "zoningdistrict1",
-            "zoningdistrict2",
-            "zoningdistrict3",
-            "zoningdistrict4",
-            "commercialoverlay1",
-            "commercialoverlay2",
-            "specialdistrict1",
-            "specialdistrict2",
-            "specialdistrict3",
-            "limitedheightdistrict",
-            "zoningmapnumber",
-            "zoningmapcode",
-        ]
+        ZONING_FIELD_CATEGORIES["All"]
     ].sum(axis=1)
 
     st.header("Total BBL Pairwise Value Mismatch by Version")
@@ -172,8 +157,6 @@ def output_report(product_key: ProductKey):
 
     # SOURCE DATA REPORT  ====================================
     st.header("Source Data Versions")
-    source_data_versions = get_source_data_versions_cached(
-        PublishKey(PRODUCT, "latest")
-    )
+    source_data_versions = get_source_data_versions_cached(product_key)
     st.table(source_data_versions)
     # SOURCE DATA REPORT  ====================================

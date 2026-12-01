@@ -121,7 +121,7 @@ def facdb():
             to_display = df.copy()
 
             styled = (
-                to_display.style.applymap(
+                to_display.style.map(
                     lambda x: (
                         f"background-color: {colors[0]}"
                         if x
@@ -129,7 +129,7 @@ def facdb():
                     ),
                     subset=rows_to_style[0:1],
                 )
-                .applymap(
+                .map(
                     lambda x: (
                         f"background-color: {colors[1]}"
                         if x
@@ -137,7 +137,7 @@ def facdb():
                     ),
                     subset=rows_to_style[1:2],
                 )
-                .applymap(
+                .map(
                     lambda x: (
                         f"background-color: {colors[2]}"
                         if x
