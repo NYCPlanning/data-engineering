@@ -35,4 +35,10 @@ RUN mkdir -p ${DAGSTER_HOME}
 
 EXPOSE 3000 4000 8501
 
+# The commit the image was built from, so a running app can say what it's running. Last, so a new
+# SHA doesn't invalidate the layers above.
+ARG GIT_SHA=unknown
+ENV GIT_SHA=${GIT_SHA}
+LABEL org.opencontainers.image.revision=${GIT_SHA}
+
 CMD ["echo", "Specify an app entrypoint, e.g. apps/docker/entrypoints/qa.sh"]

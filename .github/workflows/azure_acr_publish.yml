@@ -69,6 +69,7 @@ jobs:
         run: |
           docker build --load \
             -f apps/docker/Dockerfile \
+            --build-arg GIT_SHA=${{ github.sha }} \
             -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest \
             .
 
@@ -76,10 +77,22 @@ jobs:
         run: |
           docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
 
+      # Only :latest is pushed, so the digest is what pins a deploy to this build. The registry
+      # keeps the digest after :latest moves on, until untagged images are cleaned up.
       - name: Image info
         run: |
-          echo "Image pushed: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest"
-          echo "Image size: $(docker images ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest --format '{{.Size}}')"
+          IMAGE=${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' $IMAGE:latest | cut -d@ -f2)
+          {
+            echo "### de-apps pushed"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Size: $(docker images $IMAGE:latest --format '{{.Size}}')"
+            echo "- Deploy:"
+            echo '```bash'
+            echo "az containerapp update --name de-tools --resource-group rg-azu-e2-dcp-de-nonprod \\"
+            echo "  --image $IMAGE@$DIGEST --revision-suffix ${GITHUB_SHA::7}"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Container Apps in the VNet pull from ACR, not Docker Hub. Images are pinned: bump the tag here
   # to upgrade, then deploy the new tag.

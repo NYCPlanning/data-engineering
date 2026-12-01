@@ -67,12 +67,21 @@ every app is served at `https://<app-name>.itd-data.dcp.nycnet`: this one is
 https://de-tools.itd-data.dcp.nycnet. Don't add per-app custom domains under that suffix; Azure
 rejects them as already in use by the environment.
 
-Pushing a new `:latest` doesn't by itself create a new revision. To roll out a new image:
+Pushing a new `:latest` doesn't by itself create a new revision. To roll out a new image, deploy
+it by digest:
 
 ```bash
 az containerapp update --name de-tools --resource-group rg-azu-e2-dcp-de-nonprod \
-  --image <acr>.azurecr.io/de-apps:latest --revision-suffix <short-sha>
+  --image <acr>.azurecr.io/de-apps@sha256:<digest> --revision-suffix <short-sha>
 ```
+
+The publish run's summary prints this command with the digest and SHA filled in. Deploy by digest,
+not `:latest`: a revision on `:latest` pulls whatever the tag points to each time a replica
+starts, so a later push changes what's running without a deploy.
+
+The image records its commit as `GIT_SHA` (env var, and the `org.opencontainers.image.revision`
+label); the QA app shows it on the Connection Checks page. Local builds show `unknown` unless
+built with `--build-arg GIT_SHA=$(git rev-parse HEAD)`.
 
 ### Dagster
 
@@ -88,8 +97,7 @@ Dagster runs as two apps from the same image:
   CPU, memory and disk, not the webserver's.
 
 Without `DAGSTER_CODE_SERVER_HOST`, `dagster.sh` keeps loading `workspace.yaml` (ingest and builds
-as two locations, code servers and runs in the same container). Local compose and the droplet work
-that way.
+as two locations, code servers and runs in the same container), for running the image on its own.
 
 Ingest partitions: templates with `version_schedule: geosupport_quarterly` share static keys
 (`15a` through next year's `d`); every other template has its own dynamic partitions def,
