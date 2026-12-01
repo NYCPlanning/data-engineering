@@ -39,3 +39,9 @@ EXPOSE 3000 8501 8080
 # For notebook: /app/docker/entrypoints/notebook.sh (to be created)
 ENTRYPOINT ["/bin/bash"]
 CMD ["-c", "echo 'Please specify an entrypoint for this container'"]
+
+
+# Digest of the base image this was built from (set by the ACR publish workflow).
+# The nightly run compares it with the current base to decide whether to rebuild.
+ARG BASE_DIGEST=unknown
+LABEL org.nycplanning.base-digest=$BASE_DIGEST

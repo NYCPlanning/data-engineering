@@ -36,14 +36,12 @@ apps/docker/
 
 ### Via GitHub Actions (Recommended)
 
-1. Go to Actions tab in GitHub
-2. Run "Azure ACR - Build and Publish App Images" workflow
-3. Select which images to build/push:
-   - **de-apps**: Builds and pushes the de-apps image (dagster, qa, notebook apps)
-   - **nginx-azure**: Builds and pushes the nginx-azure reverse proxy image
-4. Images will be pushed to:
-   - `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`
-   - `${AZURE_ACR_LOGIN_SERVER}/nginx-azure:latest` (if selected)
+The "Azure ACR - Build and Publish App Images" workflow builds the `de-apps` image (dagster, qa, notebook apps) and pushes it as `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`. It runs:
+- on every push to `main` that changes `apps/docker/**` (or the workflow file)
+- nightly, but only builds if `nycplanning/build-geosupport:latest` has changed since the last build (tracked with the `org.nycplanning.base-digest` image label)
+- by hand from the Actions tab
+
+Note: pushing a new image doesn't restart the running Container Apps. They pick it up on their next restart or new revision.
 
 **Prerequisites:**
 - 1Password vault "Data Engineering" with entry "de_az_acr" containing:
