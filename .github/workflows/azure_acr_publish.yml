@@ -65,36 +65,7 @@ jobs:
           username: ${{ env.AZURE_ACR_USERNAME }}
           password: ${{ env.AZURE_ACR_PASSWORD }}
 
-      - name: Check whether a build is needed
-        id: check
-        env:
-          IMAGE: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
-        run: |
-          # Current digest of the base image on Docker Hub
-          base=$(docker buildx imagetools inspect "$BASE_IMAGE" --format '{{.Manifest.Digest}}')
-
-          # Base digest we stamped on our image last time (empty if missing)
-          ours=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2>/dev/null \
-            | jq -r '[.. | objects | .config?.Labels?["org.nycplanning.base-digest"]? // empty] | first // ""' \
-            || true)
-
-          echo "Base image digest:     $base"
-          echo "Digest on our image:   ${ours:-<none>}"
-          echo "base_digest=$base" >> "$GITHUB_OUTPUT"
-
-          if [[ "${{ github.event_name }}" != "schedule" ]]; then
-            echo "Push or manual run, building."
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          elif [[ "$base" != "$ours" ]]; then
-            echo "Base image changed, building."
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Base image unchanged, skipping build."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Build de-apps image
-        if: steps.check.outputs.build == 'true'
         run: |
           docker build --load \
             -f apps/docker/Dockerfile \
@@ -103,14 +74,12 @@ jobs:
             .
 
       - name: Push de-apps to ACR
-        if: steps.check.outputs.build == 'true'
         run: |
           docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
 
       # Only :latest is pushed, so the digest is what pins a deploy to this build. The registry
       # keeps the digest after :latest moves on, until untagged images are cleaned up.
       - name: Image info
-        if: steps.check.outputs.build == 'true'
         run: |
           IMAGE=${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps
           DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' $IMAGE:latest | cut -d@ -f2)

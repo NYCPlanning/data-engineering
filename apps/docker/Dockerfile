@@ -42,8 +42,3 @@ ENV GIT_SHA=${GIT_SHA}
 LABEL org.opencontainers.image.revision=${GIT_SHA}
 
 CMD ["echo", "Specify an app entrypoint, e.g. apps/docker/entrypoints/qa.sh"]
-
-# Digest of the base image this was built from (set by the ACR publish workflow).
-# The nightly run compares it with the current base to decide whether to rebuild.
-ARG BASE_DIGEST=unknown
-LABEL org.nycplanning.base-digest=$BASE_DIGEST
