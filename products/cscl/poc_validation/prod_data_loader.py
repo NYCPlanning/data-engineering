@@ -258,7 +258,7 @@ def head(
 
 @app.command("pull")
 def _pull(
-    datasets: list[str] = typer.Option(datasets_by_name.keys(), "--datasets", "-d"),
+    datasets: list[str] = typer.Option(list(datasets_by_name), "--datasets", "-d"),
     version: str | None = typer.Option(version, "--version", "-v"),
     local_folder: Path = typer.Option(LOAD_FOLDER, "--folder", "-f"),
 ):
