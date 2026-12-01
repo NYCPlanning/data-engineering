@@ -34,6 +34,18 @@ def test_normalize_to_single_geom_type_promotes_mixed_polygon_family():
     assert set(result.geom_type) == {"MultiPolygon"}
 
 
+def test_normalize_to_single_geom_type_keeps_null_geometries():
+    square = Polygon([(0, 0), (0, 1), (1, 1), (1, 0)])
+    gdf = gpd.GeoDataFrame(
+        {"id": [1, 2, 3]},
+        geometry=[square, MultiPolygon([square]), None],
+        crs="EPSG:4326",
+    )
+    result = datastores._normalize_to_single_geom_type(gdf, "layer")
+    assert result.geom_type.iloc[:2].tolist() == ["MultiPolygon", "MultiPolygon"]
+    assert result.geometry.iloc[2] is None
+
+
 def test_normalize_to_single_geom_type_leaves_already_uniform_data_alone():
     gdf = _point_gdf([Point(0, 0), Point(1, 1)])
     result = datastores._normalize_to_single_geom_type(gdf, "layer")
