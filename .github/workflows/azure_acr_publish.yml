@@ -43,7 +43,6 @@ jobs:
         run: |
           cd apps
           docker build \
-            --pull \
             -f docker/Dockerfile \
             -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest \
             .
