@@ -7,7 +7,7 @@ from dcpy.lifecycle.scripts import distribute_pluto_to_dof
 
 VERSION = "26v2"
 CSV = "bbl,council,latitude,longitude,schooldist\n1000010010,1,40.6892494,-74.0445004,02\n"
-FOLDERS = ["FromDOF (ptsaxway@finance.nyc.gov)", "ToDOF"]
+FOLDERS = ["FromDOF (ptsaxway@finance.nyc.gov)", "ToDOF (ptsaxway@finance.nyc.gov)"]
 
 
 def _published_csv(tmp_path: Path) -> Path:
@@ -20,7 +20,7 @@ def _run(
     tmp_path: Path,
     *,
     dry_run: bool = False,
-    folder: str = "ToDOF",
+    folder: str = distribute_pluto_to_dof.DEFAULT_FOLDER,
     subfolders: list[str] = FOLDERS,
 ):
     """Run the script against a fake published csv, returning the mocked connector."""
@@ -51,7 +51,7 @@ def _run(
 def test_pushes_csv_to_dof_folder(tmp_path):
     _, pushed, _ = _run(tmp_path)
 
-    assert pushed["key"] == "ToDOF/pluto.csv"
+    assert pushed["key"] == "ToDOF (ptsaxway@finance.nyc.gov)/pluto.csv"
     assert pushed["contents"] == CSV
 
 
@@ -69,7 +69,7 @@ def test_nested_folder_lists_its_own_parent(tmp_path):
 
 
 def test_unknown_folder_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="No folder 'ToDOF'"):
+    with pytest.raises(ValueError, match="No folder 'ToDOF "):
         _run(tmp_path, subfolders=["FromDOF (ptsaxway@finance.nyc.gov)"])
 
 

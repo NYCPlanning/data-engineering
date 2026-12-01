@@ -18,7 +18,7 @@ from dcpy.utils.logging import logger
 PRODUCT = "db-pluto"
 FILENAME = "pluto.csv"
 PUBLISHED_PATH = f"dof/{FILENAME}"
-DEFAULT_FOLDER = "ToDOF"
+DEFAULT_FOLDER = "ToDOF (ptsaxway@finance.nyc.gov)"
 
 app = typer.Typer(add_completion=False)
 
