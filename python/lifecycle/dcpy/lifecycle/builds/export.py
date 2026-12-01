@@ -44,9 +44,13 @@ def export_dataset_from_postgres(
     *,
     header: bool = True,
     line_endings: Literal["lf", "crlf"] = "lf",
+    exclude_columns: list[str] | None = None,
     **kwargs,  # this is a little sloppy - but need to ignore other custom things like 'formatting'
 ) -> None:
-    """Export a table from postgres in the specified format."""
+    """Export a table from postgres in the specified format.
+
+    exclude_columns: columns to leave out of a csv or dat file, e.g. geometry.
+    """
     logger.info(f"Exporting table {table_name} to {file_path} in format {format}")
     if file_path.exists():
         file_path.unlink()
@@ -55,12 +59,14 @@ def export_dataset_from_postgres(
             pg_client.export_to_csv(
                 table_name=table_name,
                 output_path=file_path,
+                exclude_columns=exclude_columns,
                 include_header=header,
             )
         case ExportFormat.dat:
             pg_client.export_to_csv(
                 table_name=table_name,
                 output_path=file_path,
+                exclude_columns=exclude_columns,
                 include_header=False,
             )
 
@@ -81,6 +87,8 @@ def export_dataset_from_postgres(
             | ExportFormat.geopackage
             | ExportFormat.geoparquet
         ):
+            if exclude_columns:
+                raise ValueError(f"exclude_columns isn't supported for {format} exports")
             export_geodataset_from_postgres(
                 table_name=table_name,
                 file_path=file_path,
@@ -109,6 +117,7 @@ def export_dataset_from_duckdb(
     header: bool = True,
     line_endings: Literal["lf", "crlf"] = "lf",
     order_by: str | None = None,
+    exclude_columns: list[str] | None = None,
     **kwargs,  # ignore other custom things like 'formatting', matching the postgres path
 ) -> None:
     """Export a table from DuckDB in the specified format.
@@ -116,17 +125,19 @@ def export_dataset_from_duckdb(
     order_by: optional SQL ORDER BY clause (without the keywords) for the row order of a
     csv, dat or parquet file. Without it, rows come out in whatever order DuckDB scans
     the table, which isn't guaranteed to be the same from one build to the next.
+    exclude_columns: columns to leave out of a csv, dat or parquet file, e.g. geometry.
     """
     logger.info(
         f"Exporting table {table_name} from DuckDB to {file_path} in format {format}"
     )
     if file_path.exists():
         file_path.unlink()
-    query = (
-        f"SELECT * FROM {duckdb_client.schema}.{table_name} ORDER BY {order_by}"
-        if order_by
-        else None
-    )
+    query = None
+    if order_by or exclude_columns:
+        exclude = f" EXCLUDE ({', '.join(exclude_columns)})" if exclude_columns else ""
+        query = f"SELECT *{exclude} FROM {duckdb_client.schema}.{table_name}"
+        if order_by:
+            query += f" ORDER BY {order_by}"
     match format:
         case ExportFormat.csv:
             duckdb_client.export_to_csv(
@@ -153,8 +164,10 @@ def export_dataset_from_duckdb(
             | ExportFormat.geopackage
             | ExportFormat.geoparquet
         ):
-            if order_by:
-                raise ValueError(f"order_by isn't supported for {format} exports")
+            if order_by or exclude_columns:
+                raise ValueError(
+                    f"order_by and exclude_columns aren't supported for {format} exports"
+                )
             duckdb_utils.export_geodataset_from_duckdb(
                 table_name=table_name,
                 file_path=file_path,

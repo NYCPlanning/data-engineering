@@ -48,6 +48,28 @@ def test_export_to_csv(client_with_sample_data, tmp_path):
     assert exported_df["name"].tolist() == ["Alice", "Bob", "Charlie", "Diana", "Eve"]
 
 
+def test_export_to_csv_writes_booleans_as_words_and_excludes_columns(
+    clean_build_engine: postgres.PostgresClient, tmp_path
+):
+    """Postgres writes booleans as t/f by default; exports should match DuckDB's true/false."""
+    clean_build_engine.create_schema()
+    clean_build_engine.insert_dataframe(
+        pd.DataFrame({"id": [1, 2], "flag": [True, False], "geom": ["a", "b"]}),
+        table_name="test_export_booleans",
+    )
+    output_file = tmp_path / "test_export.csv"
+
+    build.export_dataset_from_postgres(
+        table_name="test_export_booleans",
+        file_path=output_file,
+        format=ExportFormat.csv,
+        pg_client=clean_build_engine,
+        exclude_columns=["geom"],
+    )
+
+    assert output_file.read_text() == "id,flag\n1,true\n2,false\n"
+
+
 def test_export_to_dat(client_with_sample_data, tmp_path):
     """Test DAT export without headers and with CRLF line endings."""
     output_file = tmp_path / "test_export.dat"

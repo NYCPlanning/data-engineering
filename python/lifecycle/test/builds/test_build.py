@@ -372,6 +372,27 @@ def test_csv_export_from_duckdb(tmp_path):
     client.close()
 
 
+def test_csv_export_from_duckdb_excludes_columns(tmp_path):
+    client = duckdb_utils.DuckDBClient(
+        db_path=tmp_path / "test.duckdb", schema="test_schema"
+    )
+    client.conn.execute(
+        "CREATE TABLE test_schema.mytable AS SELECT 1 AS a, 'x' AS geom, true AS b"
+    )
+
+    out = tmp_path / "mytable.csv"
+    export_dataset_from_duckdb(
+        table_name="mytable",
+        file_path=out,
+        format=ExportFormat.csv,
+        duckdb_client=client,
+        exclude_columns=["geom"],
+    )
+
+    assert out.read_text() == "a,b\n1,true\n"
+    client.close()
+
+
 def test_parquet_export_from_duckdb(tmp_path):
     import pandas as pd
 
