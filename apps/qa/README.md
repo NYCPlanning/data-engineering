@@ -2,7 +2,7 @@
 
 This web application displays charts and tables to assess the consistency, quality and completeness of a particular build of one of data engineering's data products.
 
-The deployed app is at [edm-data-engineering.nycplanningdigital.com](https://de-qaqc.nycplanningdigital.com/?page=Home)
+The deployed app is at [de-tools.itd-data.dcp.nycnet](https://de-tools.itd-data.dcp.nycnet) (CityNet or VPN only). It runs on Azure Container Apps from the `de-apps` image; see [apps/docker/README.md](../docker/README.md).
 
 It's written in Python using the [streamlit](https://streamlit.io/) framework.
 

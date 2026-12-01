@@ -33,8 +33,7 @@ For the Dagster apps with the S3 gateway and Azurite, see `apps/azure-local/`.
 ## Publishing to ACR
 
 `.github/workflows/azure_acr_publish.yml` builds and pushes `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`
-on every push to `main` that touches what the image copies in, or on manual dispatch (which can
-also build `nginx-azure`). ACR credentials come from the `de_az_acr` item in the
+on every push to `main` that touches what the image copies in, or on manual dispatch. ACR credentials come from the `de_az_acr` item in the
 "Data Engineering" 1Password vault.
 
 ## Deploying to Azure Container Apps
