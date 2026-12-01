@@ -37,7 +37,6 @@ inputs:
 exports:
   output_folder: output
   groups:
-    review: { zip: true }
     aggregation: { zip: true }
     sca_aggregation: { zip: true }
   datasets:
