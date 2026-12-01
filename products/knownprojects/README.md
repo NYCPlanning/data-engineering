@@ -105,13 +105,14 @@ gives you its units without double counting.
    make `kpdb`.
 3. **Aggregate** (`03_aggregate.sh`). Assign projects to geographies and add
    them up, using dbt.
-4. **Export and upload** (`04_export.sh`). Write CSV, shapefile and FGDB outputs
-   and push them to `edm-publishing`.
+4. **Export and upload.** The `exports` section of `recipe.yml` lists every
+   output file. `dcpy lifecycle builds export export` writes them, and the
+   workflow pushes them to `edm-publishing`.
 
 Corrections get applied at a few points from reviewed CSVs. How to write,
 review, and ingest them is in the
 [wiki](https://github.com/NYCPlanning/data-engineering/wiki/Product:-KPDB).
-`corrections_reference` in `review.zip` has one row per correction, from every
+`corrections_reference` has one row per correction, from every
 corrections file, with whether it took effect in kpdb and why not.
 
 ### Assigning projects to geographies
@@ -169,14 +170,18 @@ year of 2031 or earlier. These are the same years the CPP outputs use.
 
 ## Outputs
 
-| Output | What's in it |
-|---|---|
-| `kpdb` | one row per project record, the main product |
-| `aggregation.zip` | project-level and summary tables by census tract, NTA, CDTA, and community district |
-| `sca_aggregation.zip` | the same by school district, elementary school zone, and school subdistrict |
-| `cpp_housing_growth/` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
-| `review.zip` | tables for reviewing matches and corrections by hand |
-| `summary_record_phasing` | phasing summary |
+Files are in four folders under `dataset_files/`, with `source_data_versions.csv` in
+`attachments/`. Only the shapefiles and the file geodatabase are zipped.
+
+| Folder | Files | What's in it |
+|---|---|---|
+| `kpdb/` | `kpdb` (`.csv`, `.shp.zip`, `.gdb.zip`) | one row per project record, the main product |
+| `review/` | `review_*`, `corrections_reference.csv`, `corrections_applied.csv`, `corrections_not_applied.csv`, `combined` | tables for reviewing the ZAP whitelist, corrections, and project groupings |
+| `aggregation/` | `longform_*_output.csv`, `future_units_by_*.csv`, `summary_record_phasing.csv` | project-level and summary tables by census tract, NTA, CDTA, community district, school district, elementary school zone, and school subdistrict, and a phasing summary |
+| `cpp/` | `cpp_housing_growth_*.csv` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
+
+The Housing team's own corrections files aren't exported. `corrections_reference.csv` covers every row
+in them.
 
 ### Capital Projects Portal outputs
 
@@ -271,7 +276,7 @@ cd products/knownprojects
 ./bash/01_dataloading.sh   # agency files from edm-private
 ./bash/02_build.sh         # combine, match, deduplicate
 ./bash/03_aggregate.sh     # assign to geographies (dbt)
-./bash/04_export.sh        # write output files
+python3 -m dcpy lifecycle builds export export --recipe-path recipe.lock.yml  # write output files
 ```
 
 ## Updating source data

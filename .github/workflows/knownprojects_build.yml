@@ -94,7 +94,7 @@ jobs:
         run: ./bash/03_aggregate.sh
 
       - name: Export
-        run: ./bash/04_export.sh
+        run: uv run python3 -m dcpy lifecycle builds export export --recipe-path ${{ inputs.recipe_file }}.lock.yml
 
       - name: Upload
         run: |
