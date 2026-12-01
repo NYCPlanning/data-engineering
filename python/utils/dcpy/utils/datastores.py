@@ -173,7 +173,8 @@ def write_gdb_zip(
     """Write one or more named layers to a zipped FGDB. See `_write_layers`."""
     import shutil
 
-    gdb_name = file_path.stem
+    # out.gdb.zip holds out.gdb, not out.gdb.gdb
+    gdb_name = file_path.stem.removesuffix(".gdb")
     _write_layers(layers, tmp_dir / f"{gdb_name}.gdb", "OpenFileGDB", allow_empty)
     shutil.make_archive(
         str(file_path.with_suffix("")), "zip", tmp_dir, f"{gdb_name}.gdb"
