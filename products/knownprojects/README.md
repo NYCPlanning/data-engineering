@@ -105,8 +105,9 @@ gives you its units without double counting.
    make `kpdb`.
 3. **Aggregate** (`03_aggregate.sh`). Assign projects to geographies and add
    them up, using dbt.
-4. **Export and upload** (`04_export.sh`). Write CSV, shapefile and FGDB outputs
-   and push them to `edm-publishing`.
+4. **Export and upload.** The `exports` section of `recipe.yml` lists every
+   output file. `dcpy lifecycle builds export export` writes them, and the
+   workflow pushes them to `edm-publishing`.
 
 Corrections get applied at a few points from reviewed CSVs. How to write,
 review, and ingest them is in the
@@ -169,14 +170,16 @@ year of 2031 or earlier. These are the same years the CPP outputs use.
 
 ## Outputs
 
+Files are in `dataset_files/`, with `source_data_versions.csv` in `attachments/`.
+
 | Output | What's in it |
 |---|---|
-| `kpdb` | one row per project record, the main product |
+| `kpdb` (`.csv`, `.shp.zip`, `.gdb.zip`) | one row per project record, the main product |
 | `aggregation.zip` | project-level and summary tables by census tract, NTA, CDTA, and community district |
 | `sca_aggregation.zip` | the same by school district, elementary school zone, and school subdistrict |
 | `cpp_housing_growth/` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
 | `review.zip` | tables for reviewing matches and corrections by hand |
-| `summary_record_phasing` | phasing summary |
+| `summary/summary_record_phasing.csv` | phasing summary |
 
 ### Capital Projects Portal outputs
 
@@ -271,7 +274,7 @@ cd products/knownprojects
 ./bash/01_dataloading.sh   # agency files from edm-private
 ./bash/02_build.sh         # combine, match, deduplicate
 ./bash/03_aggregate.sh     # assign to geographies (dbt)
-./bash/04_export.sh        # write output files
+python3 -m dcpy lifecycle builds export export --recipe-path recipe.lock.yml  # write output files
 ```
 
 ## Updating source data
