@@ -111,7 +111,7 @@ gives you its units without double counting.
 Corrections get applied at a few points from reviewed CSVs. How to write,
 review, and ingest them is in the
 [wiki](https://github.com/NYCPlanning/data-engineering/wiki/Product:-KPDB).
-`corrections_reference` in `review.zip` has one row per correction, from every
+`corrections_reference` in `review/` has one row per correction, from every
 corrections file, with whether it took effect in kpdb and why not.
 
 ### Assigning projects to geographies
@@ -171,7 +171,7 @@ Files are in `dataset_files/`, with `source_data_versions.csv` in `attachments/`
 | `aggregation.zip` | project-level and summary tables by census tract, NTA, CDTA, and community district |
 | `sca_aggregation.zip` | the same by school district, elementary school zone, and school subdistrict |
 | `cpp_housing_growth/` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
-| `review.zip` | tables for reviewing matches and corrections by hand |
+| `review/` | tables for reviewing matches and corrections by hand |
 | `summary/summary_record_phasing.csv` | phasing summary |
 
 ### Capital Projects Portal outputs
