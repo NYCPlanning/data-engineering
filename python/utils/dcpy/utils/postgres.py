@@ -460,27 +460,63 @@ class PostgresClient:
         *,
         query: str | None = None,
         columns: list[str] | None = None,
+        exclude_columns: list[str] | None = None,
         include_header: bool = True,
     ) -> None:
+        """Write a table, or a query's results, to CSV.
+
+        Booleans are written as true/false, like DuckDB writes them, rather than
+        Postgres's t/f. That doesn't apply to `query`, whose columns the caller picks.
+        """
+        header_clause = "WITH CSV HEADER" if include_header else "WITH CSV"
+        select = query or self._csv_select(table_name, columns, exclude_columns)
+        copy_sql = f"COPY ({select}) TO STDOUT {header_clause}"
+
         dbapi_conn = self.engine.raw_connection()
         try:
             with dbapi_conn.cursor() as cur:
-                header_clause = "WITH CSV HEADER" if include_header else "WITH CSV"
-
-                if query:
-                    copy_sql = f"COPY ({query}) TO STDOUT {header_clause}"
-                else:
-                    full_table_name = f'"{self.schema}"."{table_name}"'
-                    if columns:
-                        columns_str = ", ".join(f'"{col}"' for col in columns)
-                        copy_sql = f"COPY {full_table_name} ({columns_str}) TO STDOUT {header_clause}"
-                    else:
-                        copy_sql = f"COPY {full_table_name} TO STDOUT {header_clause}"
-
                 with open(output_path, "w") as f:
                     cur.copy_expert(copy_sql, f)
         finally:
             dbapi_conn.close()
+
+    def _csv_select(
+        self,
+        table_name: str,
+        columns: list[str] | None,
+        exclude_columns: list[str] | None,
+    ) -> str:
+        full_table_name = f'"{self.schema}"."{table_name}"'
+        table_columns = self.execute_select_query(
+            """
+            SELECT
+                attname AS column_name,
+                atttypid = 'boolean'::regtype AS is_boolean
+            FROM pg_attribute
+            WHERE
+                attrelid = CAST(:table AS regclass)
+                AND attnum > 0
+                AND NOT attisdropped
+            ORDER BY attnum
+            """,
+            table=full_table_name,
+        )
+        is_boolean = dict(
+            zip(table_columns["column_name"], table_columns["is_boolean"])
+        )
+        missing = set(columns or []) - is_boolean.keys()
+        if missing:
+            raise ValueError(f"Columns {sorted(missing)} aren't in {full_table_name}")
+
+        selected = [
+            c
+            for c in (columns or is_boolean.keys())
+            if c not in (exclude_columns or [])
+        ]
+        select_list = ", ".join(
+            f'"{c}"::text AS "{c}"' if is_boolean[c] else f'"{c}"' for c in selected
+        )
+        return f"SELECT {select_list} FROM {full_table_name}"
 
     def create_view(self, table_name: str, from_schema: str) -> str:
         """Create a view in the current schema."""
