@@ -26,6 +26,13 @@ ingestion:
     args:
       column_types: { "effective": "date" }
       errors: coerce
+  # make_valid on read can leave a polygon and a stray line in a GeometryCollection. buffer(0) drops the line
+  - name: pd_series_func
+    args:
+      geo: True
+      column_name: wkb_geometry
+      function_name: buffer
+      distance: 0
   - name: multi
 
 columns:
