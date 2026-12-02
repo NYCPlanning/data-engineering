@@ -30,12 +30,11 @@ SELECT
     b.rsn,
     b.msg
 INTO ipis_unmapped
-FROM dcas_ipis AS a
+FROM dcas_ipis_deduped AS a
 INNER JOIN dcas_ipis_geocodes AS b
     ON
         a.bbl = b.input_bbl
-        AND md5(
-            cast((a.*) AS text)) IN (
+        AND a.uid IN (
             SELECT DISTINCT uid FROM _colp
             WHERE "XCOORD" IS NULL
         );
@@ -55,8 +54,8 @@ SELECT
     b.primary_use_text
 INTO ipis_modified_hnums
 FROM ipis_colp_georesults AS a
-INNER JOIN dcas_ipis AS b
-    ON a.uid = md5(cast((b.*) AS text))
+INNER JOIN dcas_ipis_deduped AS b
+    ON a.uid = b.uid
 WHERE
     a.dcas_hnum <> a.display_hnum
     OR (a.dcas_hnum IS NOT NULL AND a.display_hnum = '')
@@ -78,8 +77,8 @@ WITH _ipis_modified_names AS (
         b.primary_use_code,
         b.primary_use_text
     FROM ipis_colp_georesults AS a
-    INNER JOIN dcas_ipis AS b
-        ON a.uid = md5(cast((b.*) AS text))
+    INNER JOIN dcas_ipis_deduped AS b
+        ON a.uid = b.uid
     WHERE b.parcel_name <> a."PARCELNAME"
 ),
 distinct_rows AS (
@@ -332,8 +331,8 @@ SELECT
     a."PARCELNAME"
 INTO ipis_cd_errors
 FROM _colp AS a
-INNER JOIN dcas_ipis AS b
-    ON a.uid = md5(cast((b.*) AS text))
+INNER JOIN dcas_ipis_deduped AS b
+    ON a.uid = b.uid
 WHERE
     a."CD" <> cast(b.cd AS smallint)
     OR (a."CD" IS NULL AND b.cd IS NOT NULL)
