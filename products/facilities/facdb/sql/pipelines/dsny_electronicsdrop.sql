@@ -15,7 +15,10 @@ SELECT
     'Electronics' AS factype,
     'DSNY Drop-off Facility' AS facsubgrp,
     dropoff_sitename AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN dropoff_sitename LIKE 'DSNY %' THEN 'NYCDSNY'
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'NYCDSNY' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,

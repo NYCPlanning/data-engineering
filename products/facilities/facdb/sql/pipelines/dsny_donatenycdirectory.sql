@@ -15,7 +15,11 @@ SELECT
     'Textiles' AS factype,
     'DSNY Drop-off Facility' AS facsubgrp,
     site AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN NULLIF(TRIM(site), '') IS NULL THEN NULL
+        WHEN site = 'NYC Probation' THEN 'NYCDOP'
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'NYCDSNY' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,

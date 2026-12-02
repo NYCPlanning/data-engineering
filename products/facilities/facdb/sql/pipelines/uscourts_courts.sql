@@ -19,7 +19,10 @@ SELECT
         ELSE 'Legal and Intervention Services'
     END) AS facsubgrp,
     officename AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN officename = 'Federal Defenders of New York, Inc.' THEN 'Non-public'
+        ELSE 'USCOURTS'
+    END) AS opabbrev,
     'USCOURTS' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,

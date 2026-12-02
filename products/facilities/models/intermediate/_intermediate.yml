@@ -40,7 +40,7 @@ models:
     description: >
       Enriches each facility record with operator type and oversight agency
       details by joining facdb_base.opabbrev and overabbrev against the
-      lookup_agency seed.
+      dcp_managing_agencies_lookup rows that operate facilities.
     config:
       materialized: table
     columns:

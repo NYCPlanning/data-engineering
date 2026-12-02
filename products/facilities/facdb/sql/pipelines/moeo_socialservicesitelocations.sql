@@ -342,7 +342,10 @@ SELECT
             THEN 'Programs for People with Disabilities'
     END) AS facsubgrp,
     provider_name AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN provider_name = 'STATE OF NEW YORK' THEN 'NYSOCA'
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'NYC' || agency_name AS overabbrev,
     NULL AS capacity,
     NULL AS captype,

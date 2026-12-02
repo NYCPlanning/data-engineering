@@ -16,7 +16,11 @@ SELECT
     service_type AS factype,
     'Substance Use Disorder Treatment Programs' AS facsubgrp,
     provider_name AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN provider_name LIKE '%HHC%' OR provider_name LIKE 'NYC Health + Hospitals%' THEN 'NYCHHC'
+        WHEN provider_name = 'New York City Department of Police' THEN 'NYPD'
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'NYSOASAS' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,
