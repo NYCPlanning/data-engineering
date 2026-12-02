@@ -39,8 +39,12 @@ sources:
     description: "Tables built by bash/02_build.sh outside of dbt"
     schema: "{{ env_var('BUILD_ENGINE_SCHEMA') }}"
     tables:
+      - name: combined
+        description: "Every source record before projects are formed, one row per record"
       - name: review_no_geometry
         description: "Records dropped from kpdb for having no geometry"
+      - name: dcp_application
+        description: "ZAP projects with relevance flags and unit counts, built by sql/dcp_application.sql"
       - name: corrections_applied
         description: "corrections_main rows apply_correction applied, with the value they replaced"
       - name: corrections_not_applied
