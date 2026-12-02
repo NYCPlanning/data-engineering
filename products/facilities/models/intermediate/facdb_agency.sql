@@ -1,3 +1,13 @@
+with agencies as (
+    select
+        managing_agency_acronym as agencyabbrev,
+        managing_agency as overagency,
+        overlevel,
+        optype
+    from {{ source('facdb', 'dcp_managing_agencies_lookup') }}
+    where operates_facilities::boolean
+)
+
 select
     base.uid,
     base.opname,
@@ -7,7 +17,7 @@ select
     ov.overagency,
     ov.overlevel
 from {{ source('facdb', 'facdb_base') }} as base
-left join {{ ref('lookup_agency') }} as op
+left join agencies as op
     on base.opabbrev = op.agencyabbrev
-left join {{ ref('lookup_agency') }} as ov
+left join agencies as ov
     on base.overabbrev = ov.agencyabbrev

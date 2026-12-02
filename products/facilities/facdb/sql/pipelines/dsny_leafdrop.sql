@@ -15,7 +15,10 @@ SELECT
     'Leaf' AS factype,
     'DSNY Drop-off Facility' AS facsubgrp,
     site_managed_by AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN NULLIF(TRIM(site_managed_by), '') IS NULL THEN NULL
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'NYCDSNY' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,

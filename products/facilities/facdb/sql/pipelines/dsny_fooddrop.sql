@@ -15,7 +15,11 @@ SELECT
     'Compost' AS factype,
     'DSNY Drop-off Facility' AS facsubgrp,
     hosted_by AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN NULLIF(TRIM(hosted_by), '') IS NULL THEN NULL
+        WHEN hosted_by = 'Department of Sanitation' THEN 'NYCDSNY'
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'NYCDSNY' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,

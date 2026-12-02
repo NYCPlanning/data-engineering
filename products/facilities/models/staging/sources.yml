@@ -7,6 +7,10 @@ sources:
       Tables produced by the FacDB Python pipeline (geocoding, preprocessing,
       and per-dataset SQL scripts). These are the handoff point into dbt.
     tables:
+      - name: dcp_managing_agencies_lookup
+        description: >
+          Agency names, levels and operator types, shared with CPDB and CBBR.
+          Only rows with operates_facilities apply to FacDB.
       - name: facdb_base
         description: >
           Staging table populated by the 50+ dataset-specific pipeline scripts.

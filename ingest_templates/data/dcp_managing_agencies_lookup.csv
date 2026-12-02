@@ -188,6 +188,7 @@ CB210,NYCCB210,NYC Bronx Community Board 10,facilities db,FALSE,TRUE,,,City,Publ
 CB211,NYCCB211,NYC Bronx Community Board 11,facilities db,FALSE,TRUE,,,City,Public
 CB212,NYCCB212,NYC Bronx Community Board 12,facilities db,FALSE,TRUE,,,City,Public
 CB301,NYCCB301,NYC Brooklyn Community Board 1,facilities db,FALSE,TRUE,,,City,Public
+CB302,NYCCB302,NYC Brooklyn Community Board 2,facilities db,FALSE,TRUE,,,City,Public
 CB303,NYCCB303,NYC Brooklyn Community Board 3,facilities db,FALSE,TRUE,,,City,Public
 CB304,NYCCB304,NYC Brooklyn Community Board 4,facilities db,FALSE,TRUE,,,City,Public
 CB305,NYCCB305,NYC Brooklyn Community Board 5,facilities db,FALSE,TRUE,,,City,Public
@@ -204,6 +205,7 @@ CB315,NYCCB315,NYC Brooklyn Community Board 15,facilities db,FALSE,TRUE,,,City,P
 CB316,NYCCB316,NYC Brooklyn Community Board 16,facilities db,FALSE,TRUE,,,City,Public
 CB317,NYCCB317,NYC Brooklyn Community Board 17,facilities db,FALSE,TRUE,,,City,Public
 CB318,NYCCB318,NYC Brooklyn Community Board 18,facilities db,FALSE,TRUE,,,City,Public
+CB401,NYCCB401,NYC Queens Community Board 1,facilities db,FALSE,TRUE,,,City,Public
 CB402,NYCCB402,NYC Queens Community Board 2,facilities db,FALSE,TRUE,,,City,Public
 CB403,NYCCB403,NYC Queens Community Board 3,facilities db,FALSE,TRUE,,,City,Public
 CB404,NYCCB404,NYC Queens Community Board 4,facilities db,FALSE,TRUE,,,City,Public
@@ -252,11 +254,14 @@ OTI,NYCDOITT,NYC Department of Information Technology and Telecommunications,fac
 DOP,NYCDOP,NYC Department of Probation,facilities db,FALSE,TRUE,,,City,Public
 DORIS,NYCDORIS,NYC Department of Records and Information Services,facilities db,FALSE,TRUE,,,City,Public
 DOT,NYCDOT,NYC Department of Transportation,facilities db,FALSE,TRUE,,,City,Public
+DPT,NYCDPT,NYC Department of Ports and Trade,facilities db,FALSE,TRUE,,,City,Public
 DPR,NYCDPR,NYC Department of Parks and Recreation,facilities db,FALSE,TRUE,,,City,Public
 DSNY,NYCDSNY,NYC Department of Sanitation,facilities db,FALSE,TRUE,,,City,Public
 DSS,NYCDSS,NYC Department of Social Services,facilities db,FALSE,TRUE,,,City,Public
+DVS,NYCDVS,NYC Department of Veterans' Services,facilities db,FALSE,TRUE,,,City,Public
 DYCD,NYCDYCD,NYC Department of Youth and Community Development,facilities db,FALSE,TRUE,,,City,Public
 EDC,NYCEDC,NYC Economic Development Corporation,facilities db,FALSE,TRUE,,,City,Public
+EEPC,NYCEEPC,NYC Equal Employment Practices Commission,facilities db,FALSE,TRUE,,,City,Public
 OEM,NYCEM,NYC Office of Emergency Management,facilities db,FALSE,TRUE,,,City,Public
 NYCERS,NYCERS,Employees Retirement System,omb,TRUE,FALSE,009,TRUE,City,
 NYCHA,NYCHA,Housing Authority,omb,TRUE,TRUE,996,TRUE,City,Public
@@ -302,7 +307,7 @@ NYSDOT,NYSDOT,NYS Department of Transportation,facilities db,FALSE,TRUE,,,State,
 NYSOASAS,NYSOASAS,NYS Office of Addiction Services and Supports,facilities db,FALSE,TRUE,,,State,
 NYSOCA,NYSOCA,NYS Office of Court Administration,facilities db,FALSE,TRUE,,,State,Public
 NYSOMH,NYSOMH,NYS Office of Mental Health,facilities db,FALSE,TRUE,,,State,Public
-NYSOPRHP,NYSOPRHP,"The New York State Office of Parks, Recreation and Historic Preservation",facilities db,FALSE,TRUE,,,State,
+NYSOPRHP,NYSOPRHP,"The New York State Office of Parks, Recreation and Historic Preservation",facilities db,FALSE,TRUE,,,State,Public
 NYSOPWDD,NYSOPWDD,NYS Office for People With Developmental Disabilities,facilities db,FALSE,TRUE,,,State,
 OATA,OATA,Office of Administrative Tax Appeals,checkbook NYC,TRUE,FALSE,021,TRUE,City,
 OATH,OATH,Office of Administrative Trials and Hearings,checkbook NYC,TRUE,FALSE,820,TRUE,City,
@@ -379,6 +384,8 @@ UK,UK,Unknown,omb,TRUE,FALSE,999,FALSE,,
 UK,UK,Unknown,omb,TRUE,FALSE,04A,FALSE,,
 UK,UK,Unknown,,TRUE,FALSE,,,,
 Unknown,Unknown,,facilities db,FALSE,TRUE,,,,Non-public
-USCOURTS,USCOURTS,US Courts,facilities db,FALSE,TRUE,,,Federal,
+USCG,USCG,US Coast Guard,facilities db,FALSE,TRUE,,,Federal,Public
+USCOURTS,USCOURTS,US Courts,facilities db,FALSE,TRUE,,,Federal,Public
+USDOI,USDOI,US Department of the Interior,facilities db,FALSE,TRUE,,,Federal,Public
 USDOT,USDOT,US Department of Transportation,facilities db,FALSE,TRUE,,,Federal,
 USNPS,USNPS,National Park Service,facilities db,FALSE,TRUE,,,Federal,Public

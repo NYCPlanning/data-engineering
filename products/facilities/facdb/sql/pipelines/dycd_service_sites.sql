@@ -132,7 +132,10 @@ SELECT
         ELSE NULL
     END) AS facsubgrp,
     provider AS opname,
-    NULL AS opabbrev,
+    (CASE
+        WHEN provider ILIKE 'NYC Health and Hospital%' THEN 'NYCHHC'
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'NYCDYCD' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,
