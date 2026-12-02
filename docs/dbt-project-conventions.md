@@ -3,6 +3,8 @@
 
 Standard conventions for all dbt projects in this repository.
 
+[About dbt projects](https://docs.getdbt.com/docs/build/projects) covers the vocabulary. Our layers build on dbt Labs' [How we structure our dbt projects](https://docs.getdbt.com/best-practices/how-we-structure/1-guide-overview). The main difference is that their `marts/` layer is split here into `core/` (stable internal tables) and `product/` (public exports).
+
 ## Directory Structure
 
 Models are organized in four layers. New projects should use all four. Existing projects don't have a `core/` layer yet and don't need to be migrated.
