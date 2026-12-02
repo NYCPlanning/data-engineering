@@ -52,13 +52,13 @@ air_rights_counts AS (
 )
 -- If an air rights BBL matches with multiple donating BBLs, take the lot with matching last 3 digits
 SELECT
-    MD5(CAST((a.*) AS text)) AS uid,
+    a.uid,
     a.house_number,
     a.street_name,
     a.bbl AS ipis_bbl,
     COALESCE(b.donating_bbl, a.bbl) AS geo_bbl
 INTO geo_inputs
-FROM dcas_ipis AS a
+FROM dcas_ipis_deduped AS a
 LEFT JOIN
     (
         SELECT

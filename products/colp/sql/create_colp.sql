@@ -84,12 +84,11 @@ DROP TABLE IF EXISTS _colp CASCADE;
 WITH
 bbl_merge AS (
     SELECT
-        b.uid,
         b.geo_bbl,
         a.*
-    FROM dcas_ipis AS a
+    FROM dcas_ipis_deduped AS a
     LEFT JOIN geo_inputs AS b
-        ON md5(cast((a.*) AS text)) = b.uid
+        ON a.uid = b.uid
 ),
 
 geo_merge AS (
