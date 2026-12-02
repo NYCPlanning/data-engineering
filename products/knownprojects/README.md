@@ -76,7 +76,8 @@ deduplicated against other sources.
 development, stored as an array in `project_record_ids` with a `project_id`. A
 record that didn't match anything becomes a project by itself. Corrections work
 at this level, either moving a record from one project to another or merging two
-projects.
+projects. [Project types](project_types.md) lists the kinds of projects the build
+makes, with examples.
 
 **Deduplication.** Within a project, units only get counted once. Sources are
 ranked, and each record's units are reduced by whatever the higher-ranked
