@@ -1,6 +1,7 @@
 DROP TABLE IF EXISTS ipis_colp_georesults;
 SELECT
     a.*,
+    b.uid,
     b."HNUM" AS display_hnum,
     b."AGENCY",
     b."PARCELNAME",
@@ -16,4 +17,4 @@ SELECT
 INTO ipis_colp_georesults
 FROM geo_qaqc AS a
 INNER JOIN _colp AS b
-    ON a.uid = b.uid;
+    ON a.natural_key = b.natural_key;

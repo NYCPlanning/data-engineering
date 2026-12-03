@@ -23,7 +23,7 @@ INPUTS:
 
 OUTPUTS:
     geo_inputs (
-        uid,
+        natural_key,
         house_number,
         street_name,
         ipis_bbl,
@@ -52,7 +52,7 @@ air_rights_counts AS (
 )
 -- If an air rights BBL matches with multiple donating BBLs, take the lot with matching last 3 digits
 SELECT
-    a.uid,
+    a.natural_key,
     a.house_number,
     a.street_name,
     a.bbl AS ipis_bbl,

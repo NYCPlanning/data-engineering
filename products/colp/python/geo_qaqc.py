@@ -47,13 +47,13 @@ def geocode(hnum_in, sname_in, borough_in):
 
 
 def run_1b(inputs):
-    uid = inputs.get("uid")
+    natural_key = inputs.get("natural_key")
     house_number = inputs.get("house_number")
     street_name = inputs.get("street_name")
     bbl = inputs.get("bbl")
     geo_dcas = geocode(house_number, street_name, bbl[0])
     return {
-        "uid": uid,
+        "natural_key": natural_key,
         "dcas_bbl": bbl,
         "dcas_hnum": house_number,
         "dcas_sname": street_name,
@@ -78,7 +78,7 @@ if __name__ == "__main__":
             text(
                 """
             SELECT DISTINCT 
-                uid, 
+                natural_key, 
                 ipis_bbl as bbl, 
                 house_number, 
                 street_name

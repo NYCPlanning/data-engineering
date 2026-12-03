@@ -1,5 +1,7 @@
 DROP TABLE IF EXISTS colp;
 SELECT
+    -- TODO: also export natural_key as a stable public ID (e.g. product_id)
+    -- once the name is agreed. Not exported yet on purpose.
     uid::varchar(32) AS uid,
     "BOROUGH",
     "BLOCK",
