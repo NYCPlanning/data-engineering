@@ -8,17 +8,14 @@ attributes:
     year are integrated into the report by July 15 of each year. For additional
     information, contact OOD@schools.nyc.gov.
 
-    Must be manually downloaded from link in `url` field, though attempts to automate
-    are welcome.
-
-    An apparently flaky script to grab it automatically can be found here:
-    https://github.com/NYCPlanning/db-data-library/blob/main/library/script/doe_lcgms.py
+    Downloaded from the page's "Downloadable School Data in Excel Format" link.
   url: https://www.nycenet.edu/PublicApps/LCGMS.aspx
 
 ingestion:
   source:
-    type: local_file
-    path: ./LCGMS_SchoolData.xls
+    # custom web-scraping connector
+    type: doe_lcgms
+    key: ""
   file_format:
     type: html
     kwargs:
