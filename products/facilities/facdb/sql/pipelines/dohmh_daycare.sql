@@ -90,14 +90,7 @@ _dohmh_daycare_tmp AS (
 SELECT *
 INTO _dohmh_daycare
 FROM _dohmh_daycare_tmp
--- Only keep one record for facilities having the same legal_name, hnum, sname if factype = 'Day Care'
-WHERE
-    factype <> 'Day Care'
-    OR uid IN (
-        SELECT MIN(filtered.uid) AS min_uid
-        FROM _dohmh_daycare_tmp AS filtered
-        WHERE filtered.factype = 'Day Care'
-        GROUP BY (filtered.opname, filtered.addressnum, filtered.streetname)
-    );
+-- Only camps: day care comes from dohmh_childcare. This source stopped updating in April 2023.
+WHERE facsubgrp = 'Camps';
 
 CALL APPEND_TO_FACDB_BASE('_dohmh_daycare');

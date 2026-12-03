@@ -172,6 +172,19 @@ def doe_universalprek(df: pd.DataFrame):
     return df
 
 
+def dohmh_childcare(df: pd.DataFrame):
+    df = sanitize_df(df)
+    df = parse_address(df, raw_address_field="address")
+    df = FunctionBN(bin_field="bin").geocode_a_dataframe(df)
+    df = Function1B(
+        street_name_field="parsed_sname",
+        house_number_field="parsed_hnum",
+        borough_field="borough",
+        zipcode_field="zipcode",
+    ).geocode_a_dataframe(df)
+    return df
+
+
 def dohmh_daycare(df: pd.DataFrame):
     df = sanitize_df(df)
     df = FunctionBN(bin_field="building_identification_number").geocode_a_dataframe(df)
@@ -645,6 +658,24 @@ def nysoasas_programs(df: pd.DataFrame):
         house_number_field="parsed_hnum",
         borough_field="program_county",
         zipcode_field="program_zip_code",
+    ).geocode_a_dataframe(df)
+    return df
+
+
+def nysocfs_childcare(df: pd.DataFrame):
+    # family day care is home-based; school-age programs (SACC) aren't day care
+    df = df[
+        df.program_type.isin(["FDC", "GFDC"])
+        & (df.address_omitted != "Y")
+        & (pd.to_datetime(df.license_expiration_date) > datetime.datetime.today())
+    ]
+    df = sanitize_df(df)
+    df["address"] = df.street_number + " " + df.street_name
+    df = Function1B(
+        street_name_field="street_name",
+        house_number_field="street_number",
+        borough_field="county",
+        zipcode_field="zip_code",
     ).geocode_a_dataframe(df)
     return df
 

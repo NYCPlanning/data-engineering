@@ -195,6 +195,10 @@ datasets:
     scripts:
       - doe_universalprek.sql
 
+  - name: dohmh_childcare
+    scripts:
+      - dohmh_childcare.sql
+
   - name: dohmh_daycare
     scripts:
       - dohmh_daycare.sql
@@ -222,6 +226,10 @@ datasets:
   - name: nysparks_parks
     scripts:
       - nysparks_parks.sql
+
+  - name: nysocfs_childcare
+    scripts:
+      - nysocfs_childcare.sql
 
   - name: nysoasas_programs
     scripts:

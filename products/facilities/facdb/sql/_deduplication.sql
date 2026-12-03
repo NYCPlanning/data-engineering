@@ -24,7 +24,7 @@ WHERE uid IN (
 );
 
 -- For factype NYCHA COMMUNITY CENTER - CHILD CARE,
--- if dohmh_daycare has a site with the same BIN, delete the nycha record
+-- if dohmh_childcare has a site with the same BIN, delete the nycha record
 DELETE FROM facdb
 WHERE
     factype = 'NYCHA COMMUNITY CENTER - CHILD CARE'
@@ -32,7 +32,7 @@ WHERE
     AND bin IS NOT NULL
     AND bin IN (
         SELECT DISTINCT bin FROM facdb
-        WHERE datasource = 'dohmh_daycare'
+        WHERE datasource = 'dohmh_childcare'
     );
 
 -- For factype NYCHA COMMUNITY CENTER - SENIOR CENTER,

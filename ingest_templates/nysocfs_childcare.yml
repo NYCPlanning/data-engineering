@@ -1,0 +1,56 @@
+id: nysocfs_childcare
+
+attributes:
+  name: OCFS Child Care Regulated Programs, NYC
+  description: >-
+    Child care programs licensed or registered by the NYS Office of Children and Family Services in its New York City
+    region (region code NYCDOH): family day care (FDC), group family day care (GFDC) and school-age child care (SACC).
+    Child care centers in the city are regulated by DOHMH, so they aren't here. Programs that asked OCFS to withhold
+    their address have no address.
+  url: https://data.ny.gov/d/cb42-qumz
+
+ingestion:
+  source:
+    type: socrata
+    org: nys
+    uid: cb42-qumz
+    format: csv
+    where: region_code='NYCDOH'
+  file_format:
+    type: csv
+    dtype: str
+    keep_default_na: false
+    na_values: [""]
+  processing_steps:
+  - name: clean_column_names
+    args: { "replace": { " ": "_" }, "lower": True }
+
+columns:
+- id: facility_id
+  data_type: text
+- id: program_type
+  data_type: text
+- id: region_code
+  data_type: text
+- id: county
+  data_type: text
+- id: facility_status
+  data_type: text
+- id: facility_name
+  data_type: text
+- id: license_expiration_date
+  data_type: text
+- id: address_omitted
+  data_type: text
+- id: street_number
+  data_type: text
+- id: street_name
+  data_type: text
+- id: city
+  data_type: text
+- id: zip_code
+  data_type: text
+- id: provider_name
+  data_type: text
+- id: total_capacity
+  data_type: text

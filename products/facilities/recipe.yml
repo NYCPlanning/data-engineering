@@ -219,6 +219,10 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
+  - name: dohmh_childcare
+    preprocessor:
+      module: facdb.pipelines
+      function: dispatch
   - name: dohmh_daycare
     preprocessor:
       module: facdb.pipelines
@@ -247,6 +251,10 @@ inputs:
       module: facdb.pipelines
       function: dispatch
   - name: nysparks_parks
+    preprocessor:
+      module: facdb.pipelines
+      function: dispatch
+  - name: nysocfs_childcare
     preprocessor:
       module: facdb.pipelines
       function: dispatch
