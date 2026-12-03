@@ -159,6 +159,11 @@ SELECT
             WHEN inst_type_description = 'PUBLIC SCHOOLS' THEN 'NYCDOE'
             WHEN inst_type_description = 'CUNY' THEN 'CUNY'
             WHEN inst_type_description = 'SUNY' THEN 'SUNY'
+            WHEN legal_name LIKE 'BROOKLYN PUBLIC LIBRARY%' THEN 'BPL'
+            WHEN legal_name LIKE 'QUEENS PUBLIC LIBRARY%' THEN 'QPL'
+            WHEN legal_name LIKE 'NEW YORK PUBLIC LIBRARY%' THEN 'NYPL'
+            WHEN legal_name LIKE 'NYC POLICE DEPT%' THEN 'NYPD'
+            WHEN legal_name = 'HUDSON RIVER PARK TRUST' THEN 'HRPT'
             ELSE 'Non-public'
         END
     ) AS opabbrev,

@@ -33,6 +33,8 @@ SELECT
     END) AS opname,
     (CASE
         WHEN owner_type = 'Municipal' THEN 'NYCDSNY'
+        WHEN owner_name IN ('NYC Department of Sanitation', 'New York City Department of Sanitation') THEN 'NYCDSNY'
+        WHEN owner_name = 'NYC Dept. of Parks' THEN 'NYCDPR'
         ELSE 'Non-public'
     END) AS opabbrev,
     (CASE

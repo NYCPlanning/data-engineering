@@ -76,7 +76,10 @@ _dohmh_daycare_tmp AS (
             ELSE 'Day Care'
         END) AS facsubgrp,
         INITCAP(legal_name) AS opname,
-        'Non-public' AS opabbrev,
+        (CASE
+            WHEN legal_name = 'NYC DEPARTMENT OF PARKS AND RECREATION' THEN 'NYCDPR'
+            ELSE 'Non-public'
+        END) AS opabbrev,
         'NYCDOHMH' AS overabbrev,
         NULL AS capacity,
         NULL AS captype,

@@ -16,13 +16,25 @@ SELECT
     'Mental Health' AS facsubgrp,
     (CASE
         WHEN program_type_description LIKE '%State%' THEN 'NYS Office of Mental Health'
-        WHEN sponsor_name LIKE '%Health and Hospitals Corporation%' THEN 'NYC Health and Hospitals Corporation'
+        WHEN
+            sponsor_name LIKE '%Health and Hospitals Corporation%'
+            OR agency_name LIKE 'NYC-HHC%'
+            OR agency_name LIKE 'NYC Health + Hospitals%'
+            THEN 'NYC Health and Hospitals Corporation'
         ELSE agency_name
     END) AS opname,
     'NYS Office of Mental Health' AS overagency,
     (CASE
         WHEN program_type_description LIKE '%State%' THEN 'NYSOMH'
-        WHEN sponsor_name LIKE '%Health and Hospitals Corporation%' THEN 'NYCHHC'
+        WHEN
+            sponsor_name LIKE '%Health and Hospitals Corporation%'
+            OR agency_name LIKE 'NYC-HHC%'
+            OR agency_name LIKE 'NYC Health + Hospitals%'
+            THEN 'NYCHHC'
+        WHEN agency_name = 'New York City Children''s Center' THEN 'NYSOMH'
+        WHEN agency_name = 'NYC Dept of Homeless Services' THEN 'NYCDHS'
+        WHEN agency_name = 'NYC Department of Health and Mental Hygiene' THEN 'NYCDOHMH'
+        WHEN agency_name = 'NYC Administration for Children''s Services' THEN 'NYCACS'
         ELSE 'Non-public'
     END) AS opabbrev,
     'NYSOMH' AS overabbrev,

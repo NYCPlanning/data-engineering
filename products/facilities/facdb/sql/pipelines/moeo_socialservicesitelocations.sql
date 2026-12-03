@@ -344,6 +344,7 @@ SELECT
     provider_name AS opname,
     (CASE
         WHEN provider_name = 'STATE OF NEW YORK' THEN 'NYSOCA'
+        WHEN provider_name = 'HUDSON RIVER PARK TRUST' THEN 'HRPT'
         ELSE 'Non-public'
     END) AS opabbrev,
     'NYC' || agency_name AS overabbrev,
