@@ -337,6 +337,8 @@ def promote_to_draft(
     download_metadata: bool = False,
 ) -> DraftKey:
     bucket = _bucket()
+    if s3.list_objects(bucket, f"{build_key.path}/failed/"):
+        raise ValueError(f"{build_key} failed, so it can't be promoted to draft")
     version = get_version(build_key)
 
     # generate version draft revision number
