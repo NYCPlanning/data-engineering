@@ -23,7 +23,7 @@ SELECT
     UPPER(facdb_classification.facgroup) AS facgroup,
     UPPER(facdb_classification.facdomain) AS facdomain,
     facdb_classification.servarea,
-    facdb_base.opname,
+    facdb_agency.opname,
     facdb_agency.opabbrev,
     facdb_agency.optype,
     facdb_agency.overagency,

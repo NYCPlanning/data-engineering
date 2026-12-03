@@ -40,7 +40,9 @@ models:
     description: >
       Enriches each facility record with operator type and oversight agency
       details by joining facdb_base.opabbrev and overabbrev against the
-      dcp_managing_agencies_lookup rows that operate facilities.
+      dcp_managing_agencies_lookup rows that operate facilities. Also gives
+      every spelling of an operator's name one spelling, so an operator's
+      facilities share an opname across sources.
     config:
       materialized: table
     columns:
@@ -48,3 +50,8 @@ models:
         tests:
           - not_null
           - unique
+      - name: opname
+        description: >
+          facdb_base.opname, with spellings that differ only in case,
+          punctuation, spacing or a trailing legal suffix (Inc, LLC, Corp,
+          Ltd) replaced by one preferred spelling of that name.
