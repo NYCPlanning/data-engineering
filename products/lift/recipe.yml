@@ -1,5 +1,7 @@
 name: LIFT
 product: lift
+# Some inputs are private datasets.
+acl: private
 version: 26v1
 
 inputs:
@@ -120,3 +122,8 @@ stage_config:
         dbt build --select intermediate &&
         dbt build --select product &&
         dbt test --select assert_ahft_cds_in_lift
+    destination: edm.publishing.builds
+    connector_args:
+    - name: build_note
+      value_from:
+        env: BUILD_NAME

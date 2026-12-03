@@ -70,35 +70,9 @@ jobs:
 
       - name: Upload
         run: |
-          # LIFT carries private source data, so builds go to edm-private, not edm-publishing.
-          # upload_folder clears the target first, so keep the path scoped to one build.
           cp "$(uv run python3 -m dcpy lifecycle builds build path --duckdb --recipe-path ${{ inputs.recipe_file }}.lock.yml)" output/
-          uv run python3 -m dcpy utils s3 upload_folder \
-            --bucket "${PRIVATE_BUCKET:-edm-private}" \
-            --folder-path output \
-            --s3-path "lift/builds/$BUILD_NAME" \
-            --acl private \
-            --contents-only \
-            --max-files 50
+          uv run python3 -m dcpy lifecycle builds build upload output --recipe-path ${{ inputs.recipe_file }}.lock.yml
 
       - name: Upload failed build for inspection
         if: failure()
-        run: |
-          # The duckdb file and dbt target/ live only in this container, so save whatever
-          # exists to query or rerun dbt against locally. Private data rules out GHA artifacts.
-          mkdir -p "$RUNNER_TEMP/failed"
-          DUCKDB_PATH=$(uv run python3 -m dcpy lifecycle builds build path --duckdb --recipe-path ${{ inputs.recipe_file }}.lock.yml) || DUCKDB_PATH=
-          [ -f "$DUCKDB_PATH" ] && cp "$DUCKDB_PATH" "$RUNNER_TEMP/failed/"
-          [ -d target ] && cp -r target "$RUNNER_TEMP/failed/"
-          [ -d logs ] && cp -r logs "$RUNNER_TEMP/failed/"
-          if [ -z "$(ls -A "$RUNNER_TEMP/failed")" ]; then
-            echo "Nothing to upload"
-            exit 0
-          fi
-          uv run python3 -m dcpy utils s3 upload_folder \
-            --bucket "${PRIVATE_BUCKET:-edm-private}" \
-            --folder-path "$RUNNER_TEMP/failed" \
-            --s3-path "lift/builds/$BUILD_NAME/failed" \
-            --acl private \
-            --contents-only \
-            --max-files 200
+        run: uv run python3 -m dcpy lifecycle builds build upload-failed --recipe-path ${{ inputs.recipe_file }}.lock.yml
