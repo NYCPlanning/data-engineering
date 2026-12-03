@@ -256,7 +256,7 @@ jobs:
       dev_bucket: ${{ inputs.dev_bucket && format('de-dev-{0}', inputs.dev_bucket) || '' }}
   lift:
     needs: health_check
-    if: inputs.dataset_name == 'lift'
+    if: inputs.dataset_name == 'lift' || inputs.dataset_name  == 'all'
     uses: ./.github/workflows/lift_build.yml
     secrets: inherit
     with:
