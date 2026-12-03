@@ -34,8 +34,8 @@ FROM dcas_ipis_deduped AS a
 INNER JOIN dcas_ipis_geocodes AS b
     ON
         a.bbl = b.input_bbl
-        AND a.uid IN (
-            SELECT DISTINCT uid FROM _colp
+        AND a.natural_key IN (
+            SELECT DISTINCT natural_key FROM _colp
             WHERE "XCOORD" IS NULL
         );
 
@@ -55,7 +55,7 @@ SELECT
 INTO ipis_modified_hnums
 FROM ipis_colp_georesults AS a
 INNER JOIN dcas_ipis_deduped AS b
-    ON a.uid = b.uid
+    ON a.natural_key = b.natural_key
 WHERE
     a.dcas_hnum <> a.display_hnum
     OR (a.dcas_hnum IS NOT NULL AND a.display_hnum = '')
@@ -78,7 +78,7 @@ WITH _ipis_modified_names AS (
         b.primary_use_text
     FROM ipis_colp_georesults AS a
     INNER JOIN dcas_ipis_deduped AS b
-        ON a.uid = b.uid
+        ON a.natural_key = b.natural_key
     WHERE b.parcel_name <> a."PARCELNAME"
 ),
 distinct_rows AS (
@@ -138,7 +138,7 @@ SELECT
 INTO ipis_colp_geoerrors
 FROM ipis_colp_georesults AS a
 INNER JOIN _colp AS b
-    ON a.uid = b.uid
+    ON a.natural_key = b.natural_key
 -- Exclude records where both GRC are 00
 WHERE (a.grc_1e <> '00' OR a.grc_1a <> '00')
 /*
@@ -216,7 +216,7 @@ SELECT
 INTO ipis_sname_errors
 FROM ipis_colp_georesults AS a
 INNER JOIN _colp AS b
-    ON a.uid = b.uid
+    ON a.natural_key = b.natural_key
 -- Include records where one or both GRC is 11 or EE
 WHERE (
     a.grc_1e IN ('11', 'EE')
@@ -264,7 +264,7 @@ SELECT
 INTO ipis_hnum_errors
 FROM ipis_colp_georesults AS a
 INNER JOIN _colp AS b
-    ON a.uid = b.uid
+    ON a.natural_key = b.natural_key
 -- Include records where one or both GRC is 41 or 42
 WHERE (
     a.grc_1e IN ('41', '42')
@@ -312,7 +312,7 @@ SELECT
 INTO ipis_bbl_errors
 FROM ipis_colp_georesults AS a
 INNER JOIN _colp AS b
-    ON a.uid = b.uid
+    ON a.natural_key = b.natural_key
 /*
 Include records where billing BBL associated with the
 DCAS input BBL does not match the address's returned BBL
@@ -332,7 +332,7 @@ SELECT
 INTO ipis_cd_errors
 FROM _colp AS a
 INNER JOIN dcas_ipis_deduped AS b
-    ON a.uid = b.uid
+    ON a.natural_key = b.natural_key
 WHERE
     a."CD" <> cast(b.cd AS smallint)
     OR (a."CD" IS NULL AND b.cd IS NOT NULL)
