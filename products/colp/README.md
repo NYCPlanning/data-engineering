@@ -14,7 +14,7 @@ For more in-depth information on COLP, check out its [wiki page](https://github.
 
 ## IPIS use codes: FINALCOM and AGREEMENT
 
-Each IPIS record has a primary use code plus two extra use code columns, `U-A-USE-CODE` and `U-F-USE-CODE`. COLP derives two fields from them. Both extra columns are checked, because DCAS has swapped which one holds which kind of code (see #3053).
+Each IPIS record has a primary use code plus two extra use code columns, `U-A-USE-CODE` and `U-F-USE-CODE`. COLP derives two fields from them. Both extra columns are checked, because DCAS has swapped which one holds which kind of code.
 
 **FINALCOM** (potential disposition)
 - Does U-A or U-F contain `1600` or `1610`?
