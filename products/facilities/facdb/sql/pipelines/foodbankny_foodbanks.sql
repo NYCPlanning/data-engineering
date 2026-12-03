@@ -21,7 +21,10 @@ SELECT
     END) AS factype,
     'Soup Kitchens and Food Pantries' AS facsubgrp,
     agency AS opname,
-    'Non-public' AS opabbrev,
+    (CASE
+        WHEN agency LIKE '%Department of Probation NeON Kitchen%' THEN 'NYCDOP'
+        ELSE 'Non-public'
+    END) AS opabbrev,
     'Non-public' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,
