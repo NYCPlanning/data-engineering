@@ -346,7 +346,7 @@ categorized AS (
 
 -- Reorder columns for output
 SELECT
-    md5(cast((c.*) AS text)) AS uid,
+    cast(NULL AS text) AS uid, -- set in set_uid.sql after corrections
     c.*
 INTO _colp
 FROM (
