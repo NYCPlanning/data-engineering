@@ -5,11 +5,12 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import typer
 import yaml
 
-from dcpy.configuration import PRIVATE_BUCKET, PRODUCTS_DIR
+from dcpy.configuration import PRODUCTS_DIR
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.config import (
     BUILD_STAGE_KEY,
@@ -18,14 +19,16 @@ from dcpy.lifecycle.builds.config import (
 )
 from dcpy.lifecycle.builds.models import InputDatasetDestination
 from dcpy.lifecycle.connector_registry import connectors
-from dcpy.utils import s3
 from dcpy.utils.logging import logger
 
 app = typer.Typer(add_completion=False)
 
 
 def upload_build(
-    build_path: Path, recipe_lock_path: Path | None = None, merge: bool = False
+    build_path: Path,
+    recipe_lock_path: Path | None = None,
+    merge: bool = False,
+    acl: str | None = None,
 ) -> dict:
     """Upload a build to the destination configured in the recipe.
 
@@ -33,6 +36,7 @@ def upload_build(
     contents - for products (e.g. duckdb-backed builds) that call this more than once
     for the same build/version to assemble the destination folder from several local
     subfolders (e.g. dataset_files/, attachments/) without one call wiping another's.
+    acl: overrides the recipe's acl.
     """
     recipe = plan.recipe_from_yaml(
         recipe_lock_path or (Path(build_path).parent / "recipe.lock.yml")
@@ -53,7 +57,7 @@ def upload_build(
         )
 
     connector_args = stage_config.get_connector_args_dict()
-    connector_args["acl"] = recipe.acl
+    connector_args["acl"] = acl or recipe.acl
     connector_args["merge"] = merge
     result = connectors[stage_config.destination].push(
         version=recipe.build_name,
@@ -135,40 +139,32 @@ def report_size(recipe_lock_path: Path, label: str) -> None:
             f.write(report + "\n")
 
 
-def upload_failed_build(recipe_lock_path: Path, product_path: Path) -> str:
-    """Upload a failed build's duckdb file and dbt results to the private bucket, to
-    query or rerun dbt against locally. Returns the s3 prefix uploaded to."""
+def upload_failed_build(recipe_lock_path: Path, product_path: Path) -> dict:
+    """Replace a build's folder at its destination with the failed build's duckdb file and
+    dbt results, under failed/, to query or rerun dbt against locally."""
     recipe = plan.recipe_from_yaml(recipe_lock_path)
-    assert recipe.build_name, "Recipe must have a build_name to upload a failed build"
-    prefix = f"{recipe.product}/builds/{recipe.build_name}/failed"
-    # Clear an earlier failure's files so the folder reflects only this run.
-    s3.delete(PRIVATE_BUCKET, prefix + "/")
-
-    # Uploaded from where they are, not staged in a copy: runners can be short on disk.
+    files: dict[str, Path] = {}
     duckdb_path = recipe_duckdb_path(recipe)
     if duckdb_path.exists():
-        s3.upload_file(
-            PRIVATE_BUCKET, duckdb_path, f"{prefix}/{duckdb_path.name}", acl="private"
-        )
+        files[duckdb_path.name] = duckdb_path
     run_results = product_path / "target" / "run_results.json"
     if run_results.exists():
-        s3.upload_file(
-            PRIVATE_BUCKET,
-            run_results,
-            f"{prefix}/target/run_results.json",
-            acl="private",
-        )
+        files["target/run_results.json"] = run_results
     logs = product_path / "logs"
     if logs.is_dir():
-        s3.upload_folder(
-            PRIVATE_BUCKET,
-            logs,
-            Path(prefix) / "logs",
-            acl="private",
-            contents_only=True,
-            keep_existing=True,
+        files.update(
+            {f"logs/{f.relative_to(logs)}": f for f in logs.rglob("*") if f.is_file()}
         )
-    return f"{PRIVATE_BUCKET}/{prefix}"
+
+    with TemporaryDirectory() as tmp:
+        # Linked, not copied: runners can be short on disk. Files only, since a directory
+        # walk doesn't follow a linked folder.
+        for name, source in files.items():
+            link = Path(tmp) / "failed" / name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(source.resolve())
+        # The inputs can include private datasets, whatever the product's own acl.
+        return upload_build(Path(tmp), recipe_lock_path, acl="private")
 
 
 def run_single_command(
@@ -861,8 +857,8 @@ def _upload_failed_build(
         help="Product directory holding dbt's target/ and logs/ (default: current directory)",
     ),
 ):
-    """Upload a failed build's duckdb file, dbt run_results.json, and dbt logs to the
-    private bucket, under <product>/builds/<build name>/failed/."""
+    """Replace a build's folder at its destination with the failed build's duckdb file,
+    dbt run_results.json, and dbt logs, under failed/."""
     typer.echo(
         f"Uploaded to {upload_failed_build(recipe_file, product_path or Path.cwd())}"
     )

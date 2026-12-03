@@ -580,3 +580,15 @@ def test_validate_or_patch_version_version_already_exists(get_published_versions
             version=version_to_patch,
             is_patch=False,
         )
+
+
+def test_promote_to_draft_refuses_failed_build(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    s3.client().put_object(
+        Bucket=PUBLISHING_BUCKET, Key=f"{build_key.path}/failed/logs/dbt.log"
+    )
+    with pytest.raises(ValueError, match="can't be promoted"):
+        publishing.promote_to_draft(build_key=build_key, acl=TEST_ACL)

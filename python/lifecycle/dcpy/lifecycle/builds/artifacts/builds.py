@@ -169,6 +169,8 @@ def promote_to_draft(
         ValueError: If required metadata is missing.
     """
     logger.info(f'Promoting {product} {build} to draft with ACL "{acl}"')
+    if get_builds_default_connector().resource_exists(product, build, "failed"):
+        raise ValueError(f"Build {product} {build} failed, so it can't be promoted")
 
     if version is None:
         version = get_build_metadata(product, build).version

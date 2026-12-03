@@ -1379,9 +1379,8 @@ def test_duckdb_size_report_missing_file(tmp_path):
     assert "not found" in size_report(tmp_path / "missing.duckdb")
 
 
-def test_upload_failed_build(tmp_path, create_buckets):
+def test_upload_failed_build(tmp_path):
     from dcpy.lifecycle.builds import build
-    from dcpy.utils import s3
 
     db = tmp_path / "build.duckdb"
     db.write_bytes(b"db")
@@ -1389,27 +1388,33 @@ def test_upload_failed_build(tmp_path, create_buckets):
     (product / "target").mkdir(parents=True)
     (product / "target" / "run_results.json").write_text("{}")
     (product / "target" / "manifest.json").write_text("{}")
-    (product / "logs").mkdir()
-    (product / "logs" / "dbt.log").write_text("log")
+    (product / "logs" / "nested").mkdir(parents=True)
+    (product / "logs" / "nested" / "dbt.log").write_text("log")
 
-    bucket = "test-bucket"
-    prefix = "test-product/builds/my_build/failed"
-    s3.upload_file(bucket, db, f"{prefix}/stale.txt", acl="private")
-    recipe = MagicMock(product="test-product", build_name="my_build")
-    with (
-        patch.object(build, "PRIVATE_BUCKET", bucket),
-        patch.object(build.plan, "recipe_from_yaml", return_value=recipe),
-        patch.object(build, "recipe_duckdb_path", return_value=db),
-    ):
-        assert build.upload_failed_build(tmp_path / "recipe.lock.yml", product) == (
-            f"{bucket}/{prefix}"
+    uploaded = {}
+
+    def fake_upload(build_path, recipe_lock_path, acl):
+        uploaded.update(
+            {
+                str(f.relative_to(build_path)): f.read_text()
+                for f in build_path.rglob("*")
+                if f.is_file()
+            }
         )
+        uploaded["acl"] = acl
 
-    keys = {o["Key"] for o in s3.list_objects(bucket, prefix)}
-    assert keys == {
-        f"{prefix}/build.duckdb",
-        f"{prefix}/target/run_results.json",
-        f"{prefix}/logs/dbt.log",
+    with (
+        patch.object(build.plan, "recipe_from_yaml"),
+        patch.object(build, "recipe_duckdb_path", return_value=db),
+        patch.object(build, "upload_build", side_effect=fake_upload),
+    ):
+        build.upload_failed_build(tmp_path / "recipe.lock.yml", product)
+
+    assert uploaded == {
+        "failed/build.duckdb": "db",
+        "failed/target/run_results.json": "{}",
+        "failed/logs/nested/dbt.log": "log",
+        "acl": "private",
     }
 
 
