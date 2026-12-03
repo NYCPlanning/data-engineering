@@ -1,0 +1,47 @@
+# Dagster spec
+
+Everything built in Dagster so far is a proof of concept. This spec is what we build to.
+
+## Assets
+
+## Integration testing
+
+End-to-end tests run in CI against the `apps/stack` compose stack, one per module (ingest,
+builds → distribute, more as modules are added). No external sources, no mocking frameworks.
+Every check reads files or tables, never Python calls. Expected files are hardcoded, so a
+silent change in outputs fails the test.
+
+### Stack
+- Our services in compose: Dagster, PostGIS (Dagster, catalog with migrations applied, build engine),
+  versitygw over azurite, an SFTP server.
+- Seeded from a committed zip (a few kb): one or two rows of each file the tests read. Maintained by
+  hand; the inputs shouldn't change.
+- Tests run `dagster asset materialize` in the runner container.
+
+### Isolation
+- One stack per CI job.
+- Tests don't depend on each other or share data. Each clears its own destinations first.
+
+### CI
+- PRs touching `apps/dagster`, `python/*`, `uv.lock`, `apps/docker`, `products/template` or the
+  fixtures: the last published image, repo bind-mounted.
+- Merge to main: the newly built image; it's pushed only if the tests pass.
+
+### Ingest
+- An inbox template; its source file is seeded in azurite.
+- Pass: the dataset lands in recipes storage, and the catalog has its version.
+
+### Builds → distribute
+- template_db, its inputs seeded in recipes storage.
+- Two destinations: blob storage and SFTP.
+- Create a partition, then materialize plan → build → draft → review → internal_publish → distribute.
+- Pass: every asset materialized, the expected build files are in blob storage, and each
+  destination's files pull back through the connector that pushed them.
+
+## Ingest
+
+## Product builds
+
+## Migration
+
+## dbt builds
