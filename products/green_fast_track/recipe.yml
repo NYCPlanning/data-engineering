@@ -14,6 +14,9 @@ inputs:
     file_type: parquet
   # Air
   - name: dep_cats_permits
+    # Socrata emptied f4rp-2kvy around 2026-11-19, so newer versions have no rows.
+    # Unpin once the source has data again.
+    version: "20261112"
   - name: nysdec_state_facility_permits
   - name: nysdec_title_v_facility_permits
   - name: dcp_air_quality_vent_towers
