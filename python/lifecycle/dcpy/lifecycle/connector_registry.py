@@ -36,6 +36,7 @@ from dcpy.connectors.registry import (
 )
 from dcpy.connectors.socrata.connector import SocrataConnector
 from dcpy.connectors.web_scrapers import (
+    doe_lcgms,
     foodbankny,
     myschools_nyc,
     nycdoc,
@@ -203,6 +204,7 @@ def _set_default_connectors():
         ArcGISFeatureServiceConnector(),
         web.WebConnector(),
         nycdoc.NYCDOCConnector(),
+        doe_lcgms.DOELCGMSConnector(),
         foodbankny.FoodBankNYConnector(),
         myschools_nyc.MySchoolsNYCConnector(),
         usps.USPSLocationsConnector(),
