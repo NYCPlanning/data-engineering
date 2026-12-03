@@ -45,7 +45,9 @@ To see if a dataset needs to be uploaded, check date last updated in open data/b
 - [ ] dot_pedplazas https://data.cityofnewyork.us/Transportation/Routes/k5k6-6jex
 
 - [ ] sca_enrollment_capacity https://data.cityofnewyork.us/Education/Enrollment-Capacity-And-Utilization-Reports-Target/8b9a-pywy
-- [ ] dohmh_daycare https://data.cityofnewyork.us/Health/DOHMH-Childcare-Center-Inspections/dsg6-ifza
+- [ ] dohmh_childcare https://data.cityofnewyork.us/d/gy3q-4tzp
+- [ ] nysocfs_childcare https://data.ny.gov/d/cb42-qumz
+- [ ] dohmh_daycare (camps only, source stopped updating in 2023-04) https://data.cityofnewyork.us/Health/DOHMH-Childcare-Center-Inspections/dsg6-ifza
 - [ ] dpr_parksproperties https://nycopendata.socrata.com/Recreation/Parks-Properties/enfh-gkve
       NOTE: DPR open data table URLs are not consistent. Be sure to double-check before running from the recipes app.
 - [ ] dsny_garages https://data.cityofnewyork.us/Environment/DSNY-Garages/xw3j-2yxf

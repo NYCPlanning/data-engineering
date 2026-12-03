@@ -305,6 +305,7 @@ NYSDOCCS,NYSDOCCS,NYS Department of Corrections and Community Supervision,facili
 NYSDOH,NYSDOH,NYS Department of Health,facilities db,FALSE,TRUE,,,State,Public
 NYSDOT,NYSDOT,NYS Department of Transportation,facilities db,FALSE,TRUE,,,State,Public
 NYSOASAS,NYSOASAS,NYS Office of Addiction Services and Supports,facilities db,FALSE,TRUE,,,State,
+NYSOCFS,NYSOCFS,NYS Office of Children and Family Services,facilities db,FALSE,TRUE,,,State,
 NYSOCA,NYSOCA,NYS Office of Court Administration,facilities db,FALSE,TRUE,,,State,Public
 NYSOMH,NYSOMH,NYS Office of Mental Health,facilities db,FALSE,TRUE,,,State,Public
 NYSOPRHP,NYSOPRHP,"The New York State Office of Parks, Recreation and Historic Preservation",facilities db,FALSE,TRUE,,,State,Public

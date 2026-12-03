@@ -1,0 +1,51 @@
+id: dohmh_childcare
+
+attributes:
+  name: DOHMH Active Child Care Programs
+  description: >-
+    Child care programs regulated under the NYC Health Code and active at the time of download: group child care
+    centers (GCC) and school-based child care (SBCC), with their address, BIN, BBL, ages served and capacity.
+  url: https://data.cityofnewyork.us/d/gy3q-4tzp
+
+ingestion:
+  source:
+    type: socrata
+    org: nyc
+    uid: gy3q-4tzp
+    format: csv
+    # Socrata retired the export endpoint (rows.csv) for this portal
+    download_from: query
+  file_format:
+    type: csv
+    dtype: str
+    keep_default_na: false
+    na_values: [""]
+  processing_steps:
+  - name: clean_column_names
+    args: { "replace": { " ": "_" }, "lower": True }
+
+columns:
+- id: dcid
+  data_type: text
+- id: permit_number
+  data_type: text
+- id: program_name
+  data_type: text
+- id: facility_type
+  data_type: text
+- id: program_type
+  data_type: text
+- id: address
+  data_type: text
+- id: borough
+  data_type: text
+- id: zipcode
+  data_type: text
+- id: age_range
+  data_type: text
+- id: capacity
+  data_type: text
+- id: bin
+  data_type: text
+- id: bbl
+  data_type: text
