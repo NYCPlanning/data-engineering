@@ -423,7 +423,7 @@ class ConnectorRegistry(Generic[_C]):
                 conn = self._get(name)
             except Exception as e:
                 logger.debug(f"Connector {name!r} failed to build: {e}")
-                sub._factories[name] = lambda name=name: self._get(name)  # type: ignore[misc]
+                sub._factories[name] = lambda name=name: self._get(name)  # type: ignore[assignment, misc]
                 continue
             if isinstance(conn, _cls):
                 sub._connectors[name] = conn
