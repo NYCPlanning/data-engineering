@@ -26,6 +26,7 @@ This file covers what that table can't find.
 | [FACDB-03](#facdb-03) | `dohmh_facilities` | Leased and new sites have no borough, BBL or BIN | Open | 27v1 |
 | [FACDB-04](#facdb-04) | `hra_facilities` | Brownsville Multi Service Center may not be open yet | Open | 27v1 |
 | [FACDB-05](#facdb-05) | `dot_facilities` | Bridge houses have no BBL or address, and 3 have no location | Open | 27v1 |
+| [FACDB-06](#facdb-06) | `nycdoc_corrections` | DOC's website lists 2 Rikers jails that DOC says are closed | Open | 27v1 |
 
 ## FACDB-01
 
@@ -88,3 +89,19 @@ FacDB takes their locations from `dot_bridgehouses` (version `20240805`), matche
 FacDB follows the portfolio, so those aren't published.
 
 **What would settle it:** DOT adding a BBL or coordinates for bridge houses to its portfolio.
+
+## FACDB-06
+
+DOC's facility status list (version `20260803`) says the Anna M. Kross Center (AMKC) and North Infirmary Command (NIC) are closed and transferred to DCAS.
+DOC's facility locations page still lists both (`nycdoc_corrections` version `20261109`).
+FacDB follows DOC's list.
+`manual_corrections.csv` removes both records.
+
+Those removals are keyed on the scraped rows.
+If DOC edits either row on its website, the removal stops applying and the record comes back.
+The build lists removals that didn't apply in `corrections_not_applied`.
+
+DOC's list also has 11 Rikers support buildings (a freezer, laundry, power house and others).
+It gives them no address or lot, so FacDB doesn't include them.
+
+**What would settle it:** DOC removing AMKC and NIC from its facility locations page.
