@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: stg__dcas_ipis
+    description: IPIS with tidy column names and use codes as plain 4-digit strings.
+    columns:
+      - name: u_a_use_code
+        description: Raw U-A-USE-CODE. Should only hold agreements (#3053).
+        tests:
+          - accepted_values:
+              values: ['1910', '1920', '1930']
+              config:
+                severity: "{{ 'warn' if var('ipis_repair_use_codes') else 'error' }}"
+      - name: u_f_use_code
+        description: Raw U-F-USE-CODE. Should only hold dispositions (#3053).
+        tests:
+          - accepted_values:
+              values: ['1600', '1610']
+              config:
+                severity: "{{ 'warn' if var('ipis_repair_use_codes') else 'error' }}"

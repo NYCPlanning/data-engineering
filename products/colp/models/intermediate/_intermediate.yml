@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: int__ipis_use_codes
+    description: IPIS records with the agreement and disposition code COLP should use.
+    columns:
+      - name: agreement_code
+        description: Drives AGREEMENT (1910 = L, 1920 = S, 1930 = M).
+        tests:
+          - accepted_values:
+              values: ['1910', '1920', '1930']
+      - name: disposition_code
+        description: Drives FINALCOM = D.
+        tests:
+          - accepted_values:
+              values: ['1600', '1610']
+      - name: use_code_repaired
+        description: True when ipis_repair_use_codes moved a code to the other column.
+        tests:
+          - not_null
