@@ -2,4 +2,27 @@ name: "colp"
 
 profile: "dcp-de-postgres"
 
+model-paths: ["models"]
 seed-paths: ["seeds"]
+
+vars:
+  # Plan B for the DCAS U-A / U-F swap (#3053). Off: read each column as documented and fail the
+  # build if a column holds the wrong codes. On: move codes to the right column by value, flag the
+  # row, and downgrade the raw-column tests to warnings. Only turn on if DCAS can't fix the source.
+  ipis_repair_use_codes: false
+
+tests:
+  +store_failures: true
+  schema: "_tests"
+
+models:
+  colp:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    product:
+      +materialized: table
+
+flags:
+  fail-fast: true
