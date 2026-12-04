@@ -104,7 +104,7 @@ bbl_merge AS (
 
 geo_merge AS (
     SELECT
-        natural_key,
+        a.natural_key,
         a.boro AS borough,
         a.block,
         a.lot,
