@@ -48,6 +48,11 @@ silent change in outputs fails the test.
 
 ## Ingest
 
+Ingest is one unpartitioned job: it runs dcpy's ingest for a template, at a version when the
+template takes one, and reports the versions it archived as partitions of the dataset assets.
+Schedules launch it per template group; dcpy exits early when the source's version is already
+archived. A sensor mirrors archives that arrive any other way.
+
 ## Product builds
 
 ## Migration
