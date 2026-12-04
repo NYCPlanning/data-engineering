@@ -23,6 +23,7 @@ This file covers what that table can't find.
 |---|---|---|---|---|
 | [FACDB-01](#facdb-01) | `dsny_facilities` | A facility type is misspelled | Open | 27v1 |
 | [FACDB-02](#facdb-02) | `dsny_facilities` | Brooklyn 5 garage's location differs from DSNY's Open Data | Open | 27v1 |
+| [FACDB-03](#facdb-03) | `dohmh_facilities` | Leased and new sites have no borough, BBL or BIN | Open | 27v1 |
 
 ## FACDB-01
 
@@ -46,3 +47,18 @@ FacDB follows DSNY's list.
 FacDB doesn't read `dsny_garages`, but it's still archived each week, so later changes to it can be compared against DSNY's list.
 
 **What would settle it:** DSNY confirming where Brooklyn 5 is based.
+
+## FACDB-03
+
+DOHMH's list (version `20261105`) gives only a name and street address for its 15 leased sites and for 3 new owned sites.
+There's no borough, ZIP code, BBL or BIN, so FacDB can't geocode them as sent.
+`manual_corrections.csv` assigns each one a borough before geocoding.
+A borough was assigned when PLUTO, COLP or another FacDB source has the address in only one borough, or when the house number has a Queens-style hyphen.
+Two are uncertain:
+
+| Site | Address | Assigned | Why it's uncertain |
+|---|---|---|---|
+| 215 Lexington Avenue | 215 Lexington Avenue | Manhattan | PLUTO has the address in Manhattan (an office building) and Brooklyn (a house) |
+| EHACE | 161-169 110th Street | Manhattan | No East or West. PLUTO's only match is 161 East 110th Street. |
+
+**What would settle it:** DOHMH sending its list in the agency facility inventory template, with a BBL and BIN for every site.

@@ -3,6 +3,7 @@ import importlib
 import json
 import re
 from io import StringIO
+from pathlib import Path
 
 import geopandas as gpd
 import pandas as pd
@@ -287,32 +288,54 @@ def _geocoded(geo: str | None) -> bool:
     return geo is not None and json.loads(geo)["result"]["geo_grc"] in ("00", "01")
 
 
-def dsny_facilities(df: pd.DataFrame):
-    df = df[
-        (df.asset_status == "Active") & (df.sensitivity_status == "Not Sensitive")
-    ].copy()
+def _geocode_agency_list(
+    df: pd.DataFrame, address_field: str, borough_field: str, zipcode_field: str
+) -> pd.DataFrame:
+    """Geocode an agency facility list so the agency's own BIN or BBL places each record.
+
+    FacDB places a record by its address geocode when it has one, so that geocode is
+    dropped wherever the agency's BIN or BBL works. The source SQL and
+    qc_agency_identifiers still read it from geo_1b_address.
+    """
     # A few rows list several lots ("1002490001, 1002490056"): use the first
     df["bbl"] = df.bbl.str.extract(r"(\d{10})", expand=False)
     df["bin"] = df.bin.str.strip()
-    # DSNY fills in placeholder BINs like 1000000 and 1999999
+    # Agencies fill in placeholder BINs like 1000000 and 1999999
     df.loc[df.bin.str.fullmatch(r"[1-5](0{6}|9{6})", na=False), "bin"] = None
     df = sanitize_df(df)
     df = FunctionBN(bin_field="bin").geocode_a_dataframe(df)
     df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = parse_address(df, raw_address_field="address")
+    df = parse_address(df, raw_address_field=address_field)
     df = Function1B(
         street_name_field="parsed_sname",
         house_number_field="parsed_hnum",
-        borough_field="borough",
-        zipcode_field="zipcode",
+        borough_field=borough_field,
+        zipcode_field=zipcode_field,
     ).geocode_a_dataframe(df)
-    # FacDB places a record by its address geocode when it has one, so drop it
-    # wherever DSNY's own BIN or BBL works. The source SQL and
-    # qc_agency_identifiers still read the address result.
     df["geo_1b_address"] = df.geo_1b
     placed_by_agency = df.geo_bn.map(_geocoded) | df.geo_bl.map(_geocoded)
     df.loc[placed_by_agency, "geo_1b"] = None
     return df
+
+
+def dsny_facilities(df: pd.DataFrame):
+    df = df[
+        (df.asset_status == "Active") & (df.sensitivity_status == "Not Sensitive")
+    ].copy()
+    return _geocode_agency_list(
+        df, address_field="address", borough_field="borough", zipcode_field="zipcode"
+    )
+
+
+def dohmh_facilities(df: pd.DataFrame):
+    # The leased sites follow a "Leased Sites" row and a repeated header
+    df = df[df.asset_name.notna() & ~df.asset_name.isin(["Leased Sites", "asset_name"])]
+    return _geocode_agency_list(
+        df.copy(),
+        address_field="address1",
+        borough_field="borough",
+        zipcode_field="zip",
+    )
 
 
 def dsny_specialwastedrop(df: pd.DataFrame):
@@ -815,6 +838,36 @@ def usnps_parks(df: pd.DataFrame):
     return df
 
 
+def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
+    """Apply manual corrections to a source's own columns.
+
+    These run before geocoding, so a corrected borough or address places the record.
+    Corrections to FacDB's columns are applied to the finished table by
+    _create_facdb.sql.
+    """
+    corrections = pd.read_csv(
+        Path(__file__).parent / "data" / "manual_corrections.csv",
+        dtype=str,
+        keep_default_na=False,
+    )
+    corrections = corrections[
+        corrections.uid.isin(df.uid) & corrections.field.isin(df.columns)
+    ]
+    for c in corrections.itertuples():
+        row = df.uid == c.uid
+        current = df.loc[row, c.field].iloc[0]
+        current = "" if pd.isna(current) else str(current)
+        if current == c.old_value:
+            df.loc[row, c.field] = c.new_value or None
+            print(f"Applied correction to {c.field} of {c.uid}: {c.new_value!r}")
+        else:
+            print(
+                f"Can't apply correction to {c.field} of {c.uid}: "
+                f"expected {c.old_value!r}, found {current!r}"
+            )
+    return df
+
+
 def dispatch(name: str, df: pd.DataFrame):
     """Dispatch a pipeline defined in this module."""
     pipelines = importlib.import_module(__name__)
@@ -827,4 +880,9 @@ def dispatch(name: str, df: pd.DataFrame):
         )
 
     df["source"] = name  # legacy column. Easier to add here than modify SQL files
-    return df.pipe(hash_each_row).pipe(format_field_names).pipe(pipeline)
+    return (
+        df.pipe(hash_each_row)
+        .pipe(format_field_names)
+        .pipe(apply_source_corrections)
+        .pipe(pipeline)
+    )
