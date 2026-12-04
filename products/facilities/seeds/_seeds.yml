@@ -1,0 +1,18 @@
+version: 2
+
+seeds:
+  - name: lookup_classification
+    description: >
+      One row per facility subgroup, with the group, domain and service area
+      it belongs to.
+    columns:
+      - name: facsubgrp
+        tests:
+          - not_null
+          - unique
+      - name: priority
+        description: >
+          How much the subgroup's records matter to FacDB's users, set with
+          CAPS: 1 (High), 2 (Medium) or 3 (Low). Not published in FacDB.
+      - name: priority_label
+        description: The label for priority (High, Medium or Low).
