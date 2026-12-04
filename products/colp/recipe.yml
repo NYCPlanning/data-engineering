@@ -7,5 +7,6 @@ inputs:
   - name: dcp_pluto
   - name: dcp_colp
   - name: dcas_ipis
+    version: "20250317"  # last file with U-A = agreements, U-F = dispositions; 2026 files are swapped (#3053). Unpin when DCAS sends a fixed file.
   - name: dof_air_rights_lots
   - name: dcp_boroboundaries_wi
