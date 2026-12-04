@@ -68,8 +68,9 @@ archived. A sensor mirrors archives that arrive any other way.
 
 A build is one unpartitioned job for a product and version, one op per stage (plan, load,
 transform, package, QA), each a dcpy call. It reports the build and draft it writes as
-partitions of the product's assets. Approval is recorded in dcpy; a sensor launches publish
-when a draft is approved. Distribution is its own job, later.
+partitions of the product's assets. Approval comes through dcpy (today, a label on the draft's
+GitHub issue); a sensor launches publish when a draft is approved, and publish records the
+approval in the version's metadata. Distribution is its own job, later.
 
 ### Later
 - Runs from a branch or SHA.
