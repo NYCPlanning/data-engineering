@@ -137,24 +137,29 @@ geo_merge AS (
         -- Fill null ownership values
         (coalesce(a.owner, 'P')) AS ownership,
         nullif(a."owned/leased", 'O') AS leased,
-        -- Set final commitment as D for dispositions
+        -- Set final commitment as D for dispositions (1600/1610).
+        -- DCAS swapped the u_a/u_f columns in 2026, so check both.
         (CASE
-            WHEN a.u_f_use_code IS NULL OR a.u_f_use_code = ''
-                THEN NULL
-            ELSE 'D'
+            WHEN
+                split_part(cast(a.u_a_use_code AS text), '.', 1) IN ('1600', '1610')
+                OR split_part(cast(a.u_f_use_code AS text), '.', 1) IN ('1600', '1610')
+                THEN 'D'
         END) AS finalcom,
-        -- Parse use codes to determine agreement length
+        -- Parse use codes to determine agreement length (either slot, or primary use)
         (CASE
             WHEN
                 split_part(cast(a.u_a_use_code AS text), '.', 1) = '1910'
+                OR split_part(cast(a.u_f_use_code AS text), '.', 1) = '1910'
                 OR lpad(split_part(cast(a.primary_use_code AS text), '.', 1), 4, '0') = '1910'
                 THEN 'L'
             WHEN
                 split_part(cast(a.u_a_use_code AS text), '.', 1) = '1920'
+                OR split_part(cast(a.u_f_use_code AS text), '.', 1) = '1920'
                 OR lpad(split_part(cast(a.primary_use_code AS text), '.', 1), 4, '0') = '1920'
                 THEN 'S'
             WHEN
                 split_part(cast(a.u_a_use_code AS text), '.', 1) = '1930'
+                OR split_part(cast(a.u_f_use_code AS text), '.', 1) = '1930'
                 OR lpad(split_part(cast(a.primary_use_code AS text), '.', 1), 4, '0') = '1930'
                 THEN 'M'
         END) AS agreement,
