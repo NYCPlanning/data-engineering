@@ -103,6 +103,33 @@ The loader is generic (`dcpy.connectors.registry`); `dcpy.lifecycle.connector_re
 is the registry lifecycle uses. Tests can `register` a connector over a configured one;
 `connector_registry.reload()` goes back to the files.
 
+### `dcpy doctor`
+
+Checks this process's config, one line per section, like `flutter doctor`:
+
+```
+$ dcpy doctor
+[✓] Config (DCPY_CONFIG: 1 file)
+[✗] Connectors (25 of 32 build)
+    ✗ az.edm.recipes.datasets: ConnectorConfigError: Environment variable AZ_S3_ENDPOINT isn't set
+    ...
+
+! Doctor found issues in 1 section.
+```
+
+- **Config**: `DCPY_CONFIG`, each file and whether it exists and parses; `AWS_S3_ENDPOINT` and
+  `DCPY_S3_ENDPOINT_DENYLIST`.
+- **Connectors**: builds every registered connector; a failure names its cause, e.g. the missing
+  env var.
+- `-v` shows every check: each connector's class, the file it came from, and its kwargs with env
+  vars filled in and secrets masked (any key containing key, secret, password or token).
+- No network calls by default. `--network` makes one call per storage connector (does its root
+  exist?) and reports each.
+- Exits 1 on any `[✗]`; `[!]` is a warning.
+
+The report itself is generic (`dcpy.connectors.doctor`). Other packages add sections with
+`dcpy.lifecycle.doctor.register_section`.
+
 ### Which connector a stage uses
 
 Lifecycle stages find their stores by connector name in that registry. Each default can be

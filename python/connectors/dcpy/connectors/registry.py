@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Callable, Generic, TypeVar, overload
 
 import yaml
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import BaseModel, PrivateAttr, ValidationError, field_validator
 
 from dcpy.utils.logging import logger
 
@@ -145,6 +145,12 @@ class ConnectorSpec(BaseModel, extra="forbid"):
 
     factory: str
     kwargs: dict[str, Any] = {}
+    _source: Path | None = PrivateAttr(default=None)
+
+    @property
+    def source(self) -> Path | None:
+        """The config file this entry came from."""
+        return self._source
 
     @field_validator("factory")
     @classmethod
@@ -263,6 +269,7 @@ def load_connector_specs(paths: Sequence[Path | str]) -> dict[str, ConnectorSpec
         for name, entry in (data.get("connectors") or {}).items():
             try:
                 specs[name] = ConnectorSpec.model_validate(entry)
+                specs[name]._source = path
             except ValidationError as e:
                 raise ConnectorConfigError(f"{path}: connector {name!r}: {e}") from e
     return specs
@@ -284,6 +291,7 @@ class ConnectorRegistry(Generic[_C]):
     def __init__(self, connectors: dict[str, _C] | None = None):
         self._connectors = dict(connectors or {})
         self._factories = {}
+        self._specs: dict[str, ConnectorSpec] = {}
         self._config_paths: Sequence[Path | str] | None = None
         self._pending_load = False
         self._lock = threading.RLock()
@@ -305,6 +313,7 @@ class ConnectorRegistry(Generic[_C]):
         with self._lock:
             self._connectors = {}
             self._factories = {}
+            self._specs = {}
             self._pending_load = True
 
     def _ensure_loaded(self):
@@ -337,6 +346,12 @@ class ConnectorRegistry(Generic[_C]):
             return conn  # type: ignore[return-value]
 
         self.register_factory(build, conn_type=name)
+        self._specs[name] = spec
+
+    def config_spec(self, conn_type: str) -> ConnectorSpec | None:
+        """The config entry `conn_type` was registered from, if it came from a config file."""
+        self._ensure_loaded()
+        return self._specs.get(conn_type)
 
     def register(self, connector: _C, *, conn_type: str = ""):
         self._ensure_loaded()
@@ -344,6 +359,7 @@ class ConnectorRegistry(Generic[_C]):
         logger.debug(f"registering {conn_type}")
         with self._lock:
             self._factories.pop(conn_type, None)
+            self._specs.pop(conn_type, None)
             self._connectors[conn_type] = connector
 
     def register_factory(self, factory: Callable[[], _C], *, conn_type: str):
@@ -351,6 +367,7 @@ class ConnectorRegistry(Generic[_C]):
         self._ensure_loaded()
         with self._lock:
             self._connectors.pop(conn_type, None)
+            self._specs.pop(conn_type, None)
             self._factories[conn_type] = factory
 
     def clear(self):
@@ -359,6 +376,7 @@ class ConnectorRegistry(Generic[_C]):
             self._pending_load = False
             self._connectors = {}
             self._factories = {}
+            self._specs = {}
 
     def list_registered(self) -> list[str]:
         self._ensure_loaded()
