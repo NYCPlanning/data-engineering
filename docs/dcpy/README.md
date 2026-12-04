@@ -63,8 +63,50 @@ Full cloud inventory (apps, compute, Azure plans) is on the Cloud Infrastructure
 Every S3 client resolves its endpoint through `dcpy.utils.s3.resolve_endpoint`. `AWS_S3_ENDPOINT`
 is required (no default), and a host on `DCPY_S3_ENDPOINT_DENYLIST` (comma-separated) is refused.
 
-Lifecycle stages find their stores by connector name in the registry
-(`dcpy.lifecycle.connector_registry`). Each default can be overridden by env var:
+### Connector config (`DCPY_CONFIG`)
+
+Connectors are registered from config, not code. `DCPY_CONFIG` names one or more YAML files,
+`:`-separated; a later file's entry replaces an earlier one of the same name. Unset, the registry
+is empty, and a failed lookup says so. DCP's files are in `dcpy/lifecycle/dcp_config/`:
+
+| File | Connectors |
+|---|---|
+| `connectors.yml` | the `edm.*` stores, sources (`socrata`, `file_download`, scrapers, ...), SFTP hosts (`ginger`, `axway`) |
+| `connectors_az.yml` | opt-in: the `az.*` copy of the storage connectors (below) |
+
+The root `.envrc`, `.devcontainer`, the `de-apps` image, and `bash/docker_container_setup.sh` (CI)
+set `DCPY_CONFIG` to `connectors.yml`. Unit tests set it in their `conftest.py`.
+
+```yaml
+connectors:
+  edm.recipes.datasets:
+    factory: dcpy.lifecycle.dcp_config.factories:ingest_datastore  # module.path:Callable
+    kwargs:
+      conn_type: edm.recipes.datasets
+      bucket: ${RECIPES_BUCKET:-edm-recipes}
+      folder: datasets
+  socrata:
+    factory: dcpy.connectors.socrata.connector:SocrataConnector
+```
+
+- `factory` is imported, and called with `kwargs`, when the connector is first looked up. The file
+  is read on first use of the registry, not at import.
+- `${VAR}` is filled from the environment at that point and fails if `VAR` is unset;
+  `${VAR:-default}` uses the default when it's unset or empty, `${VAR-default}` only when it's
+  unset. Defaults can nest (`${A:-${B:-x}}`). A connector missing a secret fails only when it's
+  used.
+- Top-level keys starting with `x-` are ignored, a place for YAML anchors.
+- Composite connectors (a storage connector wrapped in a datastore) get a factory function that
+  takes plain kwargs, like `ingest_datastore` above.
+
+The loader is generic (`dcpy.connectors.registry`); `dcpy.lifecycle.connector_registry.connectors`
+is the registry lifecycle uses. Tests can `register` a connector over a configured one;
+`connector_registry.reload()` goes back to the files.
+
+### Which connector a stage uses
+
+Lifecycle stages find their stores by connector name in that registry. Each default can be
+overridden by env var:
 
 | Env var | Default connector | Used for |
 |---|---|---|
@@ -76,14 +118,17 @@ Lifecycle stages find their stores by connector name in the registry
 | `DCPY_PUBLISHED_CONNECTOR` | `edm.publishing.published` | published |
 | `DCPY_PLAN_CONNECTOR` | `edm.publishing.plan` | plans |
 
-When `AZ_S3_ENDPOINT`, `AZ_S3_ACCESS_KEY_ID` and `AZ_S3_SECRET_ACCESS_KEY` are set, the registry
-also registers an `az.*` copy of the storage connectors (`az.edm.recipes.datasets`,
-`az.edm.recipes.raw_datasets`, `az.edm.private`, `az.edm.publishing.builds|drafts|published|plan`)
-pointed at that endpoint (Azure Blob through the versitygw gateway). Buckets default to the `edm.*`
-names; `AZ_RECIPES_BUCKET`, `AZ_PUBLISHING_BUCKET`, `AZ_PRIVATE_BUCKET` override them. One process
-can then read DigitalOcean and write Azure, e.g. `DCPY_INGEST_DATASETS_CONNECTOR=az.edm.recipes.datasets`.
-Registration makes no network calls. A recipe's input `source` (default `edm.recipes.datasets`) is
-still a connector name of its own.
+With `connectors_az.yml` added to `DCPY_CONFIG`, the registry also has an `az.*` copy of the
+storage connectors (`az.edm.recipes.datasets`, `az.edm.recipes.raw_datasets`, `az.edm.private`,
+`az.edm.publishing.builds|drafts|published|plan`) pointed at `AZ_S3_ENDPOINT` with
+`AZ_S3_ACCESS_KEY_ID` and `AZ_S3_SECRET_ACCESS_KEY` (Azure Blob through the versitygw gateway);
+looking one up without those set fails, naming the missing variable. Buckets default to the
+`edm.*` names; `AZ_RECIPES_BUCKET`, `AZ_PUBLISHING_BUCKET`, `AZ_PRIVATE_BUCKET` override them. One
+process can then read DigitalOcean and write Azure, e.g.
+`DCPY_CONFIG=.../connectors.yml:.../connectors_az.yml` with
+`DCPY_INGEST_DATASETS_CONNECTOR=az.edm.recipes.datasets`. Building a connector makes no network
+calls. A recipe's input `source` (default `edm.recipes.datasets`) is still a connector name of its
+own.
 
 Where in the buckets things go. All default to today's DigitalOcean layout:
 

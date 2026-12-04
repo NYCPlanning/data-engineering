@@ -31,9 +31,10 @@ in `edm-private` from earlier runs are left alone and no longer read.
 
 That's the default: plain `AWS_*` pointed at the gateway, as on Azure. To run the runner the way a
 process that reads DigitalOcean and writes Azure would, add the overlay
-`docker-compose.az-connectors.yml`: ingest writes through the `az.*` connectors (`AZ_S3_*` ->
-gateway), and `AWS_S3_ENDPOINT` points at DigitalOcean, which the denylist refuses, so anything
-still using the default connectors fails rather than leaving the stack:
+`docker-compose.az-connectors.yml`. It adds `connectors_az.yml` to `DCPY_CONFIG`, ingest writes
+through the `az.*` connectors (`AZ_S3_*` -> gateway), and `AWS_S3_ENDPOINT` points at
+DigitalOcean, which the denylist refuses, so anything still using the default connectors fails
+rather than leaving the stack:
 
 ```bash
 docker compose -f apps/azure-local/docker-compose.yml \
