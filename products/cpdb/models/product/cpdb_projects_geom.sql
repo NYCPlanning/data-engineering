@@ -17,7 +17,6 @@ SELECT
     a.plannedcommit_nccother,
     a.plannedcommit_noncitycost,
     a.plannedcommit_total,
-    c.spent_total_checkbooknyc,
     e.adopt_ccnonexempt,
     e.adopt_ccexempt,
     e.adopt_citycost,
@@ -50,6 +49,7 @@ SELECT
     e.spent_nccother,
     e.spent_noncitycost,
     e.spent_total,
+    c.spent_total_checkbooknyc,
     d.geom
 FROM {{ ref('int__ccp_projects') }} AS a
 LEFT JOIN {{ ref('int__project_checkbook_dates') }} AS c ON a.maprojid = c.maprojid
