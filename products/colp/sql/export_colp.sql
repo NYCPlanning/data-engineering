@@ -34,5 +34,6 @@ SELECT
     "DCPEDITED",
     "GEOM"
 INTO colp
-FROM _colp
-WHERE "XCOORD" IS NOT NULL;
+-- Records with no location are kept (no geom, XCOORD/YCOORD empty).
+-- They are listed in the ipis_unmapped QAQC table.
+FROM _colp;

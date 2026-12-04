@@ -5,6 +5,7 @@ inputs:
   missing_versions_strategy: find_latest
   datasets:
   - name: dcp_pluto
+  - name: dcp_mappluto_wi
   - name: dcp_colp
   - name: dcas_ipis
     version: "20250317"

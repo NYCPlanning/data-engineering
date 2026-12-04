@@ -21,6 +21,7 @@ mkdir -p output/qaqc && (
     
     echo "exporting qaqc"
     csv_export ipis_unmapped
+    csv_export geo_fallback
     csv_export ipis_colp_geoerrors
     csv_export ipis_sname_errors
     csv_export ipis_hnum_errors

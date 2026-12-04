@@ -22,7 +22,9 @@ DESCRIPTION:
         -- 9: In use residential
         -- NULL: Dispositions and other final commitments
 
-    4) Backfills missing community districts by joining with PLUTO on the geosupport-returned
+    4) For records Geosupport can't geocode by BBL, uses a fallback lot from
+        geo_fallback.sql (IPIS address, then DCAS x/y) instead of dropping them.
+    5) Backfills missing community districts by joining with PLUTO on the geosupport-returned
         billing BBL.
 
 INPUTS:
@@ -47,6 +49,15 @@ INPUTS:
         latitude,
         x_coord,
         y_coord
+    )
+
+    geo_fallback (
+        * natural_key,
+        fallback_bbl,
+        xcoord,
+        ycoord,
+        latitude,
+        longitude
     )
 
     dcp_mappluto (
@@ -99,8 +110,11 @@ geo_merge AS (
         a.lot,
         a.bbl,
         a.geo_bbl,
-        -- Add geosupport-returned billing BBL
+        -- Add geosupport-returned billing BBL.
+        -- If Geosupport couldn't geocode the BBL, use the lot from geo_fallback.sql.
         (CASE
+            WHEN f.fallback_bbl IS NOT NULL
+                THEN f.fallback_bbl
             WHEN b.bill_bbl = '0000000000' OR b.bill_bbl IS NULL
                 THEN b.geo_bbl
             ELSE b.bill_bbl
@@ -157,11 +171,13 @@ geo_merge AS (
                 OR lpad(split_part(cast(a.primary_use_code AS text), '.', 1), 4, '0') = '1930'
                 THEN 'M'
         END) AS agreement,
-        -- Add coordinates, mappable flag, and geometry from geocode.py results
-        b.x_coord AS xcoord,
-        b.y_coord AS ycoord,
-        b.latitude,
-        b.longitude,
+        -- Add coordinates and geometry from geocode.py results.
+        -- If Geosupport couldn't geocode the BBL, use PLUTO's point for the
+        -- fallback lot (see geo_fallback.sql).
+        coalesce(nullif(b.x_coord, ''), f.xcoord) AS xcoord,
+        coalesce(nullif(b.y_coord, ''), f.ycoord) AS ycoord,
+        coalesce(nullif(b.latitude, ''), f.latitude) AS latitude,
+        coalesce(nullif(b.longitude, ''), f.longitude) AS longitude,
         (CASE
             WHEN b.longitude IS NOT NULL AND b.longitude <> ''
                 THEN
@@ -169,10 +185,18 @@ geo_merge AS (
                         st_makepoint(cast(b.longitude AS double precision), cast(b.latitude AS double precision)),
                         4326
                     )
+            WHEN f.longitude IS NOT NULL
+                THEN
+                    st_setsrid(
+                        st_makepoint(cast(f.longitude AS double precision), cast(f.latitude AS double precision)),
+                        4326
+                    )
         END) AS geom
     FROM bbl_merge AS a
     LEFT JOIN dcas_ipis_geocodes AS b
         ON a.geo_bbl = b.input_bbl
+    LEFT JOIN geo_fallback AS f
+        ON a.natural_key = f.natural_key
     WHERE a.owner <> 'R'
 ),
 
