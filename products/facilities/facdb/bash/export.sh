@@ -20,6 +20,7 @@ mkdir -p output && (
     csv_export qc_diff &
     csv_export qc_recordcounts &
     csv_export qc_subgrpbins &
+    csv_export qc_agency_identifiers &
     # csv_export geo_rejects &
     # csv_export geo_result &
     shp_export facdb_export POINT -f facilities -t_srs "EPSG:2263"

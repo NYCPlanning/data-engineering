@@ -300,3 +300,61 @@ INTO qc_subgrpbins
 FROM facdb
 GROUP BY facsubgrp
 ORDER BY count_repeat_bin DESC;
+
+-- Rows in agency facility lists whose BIN or BBL disagrees with PLUTO or the address,
+-- to send back to the agency. FacDB places these records by the agency's identifiers.
+DROP TABLE IF EXISTS qc_agency_identifiers;
+WITH agency AS (
+    SELECT
+        source AS datasource,
+        facname,
+        address,
+        bin,
+        bbl,
+        ownership_status,
+        geo_bn::json -> 'result' ->> 'geo_grc' IN ('00', '01') AS bin_found,
+        nullif(geo_1b_address::json -> 'result' ->> 'geo_bbl', '') AS address_bbl
+    FROM dsny_facilities
+    WHERE facility_type != 'Retaining Wall'
+),
+
+checked AS (
+    SELECT
+        agency.*,
+        pluto.address AS pluto_address,
+        pluto.ownername AS pluto_owner,
+        concat_ws(
+            '; ',
+            CASE WHEN agency.bin IS NOT null AND NOT agency.bin_found THEN 'BIN not found' END,
+            CASE WHEN agency.bbl IS null THEN 'no BBL' END,
+            CASE WHEN agency.bbl IS NOT null AND pluto.bbl IS null THEN 'BBL not in PLUTO' END,
+            CASE
+                WHEN agency.address_bbl IS NOT null AND agency.address_bbl != agency.bbl
+                    THEN 'address is on another lot'
+            END,
+            CASE
+                WHEN
+                    agency.ownership_status = 'City Owned'
+                    AND coalesce(pluto.ownertype, '') NOT IN ('C', 'O', 'M', 'X')
+                    AND pluto.bbl IS NOT null
+                    THEN 'PLUTO owner is not public'
+            END
+        ) AS issues
+    FROM agency
+    LEFT JOIN dcp_mappluto_wi AS pluto ON pluto.bbl::bigint::text = agency.bbl
+)
+
+SELECT
+    datasource,
+    facname,
+    address,
+    bin,
+    bbl,
+    address_bbl,
+    pluto_address,
+    pluto_owner,
+    issues
+INTO qc_agency_identifiers
+FROM checked
+WHERE issues != ''
+ORDER BY datasource, facname;

@@ -1,0 +1,28 @@
+id: dsny_facilities
+
+attributes:
+  name: DSNY Facility Inventory
+  description: >-
+    DSNY's list of its facilities (garages, transfer stations, salt piles, offices and
+    more), returned to DCP in the agency facility inventory template. Each row has
+    DSNY's BBL and BIN, ownership, asset status and whether the location can be
+    published. The version is the date DSNY returned the file.
+
+ingestion:
+  source:
+    type: s3
+    bucket: edm-private
+    key: dsny/facilities/NYC_Agency_Facility_Inventory_DSNY_{{ version }}.xlsx
+  file_format:
+    type: xlsx
+    sheet_name: Agency Facility Inventory
+    dtype: str
+  processing_steps:
+  - name: clean_column_names
+    args: { lower: True }
+  - name: pd_df_func
+    args:
+      function_name: replace
+      to_replace: '\xa0'
+      value: ''
+      regex: True
