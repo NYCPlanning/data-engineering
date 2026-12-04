@@ -482,12 +482,12 @@ class TestRepeat(TestCase):
 
 @pytest.fixture(scope="function")
 def reset_connectors():
-    connector_registry._set_default_connectors()
+    connector_registry.reload()
 
 
 class TestConnectors:
     def test_unknown_connector(self, reset_connectors):
-        connector_registry.connectors._connectors = {}
+        connector_registry.connectors.clear()
         with pytest.raises(
             Exception,
             match=ConnectorRegistry.MISSING_CONN_ERROR_PREFIX,

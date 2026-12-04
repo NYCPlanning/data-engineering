@@ -2,6 +2,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import cast
 
+from pydantic import field_validator
+
 from dcpy.connectors.registry import StorageConnector
 from dcpy.utils.sftp import KNOWN_HOSTS_DEFAULT_PATH, SFTPServer
 
@@ -14,6 +16,14 @@ class SFTPConnector(StorageConnector):
     private_key_path: Path | None = None
     password: str | None = None
     known_hosts_path: Path = KNOWN_HOSTS_DEFAULT_PATH
+
+    @field_validator(
+        "hostname", "username", "private_key_path", "password", mode="before"
+    )
+    @classmethod
+    def _empty_is_unset(cls, value):
+        # Config files fill these from env vars that may be unset, e.g. ${SFTP_HOST:-}
+        return None if value == "" else value
 
     @cached_property
     def _server(self) -> SFTPServer:

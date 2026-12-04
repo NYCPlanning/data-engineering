@@ -1,8 +1,9 @@
 import pytest
 
+from dcpy import configuration
 from dcpy.connectors.edm.connectors import EdmConnector
 from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
-from dcpy.lifecycle import config, connector_registry
+from dcpy.lifecycle import config, connector_registry, dcp_config
 from dcpy.lifecycle.builds import connector as builds_connector
 from dcpy.lifecycle.ingest import connectors as ingest_connectors
 
@@ -21,6 +22,8 @@ AZ_NAMES = {
     "az.edm.publishing.plan",
 }
 
+DCP_AND_AZ = f"{dcp_config.CONNECTORS}:{dcp_config.AZ_CONNECTORS}"
+
 ROOT_FOLDER_VARS = [
     "RECIPES_BUCKET_ROOT_FOLDER",
     "AZ_RECIPES_BUCKET_ROOT_FOLDER",
@@ -31,32 +34,42 @@ ROOT_FOLDER_VARS = [
 
 @pytest.fixture
 def registry(monkeypatch):
-    """Rebuild the registry from the current env; restore the defaults afterwards."""
+    """Rebuild the registry (DCP's and the az files) from the current env; restore the defaults
+    afterwards."""
     for var in [*AZ_ENV, *ROOT_FOLDER_VARS, *config.CONNECTOR_ENV_VARS.values()]:
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("DCPY_CONFIG", DCP_AND_AZ)
 
     def rebuild():
-        connector_registry._set_default_connectors()
+        connector_registry.reload()
         return connector_registry.connectors
 
     yield rebuild
     monkeypatch.undo()
-    connector_registry._set_default_connectors()
+    connector_registry.reload()
 
 
 def _s3_client(conn: IngestDatastore | EdmConnector):
     return conn.storage.storage.root_path.client.client
 
 
-def test_az_family_absent_by_default(registry):
+def test_az_family_absent_without_its_file(registry, monkeypatch):
+    monkeypatch.setenv("DCPY_CONFIG", str(dcp_config.CONNECTORS))
+    for k, v in AZ_ENV.items():
+        monkeypatch.setenv(k, v)
     names = set(registry().list_registered())
     assert not names & AZ_NAMES
     assert "edm.recipes.datasets" in names
 
 
 def test_az_family_needs_keys(registry, monkeypatch):
+    """Registered from its file, but a connector missing a key fails when it's looked up."""
     monkeypatch.setenv("AZ_S3_ENDPOINT", AZ_ENV["AZ_S3_ENDPOINT"])
-    assert not set(registry().list_registered()) & AZ_NAMES
+    conns = registry()
+    assert AZ_NAMES <= set(conns.list_registered())
+    with pytest.raises(Exception, match="AZ_S3_ACCESS_KEY_ID isn't set"):
+        conns["az.edm.publishing.builds"]
+    assert conns["edm.publishing.builds"].conn_type == "edm.publishing.builds"
 
 
 def test_az_family_registers_without_network_or_aws_env(registry, monkeypatch):
@@ -158,8 +171,8 @@ def test_env_var_overrides_connector(registry, monkeypatch, getter, env_var, def
     assert getter() is conns[f"az.{default}"]
 
 
-RECIPES = connector_registry.configuration.RECIPES_BUCKET
-PRIVATE = connector_registry.PRIVATE_BUCKET
+RECIPES = configuration.RECIPES_BUCKET
+PRIVATE = configuration.PRIVATE_BUCKET
 
 
 def _root(conn) -> str:
@@ -186,7 +199,7 @@ def test_recipes_root_folder(registry, monkeypatch, root):
 def test_private_in_recipes_bucket_shares_root_folder(registry, monkeypatch):
     """Azure has no edm-private: private datasets go under the recipes root folder."""
     monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "ingest")
-    monkeypatch.setattr(connector_registry, "PRIVATE_BUCKET", RECIPES)
+    monkeypatch.setenv("PRIVATE_BUCKET", RECIPES)
     assert _root(registry()["edm.private"]) == f"s3://{RECIPES}/ingest/datasets"
 
 

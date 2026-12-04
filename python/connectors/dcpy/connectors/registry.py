@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import importlib
+import os
+import re
+import threading
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Callable, Generic, TypeVar, overload
 
-from pydantic import BaseModel
+import yaml
+from pydantic import BaseModel, ValidationError, field_validator
 
 from dcpy.utils.logging import logger
 
@@ -123,28 +129,262 @@ _C = TypeVar("_C", bound=GenericConnector)
 _C2 = TypeVar("_C2", bound=GenericConnector)
 
 
-class ConnectorRegistry(Generic[_C]):
-    """A Registry for VersionedConnectors.
+### Connector config (DCPY_CONFIG)
+DCPY_CONFIG_ENV_VAR = "DCPY_CONFIG"
+_CONFIG_SECTIONS = {"connectors"}
 
-    Connectors can be dynamically registered and invoked."""
+
+class ConnectorConfigError(Exception):
+    pass
+
+
+class ConnectorSpec(BaseModel, extra="forbid"):
+    """One entry under `connectors:`. `factory` is `module.path:Callable`, e.g.
+    `dcpy.connectors.web:WebConnector` or `dcpy.connectors.edm.connectors:DraftsConnector.create`.
+    It's imported, and called with `kwargs`, when the connector is first looked up."""
+
+    factory: str
+    kwargs: dict[str, Any] = {}
+
+    @field_validator("factory")
+    @classmethod
+    def _module_and_callable(cls, factory: str) -> str:
+        module, _, attr = factory.partition(":")
+        if not (module and attr):
+            raise ValueError(
+                f"factory must look like 'module.path:Callable', got {factory!r}"
+            )
+        return factory
+
+    def resolve_factory(self) -> Callable[..., Any]:
+        module_name, _, attr_path = self.factory.partition(":")
+        try:
+            obj: Any = importlib.import_module(module_name)
+            for attr in attr_path.split("."):
+                obj = getattr(obj, attr)
+        except (ImportError, AttributeError) as e:
+            raise ConnectorConfigError(
+                f"Can't load factory {self.factory!r}: {e}"
+            ) from e
+        if not callable(obj):
+            raise ConnectorConfigError(f"Factory {self.factory!r} isn't callable")
+        return obj
+
+    def build(self, env: Mapping[str, str] | None = None) -> Any:
+        """Import the factory and call it with the kwargs, env vars filled in."""
+        kwargs = interpolate(self.kwargs, os.environ if env is None else env)
+        return self.resolve_factory()(**kwargs)
+
+
+def _closing_brace(text: str, start: int) -> int:
+    """Index of the `}` closing the `${` that ends just before `start`."""
+    depth = 1
+    i = start
+    while i < len(text):
+        if text.startswith("${", i):
+            depth += 1
+            i += 2
+            continue
+        if text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    raise ConnectorConfigError(f"Unclosed '${{' in {text!r}")
+
+
+_VAR_EXPR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)(.*))?", re.DOTALL)
+
+
+def _interpolate_str(text: str, env: Mapping[str, str]) -> str:
+    out = []
+    i = 0
+    while (start := text.find("${", i)) != -1:
+        out.append(text[i:start])
+        end = _closing_brace(text, start + 2)
+        expr = text[start + 2 : end]
+        match = _VAR_EXPR.fullmatch(expr)
+        if not match:
+            raise ConnectorConfigError(f"Can't read '${{{expr}}}' in {text!r}")
+        name, op, default = match.groups()
+        value = env.get(name)
+        if op is None:
+            if value is None:
+                raise ConnectorConfigError(f"Environment variable {name} isn't set")
+            out.append(value)
+        elif value is None or (op == ":-" and value == ""):
+            out.append(_interpolate_str(default, env))
+        else:
+            out.append(value)
+        i = end + 1
+    out.append(text[i:])
+    return "".join(out)
+
+
+def interpolate(value: Any, env: Mapping[str, str]) -> Any:
+    """Fill env vars into every string in `value` (dicts and lists are walked).
+
+    `${VAR}` fails if VAR isn't set. `${VAR:-default}` uses the default when VAR is unset or
+    empty, `${VAR-default}` only when it's unset. Defaults can hold `${...}` themselves."""
+    if isinstance(value, str):
+        return _interpolate_str(value, env)
+    if isinstance(value, dict):
+        return {k: interpolate(v, env) for k, v in value.items()}
+    if isinstance(value, list):
+        return [interpolate(v, env) for v in value]
+    return value
+
+
+def config_paths_from_env() -> list[Path]:
+    """The files in DCPY_CONFIG, ':'-separated, in order. Unset or empty: none."""
+    value = os.environ.get(DCPY_CONFIG_ENV_VAR, "")
+    return [Path(p) for p in value.split(":") if p.strip()]
+
+
+def load_connector_specs(paths: Sequence[Path | str]) -> dict[str, ConnectorSpec]:
+    """The `connectors:` of each file, merged in order: a later file's entry replaces an earlier
+    one of the same name. Top-level keys starting with `x-` are ignored (a place for YAML
+    anchors)."""
+    specs: dict[str, ConnectorSpec] = {}
+    for path in map(Path, paths):
+        try:
+            data = yaml.safe_load(path.read_text()) or {}
+        except (OSError, yaml.YAMLError) as e:
+            raise ConnectorConfigError(
+                f"Can't read {path} (from {DCPY_CONFIG_ENV_VAR}): {e}"
+            ) from e
+        if not isinstance(data, dict):
+            raise ConnectorConfigError(f"{path}: expected a mapping at the top level")
+        unknown = {k for k in data if not str(k).startswith("x-")} - _CONFIG_SECTIONS
+        if unknown:
+            raise ConnectorConfigError(
+                f"{path}: unknown section(s) {sorted(unknown)}; expected {sorted(_CONFIG_SECTIONS)}"
+            )
+        for name, entry in (data.get("connectors") or {}).items():
+            try:
+                specs[name] = ConnectorSpec.model_validate(entry)
+            except ValidationError as e:
+                raise ConnectorConfigError(f"{path}: connector {name!r}: {e}") from e
+    return specs
+
+
+class ConnectorRegistry(Generic[_C]):
+    """A Registry for Connectors, looked up by name.
+
+    Connectors are registered directly (`register`), or from config files
+    (`from_config`, DCPY_CONFIG by default). A config registry reads its files on first use, and
+    builds each connector on its first lookup, so a connector missing a secret only fails when
+    it's used."""
 
     MISSING_CONN_ERROR_PREFIX = "No registered connector named:"
 
     _connectors: dict[str, _C]
+    _factories: dict[str, Callable[[], _C]]
 
-    def __init__(self, connectors: dict[str, _C] = {}):
-        self._connectors = connectors
+    def __init__(self, connectors: dict[str, _C] | None = None):
+        self._connectors = dict(connectors or {})
+        self._factories = {}
+        self._config_paths: Sequence[Path | str] | None = None
+        self._pending_load = False
+        self._lock = threading.RLock()
+
+    @classmethod
+    def from_config(
+        cls, paths: Sequence[Path | str] | None = None
+    ) -> ConnectorRegistry[_C]:
+        """A registry of the connectors in `paths` (default: the files in DCPY_CONFIG, read at
+        first use). Nothing is read or built here."""
+        registry = cls()
+        registry._config_paths = paths
+        registry._pending_load = True
+        return registry
+
+    def reload(self):
+        """Drop every connector, including ones registered by hand, and read the config files
+        again on next use."""
+        with self._lock:
+            self._connectors = {}
+            self._factories = {}
+            self._pending_load = True
+
+    def _ensure_loaded(self):
+        if not self._pending_load:
+            return
+        with self._lock:
+            if not self._pending_load:
+                return
+            self._pending_load = False
+            paths = (
+                config_paths_from_env()
+                if self._config_paths is None
+                else self._config_paths
+            )
+            for name, spec in load_connector_specs(paths).items():
+                self._register_spec(name, spec)
+            logger.debug(f"Connectors from {paths}: {self.list_registered()}")
+
+    def _register_spec(self, name: str, spec: ConnectorSpec):
+        def build() -> _C:
+            try:
+                conn = spec.build()
+            except Exception as e:
+                e.add_note(f"Building connector {name!r} with {spec.factory}")
+                raise
+            if not isinstance(conn, GenericConnector):
+                raise ConnectorConfigError(
+                    f"Connector {name!r}: {spec.factory} returned a {type(conn).__name__}, not a connector"
+                )
+            return conn  # type: ignore[return-value]
+
+        self.register_factory(build, conn_type=name)
 
     def register(self, connector: _C, *, conn_type: str = ""):
+        self._ensure_loaded()
         conn_type = conn_type or connector.conn_type
         logger.debug(f"registering {conn_type}")
-        self._connectors[conn_type] = connector
+        with self._lock:
+            self._factories.pop(conn_type, None)
+            self._connectors[conn_type] = connector
+
+    def register_factory(self, factory: Callable[[], _C], *, conn_type: str):
+        """Register a connector that's built by `factory` on its first lookup."""
+        self._ensure_loaded()
+        with self._lock:
+            self._connectors.pop(conn_type, None)
+            self._factories[conn_type] = factory
 
     def clear(self):
-        self._connectors = {}
+        """Empty the registry. A config registry won't read its files again until `reload`."""
+        with self._lock:
+            self._pending_load = False
+            self._connectors = {}
+            self._factories = {}
 
     def list_registered(self) -> list[str]:
-        return list(self._connectors.keys())
+        self._ensure_loaded()
+        return [*self._connectors, *self._factories]
+
+    def _missing(self, item) -> Exception:
+        config = os.environ.get(DCPY_CONFIG_ENV_VAR) or "unset"
+        return Exception(
+            f"{self.MISSING_CONN_ERROR_PREFIX} {item}. Registered connectors: "
+            f"{self.list_registered()}. Connectors are configured by the files in "
+            f"{DCPY_CONFIG_ENV_VAR} (currently: {config})."
+        )
+
+    def _get(self, conn_type: str) -> _C:
+        self._ensure_loaded()
+        if conn_type in self._connectors:
+            return self._connectors[conn_type]
+        with self._lock:
+            if conn_type in self._connectors:
+                return self._connectors[conn_type]
+            if conn_type not in self._factories:
+                raise self._missing(conn_type)
+            conn = self._factories[conn_type]()
+            del self._factories[conn_type]
+            self._connectors[conn_type] = conn
+            return conn
 
     @overload
     def __getitem__(self, item: tuple[str, type[_C2]]) -> _C2: ...
@@ -159,12 +399,7 @@ class ConnectorRegistry(Generic[_C]):
         else:
             conn_type, type_validator = item
 
-        if conn_type not in self._connectors:
-            raise Exception(
-                f"{self.MISSING_CONN_ERROR_PREFIX} {item}. Registered connectors: {self._connectors.keys()}"
-            )
-
-        c = self._connectors[conn_type]
+        c = self._get(conn_type)
         if type_validator:
             assert isinstance(c, type_validator), (
                 f"expected {c} to be type {type_validator}. Found {type(c)}"
@@ -172,17 +407,27 @@ class ConnectorRegistry(Generic[_C]):
         return c
 
     def __contains__(self, item):
-        return item in self._connectors
+        self._ensure_loaded()
+        return item in self._connectors or item in self._factories
 
     def get_subregistry(
         self, cls: type[_C2] | Callable[[], _C2]
     ) -> ConnectorRegistry[_C2]:
+        """The connectors that are instances of `cls`. Builds every connector to check its type;
+        one that fails to build stays in, and raises its error when it's looked up."""
         # just declare that our cls is a type, and get on with our lives
         _cls: type[_C2] = cls  # type: ignore
-        connectors = {
-            t: conn for (t, conn) in self._connectors.items() if isinstance(conn, _cls)
-        }
-        return ConnectorRegistry(connectors=connectors)
+        sub = ConnectorRegistry[_C2]()
+        for name in self.list_registered():
+            try:
+                conn = self._get(name)
+            except Exception as e:
+                logger.debug(f"Connector {name!r} failed to build: {e}")
+                sub._factories[name] = lambda name=name: self._get(name)  # type: ignore[misc]
+                continue
+            if isinstance(conn, _cls):
+                sub._connectors[name] = conn
+        return sub
 
     @property
     def versioned(self) -> ConnectorRegistry[VersionedConnector]:

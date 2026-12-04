@@ -4,7 +4,7 @@ import jinja2
 import yaml
 from jinja2 import meta
 
-from dcpy.lifecycle.ingest.connectors import source_connectors
+from dcpy.lifecycle.ingest.connectors import get_source_connectors
 from dcpy.lifecycle.ingest.models import (
     DatasetDefinition,
     DataSourceDefinition,
@@ -45,7 +45,7 @@ def read_definition_file(
 
 
 def get_version(source: Source) -> str | None:
-    connector = source_connectors[source.type]
+    connector = get_source_connectors()[source.type]
     return (
         connector.get_latest_version(**source.model_dump())
         if "get_latest_version" in connector.__dir__()

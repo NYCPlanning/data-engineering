@@ -19,12 +19,13 @@ from dcpy.utils.logging import logger
 
 def find_source_validation_errors(source: Source) -> dict:
     violations: dict = {}
-    if source.type not in connectors.source_connectors.list_registered():
+    source_connectors = connectors.get_source_connectors()
+    if source.type not in source_connectors:
         violations["invalid source type"] = (
             f"Connector with id '{source.type}' not registered"
         )
         return violations
-    connector = connectors.source_connectors[source.type]
+    connector = source_connectors[source.type]
     func = connector._pull if "_pull" in dir(connector) else connector.pull  # type: ignore
     kwarg_violations = introspect.validate_kwargs(
         func,

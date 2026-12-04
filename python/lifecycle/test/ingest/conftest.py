@@ -155,4 +155,4 @@ def setup_connectors(tmp_path):
         filesystem.Connector(), conn_type="local_file"
     )
     yield
-    connector_registry._set_default_connectors()
+    connector_registry.reload()

@@ -41,4 +41,4 @@ def setup_local_connectors(tmp_path_factory):
     yield tmp_path
 
     # Reset connectors after test module completes
-    connector_registry._set_default_connectors()
+    connector_registry.reload()

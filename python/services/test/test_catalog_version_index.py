@@ -95,9 +95,9 @@ def archives(create_buckets, monkeypatch):
             },
         )
 
-    connector_registry._set_default_connectors()
+    connector_registry.reload()
     yield
-    connector_registry._set_default_connectors()
+    connector_registry.reload()
 
 
 @pytest.fixture

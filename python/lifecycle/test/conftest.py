@@ -16,6 +16,11 @@ os.environ["RECIPES_BUCKET"] = "test-recipes"
 os.environ["PUBLISHING_BUCKET"] = "test-publishing"
 os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
 
+from dcpy.lifecycle import dcp_config  # noqa: E402
+
+# DCP's connectors, whatever the shell has: tests look them up by name.
+os.environ["DCPY_CONFIG"] = str(dcp_config.CONNECTORS)
+
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import BuildMetadata
 from dcpy.utils import s3, versions

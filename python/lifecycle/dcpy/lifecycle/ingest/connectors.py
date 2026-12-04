@@ -3,9 +3,6 @@ from dcpy.connectors.registry import Pull
 from dcpy.lifecycle import config
 from dcpy.lifecycle.connector_registry import connectors
 
-# todo: make all references to this this dynamic
-source_connectors = connectors.get_subregistry(Pull)
-
 
 def get_source_connectors():
     return connectors.get_subregistry(Pull)

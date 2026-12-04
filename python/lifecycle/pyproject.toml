@@ -73,3 +73,6 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["dcpy*"]
 namespaces = true
+
+[tool.setuptools.package-data]
+dcpy = ["lifecycle/dcp_config/*.yml"]
