@@ -282,9 +282,9 @@ columns:
 - id: uid
   name: Unique ID
   data_type: text
-  description: Unique identifier created from a hash of all fields for the record on the
-    IPIS source file. As long as no fields change on the record, this identifier is
-    static between versions of COLP.
+  description: Unique identifier created from a hash of the record's fields, excluding
+    point location fields and the DCP edit flag. It stays the same between versions as
+    long as none of the included fields change.
   data_source: Department of City Planning
   checks:
     is_primary_key: true
