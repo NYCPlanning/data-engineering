@@ -17,19 +17,19 @@ x-az-publishing: &az_publishing
 
 connectors:
   az.edm.recipes.datasets:
-    factory: dcpy.lifecycle.dcp_config.factories:ingest_datastore
+    factory: dcpy.gde.config.factories:ingest_datastore
     kwargs:
       <<: [*az_s3, *az_recipes]
       conn_type: az.edm.recipes.datasets
       folder: datasets
   az.edm.recipes.raw_datasets:
-    factory: dcpy.lifecycle.dcp_config.factories:ingest_datastore
+    factory: dcpy.gde.config.factories:ingest_datastore
     kwargs:
       <<: [*az_s3, *az_recipes]
       conn_type: az.edm.recipes.raw_datasets
       folder: raw
   az.edm.private:
-    factory: dcpy.lifecycle.dcp_config.factories:private_datastore
+    factory: dcpy.gde.config.factories:private_datastore
     kwargs:
       <<: *az_s3
       conn_type: az.edm.private

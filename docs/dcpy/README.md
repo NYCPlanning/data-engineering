@@ -19,6 +19,10 @@ dcpy is layered — **a package imports only from its own layer or a lower one:*
    their shared base, and cross-stage `scripts`; wires everything together.
 4. **`dcpy-services`** — live services on top of lifecycle, e.g. the version catalog (Postgres).
    Depends on lifecycle like the apps do; nothing in the layers below imports it.
+5. **`dcpy-gde`** — the house package: DCP/GDE-specific code and config that isn't library code,
+   e.g. DCP's connector files for `DCPY_CONFIG` (`dcpy.gde.config`). Depends on lifecycle;
+   nothing else in dcpy imports it, it plugs in through config. (DCP's connector classes still
+   live in dcpy-connectors for now.)
 
 This hierarchy isn't just convention: each package
 declares its actual dcpy dependencies in its own `pyproject.toml`, so `uv sync --package dcpy-X`
@@ -67,7 +71,7 @@ is required (no default), and a host on `DCPY_S3_ENDPOINT_DENYLIST` (comma-separ
 
 Connectors are registered from config, not code. `DCPY_CONFIG` names one or more YAML files,
 `:`-separated; a later file's entry replaces an earlier one of the same name. Unset, the registry
-is empty, and a failed lookup says so. DCP's files are in `dcpy/lifecycle/dcp_config/`:
+is empty, and a failed lookup says so. DCP's files are in dcpy-gde, `python/gde/dcpy/gde/config/`:
 
 | File | Connectors |
 |---|---|
@@ -80,7 +84,7 @@ set `DCPY_CONFIG` to `connectors.yml`. Unit tests set it in their `conftest.py`.
 ```yaml
 connectors:
   edm.recipes.datasets:
-    factory: dcpy.lifecycle.dcp_config.factories:ingest_datastore  # module.path:Callable
+    factory: dcpy.gde.config.factories:ingest_datastore  # module.path:Callable
     kwargs:
       conn_type: edm.recipes.datasets
       bucket: ${RECIPES_BUCKET:-edm-recipes}

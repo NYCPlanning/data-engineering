@@ -1,0 +1,44 @@
+"""`dcpy doctor` on DCP's own connector files."""
+
+import typer
+from typer.testing import CliRunner
+
+from dcpy.gde import config
+from dcpy.lifecycle import connector_registry, doctor
+
+runner = CliRunner()
+
+
+def _app() -> typer.Typer:
+    app = typer.Typer()
+    app.command("doctor")(doctor.cli)
+    app.command("other")(lambda: None)  # so typer keeps "doctor" as a subcommand
+    return app
+
+
+def test_doctor_passes_on_dcp_config(monkeypatch):
+    monkeypatch.setenv("DCPY_CONFIG", str(config.CONNECTORS))
+    monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
+    connector_registry.reload()
+    result = runner.invoke(_app(), ["doctor"])
+    assert result.exit_code == 0, result.output
+    assert "[✓] Config" in result.output
+    assert "[✓] Connectors (25 of 25 build)" in result.output
+
+    verbose = runner.invoke(_app(), ["doctor", "-v"])
+    assert (
+        "edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector"
+        in verbose.output
+    )
+    assert "gde/config/connectors.yml" in verbose.output
+
+
+def test_doctor_fails_on_az_without_keys(monkeypatch):
+    monkeypatch.setenv("DCPY_CONFIG", f"{config.CONNECTORS}:{config.AZ_CONNECTORS}")
+    for var in ["AZ_S3_ENDPOINT", "AZ_S3_ACCESS_KEY_ID", "AZ_S3_SECRET_ACCESS_KEY"]:
+        monkeypatch.delenv(var, raising=False)
+    connector_registry.reload()
+    result = runner.invoke(_app(), ["doctor"])
+    assert result.exit_code == 1
+    assert "[✗] Connectors (25 of 32 build)" in result.output
+    assert "AZ_S3_ENDPOINT isn't set" in result.output

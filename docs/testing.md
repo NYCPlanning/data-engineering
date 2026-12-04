@@ -125,7 +125,7 @@ to real infra). Roughly:
 # lifecycle, and utils also need --extra geo: GDAL/geosupport-backed functionality (e.g.
 # dcpy.data.compare's spatial comparisons, dcpy.lifecycle.ingest.validate's gpd.GeoDataFrame
 # usage) lives behind each package's own optional "geo" extra rather than a hard dependency.
-for pkg in connectors data geospatial lifecycle product-metadata services utils; do
+for pkg in connectors data gde geospatial lifecycle product-metadata services utils; do
   uv sync --package "dcpy-$pkg" [--package dcpy-lifecycle] [--extra geo]
   uv run --no-sync pytest "python/$pkg/test" --cov="python/$pkg" --cov-report="xml:coverage-$pkg.xml"
 done

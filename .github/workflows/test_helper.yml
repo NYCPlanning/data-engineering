@@ -345,7 +345,7 @@ jobs:
     # ("test.conftest") and crash - has to be one invocation per package instead.
     - name: dcpy main pytests
       run: |
-        for pkg in connectors data geospatial lifecycle product-metadata services utils; do
+        for pkg in connectors data gde geospatial lifecycle product-metadata services utils; do
           sync_extra=()
           if [[ "$pkg" == "connectors" || "$pkg" == "product-metadata" ]]; then
             sync_extra=(--package dcpy-lifecycle)
@@ -381,6 +381,14 @@ jobs:
         files: coverage-data.xml
         disable_search: true
         flags: dcpy-data
+        verbose: true
+
+    - name: Upload gde coverage to Codecov
+      uses: codecov/codecov-action@v7
+      with:
+        files: coverage-gde.xml
+        disable_search: true
+        flags: dcpy-gde
         verbose: true
 
     - name: Upload geospatial coverage to Codecov

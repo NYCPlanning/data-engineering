@@ -2,7 +2,7 @@ import typer
 from typer.testing import CliRunner
 
 from dcpy.connectors.doctor import Section
-from dcpy.lifecycle import connector_registry, dcp_config, doctor
+from dcpy.lifecycle import connector_registry, doctor
 
 runner = CliRunner()
 
@@ -14,37 +14,34 @@ def _app() -> typer.Typer:
     return app
 
 
-def test_doctor_passes_on_dcp_config(monkeypatch):
-    monkeypatch.setenv("DCPY_CONFIG", str(dcp_config.CONNECTORS))
+def test_doctor_cli(tmp_path, monkeypatch):
+    path = tmp_path / "connectors.yml"
+    path.write_text(
+        """
+connectors:
+  web: {factory: "dcpy.connectors.web:WebConnector"}
+  broken: {factory: "dcpy.connectors.web:WebConnector", kwargs: {conn_type: "${DOCTOR_UNSET}"}}
+"""
+    )
+    monkeypatch.setenv("DCPY_CONFIG", str(path))
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
-    connector_registry.reload()
-    result = runner.invoke(_app(), ["doctor"])
-    assert result.exit_code == 0, result.output
-    assert "[✓] Config" in result.output
-    assert "[✓] Connectors (25 of 25 build)" in result.output
-
-    verbose = runner.invoke(_app(), ["doctor", "-v"])
-    assert (
-        "edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector"
-        in verbose.output
-    )
-
-
-def test_doctor_fails_on_az_without_keys(monkeypatch):
-    monkeypatch.setenv(
-        "DCPY_CONFIG", f"{dcp_config.CONNECTORS}:{dcp_config.AZ_CONNECTORS}"
-    )
-    for var in ["AZ_S3_ENDPOINT", "AZ_S3_ACCESS_KEY_ID", "AZ_S3_SECRET_ACCESS_KEY"]:
-        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv("DOCTOR_UNSET", raising=False)
     connector_registry.reload()
     try:
         result = runner.invoke(_app(), ["doctor"])
+        assert result.exit_code == 1
+        assert "[✓] Config (DCPY_CONFIG: 1 file)" in result.output
+        assert "[✗] Connectors (1 of 2 build)" in result.output
+        assert "DOCTOR_UNSET isn't set" in result.output
+
+        monkeypatch.setenv("DOCTOR_UNSET", "file_download")
+        connector_registry.reload()
+        result = runner.invoke(_app(), ["doctor", "-v"])
+        assert result.exit_code == 0, result.output
+        assert "web: dcpy.connectors.web.WebConnector" in result.output
     finally:
         monkeypatch.undo()
         connector_registry.reload()
-    assert result.exit_code == 1
-    assert "[✗] Connectors (25 of 32 build)" in result.output
-    assert "AZ_S3_ENDPOINT isn't set" in result.output
 
 
 def test_registered_sections_run_and_a_broken_one_is_contained(monkeypatch):
@@ -57,7 +54,6 @@ def test_registered_sections_run_and_a_broken_one_is_contained(monkeypatch):
     monkeypatch.setattr(doctor, "_sections", list(doctor._sections))
     doctor.register_section(lambda options: extra)
     doctor.register_section(broken)
-    names = [s.name for s in doctor.run(doctor.Options())]
-    assert names[-2:] == ["Extra", "broken"]
     sections = doctor.run(doctor.Options())
+    assert [s.name for s in sections][-2:] == ["Extra", "broken"]
     assert "bad check" in sections[-1].render()

@@ -2,7 +2,7 @@
 # docs/dcpy/README.md for the format. Connectors are built on first lookup, so an unset env var
 # only matters to the connector that uses it.
 
-x-factories: &ingest_datastore dcpy.lifecycle.dcp_config.factories:ingest_datastore
+x-factories: &ingest_datastore dcpy.gde.config.factories:ingest_datastore
 
 connectors:
   # ingest's archive, in the recipes bucket under RECIPES_BUCKET_ROOT_FOLDER
@@ -21,7 +21,7 @@ connectors:
       folder: raw
       root_folder: ${RECIPES_BUCKET_ROOT_FOLDER:-}
   edm.private:
-    factory: dcpy.lifecycle.dcp_config.factories:private_datastore
+    factory: dcpy.gde.config.factories:private_datastore
     kwargs:
       conn_type: edm.private
       bucket: ${PRIVATE_BUCKET:-edm-private}

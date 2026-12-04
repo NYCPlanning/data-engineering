@@ -212,7 +212,19 @@ class TestValidateFile:
         assert error in errors
 
 
-def test_validate_definition_folder():
+@pytest.fixture
+def source_connectors():
+    from dcpy.connectors import filesystem, web
+
+    connector_registry.connectors.register(web.WebConnector())
+    connector_registry.connectors.register(
+        filesystem.Connector(), conn_type="local_file"
+    )
+    yield
+    connector_registry.reload()
+
+
+def test_validate_definition_folder(source_connectors):
     """Test validation of the ingest_definitions folder."""
     errors = validate.find_definition_folder_validation_errors(INGEST_DEF_DIR)
     # hypothetically an invalid "invalid_definition.yml" in the folder

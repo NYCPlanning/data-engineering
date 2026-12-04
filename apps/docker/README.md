@@ -182,7 +182,7 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `INBOX_ROOT_FOLDER` | plain | `inbox` on Azure: templates' `bucket: edm-private` sources read `edm-recipes/inbox/<key>`; off by default |
 | `AZ_RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | root folder for the `az.*` connectors, only in a process that uses both stores; falls back to `RECIPES_BUCKET_ROOT_FOLDER` |
 | `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role, e.g. `az.edm.recipes.datasets`; see `docs/dcpy/README.md` |
-| `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/lifecycle/dcpy/lifecycle/dcp_config/connectors.yml`. Append `dcp_config/connectors_az.yml` for the `az.*` connectors; see `docs/dcpy/README.md` |
+| `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/gde/dcpy/gde/config/connectors.yml`. Append `python/gde/dcpy/gde/config/connectors_az.yml` for the `az.*` connectors; see `docs/dcpy/README.md` |
 | `AZ_S3_ENDPOINT`, `AZ_S3_ACCESS_KEY_ID`, `AZ_S3_SECRET_ACCESS_KEY` | plain / secret, optional | endpoint and keys of the `az.*` connectors (`connectors_az.yml` in `DCPY_CONFIG`); only needed when one process uses both stores |
 | `DCPY_LIFECYCLE_DATA_DIR` | plain, optional | local scratch for runs; defaults to `.lifecycle/` in the working directory |
 | `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/<template>/<partition>/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |

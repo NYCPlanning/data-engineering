@@ -1,7 +1,7 @@
 """The connectors lifecycle looks up by name (`connectors["edm.recipes.datasets"]`).
 
 They come from the YAML files in DCPY_CONFIG, read on first use; DCP's are in
-`dcpy.lifecycle.dcp_config`. See docs/dcpy/README.md."""
+`dcpy.gde.config` (dcpy-gde). See docs/dcpy/README.md."""
 
 from dcpy.connectors.registry import Connector, ConnectorRegistry
 

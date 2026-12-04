@@ -13,7 +13,7 @@ services:
       AWS_ACCESS_KEY_ID: unused
       AWS_SECRET_ACCESS_KEY: unused
       DCPY_S3_ENDPOINT_DENYLIST: nyc3.digitaloceanspaces.com
-      DCPY_CONFIG: /app/data-engineering/python/lifecycle/dcpy/lifecycle/dcp_config/connectors.yml:/app/data-engineering/python/lifecycle/dcpy/lifecycle/dcp_config/connectors_az.yml
+      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/connectors.yml:/app/data-engineering/python/gde/dcpy/gde/config/connectors_az.yml
       AZ_S3_ENDPOINT: http://de-blob-gateway:7070
       AZ_S3_ACCESS_KEY_ID: local
       AZ_S3_SECRET_ACCESS_KEY: local-secret

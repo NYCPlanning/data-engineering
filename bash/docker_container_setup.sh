@@ -62,5 +62,5 @@ fi
 # DCP's connectors (docs/dcpy/README.md), for the rest of the job, unless the workflow set its own.
 # Same guard as above: docker-exec jobs get DCPY_CONFIG from .devcontainer/docker-compose.yml.
 if [[ -z "$DCPY_CONFIG" && -n "$GITHUB_ENV" && -f "$GITHUB_ENV" ]]; then
-    echo "DCPY_CONFIG=$(pwd)/python/lifecycle/dcpy/lifecycle/dcp_config/connectors.yml" >> "$GITHUB_ENV"
+    echo "DCPY_CONFIG=$(pwd)/python/gde/dcpy/gde/config/connectors.yml" >> "$GITHUB_ENV"
 fi

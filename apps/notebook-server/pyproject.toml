@@ -7,6 +7,7 @@ dependencies = [
     # A general-purpose notebook server for ad hoc data exploration - keep full
     # geospatial/geosupport capability available, unlike apps/dagster.
     "dcpy-lifecycle[geo]",
+    "dcpy-gde",
     "marimo>=0.8.0",
     "marimo-lens",
     "uvicorn>=0.20.0",
@@ -14,6 +15,7 @@ dependencies = [
 
 [tool.uv.sources]
 dcpy-lifecycle = { workspace = true }
+dcpy-gde = { workspace = true }
 
 [tool.uv]
 package = false

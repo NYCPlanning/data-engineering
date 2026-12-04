@@ -3,7 +3,8 @@ import pytest
 from dcpy import configuration
 from dcpy.connectors.edm.connectors import EdmConnector
 from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
-from dcpy.lifecycle import config, connector_registry, dcp_config
+from dcpy.gde import config as gde_config
+from dcpy.lifecycle import config, connector_registry
 from dcpy.lifecycle.builds import connector as builds_connector
 from dcpy.lifecycle.ingest import connectors as ingest_connectors
 
@@ -22,7 +23,7 @@ AZ_NAMES = {
     "az.edm.publishing.plan",
 }
 
-DCP_AND_AZ = f"{dcp_config.CONNECTORS}:{dcp_config.AZ_CONNECTORS}"
+DCP_AND_AZ = f"{gde_config.CONNECTORS}:{gde_config.AZ_CONNECTORS}"
 
 ROOT_FOLDER_VARS = [
     "RECIPES_BUCKET_ROOT_FOLDER",
@@ -54,7 +55,7 @@ def _s3_client(conn: IngestDatastore | EdmConnector):
 
 
 def test_az_family_absent_without_its_file(registry, monkeypatch):
-    monkeypatch.setenv("DCPY_CONFIG", str(dcp_config.CONNECTORS))
+    monkeypatch.setenv("DCPY_CONFIG", str(gde_config.CONNECTORS))
     for k, v in AZ_ENV.items():
         monkeypatch.setenv(k, v)
     names = set(registry().list_registered())
