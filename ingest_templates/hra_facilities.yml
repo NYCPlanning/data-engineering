@@ -1,0 +1,22 @@
+id: hra_facilities
+
+attributes:
+  name: HRA Facility List
+  description: >-
+    HRA's list of buildings it has jurisdiction over, from DCAS's AIMS asset system,
+    with condition survey scores and HRA's comments on each site. HRA marks some
+    shelters as confidential locations. FacDB never publishes them, and drops other
+    sources' records on their lots. The version is the date HRA returned the file.
+
+ingestion:
+  source:
+    type: s3
+    bucket: edm-private
+    key: hra/facilities/HRA_Buildings_AIMS_{{ version }}.xlsx
+  file_format:
+    type: xlsx
+    sheet_name: HRA Facilities
+    dtype: str
+  processing_steps:
+  - name: clean_column_names
+    args: { lower: True }

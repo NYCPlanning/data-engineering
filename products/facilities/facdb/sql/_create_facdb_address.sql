@@ -14,7 +14,7 @@ addresses AS (
         geo_1b -> 'inputs' ->> 'input_sname' AS input_sname,
         TRIM(REGEXP_REPLACE(address, '\s+', ' ', 'g')) AS address,
         -- These sources set their own address fields, since FacDB doesn't place them by address
-        source IN ('dcp_colp', 'dohmh_facilities', 'dsny_facilities') AS has_own_address
+        source IN ('dcp_colp', 'dohmh_facilities', 'dsny_facilities', 'hra_facilities') AS has_own_address
     FROM facdb_base
 )
 SELECT *

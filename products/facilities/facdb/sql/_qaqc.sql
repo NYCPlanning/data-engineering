@@ -329,6 +329,20 @@ WITH agency_lists AS (
         geo_bn,
         geo_1b_address
     FROM dohmh_facilities
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        asset_name AS facname,
+        address1 AS address,
+        bin,
+        bbl,
+        true AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM hra_facilities
+    -- Confidential sites stay out of every export
+    WHERE NOT confidential::boolean
 ),
 
 agency AS (

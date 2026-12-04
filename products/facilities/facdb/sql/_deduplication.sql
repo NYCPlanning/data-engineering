@@ -153,10 +153,25 @@ WHERE
     AND EXISTS (
         SELECT 1 FROM facdb AS agency
         WHERE
-            agency.datasource IN ('dohmh_facilities', 'dsny_facilities')
+            agency.datasource IN ('dohmh_facilities', 'dsny_facilities', 'hra_facilities')
             AND agency.opabbrev = colp.opabbrev
             AND (agency.bbl = colp.bbl OR agency.address = colp.address)
     );
+
+-- Drop every record on the lot or in the building of a site an agency marks
+-- confidential, so no source reveals where it is
+DELETE FROM facdb
+WHERE EXISTS (
+    SELECT 1 FROM hra_facilities AS confidential
+    LEFT JOIN dcp_mappluto_wi AS lot ON lot.bbl::Bigint::Text = confidential.bbl
+    WHERE
+        confidential.confidential::Boolean
+        AND (
+            facdb.bbl::Text = confidential.bbl
+            OR facdb.bin::Text = confidential.bin
+            OR ST_INTERSECTS(facdb.geom, ST_SETSRID(lot.geom, 4326))
+        )
+);
 
 -- Remove records outside of NYC based on geometry
 DELETE FROM facdb

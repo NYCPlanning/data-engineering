@@ -327,6 +327,13 @@ def dsny_facilities(df: pd.DataFrame):
     )
 
 
+def hra_facilities(df: pd.DataFrame):
+    df["confidential"] = df.asset_name2.str.contains("Confidential", na=False)
+    return _geocode_agency_list(
+        df, address_field="address1", borough_field="borough", zipcode_field="zip"
+    )
+
+
 def dohmh_facilities(df: pd.DataFrame):
     # The leased sites follow a "Leased Sites" row and a repeated header
     df = df[df.asset_name.notna() & ~df.asset_name.isin(["Leased Sites", "asset_name"])]

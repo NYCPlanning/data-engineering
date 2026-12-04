@@ -38,6 +38,10 @@ datasets:
     scripts:
       - dsny_facilities.sql
 
+  - name: hra_facilities
+    scripts:
+      - hra_facilities.sql
+
   - name: dsny_specialwastedrop
     scripts:
       - dsny_specialwastedrop.sql

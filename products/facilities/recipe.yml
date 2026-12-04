@@ -62,6 +62,10 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
+  - name: hra_facilities
+    preprocessor:
+      module: facdb.pipelines
+      function: dispatch
   - name: dsny_specialwastedrop
     preprocessor:
       module: facdb.pipelines
