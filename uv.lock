@@ -18,6 +18,7 @@ members = [
     "dcpy-app-qa",
     "dcpy-connectors",
     "dcpy-data",
+    "dcpy-gde",
     "dcpy-geospatial",
     "dcpy-geosupport",
     "dcpy-integration-tests",
@@ -1415,6 +1416,7 @@ dependencies = [
     { name = "dagster" },
     { name = "dagster-postgres" },
     { name = "dagster-webserver" },
+    { name = "dcpy-gde" },
     { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "dcpy-product-metadata" },
     { name = "dcpy-services" },
@@ -1426,6 +1428,7 @@ requires-dist = [
     { name = "dagster" },
     { name = "dagster-postgres" },
     { name = "dagster-webserver" },
+    { name = "dcpy-gde", editable = "python/gde" },
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
     { name = "dcpy-product-metadata", editable = "python/product-metadata" },
     { name = "dcpy-services", editable = "python/services" },
@@ -1437,6 +1440,7 @@ name = "dcpy-app-notebook-server"
 version = "0.0.1"
 source = { virtual = "apps/notebook-server" }
 dependencies = [
+    { name = "dcpy-gde" },
     { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "marimo" },
     { name = "marimo-lens" },
@@ -1445,6 +1449,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dcpy-gde", editable = "python/gde" },
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
     { name = "marimo", specifier = ">=0.8.0" },
     { name = "marimo-lens" },
@@ -1456,6 +1461,7 @@ name = "dcpy-app-qa"
 version = "0.0.1"
 source = { virtual = "apps/qa" }
 dependencies = [
+    { name = "dcpy-gde" },
     { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "folium" },
     { name = "geoalchemy2" },
@@ -1473,6 +1479,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dcpy-gde", editable = "python/gde" },
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
     { name = "folium" },
     { name = "geoalchemy2" },
@@ -1597,6 +1604,35 @@ dev = [
 ]
 
 [[package]]
+name = "dcpy-gde"
+version = "0.0.1"
+source = { editable = "python/gde" }
+dependencies = [
+    { name = "dcpy-connectors" },
+    { name = "dcpy-lifecycle" },
+    { name = "dcpy-utils" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "dcpy-connectors", editable = "python/connectors" },
+    { name = "dcpy-lifecycle", editable = "python/lifecycle" },
+    { name = "dcpy-utils", editable = "python/utils" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "moto" },
+    { name = "pytest" },
+]
+
+[[package]]
 name = "dcpy-geospatial"
 version = "0.0.1"
 source = { editable = "python/geospatial" }
@@ -1688,6 +1724,7 @@ version = "0.0.1"
 source = { virtual = "apps/dcpy_integration_tests" }
 dependencies = [
     { name = "dcpy-connectors" },
+    { name = "dcpy-gde" },
     { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "dcpy-services" },
     { name = "dcpy-utils" },
@@ -1702,6 +1739,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dcpy-connectors", editable = "python/connectors" },
+    { name = "dcpy-gde", editable = "python/gde" },
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
     { name = "dcpy-services", editable = "python/services" },
     { name = "dcpy-utils", editable = "python/utils" },

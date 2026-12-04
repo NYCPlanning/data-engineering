@@ -160,6 +160,8 @@ services:
     environment:
       <<: [*dagster-pg, *s3-env]
       PUBLISHING_BUCKET: edm-publishing
+      # DCP's connectors; also baked into the image, but de-apps:local may predate that.
+      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/connectors.yml
       # As on Azure: ingest's datasets/ and raw/ under ingest/, and no separate private bucket,
       # so edm.private lands in edm-recipes/ingest/datasets/ too.
       RECIPES_BUCKET_ROOT_FOLDER: ingest

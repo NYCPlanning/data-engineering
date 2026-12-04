@@ -58,3 +58,9 @@ uv sync "${SYNC_ARGS[@]}"
 if [[ -n "$GITHUB_PATH" && -f "$GITHUB_PATH" ]]; then
     echo "$(pwd)/.venv/bin" >> "$GITHUB_PATH"
 fi
+
+# DCP's connectors (docs/dcpy/README.md), for the rest of the job, unless the workflow set its own.
+# Same guard as above: docker-exec jobs get DCPY_CONFIG from .devcontainer/docker-compose.yml.
+if [[ -z "$DCPY_CONFIG" && -n "$GITHUB_ENV" && -f "$GITHUB_ENV" ]]; then
+    echo "DCPY_CONFIG=$(pwd)/python/gde/dcpy/gde/config/connectors.yml" >> "$GITHUB_ENV"
+fi

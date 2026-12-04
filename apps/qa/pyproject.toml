@@ -7,6 +7,7 @@ dependencies = [
     # apps/qa/src/shared/components/build_outputs.py uses dcpy.geospatial directly
     # (mapping, transform) and displays shapefile build artifacts.
     "dcpy-lifecycle[geo]",
+    "dcpy-gde",
     "folium",
     "geoalchemy2",
     "leafmap",
@@ -23,6 +24,7 @@ dependencies = [
 
 [tool.uv.sources]
 dcpy-lifecycle = { workspace = true }
+dcpy-gde = { workspace = true }
 
 [tool.uv]
 package = false

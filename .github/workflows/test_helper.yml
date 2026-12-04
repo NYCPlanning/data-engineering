@@ -345,7 +345,7 @@ jobs:
     # ("test.conftest") and crash - has to be one invocation per package instead.
     - name: dcpy main pytests
       run: |
-        for pkg in connectors data geospatial lifecycle product-metadata services utils; do
+        for pkg in connectors data gde geospatial lifecycle product-metadata services utils; do
           sync_extra=()
           if [[ "$pkg" == "connectors" || "$pkg" == "product-metadata" ]]; then
             sync_extra=(--package dcpy-lifecycle)
@@ -381,6 +381,14 @@ jobs:
         files: coverage-data.xml
         disable_search: true
         flags: dcpy-data
+        verbose: true
+
+    - name: Upload gde coverage to Codecov
+      uses: codecov/codecov-action@v7
+      with:
+        files: coverage-gde.xml
+        disable_search: true
+        flags: dcpy-gde
         verbose: true
 
     - name: Upload geospatial coverage to Codecov
@@ -562,11 +570,12 @@ jobs:
       image: nycplanning/build-geosupport:${{ inputs.image_tag }}
     steps:
     - uses: actions/checkout@v7
-    - name: Install dcpy-lifecycle
+    - name: Install dcpy-lifecycle and dcpy-gde
+      # dcpy-gde: DCPY_CONFIG names DCP's connector factories, which live there.
       # --extra geo: dcpy.lifecycle.ingest.validate imports dcpy.geospatial directly, which
       # is now behind dcpy-lifecycle's optional "geo" extra rather than a hard dependency -
       # the image already has the extra's third-party deps baked in, but the dcpy-geospatial
       # *source* itself only gets installed here if explicitly requested.
-      run: ./bash/docker_container_setup.sh --package dcpy-lifecycle --extra geo
+      run: ./bash/docker_container_setup.sh --package dcpy-lifecycle --package dcpy-gde --extra geo
     - name: Validate All Templates
       run: uv run --no-sync python -m dcpy lifecycle ingest validate_definitions ingest_templates

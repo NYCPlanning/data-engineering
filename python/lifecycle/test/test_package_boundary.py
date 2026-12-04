@@ -9,3 +9,10 @@ def test_cannot_import_services():
     """
     with pytest.raises(ImportError):
         import dcpy.services  # noqa: F401
+
+
+def test_cannot_import_gde():
+    """dcpy-gde (the house package) sits above dcpy-lifecycle; lifecycle reaches DCP's config
+    only through DCPY_CONFIG, never by import. Only meaningful in an isolated sync."""
+    with pytest.raises(ImportError):
+        import dcpy.gde  # noqa: F401

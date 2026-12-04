@@ -8,7 +8,9 @@ from unittest import mock
 
 import pytest
 
+from dcpy.connectors import ingest_datastore
 from dcpy.connectors.edm import recipes
+from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
 from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.version_index import InputRequest
@@ -95,9 +97,21 @@ def archives(create_buckets, monkeypatch):
             },
         )
 
-    connector_registry._set_default_connectors()
+    connector_registry.connectors.register(
+        ingest_datastore.Connector(
+            conn_type=STORE,
+            storage=PathedStorageConnector.from_storage_kwargs(
+                conn_type=STORE,
+                storage_backend=StorageType.S3,
+                s3_bucket=RECIPES_BUCKET,
+                root_folder="datasets",
+                _validate_root_path=False,
+            ),
+        ),
+        conn_type=STORE,
+    )
     yield
-    connector_registry._set_default_connectors()
+    connector_registry.reload()
 
 
 @pytest.fixture

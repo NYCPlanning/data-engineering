@@ -132,7 +132,6 @@ def test_pull_dataset_downloads_a_shared_directory_once(
             _validate_root_path=False,
         )
     )
-    original = connector_registry.connectors.pull["edm.private"]
     connector_registry.connectors.register(private, conn_type="edm.private")
     monkeypatch.setattr(config, "local_data_path_for_stage", lambda _: tmp_path)
 
@@ -160,7 +159,7 @@ def test_pull_dataset_downloads_a_shared_directory_once(
                 for ds in inputs
             }
     finally:
-        connector_registry.connectors.register(original, conn_type="edm.private")
+        connector_registry.reload()
 
     assert pull.call_count == 1
     assert paths == {tmp_path / "shared_dir" / "26B"}

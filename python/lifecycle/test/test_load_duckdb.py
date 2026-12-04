@@ -66,7 +66,7 @@ def setup_test_connectors(tmp_path):
     # Cleanup - reset to default connectors
     from dcpy.lifecycle import connector_registry
 
-    connector_registry._set_default_connectors()
+    connector_registry.reload()
 
 
 def test_load_csv_into_duckdb(test_data_dir, tmp_path):

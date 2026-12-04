@@ -35,6 +35,7 @@ WORKSPACE_PACKAGES=(
     python/lifecycle
     python/product-metadata
     python/services
+    python/gde
 )
 
 FAILED=()

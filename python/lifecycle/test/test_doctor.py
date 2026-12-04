@@ -1,0 +1,59 @@
+import typer
+from typer.testing import CliRunner
+
+from dcpy.connectors.doctor import Section
+from dcpy.lifecycle import connector_registry, doctor
+
+runner = CliRunner()
+
+
+def _app() -> typer.Typer:
+    app = typer.Typer()
+    app.command("doctor")(doctor.cli)
+    app.command("other")(lambda: None)  # so typer keeps "doctor" as a subcommand
+    return app
+
+
+def test_doctor_cli(tmp_path, monkeypatch):
+    path = tmp_path / "connectors.yml"
+    path.write_text(
+        """
+connectors:
+  web: {factory: "dcpy.connectors.web:WebConnector"}
+  broken: {factory: "dcpy.connectors.web:WebConnector", kwargs: {conn_type: "${DOCTOR_UNSET}"}}
+"""
+    )
+    monkeypatch.setenv("DCPY_CONFIG", str(path))
+    monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
+    monkeypatch.delenv("DOCTOR_UNSET", raising=False)
+    connector_registry.reload()
+    try:
+        result = runner.invoke(_app(), ["doctor"])
+        assert result.exit_code == 1
+        assert "[✓] Config (DCPY_CONFIG: 1 file)" in result.output
+        assert "[✗] Connectors (1 of 2 build)" in result.output
+        assert "DOCTOR_UNSET isn't set" in result.output
+
+        monkeypatch.setenv("DOCTOR_UNSET", "file_download")
+        connector_registry.reload()
+        result = runner.invoke(_app(), ["doctor", "-v"])
+        assert result.exit_code == 0, result.output
+        assert "web: dcpy.connectors.web.WebConnector" in result.output
+    finally:
+        monkeypatch.undo()
+        connector_registry.reload()
+
+
+def test_registered_sections_run_and_a_broken_one_is_contained(monkeypatch):
+    extra = Section("Extra")
+    extra.warn("something to look at")
+
+    def broken(options):
+        raise RuntimeError("bad check")
+
+    monkeypatch.setattr(doctor, "_sections", list(doctor._sections))
+    doctor.register_section(lambda options: extra)
+    doctor.register_section(broken)
+    sections = doctor.run(doctor.Options())
+    assert [s.name for s in sections][-2:] == ["Extra", "broken"]
+    assert "bad check" in sections[-1].render()

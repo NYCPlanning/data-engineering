@@ -2,6 +2,7 @@ import typer
 
 import dcpy.connectors._cli as connectors
 import dcpy.lifecycle._cli as lifecycle
+import dcpy.lifecycle.doctor as doctor
 import dcpy.utils._cli as utils
 
 # This is a separate module because it will eventually import most of dcpy
@@ -15,6 +16,7 @@ def cli():
     app.add_typer(lifecycle.app, name="lifecycle")
     app.add_typer(connectors.app, name="connectors")
     app.add_typer(utils.app, name="utils")
+    app.command("doctor")(doctor.cli)
     app()
 
 

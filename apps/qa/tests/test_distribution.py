@@ -102,7 +102,9 @@ def test_comparison_dataframe_composes_from_the_three_stages(monkeypatch):
     to assemble them without reaching back into product-metadata itself."""
     from dcpy.lifecycle.scripts import version_compare as vc
 
-    # ConnectorRegistry is not a Mapping, so patch the dict it wraps.
+    # ConnectorRegistry is not a Mapping, so patch the dict it wraps, after the registry has read
+    # its config (it does that on first use).
+    vc.connectors.list_registered()
     monkeypatch.setitem(
         vc.connectors._connectors,
         "bytes",
@@ -141,7 +143,9 @@ def test_comparison_dataframe_composes_from_the_three_stages(monkeypatch):
 
 
 def _fake_bytes_connector(monkeypatch, vc):
-    # ConnectorRegistry is not a Mapping, so patch the dict it wraps.
+    # ConnectorRegistry is not a Mapping, so patch the dict it wraps, after the registry has read
+    # its config (it does that on first use).
+    vc.connectors.list_registered()
     monkeypatch.setitem(
         vc.connectors._connectors,
         "bytes",
