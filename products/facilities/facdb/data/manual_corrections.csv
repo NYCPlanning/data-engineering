@@ -23,3 +23,5 @@ ae9046f2deef72e319cab3f1ee8c2b51,borough,,QN,dohmh_facilities Glendale Warehouse
 9215836be861bb60cea4129d981ee229,borough,,SI,dohmh_facilities Staten Island Animal Shelter: PLUTO lot owned by DOHMH
 7c0219d09f717554d08bc41fb22f9ce6,borough,,QN,"dohmh_facilities The Factory: Queens house number, other FacDB sources in Queens"
 2015552cbb612d21402df00496247ec9,borough,,BX,dohmh_facilities Zerega Warehouse: COLP has a DOHMH garage there
+cf61a69e3aca7c81c9d3cfe559688d3e,remove,,,nycdoc_corrections Anna M. Kross Center (AMKC): closed and transferred to DCAS (FACDB-06)
+5e6318a8f441361dfabfce81ed34fd93,remove,,,nycdoc_corrections North Infirmary Command (NIC): closed and transferred to DCAS (FACDB-06)
