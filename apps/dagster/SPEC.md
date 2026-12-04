@@ -2,7 +2,15 @@
 
 Everything built in Dagster so far is a proof of concept. This spec is what we build to.
 
+**Dagster is a super-thin wrapper around dcpy. Logic in Dagster is never GDE-specific, unless
+truly unavoidable.**
+
 ## Assets
+
+An asset is something that persists: an ingested dataset, a product's builds, drafts and
+published versions. A partition is one version of it. Runs are jobs, not assets. The
+version catalog is the source of truth: sensors mirror its versions into Dagster as
+partitions and materializations.
 
 ## Integration testing
 
