@@ -27,5 +27,7 @@ def get_data(product_key: ProductKey) -> dict[str, pd.DataFrame]:
     rv["modifications_applied"] = csv_from_DO("modifications_applied.csv")
     rv["modifications_not_applied"] = csv_from_DO("modifications_not_applied.csv")
     rv["geospatial_check"] = csv_from_DO("geospatial_check.csv")
+    rv["geo_fallback"] = csv_from_DO("geo_fallback.csv")
+    rv["ipis_unmapped"] = csv_from_DO("ipis_unmapped.csv")
 
     return rv
