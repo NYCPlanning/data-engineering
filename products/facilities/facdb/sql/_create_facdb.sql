@@ -8,7 +8,14 @@ SELECT
     facdb_boro.zipcode,
     facdb_boro.boro,
     facdb_boro.borocode,
-    facdb_spatial.bin::integer AS bin,
+    (CASE
+        -- An agency's own BIN, when it's a real building
+        WHEN
+            facdb_base.source IN (SELECT source FROM agency_facility_lists)
+            AND facdb_base.geo_bn -> 'result' ->> 'geo_grc' IN ('00', '01')
+            THEN facdb_base.bin
+        ELSE facdb_spatial.bin
+    END)::integer AS bin,
     facdb_spatial.bbl::bigint AS bbl,
     facdb_spatial.commboard AS cd,
     facdb_spatial.nta2010,
