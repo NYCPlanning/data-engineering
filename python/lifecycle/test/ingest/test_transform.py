@@ -691,6 +691,18 @@ def test_processing(create_temp_filesystem: Path):
     assert (create_temp_filesystem / f"{TEST_DATASET_NAME}.csv").exists()
 
 
+def test_processing_empty_fails(create_temp_filesystem: Path):
+    input = create_temp_filesystem / "empty.parquet"
+    geoparquet.read_df(RESOURCES / TEST_DATA_DIR / "test.parquet").head(0).to_parquet(
+        input
+    )
+    output = create_temp_filesystem / "output.parquet"
+
+    with pytest.raises(ValueError, match="has no rows"):
+        transform.process(TEST_DATASET_NAME, [], [], input, output)
+    assert not output.exists()
+
+
 class TestValidateColumns:
     df = pd.DataFrame({"a": [2, 3, 1], "b": ["b_1", "b_2", "c_3"]})
 

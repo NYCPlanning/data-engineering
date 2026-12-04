@@ -811,6 +811,12 @@ def process(
 
     validate_columns(df, expected_columns)
 
+    # An empty archive would replace `latest` and quietly empty every build that reads it.
+    if df.empty:
+        raise ValueError(
+            f"Processed dataset '{dataset_id}' has no rows. Refusing to archive it."
+        )
+
     if output_csv:
         df.to_csv(output_path.parent / f"{dataset_id}.csv")
 
