@@ -24,6 +24,7 @@ This file covers what that table can't find.
 | [FACDB-01](#facdb-01) | `dsny_facilities` | A facility type is misspelled | Open | 27v1 |
 | [FACDB-02](#facdb-02) | `dsny_facilities` | Brooklyn 5 garage's location differs from DSNY's Open Data | Open | 27v1 |
 | [FACDB-03](#facdb-03) | `dohmh_facilities` | Leased and new sites have no borough, BBL or BIN | Open | 27v1 |
+| [FACDB-04](#facdb-04) | `hra_facilities` | Brownsville Multi Service Center may not be open yet | Open | 27v1 |
 
 ## FACDB-01
 
@@ -62,3 +63,10 @@ Two are uncertain:
 | EHACE | 161-169 110th Street | Manhattan | No East or West. PLUTO's only match is 161 East 110th Street. |
 
 **What would settle it:** DOHMH sending its list in the agency facility inventory template, with a BBL and BIN for every site.
+
+## FACDB-04
+
+HRA's list (version `20260723`) says the Brownsville Multi Service Center (AIMS 1953) is under construction by DDC, with substantial completion expected in the third quarter of 2026.
+FacDB includes it, since that date has passed.
+
+**What would settle it:** HRA confirming the center has reopened.
