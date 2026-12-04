@@ -6,6 +6,16 @@ CREATE TABLE lookup_boro (
 );
 \COPY lookup_boro FROM 'facdb/data/lookup_boro.csv' DELIMITER ',' CSV HEADER;
 
+-- Sources that are an agency's own list of its facilities. Their BIN, BBL and
+-- address win over FacDB's geocoding, and they replace COLP's records of the
+-- same property.
+DROP TABLE IF EXISTS agency_facility_lists;
+CREATE TABLE agency_facility_lists (source TEXT);
+INSERT INTO agency_facility_lists VALUES
+('dohmh_facilities'),
+('dsny_facilities'),
+('hra_facilities');
+
 DROP TABLE IF EXISTS manual_corrections;
 CREATE TABLE manual_corrections (
     uid TEXT,
