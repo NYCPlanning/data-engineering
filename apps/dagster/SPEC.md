@@ -8,9 +8,9 @@ truly unavoidable.**
 ## Assets
 
 An asset is something that persists: an ingested dataset, a product's builds, drafts and
-published versions. A partition is one version of it. Runs are jobs, not assets. The
-version catalog is the source of truth: sensors mirror its versions into Dagster as
-partitions and materializations.
+published versions. A partition is one version of it. Runs are jobs, not assets.
+Versions come from dcpy (the catalog when configured, otherwise the stores); sensors mirror
+them into Dagster as partitions and materializations.
 
 ## Integration testing
 
