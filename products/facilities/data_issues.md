@@ -25,6 +25,7 @@ This file covers what that table can't find.
 | [FACDB-02](#facdb-02) | `dsny_facilities` | Brooklyn 5 garage's location differs from DSNY's Open Data | Open | 27v1 |
 | [FACDB-03](#facdb-03) | `dohmh_facilities` | Leased and new sites have no borough, BBL or BIN | Open | 27v1 |
 | [FACDB-04](#facdb-04) | `hra_facilities` | Brownsville Multi Service Center may not be open yet | Open | 27v1 |
+| [FACDB-05](#facdb-05) | `dot_facilities` | Bridge houses have no BBL or address, and 3 have no location | Open | 27v1 |
 
 ## FACDB-01
 
@@ -70,3 +71,20 @@ HRA's list (version `20260723`) says the Brownsville Multi Service Center (AIMS 
 FacDB includes it, since that date has passed.
 
 **What would settle it:** HRA confirming the center has reopened.
+
+## FACDB-05
+
+DOT's portfolio (version `20260224`) lists 34 bridge houses with no BBL, and with the bridge's name where the address goes ("Pulaski Bridge").
+FacDB takes their locations from `dot_bridgehouses` (version `20240805`), matched on DOT's site ID.
+3 bridge houses aren't in that file, so they have no location:
+
+| Site ID | Name |
+|---|---|
+| BK.Z17 | Pulaski Bridge |
+| QN.Z24 | Hunters Point Bridge |
+| QN.Z26 | Q1 Under Pulaski Bridge |
+
+`dot_bridgehouses` also has 3 site IDs the portfolio doesn't (BK.Z10, QN.Z10, QN.Z11).
+FacDB follows the portfolio, so those aren't published.
+
+**What would settle it:** DOT adding a BBL or coordinates for bridge houses to its portfolio.

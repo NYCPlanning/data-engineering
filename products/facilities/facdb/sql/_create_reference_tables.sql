@@ -13,6 +13,7 @@ DROP TABLE IF EXISTS agency_facility_lists;
 CREATE TABLE agency_facility_lists (source TEXT);
 INSERT INTO agency_facility_lists VALUES
 ('dohmh_facilities'),
+('dot_facilities'),
 ('dsny_facilities'),
 ('hra_facilities');
 

@@ -312,6 +312,7 @@ WITH agency_lists AS (
         address,
         bin,
         bbl,
+        bbl_listed,
         ownership_status = 'City Owned' AS city_owned,
         geo_bn,
         geo_1b_address
@@ -325,6 +326,7 @@ WITH agency_lists AS (
         address1 AS address,
         bin,
         bbl,
+        bbl_listed,
         agency_aims != 'LEASED' AS city_owned,
         geo_bn,
         geo_1b_address
@@ -333,10 +335,26 @@ WITH agency_lists AS (
     SELECT
         uid,
         source,
+        site_name AS facname,
+        address,
+        bin,
+        bbl,
+        bbl_listed,
+        coalesce(lease_status, '') NOT IN ('LEASE', 'LICENSE') AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM dot_facilities
+    -- DOT gives bridge houses no BBL or street address
+    WHERE site_type != 'Bridge House'
+    UNION ALL
+    SELECT
+        uid,
+        source,
         asset_name AS facname,
         address1 AS address,
         bin,
         bbl,
+        bbl_listed,
         true AS city_owned,
         geo_bn,
         geo_1b_address
@@ -352,6 +370,7 @@ agency AS (
         address,
         bin,
         bbl,
+        bbl_listed,
         city_owned,
         geo_bn::json -> 'result' ->> 'geo_grc' IN ('00', '01') AS bin_found,
         nullif(geo_1b_address::json -> 'result' ->> 'geo_bbl', '') AS address_bbl
@@ -370,7 +389,10 @@ checked AS (
         concat_ws(
             '; ',
             CASE WHEN agency.bin IS NOT null AND NOT agency.bin_found THEN 'BIN not found' END,
-            CASE WHEN agency.bbl IS null THEN 'no BBL' END,
+            CASE
+                WHEN agency.bbl IS null AND agency.bbl_listed ~ '\d{10}' THEN 'several BBLs, none confirmed'
+                WHEN agency.bbl IS null THEN 'no BBL'
+            END,
             CASE WHEN agency.bbl IS NOT null AND pluto.bbl IS null THEN 'BBL not in PLUTO' END,
             CASE
                 WHEN agency.address_bbl IS NOT null AND agency.address_bbl != agency.bbl

@@ -101,10 +101,8 @@ The source datasets don't currently provide an API or export option on their web
 
 ### Will receive via email or FTP
 
-- [ ] dot_bridgehouses
-- [ ] dot_ferryterminals
-- [ ] dot_mannedfacilities
-- [ ] dot_publicparking
+- [ ] dot_facilities (DOT's facilities portfolio, uploaded to edm-private)
+- [ ] dot_bridgehouses (only used for bridge house locations)
 - [ ] doe_universalprek (https://maps.nyc.gov/prek/data/pka/pka.csv)
 - [ ] dsny_facilities (DSNY's agency facility inventory, uploaded to edm-private)
 
