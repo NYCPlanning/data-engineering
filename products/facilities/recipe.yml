@@ -54,6 +54,10 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
+  - name: dohmh_facilities
+    preprocessor:
+      module: facdb.pipelines
+      function: dispatch
   - name: dsny_facilities
     preprocessor:
       module: facdb.pipelines

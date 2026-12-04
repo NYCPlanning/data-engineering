@@ -30,6 +30,10 @@ datasets:
     scripts:
       - dcp_pops.sql
 
+  - name: dohmh_facilities
+    scripts:
+      - dohmh_facilities.sql
+
   - name: dsny_facilities
     scripts:
       - dsny_facilities.sql

@@ -1,0 +1,23 @@
+id: dohmh_facilities
+
+attributes:
+  name: DOHMH Facility List
+  description: >-
+    DOHMH's list of buildings it owns and leases, from DCAS's AIMS asset system, with
+    condition survey scores and DOHMH's comments on each site. Owned buildings have a
+    BBL and BIN. Leased sites, listed below a "Leased Sites" row with a repeated header,
+    have only a name and street address. The version is the date DOHMH last saved the
+    file.
+
+ingestion:
+  source:
+    type: s3
+    bucket: edm-private
+    key: dohmh/facilities/DOHMH_Buildings_AIMS_{{ version }}.xlsx
+  file_format:
+    type: xlsx
+    sheet_name: dohmh buildings
+    dtype: str
+  processing_steps:
+  - name: clean_column_names
+    args: { lower: True }

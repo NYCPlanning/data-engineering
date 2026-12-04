@@ -153,7 +153,7 @@ WHERE
     AND EXISTS (
         SELECT 1 FROM facdb AS agency
         WHERE
-            agency.datasource IN ('dsny_facilities')
+            agency.datasource IN ('dohmh_facilities', 'dsny_facilities')
             AND agency.opabbrev = colp.opabbrev
             AND (agency.bbl = colp.bbl OR agency.address = colp.address)
     );

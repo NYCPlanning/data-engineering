@@ -304,18 +304,48 @@ ORDER BY count_repeat_bin DESC;
 -- Rows in agency facility lists whose BIN or BBL disagrees with PLUTO or the address,
 -- to send back to the agency. FacDB places these records by the agency's identifiers.
 DROP TABLE IF EXISTS qc_agency_identifiers;
-WITH agency AS (
+WITH agency_lists AS (
+    SELECT
+        uid,
+        source,
+        facname,
+        address,
+        bin,
+        bbl,
+        ownership_status = 'City Owned' AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM dsny_facilities
+    WHERE facility_type != 'Retaining Wall'
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        asset_name AS facname,
+        address1 AS address,
+        bin,
+        bbl,
+        agency_aims != 'LEASED' AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM dohmh_facilities
+),
+
+agency AS (
     SELECT
         source AS datasource,
         facname,
         address,
         bin,
         bbl,
-        ownership_status,
+        city_owned,
         geo_bn::json -> 'result' ->> 'geo_grc' IN ('00', '01') AS bin_found,
         nullif(geo_1b_address::json -> 'result' ->> 'geo_bbl', '') AS address_bbl
-    FROM dsny_facilities
-    WHERE facility_type != 'Retaining Wall'
+    FROM agency_lists
+    WHERE uid NOT IN (
+        SELECT uid FROM manual_corrections
+        WHERE field = 'remove'
+    )
 ),
 
 checked AS (
@@ -334,7 +364,7 @@ checked AS (
             END,
             CASE
                 WHEN
-                    agency.ownership_status = 'City Owned'
+                    agency.city_owned
                     AND coalesce(pluto.ownertype, '') NOT IN ('C', 'O', 'M', 'X')
                     AND pluto.bbl IS NOT null
                     THEN 'PLUTO owner is not public'
