@@ -24,7 +24,8 @@ silent change in outputs fails the test.
   versitygw over azurite, an SFTP server.
 - Seeded from a committed zip (a few kb): one or two rows of each file the tests read. Maintained by
   hand; the inputs shouldn't change.
-- Tests run `dagster asset materialize` in the runner container.
+- Tests run the `dagster` CLI in the runner container (jobs and assets). The daemon runs, with
+  sensor intervals of a few seconds.
 
 ### Isolation
 - One stack per CI job.
@@ -36,15 +37,20 @@ silent change in outputs fails the test.
 - Merge to main: the newly built image; it's pushed only if the tests pass.
 
 ### Ingest
-- An inbox template; its source file is seeded in azurite.
-- Pass: the dataset lands in recipes storage, and the catalog has its version.
+- An inbox template; two versions of its source file are seeded in azurite.
+- Ingest v2, then v1: both land in recipes storage, the catalog has both, and the dataset asset
+  has both partitions. No `latest/` folder anywhere.
+- Ingest v2 again: dcpy exits early; no files rewritten, no new materialization.
+- Archive v3 with the dcpy CLI, outside Dagster: the mirror sensor adds its partition.
 
 ### Builds → distribute
-- template_db, its inputs seeded in recipes storage.
+- template_db, its inputs seeded in recipes storage. One input has two versions, the lower one
+  archived last.
 - Two destinations: blob storage and SFTP.
 - Create a partition, then materialize plan → build → draft → review → internal_publish → distribute.
 - Pass: every asset materialized, the expected build files are in blob storage, and each
-  destination's files pull back through the connector that pushed them.
+  destination's files pull back through the connector that pushed them, and the plan's lock file
+  pins the freshest version.
 
 ## Ingest
 
