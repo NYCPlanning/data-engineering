@@ -40,6 +40,11 @@ def registry(monkeypatch):
     for var in [*AZ_ENV, *ROOT_FOLDER_VARS, *config.CONNECTOR_ENV_VARS.values()]:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DCPY_CONFIG", DCP_AND_AZ)
+    # a default S3 endpoint and keys, so building a storage connector's client works anywhere
+    monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-id")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+    monkeypatch.delenv("DCPY_S3_ENDPOINT_DENYLIST", raising=False)
 
     def rebuild():
         connector_registry.reload()

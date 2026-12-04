@@ -31,8 +31,9 @@ jobs:
       - uses: actions/checkout@v7
 
       # dcpy's CLI imports geospatial modules at load time, so it needs the geo extra
+      # dcpy-gde: DCPY_CONFIG names DCP's connector factories, which live there
       - name: Install dependencies
-        run: ./bash/docker_container_setup.sh --locked --package dcpy-lifecycle --extra geo
+        run: ./bash/docker_container_setup.sh --locked --package dcpy-lifecycle --package dcpy-gde --extra geo
 
       - name: Install gh CLI
         run: |
