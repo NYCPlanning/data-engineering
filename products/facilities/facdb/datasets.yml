@@ -30,9 +30,9 @@ datasets:
     scripts:
       - dcp_pops.sql
 
-  - name: dsny_garages
+  - name: dsny_facilities
     scripts:
-      - dsny_garages.sql
+      - dsny_facilities.sql
 
   - name: dsny_specialwastedrop
     scripts:

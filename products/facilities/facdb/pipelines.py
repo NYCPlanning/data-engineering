@@ -1,5 +1,6 @@
 import datetime
 import importlib
+import json
 import re
 from io import StringIO
 
@@ -282,8 +283,19 @@ def dpr_parksproperties(df: pd.DataFrame):
     return df
 
 
-def dsny_garages(df: pd.DataFrame):
-    df["address"] = df.address.apply(str)
+def _geocoded(geo: str | None) -> bool:
+    return geo is not None and json.loads(geo)["result"]["geo_grc"] in ("00", "01")
+
+
+def dsny_facilities(df: pd.DataFrame):
+    df = df[
+        (df.asset_status == "Active") & (df.sensitivity_status == "Not Sensitive")
+    ].copy()
+    # A few rows list several lots ("1002490001, 1002490056"): use the first
+    df["bbl"] = df.bbl.str.extract(r"(\d{10})", expand=False)
+    df["bin"] = df.bin.str.strip()
+    # DSNY fills in placeholder BINs like 1000000 and 1999999
+    df.loc[df.bin.str.fullmatch(r"[1-5](0{6}|9{6})", na=False), "bin"] = None
     df = sanitize_df(df)
     df = FunctionBN(bin_field="bin").geocode_a_dataframe(df)
     df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
@@ -291,9 +303,15 @@ def dsny_garages(df: pd.DataFrame):
     df = Function1B(
         street_name_field="parsed_sname",
         house_number_field="parsed_hnum",
-        borough_field="boro",
-        zipcode_field="zip",
+        borough_field="borough",
+        zipcode_field="zipcode",
     ).geocode_a_dataframe(df)
+    # FacDB places a record by its address geocode when it has one, so drop it
+    # wherever DSNY's own BIN or BBL works. The source SQL and
+    # qc_agency_identifiers still read the address result.
+    df["geo_1b_address"] = df.geo_1b
+    placed_by_agency = df.geo_bn.map(_geocoded) | df.geo_bl.map(_geocoded)
+    df.loc[placed_by_agency, "geo_1b"] = None
     return df
 
 

@@ -12,14 +12,16 @@ addresses AS (
         NULLIF(geo_1b -> 'result' ->> 'geo_grc2', '') AS geo_grc2,
         geo_1b -> 'inputs' ->> 'input_hnum' AS input_hnum,
         geo_1b -> 'inputs' ->> 'input_sname' AS input_sname,
-        TRIM(REGEXP_REPLACE(address, '\s+', ' ', 'g')) AS address
+        TRIM(REGEXP_REPLACE(address, '\s+', ' ', 'g')) AS address,
+        -- These sources set their own address fields, since FacDB doesn't place them by address
+        source IN ('dcp_colp', 'dsny_facilities') AS has_own_address
     FROM facdb_base
 )
 SELECT *
 INTO facdb_address
 FROM
     (
-    -- COLP addresses
+    -- Addresses set by the source
         SELECT
             uid,
             source,
@@ -33,9 +35,9 @@ FROM
                 ELSE address
             END) AS address
         FROM addresses
-        WHERE source = 'dcp_colp'
+        WHERE has_own_address
         UNION
-        -- Non-COLP geocoded addresses
+        -- Geocoded addresses
         SELECT
             uid,
             source,
@@ -53,12 +55,12 @@ FROM
             ) AS address
         FROM addresses
         WHERE (
-            source <> 'dcp_colp'
+            NOT has_own_address
             AND geo_grc IN ('00', '01')
             AND geo_grc2 IN ('00', '01')
         )
         UNION
-        -- Non-COLP, non-geocoded addresses
+        -- Non-geocoded addresses
         SELECT
             uid,
             source,
@@ -76,7 +78,7 @@ FROM
             END) AS address
         FROM addresses
         WHERE (
-            source <> 'dcp_colp'
+            NOT has_own_address
             AND NOT (
                 geo_grc IN ('00', '01')
                 AND geo_grc2 IN ('00', '01')

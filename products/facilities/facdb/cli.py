@@ -44,6 +44,7 @@ _CSV_EXPORTS = [
     ("qc_diff", "qc_diff"),
     ("qc_recordcounts", "qc_recordcounts"),
     ("qc_subgrpbins", "qc_subgrpbins"),
+    ("qc_agency_identifiers", "qc_agency_identifiers"),
 ]
 
 
