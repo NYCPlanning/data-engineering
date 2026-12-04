@@ -12,6 +12,11 @@ published versions. A partition is one version of it. Runs are jobs, not assets.
 Versions come from dcpy (the catalog when configured, otherwise the stores); sensors mirror
 them into Dagster as partitions and materializations.
 
+### Open: cycles
+Much of our data is produced per month or quarter, and products and ingested datasets share
+that cycle. Whether a partition is a version or a cycle, and how a build picks inputs for a
+cycle, is undecided. Triggers between products (e.g. PLUTO → ZTL) are out of scope for now.
+
 ## Integration testing
 
 End-to-end tests run in CI against the `apps/stack` compose stack, one per module (ingest,
@@ -60,6 +65,14 @@ Schedules launch it per template group; dcpy exits early when the source's versi
 archived. A sensor mirrors archives that arrive any other way.
 
 ## Product builds
+
+A build is one unpartitioned job for a product and version, one op per stage (plan, load,
+transform, package, QA), each a dcpy call. It reports the build and draft it writes as
+partitions of the product's assets. Approval is recorded in dcpy; a sensor launches publish
+when a draft is approved. Distribution is its own job, later.
+
+### Later
+- Runs from a branch or SHA.
 
 ## Migration
 
