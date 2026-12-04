@@ -16,7 +16,7 @@ def _app() -> typer.Typer:
     return app
 
 
-def test_doctor_passes_on_dcp_config(monkeypatch):
+def test_doctor_passes_on_dcp_connectors(monkeypatch):
     monkeypatch.setenv("DCPY_CONFIG", str(config.CONNECTORS))
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
     connector_registry.reload()
