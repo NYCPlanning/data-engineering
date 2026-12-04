@@ -114,23 +114,16 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
+  # Not added to FacDB. dot_facilities takes bridge house locations from it.
   - name: dot_bridgehouses
     preprocessor:
       module: facdb.pipelines
       function: dispatch
-  - name: dot_ferryterminals
-    preprocessor:
-      module: facdb.pipelines
-      function: dispatch
-  - name: dot_mannedfacilities
+  - name: dot_facilities
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dot_pedplazas
-    preprocessor:
-      module: facdb.pipelines
-      function: dispatch
-  - name: dot_publicparking
     preprocessor:
       module: facdb.pipelines
       function: dispatch

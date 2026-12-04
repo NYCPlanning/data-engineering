@@ -1,0 +1,23 @@
+id: dot_facilities
+
+attributes:
+  name: DOT Facilities Portfolio
+  description: >-
+    DOT's portfolio of the sites it occupies: yards, bridge houses, public parking,
+    offices, shops, warehouses, asphalt plants and ferry terminals. The source sheet
+    has one row per floor or division. DOT fills in UNIQUE SITE FILTER on one row per
+    site, and the other rows are details of that site. Bridge houses have no BBL or
+    street address. The version is the date in the file's name.
+
+ingestion:
+  source:
+    type: s3
+    bucket: edm-private
+    key: dot/facilities/DOT_Facilities_Portfolio_{{ version }}.xlsx
+  file_format:
+    type: xlsx
+    sheet_name: FACILITIES SOURCE
+    dtype: str
+  processing_steps:
+  - name: clean_column_names
+    args: { lower: True }

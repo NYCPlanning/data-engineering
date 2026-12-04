@@ -90,25 +90,13 @@ datasets:
     scripts:
       - nysdec_lands.sql
 
-  - name: dot_bridgehouses
+  - name: dot_facilities
     scripts:
-      - dot_bridgehouses.sql
-
-  - name: dot_ferryterminals
-    scripts:
-      - dot_ferryterminals.sql
-
-  - name: dot_mannedfacilities
-    scripts:
-      - dot_mannedfacilities.sql
+      - dot_facilities.sql
 
   - name: dot_pedplazas
     scripts:
       - dot_pedplazas.sql
-
-  - name: dot_publicparking
-    scripts:
-      - dot_publicparking.sql
 
   - name: qpl_libraries
     scripts:

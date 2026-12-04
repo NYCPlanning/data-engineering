@@ -211,49 +211,8 @@ def dot_bridgehouses(df: pd.DataFrame):
     return df
 
 
-def dot_ferryterminals(df: pd.DataFrame):
-    df["bbl"] = df.bbl.fillna(0).astype(float).astype(int)
-    df = sanitize_df(df)
-    df = parse_address(df, raw_address_field="address")
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = Function1B(
-        street_name_field="parsed_sname",
-        house_number_field="parsed_hnum",
-        borough_field="boroname",
-    ).geocode_a_dataframe(df)
-    return df
-
-
-def dot_mannedfacilities(df: pd.DataFrame):
-    df["address"] = df.address.apply(str)
-    df["bbl"] = df.bbl.fillna(0).astype(float).astype(int)
-    df = sanitize_df(df)
-    df = parse_address(df, raw_address_field="address")
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = Function1B(
-        street_name_field="parsed_sname",
-        house_number_field="parsed_hnum",
-        borough_field="boroname",
-    ).geocode_a_dataframe(df)
-    return df
-
-
 def dot_pedplazas(df: pd.DataFrame):
     df = sanitize_df(df)
-    return df
-
-
-def dot_publicparking(df: pd.DataFrame):
-    df["address"] = df.address.apply(str)
-    df["bbl"] = df.bbl.fillna(0).astype(float).astype(int)
-    df = sanitize_df(df)
-    df = parse_address(df, raw_address_field="address")
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = Function1B(
-        street_name_field="parsed_sname",
-        house_number_field="parsed_hnum",
-        borough_field="boroname",
-    ).geocode_a_dataframe(df)
     return df
 
 
@@ -285,11 +244,51 @@ def dpr_parksproperties(df: pd.DataFrame):
 
 
 def _geocoded(geo: str | None) -> bool:
-    return geo is not None and json.loads(geo)["result"]["geo_grc"] in ("00", "01")
+    """Whether a geocode placed the record. Dummy lots (lot 9999) return code 00
+    without coordinates."""
+    if not isinstance(geo, str):
+        return False
+    result = json.loads(geo)["result"]
+    return result["geo_grc"] in ("00", "01") and bool(result.get("geo_latitude"))
+
+
+def _result_bbl(geo: str | None) -> str | None:
+    if not _geocoded(geo):
+        return None
+    return json.loads(geo)["result"]["geo_bbl"] or None
+
+
+def _listed_bbls(listed: str | None) -> list[str]:
+    """BBLs in an agency's BBL field. A range like "3013420019 - 3013420038" on one
+    block stands for every lot in it."""
+    if not isinstance(listed, str):
+        return []
+    bbls = re.findall(r"\d{10}", listed)
+    for start, end in re.findall(r"(\d{10})\s*-\s*(\d{10})", listed):
+        if start[:6] == end[:6]:
+            lots = range(int(start[6:]), int(end[6:]) + 1)
+            bbls += [f"{start[:6]}{lot:04d}" for lot in lots]
+    return sorted(set(bbls))
+
+
+def _confirmed_bbl(row: pd.Series) -> str | None:
+    """Pick the one listed BBL that the agency's BIN or address also lands on."""
+    listed = _listed_bbls(row.bbl_listed)
+    if len(listed) == 1:
+        return listed[0]
+    for geo in (row.geo_bn, row.geo_1b):
+        if (bbl := _result_bbl(geo)) in listed:
+            return bbl
+    return None
 
 
 def _geocode_agency_list(
-    df: pd.DataFrame, address_field: str, borough_field: str, zipcode_field: str
+    df: pd.DataFrame,
+    address_field: str,
+    borough_field: str,
+    zipcode_field: str,
+    bbl_field: str = "bbl",
+    bin_field: str | None = "bin",
 ) -> pd.DataFrame:
     """Geocode an agency facility list so the agency's own BIN or BBL places each record.
 
@@ -297,14 +296,15 @@ def _geocode_agency_list(
     dropped wherever the agency's BIN or BBL works. The source SQL and
     qc_agency_identifiers still read it from geo_1b_address.
     """
-    # A few rows list several lots ("1002490001, 1002490056"): use the first
-    df["bbl"] = df.bbl.str.extract(r"(\d{10})", expand=False)
-    df["bin"] = df.bin.str.strip()
-    # Agencies fill in placeholder BINs like 1000000 and 1999999
-    df.loc[df.bin.str.fullmatch(r"[1-5](0{6}|9{6})", na=False), "bin"] = None
+    df["bbl_listed"] = df[bbl_field]
+    if bin_field is None:
+        df["bin"] = None
+    else:
+        df["bin"] = df[bin_field].str.strip()
+        # Agencies fill in placeholder BINs like 1000000 and 1999999
+        df.loc[df.bin.str.fullmatch(r"[1-5](0{6}|9{6})", na=False), "bin"] = None
     df = sanitize_df(df)
     df = FunctionBN(bin_field="bin").geocode_a_dataframe(df)
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
     df = parse_address(df, raw_address_field=address_field)
     df = Function1B(
         street_name_field="parsed_sname",
@@ -312,6 +312,14 @@ def _geocode_agency_list(
         borough_field=borough_field,
         zipcode_field=zipcode_field,
     ).geocode_a_dataframe(df)
+    # A row can list several lots. Keep one only when another identifier confirms
+    # it, so the order the agency listed them in doesn't decide.
+    # object dtype keeps a missing BBL as None. Inferred str dtype would make it NaN,
+    # which the geocoder writes into its JSON.
+    df["bbl"] = pd.Series(
+        [_confirmed_bbl(row) for _, row in df.iterrows()], index=df.index, dtype=object
+    )
+    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
     df["geo_1b_address"] = df.geo_1b
     placed_by_agency = df.geo_bn.map(_geocoded) | df.geo_bl.map(_geocoded)
     df.loc[placed_by_agency, "geo_1b"] = None
@@ -324,6 +332,19 @@ def dsny_facilities(df: pd.DataFrame):
     ].copy()
     return _geocode_agency_list(
         df, address_field="address", borough_field="borough", zipcode_field="zipcode"
+    )
+
+
+def dot_facilities(df: pd.DataFrame):
+    # DOT fills in unique_site_filter on one row per site. The other rows describe a
+    # site's floors and divisions, and a summary table sits below the sites.
+    df = df[df.unique_site_filter.notna() & (df.status_of_occupancy == "Active")]
+    return _geocode_agency_list(
+        df.copy(),
+        address_field="address",
+        borough_field="borough",
+        zipcode_field="zip_code",
+        bin_field=None,
     )
 
 
