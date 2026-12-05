@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
   workflow_call:
   pull_request:
-    branches: [main]
+    branches: [main, ar-cutover]
   push:
-    branches: [main]
+    branches: [main, ar-cutover]
 
 concurrency:
   group: ${{ github.head_ref || github.run_id }}
