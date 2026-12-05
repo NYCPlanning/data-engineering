@@ -27,8 +27,7 @@ def setup_s3_secret(conn: duckdb.DuckDBPyConnection | None = None) -> None:
     endpoint, use_ssl = _s3_secret_endpoint(s3.resolve_endpoint())
     key_id, secret = s3.resolve_credentials()
     # Path-style URLs: DuckDB defaults to virtual-host style (bucket.endpoint), which needs
-    # per-bucket DNS and TLS. DigitalOcean Spaces serves both styles; the Versity gateway only
-    # serves path style.
+    # per-bucket DNS and TLS, which the Versity gateway lacks.
     cmd(
         f"""
             CREATE SECRET IF NOT EXISTS s3_secret (

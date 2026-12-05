@@ -17,6 +17,7 @@ from jinja2 import (
 )
 
 from dcpy.configuration import PRODUCTS_DIR
+from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds import config, utils
@@ -37,7 +38,6 @@ from dcpy.lifecycle.builds.version_index import (
 )
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.launch import BuildRequest
-from dcpy.lifecycle.stores import recipes
 from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey, make_build_id
 from dcpy.utils.logging import logger
 
@@ -362,21 +362,17 @@ def plan_recipe(
             ds.version = connector.get_latest_version(ds.id)
         assert ds.version, f"No version resolved for {ds.id}"
 
-        # Determine edm recipes dataset details
-        if ds.source == RECIPES_DATASETS_SOURCE:
-            # Determine the file type
+        # Ingest archive details, from whichever archive the source names
+        # (e.g. edm.recipes.datasets, or do.edm.recipes.datasets for DigitalOcean's).
+        if isinstance(connector, ingest_datastore.Connector):
             # Hack for now, to accomodate existing file types
-            ds.file_type = ds.file_type or recipes.get_preferred_file_type(
-                ds.dataset, RECIPE_FILE_TYPE_PREFERENCE
+            ds.file_type = ds.file_type or connector.get_preferred_file_type(
+                ds.id, ds.version, RECIPE_FILE_TYPE_PREFERENCE
             )
-            # Determine the dataset name
-            assert hasattr(connector, "get_name"), (
-                f"Cannot get dataset name from connector type '{connector.conn_type}'"
-            )
-            ds.name = connector.get_name(ds.id, ds.version)  # type: ignore
-            archive_dt = recipes.get_archive_date(ds.dataset)
+            ds.name = connector.get_name(ds.id, ds.version)
+            archive_dt = connector.get_archive_date(ds.id, ds.version)
             ds.archive_date = archive_dt.date() if archive_dt else None
-            ds.url = recipes.get_url(ds.dataset)
+            ds.url = connector.get_url(ds.id, ds.version)
 
     # Resolve any unresolved conf values (e.g. from the environment or provided vars)
     for conf in recipe.get_unresolved_stage_config_values():

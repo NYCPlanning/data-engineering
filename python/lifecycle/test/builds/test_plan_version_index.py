@@ -5,6 +5,7 @@ from unittest import mock
 
 import pytest
 
+from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.version_index import InputRequest, ResolvedInput
@@ -56,18 +57,16 @@ def recipe_path(tmp_path):
 @pytest.fixture
 def bucket():
     """The bucket path, faked: records which inputs went to it."""
-    connector = mock.Mock(conn_type="edm.recipes.datasets")
+    connector = mock.Mock(
+        spec=ingest_datastore.Connector, conn_type="edm.recipes.datasets"
+    )
     connector.get_latest_version.side_effect = lambda key: f"{key}-latest"
     connector.get_name.side_effect = lambda key, version: f"{key} from bucket"
-    with (
-        mock.patch.object(plan, "connectors", {"edm.recipes.datasets": connector}),
-        mock.patch.object(
-            plan.recipes, "get_preferred_file_type", return_value=DatasetType.csv
-        ) as file_type,
-        mock.patch.object(plan.recipes, "get_archive_date", return_value=None),
-        mock.patch.object(plan.recipes, "get_url", return_value=None),
-    ):
-        yield file_type
+    connector.get_preferred_file_type.return_value = DatasetType.csv
+    connector.get_archive_date.return_value = None
+    connector.get_url.return_value = None
+    with mock.patch.object(plan, "connectors", {"edm.recipes.datasets": connector}):
+        yield connector.get_preferred_file_type
 
 
 def _by_id(recipe):
@@ -97,7 +96,7 @@ def test_index_answers_skip_the_bucket(recipe_path, bucket):
     )
     assert planned["pinned"].version == "v1"
     assert planned["unknown"].version == "unknown-latest"
-    assert {c.args[0].id for c in bucket.call_args_list} == {"pinned", "unknown"}
+    assert {c.args[0] for c in bucket.call_args_list} == {"pinned", "unknown"}
 
 
 @pytest.mark.parametrize("index", [None, FakeIndex(error=OSError("down"))])
@@ -105,7 +104,7 @@ def test_no_index_or_failing_index_reads_the_bucket(recipe_path, bucket, index):
     planned = _by_id(plan.plan_recipe(recipe_path, version_index=index))
     assert planned["indexed"].version == "indexed-latest"
     assert planned["indexed"].name == "indexed from bucket"
-    assert {c.args[0].id for c in bucket.call_args_list} == {
+    assert {c.args[0] for c in bucket.call_args_list} == {
         "indexed",
         "pinned",
         "unknown",

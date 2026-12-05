@@ -33,9 +33,10 @@ DEV_FLAG = env.get("DEV_FLAG") == "true"
 _DEFAULT_RECIPES_BUCKET = "edm-recipes"
 RECIPES_BUCKET = env.get("RECIPES_BUCKET", _DEFAULT_RECIPES_BUCKET)
 
-# Folder in the recipes bucket that ingest's datasets/ and raw/ sit under; empty means the bucket
-# root (DigitalOcean). Read at call time, through recipes_bucket_folder.
+# Folder in the recipes bucket that ingest's datasets/ and raw/ sit under: `ingest` unless set;
+# set it empty for the bucket root. Read at call time, through recipes_bucket_folder.
 RECIPES_BUCKET_ROOT_FOLDER_ENV_VAR = "RECIPES_BUCKET_ROOT_FOLDER"
+DEFAULT_RECIPES_BUCKET_ROOT_FOLDER = "ingest"
 
 
 def normalize_root_folder(root_folder: str | None) -> str:
@@ -49,7 +50,9 @@ def join_root_folder(root_folder: str | None, folder: str) -> str:
 
 
 def recipes_bucket_root_folder() -> str:
-    return normalize_root_folder(env.get(RECIPES_BUCKET_ROOT_FOLDER_ENV_VAR))
+    return normalize_root_folder(
+        env.get(RECIPES_BUCKET_ROOT_FOLDER_ENV_VAR, DEFAULT_RECIPES_BUCKET_ROOT_FOLDER)
+    )
 
 
 def recipes_bucket_folder(folder: str) -> str:
@@ -57,14 +60,14 @@ def recipes_bucket_folder(folder: str) -> str:
     return join_root_folder(recipes_bucket_root_folder(), folder)
 
 
-_DEFAULT_PRIVATE_BUCKET = "edm-private"
-PRIVATE_BUCKET = env.get("PRIVATE_BUCKET", _DEFAULT_PRIVATE_BUCKET)
+# Private datasets share the recipes bucket (and its root folder) unless set.
+PRIVATE_BUCKET = env.get("PRIVATE_BUCKET", RECIPES_BUCKET)
 
 # Inbox-style source files: ingest templates with an `s3` source name `bucket: edm-private`
-# directly. With INBOX_ROOT_FOLDER set (Azure has no edm-private), those reads go to the recipes
-# bucket under that folder instead. Unset means off.
+# directly. With INBOX_ROOT_FOLDER set (there's no edm-private bucket), those reads go to the
+# recipes bucket under that folder instead. Unset means off.
 INBOX_ROOT_FOLDER_ENV_VAR = "INBOX_ROOT_FOLDER"
-INBOX_SOURCE_BUCKET = _DEFAULT_PRIVATE_BUCKET
+INBOX_SOURCE_BUCKET = "edm-private"
 
 
 def inbox_location(bucket: str, key: str) -> tuple[str, str]:
