@@ -108,7 +108,10 @@ def launch_choices_section() -> Section:
         except Exception as e:
             section.warn(f"{name}: can't list them: {type(e).__name__}: {e}")
             continue
-        (section.info if n else section.warn)(f"{name}: {n}")
+        if n:
+            section.info(f"{name}: {n}")
+        else:
+            section.warn(f"{name}: {n}")
         counts.append(f"{n} {name}")
     section.summary = ", ".join(counts)
     return section

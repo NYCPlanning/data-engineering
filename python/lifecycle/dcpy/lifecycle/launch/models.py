@@ -62,7 +62,7 @@ class BuildRequest(_Request):
     )
     # readOnly: forms show it but don't offer it until builds can run from a ref.
     git_ref: str | None = Field(
-        None,
+        default=None,
         description="Branch or SHA to build from. Not supported yet.",
         json_schema_extra={"readOnly": True},
     )
