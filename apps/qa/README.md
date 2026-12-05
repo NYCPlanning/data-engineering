@@ -6,6 +6,16 @@ The deployed app is at [de-tools.itd-data.dcp.nycnet](https://de-tools.itd-data.
 
 It's written in Python using the [streamlit](https://streamlit.io/) framework.
 
+## Product pages
+
+A product's page is where a builder or QA reviewer starts. It should show the review artifacts that matter most, so they can begin on the page and open the files only when they need a closer look.
+
+- When a build writes a file for review (usually a csv or a geospatial file in the build's `review/` folder), show it on the page or link to it from there. If a file isn't worth showing, ask whether the build needs to write it.
+- Lead with what needs a look, like records that lost a value since the last version. Summary charts come after.
+- Published versions and older builds may not have a newer review file. Show a note when a file is missing instead of failing.
+
+The CPDB page (`src/pages/cpdb/`) is an example.
+
 ## Dev
 
 To test changes, run the app locally using the devcontainer (especially via VS Code):

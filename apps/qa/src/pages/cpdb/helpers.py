@@ -6,13 +6,6 @@ from shared.utils.publishing import read_csv_cached, read_shapefile_cached
 
 load_dotenv()
 
-cpdb_published_versions = [
-    "2022-10-25",  # '22 CPDB Adopted
-    "2022-06-08",  # '22 CPDB Executive
-    "2022-04-15",  # '22 CPDB Prelminary
-]
-
-
 PRODUCT = "db-cpdb"
 
 VIZKEY = {
@@ -26,9 +19,6 @@ VIZKEY = {
     },
 }
 
-"""a feedback from the group is to have a dictionary from the abbreviation for agency for something more explicity
-where would this list comes from? """
-
 
 def get_data(
     staging_product_key: ProductKey,
@@ -37,7 +27,7 @@ def get_data(
     rv = {}
     tables = {
         "analysis": ["cpdb_summarystats_sagency", "cpdb_summarystats_magency"],
-        "others": ["cpdb_adminbounds"],
+        "others": ["cpdb_adminbounds", "cpdb_projects"],
         "no_version_compare": ["geospatial_check"],
         "geometries": ["cpdb_dcpattributes_pts", "cpdb_dcpattributes_poly"],
     }
@@ -53,6 +43,7 @@ def get_data(
         rv[t] = read_csv_cached(staging_product_key, f"{t}.csv")
     for t in tables["geometries"]:
         rv[t] = read_shapefile_cached(staging_product_key, f"{t}.shp.zip")
+        rv["pre_" + t] = read_shapefile_cached(reference_product_key, f"{t}.shp.zip")
     return rv
 
 
