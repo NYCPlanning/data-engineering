@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import string
 import unicodedata
-from typing import Any, List
+from typing import Any, ClassVar, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from tabulate import tabulate  # type: ignore
 
 from dcpy.utils.collections import deep_merge_dict as merge
@@ -254,6 +255,56 @@ class DestinationWithFiles(Destination):
     files: List[DestinationFile] = []
 
 
+STORAGE_DESTINATION_TYPE = "storage"
+
+
+class StorageDestination(BaseModel, extra="forbid"):
+    """The `custom` block of a `type: storage` destination: write the package's files through
+    the registered storage connector named `connector`, under `path`.
+
+    `path` may use {product}, {dataset}, {version} and {destination_id}."""
+
+    PATH_FIELDS: ClassVar[set[str]] = {
+        "product",
+        "dataset",
+        "version",
+        "destination_id",
+    }
+
+    connector: str
+    path: str = "{product}/{version}/{dataset}"
+
+    @field_validator("path")
+    @classmethod
+    def _known_fields(cls, path: str) -> str:
+        try:
+            fields = {
+                f for _, f, _, _ in string.Formatter().parse(path) if f is not None
+            }
+        except ValueError as e:
+            raise ValueError(f"can't parse path {path!r}: {e}") from e
+        unknown = fields - cls.PATH_FIELDS
+        if unknown:
+            raise ValueError(
+                f"path {path!r} uses {sorted(unknown)}; allowed: {sorted(cls.PATH_FIELDS)}"
+            )
+        if not path.strip("/"):
+            raise ValueError("path can't be empty")
+        return path
+
+    @classmethod
+    def from_destination(cls, destination: Destination) -> StorageDestination:
+        if destination.type != STORAGE_DESTINATION_TYPE:
+            raise ValueError(
+                f"destination {destination.id} is type {destination.type!r}, not {STORAGE_DESTINATION_TYPE!r}"
+            )
+        return cls.model_validate(destination.custom)
+
+    def render_path(self, **fields: str) -> str:
+        """The target folder, without a trailing slash."""
+        return self.path.format(**fields).rstrip("/")
+
+
 class FileAndOverrides(SortedSerializedBase):
     _head_sort_order = ["file"]
 
@@ -460,6 +511,18 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
                         errors.append(
                             f"{ERROR_MISSING_COLUMN}: destination {d.id} references undefined column {c.id}"
                         )
+
+            if d.type == STORAGE_DESTINATION_TYPE:
+                try:
+                    StorageDestination.from_destination(d)
+                except ValidationError as e:
+                    problems = "; ".join(
+                        f"{'.'.join(map(str, err['loc'])) or 'custom'}: {err['msg']}"
+                        for err in e.errors()
+                    )
+                    errors.append(
+                        f"INVALID STORAGE DESTINATION: destination {d.id}: {problems}"
+                    )
 
         # assemblies
         for a in self.assembly:
