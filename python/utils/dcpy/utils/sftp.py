@@ -11,6 +11,18 @@ from dcpy.utils.logging import logger
 KNOWN_HOSTS_DEFAULT_PATH = Path.home() / ".ssh/known_hosts"
 
 
+def _make_parents(connection: paramiko.SFTPClient, path: Path):
+    """Create the missing folders above `path` on the server, like `mkdir -p`."""
+    for parent in reversed(path.parents):
+        if str(parent) in (".", "/"):
+            continue
+        try:
+            connection.stat(str(parent))
+        except FileNotFoundError:
+            logger.info(f"Creating remote folder '{parent}'")
+            connection.mkdir(str(parent))
+
+
 class SFTPServer(BaseModel):
     hostname: str
     username: str
@@ -113,6 +125,7 @@ class SFTPServer(BaseModel):
         server_file_path: Path,
     ) -> paramiko.SFTPAttributes:
         with self._connection() as connection:
+            _make_parents(connection, server_file_path)
             logger.info(
                 f"Copying file to remote path '{server_file_path}' from '{local_file_path}' ..."
             )
