@@ -11,6 +11,7 @@ import yaml
 from dcpy.configuration import INGEST_DEF_DIR, PRODUCTS_DIR
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle.ingest.plan import get_jinja_vars
+from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
 RECIPE_FILE = "recipe.yml"
 
@@ -48,22 +49,22 @@ def publishing_products(products_dir: Path = PRODUCTS_DIR) -> list[str]:
     return sorted(names)
 
 
-def metadata_products(org_md_path: Path | None = None) -> list[str]:
+def metadata_products(org_md: OrgMetadata | None = None) -> list[str]:
     """Products distribute can take: those listed in product metadata."""
-    org_md = product_metadata.load(org_md_path_override=org_md_path)
+    org_md = org_md or product_metadata.load()
     return sorted(org_md.metadata.products)
 
 
-def destinations(product: str, org_md_path: Path | None = None) -> list[str]:
+def destinations(product: str, org_md: OrgMetadata | None = None) -> list[str]:
     """Destination ids across a metadata product's datasets."""
-    org_md = product_metadata.load(org_md_path_override=org_md_path)
+    org_md = org_md or product_metadata.load()
     paths = org_md.query_product_dataset_destinations(product_ids={product})
     return sorted({p.split(".")[2] for p in paths})
 
 
-def datasets(product: str, org_md_path: Path | None = None) -> list[str]:
+def datasets(product: str, org_md: OrgMetadata | None = None) -> list[str]:
     """Dataset ids of a metadata product."""
-    org_md = product_metadata.load(org_md_path_override=org_md_path)
+    org_md = org_md or product_metadata.load()
     return sorted(org_md.product(product).metadata.datasets)
 
 
