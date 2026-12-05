@@ -43,7 +43,7 @@ Both Dagster services run the `de-apps:local` image (or `DE_APPS_IMAGE`) with th
 `/app/data-engineering`. The dcpy installs are editable and point there, so a code change only
 needs `docker compose restart de-dagster-runner`. Rebuild the image only when dependencies change.
 
-The runner's `DCPY_CONFIG` is `gde.yml`, `gde_az.yml` and `dcpy_stack.yml`, which registers two
+The runner's `DCPY_CONFIG` is `gde.yml`, `gde_do.yml` and `dcpy_stack.yml`, which registers two
 destinations from existing connector classes: `stack.blob` (`S3Connector`, bucket
 `stack-destination` behind the gateway) and `stack.sftp` (`SFTPConnector`, the `sftp-server`).
 `dcpy doctor` should pass on the runner:
@@ -53,24 +53,18 @@ docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner dcpy doct
 ```
 
 All S3 traffic from the runner goes to `http://de-blob-gateway:7070` with the local keys
-`local` / `local-secret`, for `AWS_*` and `AZ_S3_*` alike. Nothing in the stack has DigitalOcean
-or Azure credentials. `DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse
-DigitalOcean outright.
+`local` / `local-secret`. Nothing in the stack has DigitalOcean or Azure credentials.
+`DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse DigitalOcean outright.
 
-The runner sets `RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes` and
-`INBOX_ROOT_FOLDER=inbox`, as on Azure. Ingest archives land in `edm-recipes/ingest/datasets/` and
-`edm-recipes/ingest/raw/`, `edm.private` uses `edm-recipes/ingest/datasets/` too, and a template
-whose source says `bucket: edm-private` reads `edm-recipes/inbox/<key>`.
+The runner uses the defaults, as on Azure: ingest archives land in `edm-recipes/ingest/datasets/`
+and `edm-recipes/ingest/raw/`, and `edm.private` uses `edm-recipes/ingest/datasets/` too.
+`INBOX_ROOT_FOLDER=inbox`: a template whose source says `bucket: edm-private` reads
+`edm-recipes/inbox/<key>`.
 
-To run the runner the way a process that reads DigitalOcean and writes Azure would, add the
-overlay `docker-compose.az-connectors.yml`: ingest writes through the `az.*` connectors
-(`AZ_S3_*` -> gateway), and `AWS_S3_ENDPOINT` points at DigitalOcean, which the denylist refuses,
-so anything still using the default connectors fails rather than leaving the stack:
-
-```bash
-docker compose -f apps/stack/docker-compose.yml \
-  -f apps/stack/docker-compose.az-connectors.yml up -d de-dagster-runner
-```
+`do.edm.recipes.datasets` (DigitalOcean's edm-recipes, read-only) points at the gateway too
+(`DO_S3_*`), so it reads `edm-recipes/datasets/` at the bucket root, DigitalOcean's layout. The
+seed puts one dataset there, `stack_do_seed`, for a recipe input with
+`source: do.edm.recipes.datasets` (see `tests/test_stack.py`).
 
 ## Seed data
 

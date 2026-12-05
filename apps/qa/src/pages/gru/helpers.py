@@ -1,9 +1,7 @@
-import os
 import re
 import time
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
 
 import pandas as pd
 import requests
@@ -46,10 +44,9 @@ UNKNOWN = "unknown"
 READ_IN_PLACE = "read in place"
 
 
-def public_url(key: str) -> str:
-    """Unsigned, non-expiring link. QAQC outputs are uploaded public-read."""
-    endpoint = os.environ["AWS_S3_ENDPOINT"].rstrip("/")
-    return f"{endpoint}/{bucket}/{quote(key)}"
+def presigned_url(key: str) -> str:
+    """A link to a QAQC output that works for an hour: the bucket isn't public."""
+    return s3.get_presigned_get_url(bucket, key)
 
 
 def _read_in_place(source: SourceDataset) -> tuple[str, datetime | None]:

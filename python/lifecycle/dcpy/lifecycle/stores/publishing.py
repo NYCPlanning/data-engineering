@@ -30,7 +30,6 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Callable, TypeVar
-from urllib.parse import urlencode, urljoin
 from zipfile import ZipFile
 
 import pandas as pd
@@ -652,18 +651,6 @@ def publish_add_created_date(
         metadata={s3_metadata.DATE_CREATED: old_metadata.last_modified.isoformat()},
     )
     return {s3_metadata.DATE_CREATED: old_metadata.last_modified.isoformat()}
-
-
-def get_data_directory_url(product_key: ProductKey) -> str:
-    """Returns url of the data directory in Digital Ocean."""
-
-    path = product_key.path
-    if not path.endswith("/"):
-        path += "/"
-    endpoint = urlencode({"path": path})
-    url = urljoin(f"https://cloud.digitalocean.com/spaces/{_bucket()}", "?" + endpoint)
-
-    return url
 
 
 def _gis_dataset_path(name: str, version: str) -> str:

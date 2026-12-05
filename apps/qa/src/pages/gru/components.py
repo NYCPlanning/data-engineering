@@ -22,7 +22,7 @@ from .helpers import (
     behind_sources,
     get_geosupport_versions,
     get_source_status,
-    public_url,
+    presigned_url,
 )
 
 SOURCE_COLUMNS = {
@@ -118,7 +118,9 @@ def check_table(
             if not running:
                 with sources:
                     try:
-                        versions = pd.read_csv(public_url(f"{s3_folder}/versions.csv"))
+                        versions = pd.read_csv(
+                            presigned_url(f"{s3_folder}/versions.csv")
+                        )
                         st.download_button(
                             label="\n".join(check["sources"]),
                             data=versions.to_csv(index=False).encode("utf-8"),
@@ -136,7 +138,7 @@ def check_table(
 
                 files = "  \n".join(
                     [
-                        f"[{filename}]({public_url(f'{s3_folder}/{filename}')})"
+                        f"[{filename}]({presigned_url(f'{s3_folder}/{filename}')})"
                         for filename in filenames
                         if filename != "versions.csv"
                     ]

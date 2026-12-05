@@ -12,10 +12,18 @@ from dcpy.lifecycle.stores.connectors import EdmConnector, PrivateConnector
 
 
 def _s3(
-    endpoint_url: str | None, access_key_id: str | None, secret_access_key: str | None
+    endpoint_url: str | None,
+    access_key_id: str | None,
+    secret_access_key: str | None,
+    denylist_exempt: bool = False,
 ) -> S3Endpoint:
     """Only what's given; anything left out comes from the AWS_* environment."""
     s3: S3Endpoint = {}
+    if denylist_exempt:
+        assert endpoint_url and access_key_id and secret_access_key, (
+            "a denylist-exempt connector needs its own endpoint and keys"
+        )
+        s3["s3_denylist_exempt"] = True
     if endpoint_url:
         s3["s3_endpoint_url"] = endpoint_url
     if access_key_id:
@@ -47,11 +55,19 @@ def ingest_datastore(
     s3_endpoint_url: str | None = None,
     s3_access_key_id: str | None = None,
     s3_secret_access_key: str | None = None,
+    s3_denylist_exempt: bool = False,
+    read_only: bool = False,
 ) -> ingest_datastore_.Connector:
-    """Ingest's archive at `bucket`/`root_folder`/`folder` (e.g. datasets/, raw/)."""
-    s3 = _s3(s3_endpoint_url, s3_access_key_id, s3_secret_access_key)
+    """Ingest's archive at `bucket`/`root_folder`/`folder` (e.g. datasets/, raw/).
+
+    `s3_denylist_exempt` lets it reach its own endpoint even if DCPY_S3_ENDPOINT_DENYLIST names
+    it; it then needs its own endpoint and keys, so it can't fall back to the AWS_* ones."""
+    s3 = _s3(
+        s3_endpoint_url, s3_access_key_id, s3_secret_access_key, s3_denylist_exempt
+    )
     return ingest_datastore_.Connector(
         conn_type=conn_type,
+        read_only=read_only,
         storage=_storage(
             conn_type, bucket, configuration.join_root_folder(root_folder, folder), s3
         ),
@@ -62,21 +78,18 @@ def private_datastore(
     *,
     conn_type: str,
     bucket: str,
-    recipes_bucket: str,
     root_folder: str = "",
     s3_endpoint_url: str | None = None,
     s3_access_key_id: str | None = None,
     s3_secret_access_key: str | None = None,
 ) -> EdmConnector:
-    """Private datasets at `bucket`/datasets/. When the private bucket is the recipes bucket
-    (Azure has no edm-private), they sit under the recipes `root_folder` too."""
+    """Private datasets at `bucket`/`root_folder`/datasets/."""
     s3 = _s3(s3_endpoint_url, s3_access_key_id, s3_secret_access_key)
-    private_root = root_folder if bucket == recipes_bucket else ""
     return PrivateConnector.create(
         storage=_storage(
             conn_type,
             bucket,
-            configuration.join_root_folder(private_root, "datasets"),
+            configuration.join_root_folder(root_folder, "datasets"),
             s3,
         ),
         conn_type=conn_type,

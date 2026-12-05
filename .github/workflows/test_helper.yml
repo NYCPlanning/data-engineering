@@ -436,6 +436,9 @@ jobs:
     env:
       GHP_TOKEN: ${{ github.GITHUB_TOKEN }}
       IMAGE_TAG: ${{ inputs.image_tag }}
+      # These tests run against DigitalOcean (DO_keys below): its layout, not dcpy's defaults.
+      RECIPES_BUCKET_ROOT_FOLDER: ""
+      PRIVATE_BUCKET: edm-private
 
     steps:
     - uses: actions/checkout@v7

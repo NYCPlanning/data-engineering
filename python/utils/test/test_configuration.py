@@ -29,9 +29,11 @@ def test_join_root_folder(root, expected):
 
 def test_recipes_bucket_folder_reads_env_at_call_time(monkeypatch):
     monkeypatch.delenv("RECIPES_BUCKET_ROOT_FOLDER", raising=False)
-    assert configuration.recipes_bucket_folder("raw") == "raw"
-    monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "ingest/")
     assert configuration.recipes_bucket_folder("raw") == "ingest/raw"
+    monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "other/")
+    assert configuration.recipes_bucket_folder("raw") == "other/raw"
+    monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "")
+    assert configuration.recipes_bucket_folder("raw") == "raw"
 
 
 def test_inbox_location(monkeypatch):

@@ -1,5 +1,6 @@
-# DCP's connectors (the edm.* stores, sources, and SFTP hosts) and version schemes. Loaded through DCPY_CONFIG; see
-# docs/dcpy/README.md for the format. Connectors are built on first lookup, so an unset env var
+# DCP's connectors (the edm.* stores, sources, and SFTP hosts) and version schemes. Loaded through
+# DCPY_CONFIG; see docs/dcpy/README.md for the format. The edm.* stores are S3 buckets reached
+# through the AWS_* environment: Azure Blob, through the versitygw S3 gateway. Connectors are built on first lookup, so an unset env var
 # only matters to the connector that uses it.
 
 x-factories: &ingest_datastore dcpy.gde.config.factories:ingest_datastore
@@ -11,28 +12,29 @@ version_schemes:
   - dcpy.gde.versions:CapitalBudget
 
 connectors:
-  # ingest's archive, in the recipes bucket under RECIPES_BUCKET_ROOT_FOLDER
+  # ingest's archive, in the recipes bucket under RECIPES_BUCKET_ROOT_FOLDER (default `ingest`;
+  # set it empty for the bucket root)
   edm.recipes.datasets:
     factory: *ingest_datastore
     kwargs:
       conn_type: edm.recipes.datasets
       bucket: ${RECIPES_BUCKET:-edm-recipes}
       folder: datasets
-      root_folder: ${RECIPES_BUCKET_ROOT_FOLDER:-}
+      root_folder: ${RECIPES_BUCKET_ROOT_FOLDER-ingest}
   edm.recipes.raw_datasets:
     factory: *ingest_datastore
     kwargs:
       conn_type: edm.recipes.raw_datasets
       bucket: ${RECIPES_BUCKET:-edm-recipes}
       folder: raw
-      root_folder: ${RECIPES_BUCKET_ROOT_FOLDER:-}
+      root_folder: ${RECIPES_BUCKET_ROOT_FOLDER-ingest}
+  # private datasets: the recipes bucket's datasets/ unless PRIVATE_BUCKET says otherwise
   edm.private:
     factory: dcpy.gde.config.factories:private_datastore
     kwargs:
       conn_type: edm.private
-      bucket: ${PRIVATE_BUCKET:-edm-private}
-      recipes_bucket: ${RECIPES_BUCKET:-edm-recipes}
-      root_folder: ${RECIPES_BUCKET_ROOT_FOLDER:-}
+      bucket: ${PRIVATE_BUCKET:-${RECIPES_BUCKET:-edm-recipes}}
+      root_folder: ${RECIPES_BUCKET_ROOT_FOLDER-ingest}
 
   # edm-publishing (PUBLISHING_BUCKET)
   edm.publishing.builds:

@@ -116,21 +116,26 @@ def _denylisted(host: str) -> str | None:
     return None
 
 
-def resolve_endpoint(endpoint: str | None = None) -> str:
+def resolve_endpoint(
+    endpoint: str | None = None, *, denylist_exempt: bool = False
+) -> str:
     """The one place an S3 endpoint is decided, for every client (boto3, cloudpathlib, DuckDB,
     pyarrow): `endpoint` if given, else AWS_S3_ENDPOINT, read at call time.
 
     There's no default: a process without an endpoint fails here rather than quietly reaching
-    production. Either way, a host on DCPY_S3_ENDPOINT_DENYLIST (comma-separated hostnames,
-    subdomains included) is refused.
+    production. A host on DCPY_S3_ENDPOINT_DENYLIST (comma-separated hostnames, subdomains
+    included) is refused, unless `denylist_exempt`: a connector whose config sets
+    `s3_denylist_exempt: true` (only an explicit endpoint can be exempt, never AWS_S3_ENDPOINT).
     """
     resolved = endpoint or os.environ.get(ENDPOINT_ENV_VAR)
     if not resolved:
         raise S3ConfigError(
             f"{ENDPOINT_ENV_VAR} is not set. Set it to the S3 endpoint URL, "
-            "e.g. https://nyc3.digitaloceanspaces.com."
+            "e.g. http://de-blob-gateway:7070."
         )
     host = endpoint_host(resolved)
+    if denylist_exempt and endpoint:
+        return resolved
     if entry := _denylisted(host):
         raise S3ConfigError(
             f"S3 endpoint {resolved} is denied by {ENDPOINT_DENYLIST_ENV_VAR} ({entry})."
@@ -163,7 +168,7 @@ def client(
     public CA, or None for the default trust store (or AWS_CA_BUNDLE)."""
     endpoint_url = resolve_endpoint(endpoint)
     key_id, secret = resolve_credentials(access_key_id, secret_access_key)
-    # Path-style addressing for custom endpoints (DigitalOcean Spaces, the Versity gateway): a
+    # Path-style addressing for custom endpoints (the Versity gateway): a
     # virtual-host request (bucket.endpoint) needs per-bucket DNS and TLS that Versity lacks.
     # boto3 already does this for custom endpoints; pinning it keeps it from changing under us.
     config = Config(read_timeout=120, s3={"addressing_style": "path"})
@@ -182,28 +187,13 @@ def list_buckets() -> list[str]:
     return [b["Name"] for b in client().list_buckets()["Buckets"]]
 
 
-def _is_digital_ocean(endpoint: str) -> bool:
-    host = endpoint_host(endpoint)
-    return host == "digitaloceanspaces.com" or host.endswith(".digitaloceanspaces.com")
-
-
 def get_bucket_region(bucket: str) -> str:
     """
     Gets region of specific bucket, used to decide whether a server-side copy between two
-    buckets is possible.
-
-    On DigitalOcean Spaces, the region with its subregion suffix is parsed
-    from the request id.
-    DISCLAIMER - that might only work for Digital Ocean Spaces.
-        Documentation on format of these responses is not the clearest,
-        nor is there evident documentation on format of these id strings
-    Other S3 services (e.g. the Versity gateway) report it in the x-amz-bucket-region header;
-    without it, every bucket is taken to be in the client's region.
+    buckets is possible: from the x-amz-bucket-region header, or the client's region without it.
     """
     s3_client = client()
     metadata = s3_client.head_bucket(Bucket=bucket)["ResponseMetadata"]
-    if _is_digital_ocean(resolve_endpoint()):
-        return metadata["RequestId"].split("-")[-1]
     return (
         metadata.get("HTTPHeaders", {}).get("x-amz-bucket-region")
         or s3_client.meta.region_name
