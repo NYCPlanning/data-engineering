@@ -9,6 +9,7 @@ from dcpy.connectors.hybrid_pathed_storage import (
     StorageType,
 )
 from dcpy.lifecycle.stores.connectors import BuildsConnector, _BuildsConnector
+from dcpy.lifecycle.stores.models import BuildKey
 
 
 def calculate_test_path():
@@ -24,7 +25,7 @@ def calculate_test_path():
 def _make_fake_builds():
     """Create test product and build combinations."""
     products = ["product1", "product2"]
-    builds = ["ar-distribution", "dm-dbt", "fvk-cscl"]
+    builds = ["20260101T1200-26v1", "20260102T0900-26v1", "20260103T1530-26v2"]
     combos = []
     for product in products:
         for build in builds:
@@ -52,8 +53,7 @@ def _create_build_files(conn: _BuildsConnector, tmp_path: Path):
         )
 
         # Push to storage using the connector's interface
-        # For builds, the structure is: {product}/build/{build}/
-        storage_key = f"{product}/build/{build}"
+        storage_key = BuildKey(product, build).path
         conn.storage.push(key=storage_key, filepath=str(build_folder))
 
 
@@ -133,7 +133,7 @@ def _test_builds_connector_error_cases(conn: _BuildsConnector, tmp_path):
 
     # Test non-existent build for existing product
     existing_product = "product1"
-    assert not conn.version_exists(existing_product, "nonexistent-build"), (
+    assert not conn.version_exists(existing_product, "20200101T0000-nope"), (
         "Non-existent build should return False"
     )
 
@@ -150,7 +150,7 @@ def _test_builds_connector_error_cases(conn: _BuildsConnector, tmp_path):
     with pytest.raises(FileNotFoundError, match="File .* not found"):
         conn.pull_versioned(
             key="product1",
-            version="ar-distribution",
+            version="20260101T1200-26v1",
             destination_path=destination_dir,
             filepath="nonexistent_file.txt",
         )

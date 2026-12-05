@@ -87,5 +87,7 @@ jobs:
         run: ./bash/build_env_setup.sh
 
       - name: Run end-to-end tests
+        env:
+          TEMPLATE_BUILD_ID: ${{ needs.build.outputs.build_id }}
         run: |
           python3 -m pytest ./products/template -m "end_to_end" -s --verbose --verbose
