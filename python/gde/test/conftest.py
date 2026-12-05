@@ -7,6 +7,9 @@ import pytest
 os.environ["RECIPES_BUCKET"] = "test-recipes"
 os.environ["PUBLISHING_BUCKET"] = "test-publishing"
 os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
+# Extra hosts moto answers for (test_do_recipes_input: Azure and DigitalOcean side by side).
+# Must be set before moto is imported.
+os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = "https://az.test,https://do.test"
 
 from dcpy.gde import config  # noqa: E402
 
