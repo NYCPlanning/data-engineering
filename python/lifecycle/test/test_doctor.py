@@ -153,7 +153,7 @@ def test_storage_destinations_section():
     org_md = SimpleNamespace(
         metadata=SimpleNamespace(products=["p", "broken"]), product=product
     )
-    registry = ConnectorRegistry()
+    registry: ConnectorRegistry = ConnectorRegistry()
     registry.register(filesystem.Connector(), conn_type="store")
 
     section = doctor.storage_destinations_section(org_md, registry)  # type: ignore[arg-type]

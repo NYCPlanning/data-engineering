@@ -91,7 +91,7 @@ def package(tmp_path) -> Path:
 
 
 def _push(conn, package, destination_id, **kwargs) -> dict:
-    registry = ConnectorRegistry()
+    registry: ConnectorRegistry = ConnectorRegistry()
     registry.register(conn, conn_type="store")
     return storage.push(
         connectors=registry,
@@ -238,7 +238,7 @@ def distribute_with(monkeypatch, tmp_path):
         product=lambda _: SimpleNamespace(dataset=lambda _: METADATA)
     )
     monkeypatch.setattr(distribute.product_metadata, "load", lambda: org_md)
-    registry = ConnectorRegistry()
+    registry: ConnectorRegistry = ConnectorRegistry()
     registry.register(filesystem.Connector(path=tmp_path / "remote"), conn_type="store")
     monkeypatch.setattr(distribute, "connectors", registry)
 
