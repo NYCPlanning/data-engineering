@@ -1,0 +1,39 @@
+acl: private
+base_recipe: null
+branch: null
+build_name: null
+custom: null
+distribution: null
+duckdb_filename: null
+env:
+  VERSION: 22v1
+exports: null
+inputs:
+  dataset_defaults:
+    destination: postgres
+    file_type: null
+    load_engine: pandas
+    preprocessor: null
+    source: edm.recipes.datasets
+  datasets:
+  - archive_date: null
+    custom: {}
+    destination: postgres
+    file_type: csv
+    id: has_no_version_or_type
+    import_as: null
+    load_engine: null
+    name: has_no_version_or_type
+    preprocessor: null
+    source: null
+    url: null
+    version: v1
+    version_env_var: null
+  missing_versions_strategy: find_latest
+name: Tester
+product: db-test
+stage_config: {}
+vars: null
+version: 22v1
+version_strategy: null
+version_type: null
