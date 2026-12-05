@@ -1,12 +1,12 @@
 import pytest
 
 from dcpy import configuration
-from dcpy.connectors.edm.connectors import EdmConnector
 from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
 from dcpy.gde import config as gde_config
 from dcpy.lifecycle import config, connector_registry
 from dcpy.lifecycle.builds import connector as builds_connector
 from dcpy.lifecycle.ingest import connectors as ingest_connectors
+from dcpy.lifecycle.stores.connectors import EdmConnector
 
 AZ_ENV = {
     "AZ_S3_ENDPOINT": "http://gateway.example.test:7070",

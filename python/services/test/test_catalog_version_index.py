@@ -9,11 +9,11 @@ from unittest import mock
 import pytest
 
 from dcpy.connectors import ingest_datastore
-from dcpy.connectors.edm import recipes
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
 from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.version_index import InputRequest
+from dcpy.lifecycle.stores import recipes
 from dcpy.services import catalog
 from dcpy.services.catalog import db, ingest_versions
 from dcpy.services.catalog.version_index import CatalogVersionIndex

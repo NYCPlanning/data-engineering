@@ -128,7 +128,7 @@ jobs:
           if [ "$ACL" = recipe ]; then
             ACL=$(uv run python3 -m dcpy lifecycle builds build acl ${{ inputs.product }})
           fi
-          uv run python3 -m dcpy.connectors.edm.publishing publish \
+          uv run python3 -m dcpy.lifecycle.stores.publishing publish \
             --product ${{ inputs.product }} \
             --version ${{ inputs.version }} \
             ${{ (inputs.draft_revision_num != '' && format('--draft-number {0}', inputs.draft_revision_num)) || ''}} \

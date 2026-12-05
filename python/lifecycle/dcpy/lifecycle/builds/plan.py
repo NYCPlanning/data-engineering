@@ -17,8 +17,7 @@ from jinja2 import (
 )
 
 from dcpy.configuration import BUILD_NAME
-from dcpy.connectors.edm import recipes
-from dcpy.connectors.edm.models import BuildKey, DatasetType, DraftKey, PublishKey
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle.builds import config, utils
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
@@ -36,6 +35,8 @@ from dcpy.lifecycle.builds.version_index import (
     VersionIndex,
 )
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.stores import recipes
+from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey
 from dcpy.utils import versions
 from dcpy.utils.logging import logger
 
@@ -800,7 +801,7 @@ def _cli_wrapper_repeat_recipe(
     ),
 ):
     # TODO: publishing connector refactor - move get_draft_revision_label to drafts.py
-    from dcpy.connectors.edm.publishing import get_draft_revision_label
+    from dcpy.lifecycle.stores.publishing import get_draft_revision_label
 
     product_key: BuildKey | DraftKey | PublishKey
     product_label = (

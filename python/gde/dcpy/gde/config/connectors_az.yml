@@ -38,22 +38,22 @@ connectors:
       root_folder: ${AZ_RECIPES_BUCKET_ROOT_FOLDER-${RECIPES_BUCKET_ROOT_FOLDER:-}}
 
   az.edm.publishing.builds:
-    factory: dcpy.connectors.edm.connectors:BuildsConnector.create
+    factory: dcpy.lifecycle.stores.connectors:BuildsConnector.create
     kwargs:
       <<: *az_publishing
       conn_type: az.edm.publishing.builds
   az.edm.publishing.drafts:
-    factory: dcpy.connectors.edm.connectors:DraftsConnector.create
+    factory: dcpy.lifecycle.stores.connectors:DraftsConnector.create
     kwargs:
       <<: *az_publishing
       conn_type: az.edm.publishing.drafts
   az.edm.publishing.published:
-    factory: dcpy.connectors.edm.connectors:PublishedConnector.create
+    factory: dcpy.lifecycle.stores.connectors:PublishedConnector.create
     kwargs:
       <<: *az_publishing
       conn_type: az.edm.publishing.published
   az.edm.publishing.plan:
-    factory: dcpy.connectors.edm.connectors:PlanConnector.create
+    factory: dcpy.lifecycle.stores.connectors:PlanConnector.create
     kwargs:
       <<: *az_publishing
       conn_type: az.edm.publishing.plan

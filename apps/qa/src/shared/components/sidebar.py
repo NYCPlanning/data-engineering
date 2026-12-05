@@ -1,7 +1,7 @@
 import streamlit as st
 
-from dcpy.connectors.edm.models import BuildKey, DraftKey, ProductKey, PublishKey
 from dcpy.lifecycle.builds import builds, drafts, published
+from dcpy.lifecycle.stores.models import BuildKey, DraftKey, ProductKey, PublishKey
 
 
 def data_selection(product: str, section_label: str | None = None) -> ProductKey | None:

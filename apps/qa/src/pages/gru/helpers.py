@@ -11,11 +11,11 @@ import streamlit as st
 
 from app_globals import ROOT_PATH
 from dcpy.configuration import INGEST_DEF_DIR
-from dcpy.connectors.edm import publishing
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.ingest import plan
 from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
 from dcpy.lifecycle.scripts.version_compare import render_version
+from dcpy.lifecycle.stores import publishing
 from dcpy.utils import s3
 from dcpy.utils.git import github
 

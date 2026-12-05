@@ -13,7 +13,7 @@ import pyogrio
 import typer
 from pyogrio.raw import read_arrow
 
-from dcpy.connectors.edm.models import DatasetType
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.geospatial import parquet as geoparquet
 from dcpy.geospatial.curves.layer import layer_to_parquet
 from dcpy.lifecycle import config

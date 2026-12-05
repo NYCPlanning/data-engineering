@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from app_globals import QAQC_DB, QAQC_DB_SCHEMA_SOURCE_DATA
-from dcpy.connectors.edm.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey
 from dcpy.utils import postgres
 from shared.utils.source_report import (
     compare_source_data_columns,

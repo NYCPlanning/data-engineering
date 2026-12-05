@@ -10,7 +10,7 @@ from pathlib import Path
 
 import duckdb  # type: ignore
 
-from dcpy.connectors.edm import recipes
+from dcpy.lifecycle.stores import recipes
 from dcpy.utils import duckdb as dcpy_duckdb
 from dcpy.utils import s3
 from dcpy.utils.logging import logger

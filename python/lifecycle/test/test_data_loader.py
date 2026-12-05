@@ -108,12 +108,12 @@ def test_pull_dataset_downloads_a_shared_directory_once(
 ):
     """Two recipe inputs reading different files from one edm.private version share a
     single download, and a later load reuses it."""
-    from dcpy.connectors.edm.connectors import PrivateConnector
     from dcpy.connectors.hybrid_pathed_storage import (
         PathedStorageConnector,
         StorageType,
     )
     from dcpy.lifecycle import config, connector_registry
+    from dcpy.lifecycle.stores.connectors import PrivateConnector
     from dcpy.utils import s3
 
     from .conftest import TEST_BUCKET

@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from dcpy.connectors.edm.models import DatasetType
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.version_index import InputRequest, ResolvedInput
 

@@ -10,7 +10,7 @@ import pyogrio
 import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.connectors.edm.models import BuildKey
+from dcpy.lifecycle.stores.models import BuildKey
 from dcpy.utils import s3
 
 from .helpers import PRODUCT

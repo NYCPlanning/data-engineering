@@ -5,8 +5,8 @@ import geopandas as gpd
 import pandas as pd
 
 from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.connectors.edm.models import BuildKey, DraftKey, ProductKey, PublishKey
 from dcpy.lifecycle.builds import builds, drafts, published
+from dcpy.lifecycle.stores.models import BuildKey, DraftKey, ProductKey, PublishKey
 from dcpy.utils import s3
 
 

@@ -98,9 +98,9 @@ def test_get_source_data_versions_integration(pg_client: postgres.PostgresClient
     - Real published connector configured to test storage
     - A published version with source_data_versions.csv
     """
-    from dcpy.connectors.edm.models import PublishKey
     from dcpy.lifecycle.builds import utils
     from dcpy.lifecycle.builds.connector import get_published_default_connector
+    from dcpy.lifecycle.stores.models import PublishKey
 
     # Find a product with source_data_versions.csv
     connector = get_published_default_connector()
@@ -134,9 +134,9 @@ def test_get_file_contents_integration(pg_client: postgres.PostgresClient):
     """Test get_file_contents with real published connector."""
     import json
 
-    from dcpy.connectors.edm.models import PublishKey
     from dcpy.lifecycle.builds import utils
     from dcpy.lifecycle.builds.connector import get_published_default_connector
+    from dcpy.lifecycle.stores.models import PublishKey
 
     connector = get_published_default_connector()
     product = "db-pluto"

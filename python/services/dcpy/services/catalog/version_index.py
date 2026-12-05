@@ -9,9 +9,9 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from dcpy import configuration
-from dcpy.connectors.edm import recipes
-from dcpy.connectors.edm.models import DatasetType
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle.builds.version_index import InputRequest, ResolvedInput
+from dcpy.lifecycle.stores import recipes
 from dcpy.utils.logging import logger
 
 from . import db, ingest_versions
@@ -21,7 +21,7 @@ LATEST = "latest"
 
 
 def _expected_location(key: str, version: str) -> str:
-    """Where dcpy.connectors.edm.recipes looks for this version, as a catalog location."""
+    """Where dcpy.lifecycle.stores.recipes looks for this version, as a catalog location."""
     return f"s3://{configuration.RECIPES_BUCKET}/{recipes.s3_folder_path(recipes.DatasetKey(id=key, version=version))}/"
 
 

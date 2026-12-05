@@ -9,17 +9,17 @@ from pathlib import Path
 
 import pandas as pd
 
-from dcpy.connectors.edm.models import (
-    BuildKey,
-    Dataset,
-    DatasetType,
-    DraftKey,
-    ProductKey,
-    PublishKey,
-)
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
     get_recipes_default_connector,
+)
+from dcpy.lifecycle.stores.models import (
+    BuildKey,
+    Dataset,
+    DraftKey,
+    ProductKey,
+    PublishKey,
 )
 from dcpy.utils import versions
 from dcpy.utils.logging import logger

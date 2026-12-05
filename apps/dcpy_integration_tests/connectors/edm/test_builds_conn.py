@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from dcpy.connectors.edm.connectors import BuildsConnector, _BuildsConnector
 from dcpy.connectors.hybrid_pathed_storage import (
     PathedStorageConnector,
     StorageType,
 )
+from dcpy.lifecycle.stores.connectors import BuildsConnector, _BuildsConnector
 
 
 def calculate_test_path():

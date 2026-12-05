@@ -17,13 +17,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from dcpy.connectors.edm.models import (
+from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
+from dcpy.connectors.ingest_datastore import (
     DatasetType,
     SparseConfig,
     archive_timestamp_from_config,
+    config_filename,
 )
-from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
-from dcpy.connectors.ingest_datastore import config_filename
 from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 
@@ -75,7 +75,7 @@ def is_version_folder(folder: str, files: Files) -> bool:
 
 
 def file_types(files: Iterable[str]) -> list[str]:
-    """Dataset types of the files, by extension, as dcpy.connectors.edm.recipes.get_file_types
+    """Dataset types of the files, by extension, as dcpy.lifecycle.stores.recipes.get_file_types
     sees them."""
     types = {DatasetType.from_extension(Path(f).suffix.strip(".")) for f in files}
     return sorted(t.value for t in types if t is not None)
@@ -95,7 +95,7 @@ def archived_at(
     date_created: Callable[[], str | None],
     last_modified: datetime | None,
 ) -> datetime | None:
-    """Same order as dcpy.connectors.edm.recipes.get_archive_date: the config's run timestamp,
+    """Same order as dcpy.lifecycle.stores.recipes.get_archive_date: the config's run timestamp,
     then config.json's date-created metadata (only looked up if needed), then its LastModified."""
     if config and (timestamp := archive_timestamp_from_config(config)):
         return timestamp

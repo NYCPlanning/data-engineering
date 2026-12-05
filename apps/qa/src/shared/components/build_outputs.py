@@ -5,8 +5,8 @@ import leafmap.foliumap as lmf
 import pandas as pd
 import streamlit as st
 
-from dcpy.connectors.edm.models import ProductKey
 from dcpy.geospatial import mapping, transform
+from dcpy.lifecycle.stores.models import ProductKey
 from dcpy.utils import geometry
 from dcpy.utils.formats import Geometry
 from shared.utils.publishing import (

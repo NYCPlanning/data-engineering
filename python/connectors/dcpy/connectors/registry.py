@@ -140,7 +140,7 @@ class ConnectorConfigError(Exception):
 
 class ConnectorSpec(BaseModel, extra="forbid"):
     """One entry under `connectors:`. `factory` is `module.path:Callable`, e.g.
-    `dcpy.connectors.web:WebConnector` or `dcpy.connectors.edm.connectors:DraftsConnector.create`.
+    `dcpy.connectors.web:WebConnector` or `dcpy.lifecycle.stores.connectors:DraftsConnector.create`.
     It's imported, and called with `kwargs`, when the connector is first looked up."""
 
     factory: str

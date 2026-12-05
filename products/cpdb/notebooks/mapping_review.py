@@ -13,7 +13,7 @@ with app.setup:
     import pandas as pd
     import plotly.graph_objects as go
 
-    from dcpy.connectors.edm import publishing
+    from dcpy.lifecycle.stores import publishing
 
     PRODUCT = "db-cpdb"
     GPKG = "cpdb_mapping_review.gpkg"

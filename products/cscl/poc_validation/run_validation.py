@@ -20,8 +20,8 @@ import file_order
 import typer
 
 # TODO: publishing connector refactor - replace with: from dcpy.lifecycle.builds import builds
-from dcpy.connectors.edm import publishing
-from dcpy.connectors.edm.models import BuildKey
+from dcpy.lifecycle.stores import publishing
+from dcpy.lifecycle.stores.models import BuildKey
 from dcpy.utils import s3
 
 PRODUCT = "db-cscl"

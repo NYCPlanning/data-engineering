@@ -9,7 +9,8 @@ import pandas as pd
 from pydantic import AliasChoices, BaseModel, Field, model_serializer, model_validator
 from typing_extensions import Self
 
-from dcpy.connectors.edm import models as recipes
+from dcpy.connectors.ingest_datastore import DatasetType
+from dcpy.lifecycle.stores import models as recipes
 from dcpy.utils import versions
 
 
@@ -34,7 +35,7 @@ class InputDataset(BaseModel, extra="forbid"):
     id: str = Field(validation_alias=AliasChoices("id", "name"))
     version: str | None = None
     source: str | None = None
-    file_type: recipes.DatasetType | None = None
+    file_type: DatasetType | None = None
     name: str | None = None
     version_env_var: str | None = None
     import_as: str | None = None
@@ -60,7 +61,7 @@ class InputDataset(BaseModel, extra="forbid"):
 
 
 class InputDatasetDefaults(BaseModel):
-    file_type: recipes.DatasetType | None = None
+    file_type: DatasetType | None = None
     source: str = "edm.recipes.datasets"
     preprocessor: DataPreprocessor | None = None
     destination: InputDatasetDestination = InputDatasetDestination.postgres
@@ -74,7 +75,7 @@ class RecipeInputs(BaseModel):
 
 
 class ExportFormat(StrEnum):
-    """TODO - resolve this with recipes.DatasetType?"""
+    """TODO - resolve this with DatasetType?"""
 
     csv = "csv"
     parquet = "parquet"
@@ -288,7 +289,7 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
 class ImportedDataset(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     id: str
     version: str
-    file_type: recipes.DatasetType
+    file_type: DatasetType
     destination: str | pd.DataFrame | Path
     destination_type: InputDatasetDestination | None = None
 

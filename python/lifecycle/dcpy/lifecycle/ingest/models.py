@@ -4,8 +4,8 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import AliasChoices, BaseModel, Field, TypeAdapter
 
-from dcpy.connectors.edm import models as recipes
 from dcpy.lifecycle.ingest.version_schedules import VersionSchedule
+from dcpy.lifecycle.stores import models as recipes
 from dcpy.utils import formats as file
 from dcpy.utils.metadata import RunDetails
 from dcpy.utils.models import SortedSerializedBase, TemplatedYamlReader

@@ -3,7 +3,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from dcpy.connectors.edm.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import get_zip_cached, read_csv_cached, unzip_csv
 
 PRODUCT = "db-pluto"

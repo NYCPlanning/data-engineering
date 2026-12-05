@@ -666,7 +666,7 @@ def pyarrow_fs(
 app = typer.Typer(add_completion=False)
 
 
-# ? deprecate this CLI in favor of connectors.edm modules?
+# ? deprecate this CLI in favor of dcpy.lifecycle.stores modules?
 @app.command("upload_folder")
 def _cli_wrapper_upload_folder(
     bucket: str = typer.Option(None, "-b", "--bucket", help="S3 bucket"),

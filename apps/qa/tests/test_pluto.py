@@ -1,6 +1,6 @@
 import pytest
 
-from dcpy.connectors.edm.models import PublishKey
+from dcpy.lifecycle.stores.models import PublishKey
 from pages.pluto.components.expected_value_differences_report import (
     ExpectedValueDifferencesReport,
 )

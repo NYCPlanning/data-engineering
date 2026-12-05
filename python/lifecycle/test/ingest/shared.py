@@ -1,13 +1,13 @@
 import json
 from pathlib import Path
 
-from dcpy.connectors.edm.models import Dataset
 from dcpy.lifecycle.ingest.models import (
     ArchivedDataSource,
     IngestedDataset,
     ResolvedDataSource,
     Source,
 )
+from dcpy.lifecycle.stores.models import Dataset
 from dcpy.utils.metadata import RunDetails
 
 RESOURCES = Path(__file__).parent / "resources"

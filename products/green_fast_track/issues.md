@@ -113,7 +113,7 @@ counts) surfaced two distinct causes, one fixed above and one still open:
 
 Rewrote the reusable build workflow to use the DuckDB pipeline, modeled on
 `edde_build_category.yml`'s dcpy-native shape (`plan` → `load` → product build commands → upload)
-rather than the old postgres `bash/build.sh` + `bash/export.sh` + legacy `dcpy.connectors.edm.publishing
+rather than the old postgres `bash/build.sh` + `bash/export.sh` + legacy `dcpy.lifecycle.stores.publishing
 upload` sequence. Kept the same `workflow_call` inputs (`image_tag`, `build_name`, `recipe_file`,
 `plan_command`, `dev_bucket`) so `build.yml`/`repeat_build.yml` don't need changes.
 

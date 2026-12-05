@@ -5,8 +5,8 @@ import pandas as pd
 import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.connectors.edm.models import BuildKey
 from dcpy.lifecycle.builds import builds
+from dcpy.lifecycle.stores.models import BuildKey
 from dcpy.utils import s3
 
 PRODUCT = "db-cscl"

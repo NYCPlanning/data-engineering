@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from dcpy.connectors.edm import recipes
-from dcpy.connectors.edm.models import Dataset, DatasetType
+from dcpy.connectors.ingest_datastore import DatasetType
+from dcpy.lifecycle.stores import recipes
+from dcpy.lifecycle.stores.models import Dataset
 
 DATASET = "fisa_capitalcommitments"
 COLUMNS = [

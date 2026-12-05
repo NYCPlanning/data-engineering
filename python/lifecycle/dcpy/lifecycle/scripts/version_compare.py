@@ -182,7 +182,7 @@ class MetadataSnapshot(NamedTuple):
 
 
 VERSION_TAG = "Current version:"
-"""The marker `connectors.edm.open_data_nyc` greps out of a Socrata description to recover a
+"""The marker the Open Data connector (dcpy.gde) greps out of a Socrata description to recover a
 dataset's published version."""
 
 

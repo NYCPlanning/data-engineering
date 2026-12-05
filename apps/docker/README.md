@@ -331,7 +331,7 @@ What the copy does:
 5. Verify: rerun the dry run with `--verify`. Expect `copy 0` for every area, no conflicts, and no
    `unverified` (objects at the destination this script didn't copy). Then spot-check from the
    runner, e.g. `recipes.get_all_versions("<id>")` and `recipes.get_archive_date(...)` from
-   `dcpy.connectors.edm.recipes`, and build a recipe that reads a copied dataset.
+   `dcpy.lifecycle.stores.recipes`, and build a recipe that reads a copied dataset.
 6. Revert step 1: public network access back to "Disabled", and remove the IP rule.
 
 Writing straight to Blob with the account key (`azure-storage-blob`, no gateway) would avoid the
