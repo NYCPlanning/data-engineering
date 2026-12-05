@@ -119,5 +119,7 @@ the build.
 
 - Event log: a dcpy-services handler records lifecycle events (built, published, distributed, ...)
   to Postgres; code emits them through `dcpy.lifecycle.events`.
-- `latest`/`freshest`: no pointer folders; builds resolve the freshest version (highest by
-  version order), `latest` means most recently archived. After products cut over fully.
+- `latest`/`freshest`: left alone for now. Once products are on Azure, Azure skips creating
+  `latest/` folders, and builds keep reading recipes with `latest`. When recipes move, that's
+  replaced: builds resolve the freshest version (highest by version order), and `latest` means
+  most recently archived.
