@@ -1,50 +1,113 @@
-# Azure Dagster stack, locally
+# The stack
 
 A docker compose copy of the Azure Dagster deployment (see `apps/docker/README.md`), with Azurite
-standing in for the storage account:
+standing in for the storage account, plus what the integration tests need: PostGIS, an SFTP server
+and seed data. CI runs the same stack (see [Tests](#tests)).
+
+## Run it and watch a job
+
+Needs Docker with about 2 GB free for containers (the stack sits around 1.2 GB) and the
+`de-apps:local` image (`apps/stack/build-image.sh`, see [Build the image](#build-the-image)).
+
+```bash
+docker compose -f apps/stack/docker-compose.yml up -d --wait     # about a minute
+```
+
+Open http://127.0.0.1:3000. Then launch an ingest that runs entirely inside the stack: its source
+file is in the seed (`edm-recipes/inbox/qa_app/inbox/bpl_libraries_inbox_test/20261201/`).
+
+```bash
+python apps/stack/launch_ingest.py bpl_libraries_inbox_test --version 20261201
+```
+
+It prints the run's URL; open it to watch the steps and logs (about 30 seconds), or find it under
+Runs. The asset is `ingest_bpl_libraries_inbox_test`. The result is in `edm-recipes/ingest/datasets/bpl_libraries_inbox_test/20261201/` (see
+[Check what landed](#archives-dagster-didnt-write)) and in the catalog.
+
+Stop it with `docker compose -f apps/stack/docker-compose.yml down -v` (`-v` drops the data).
+
+## Services
 
 | Service | Azure counterpart | Notes |
 |---|---|---|
-| `de-dagster` | `de-dagster` app | `entrypoints/dagster.sh`, loads code over gRPC from `de-dagster-runner`; http://127.0.0.1:3000 |
+| `de-dagster` | `de-dagster` app | `entrypoints/dagster.sh` (webserver + daemon), loads code over gRPC from `de-dagster-runner`; http://127.0.0.1:3000 |
 | `de-dagster-runner` | `de-dagster-runner` app | `entrypoints/dagster-runner.sh`, code server on 4000; runs execute here |
 | `de-blob-gateway` | `de-blob-gateway` app | `versity/versitygw:v1.10.0`, Azure backend; host port 127.0.0.1:17070 |
 | `azurite` | storage account (flat, no HNS) | HTTPS with a self-signed cert from `certs`; host port 127.0.0.1:10000 |
-| `postgres` | Dagster's Postgres flexible server | Postgres 18; host port 127.0.0.1:15432; `dagster` and `de_apps` databases |
-| `db-init` | - | one-shot: creates the `de_apps` role and database if missing (see `postgres-init/`) |
-| `bucket-init` | - | one-shot: creates `edm-recipes` and `edm-publishing` through the gateway; no `edm-private`, as on Azure |
+| `postgres` | Dagster's Postgres flexible server | PostGIS 3.6 on Postgres 18; host port 127.0.0.1:15432; databases `dagster`, `de_apps` (catalog), `de_build` (build engine) |
+| `sftp-server` | an SFTP destination | `atmoz/sftp`, user `dedev`, writable `upload/`; keys in `.devcontainer/sftp/` |
+| `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles and databases if missing (see `postgres-init/`) |
+| `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), applies the catalog's migrations |
 
-Both Dagster services run the `de-apps:local` image with this repo mounted over
+Both Dagster services run the `de-apps:local` image (or `DE_APPS_IMAGE`) with this repo mounted over
 `/app/data-engineering`. The dcpy installs are editable and point there, so a code change only
 needs `docker compose restart de-dagster-runner`. Rebuild the image only when dependencies change.
 
+The runner's `DCPY_CONFIG` is `gde.yml`, `gde_az.yml` and `dcpy_stack.yml`, which registers two
+destinations from existing connector classes: `stack.blob` (`S3Connector`, bucket
+`stack-destination` behind the gateway) and `stack.sftp` (`SFTPConnector`, the `sftp-server`).
+`dcpy doctor` should pass on the runner:
+
+```bash
+docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner dcpy doctor --network
+```
+
 All S3 traffic from the runner goes to `http://de-blob-gateway:7070` with the local keys
-`local` / `local-secret`. Nothing in the stack has DigitalOcean or Azure credentials.
-`DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse DigitalOcean outright.
+`local` / `local-secret`, for `AWS_*` and `AZ_S3_*` alike. Nothing in the stack has DigitalOcean
+or Azure credentials. `DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse
+DigitalOcean outright.
 
 The runner sets `RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes` and
 `INBOX_ROOT_FOLDER=inbox`, as on Azure. Ingest archives land in `edm-recipes/ingest/datasets/` and
 `edm-recipes/ingest/raw/`, `edm.private` uses `edm-recipes/ingest/datasets/` too, and a template
-whose source says `bucket: edm-private` reads `edm-recipes/inbox/<key>`. To try one, upload a csv
-to `edm-recipes/inbox/qa_app/inbox/bpl_libraries_inbox_test/<version>/bpl_libraries.csv` and run
-`launch_ingest.py bpl_libraries_inbox_test --version <version>`. Objects at `datasets/`, `raw/` or
-in `edm-private` from earlier runs are left alone and no longer read.
+whose source says `bucket: edm-private` reads `edm-recipes/inbox/<key>`.
 
-That's the default: plain `AWS_*` pointed at the gateway, as on Azure. To run the runner the way a
-process that reads DigitalOcean and writes Azure would, add the overlay
-`docker-compose.az-connectors.yml`. It adds `gde_az.yml` to `DCPY_CONFIG`, ingest writes
-through the `az.*` connectors (`AZ_S3_*` -> gateway), and `AWS_S3_ENDPOINT` points at
-DigitalOcean, which the denylist refuses, so anything still using the default connectors fails
-rather than leaving the stack:
+To run the runner the way a process that reads DigitalOcean and writes Azure would, add the
+overlay `docker-compose.az-connectors.yml`: ingest writes through the `az.*` connectors
+(`AZ_S3_*` -> gateway), and `AWS_S3_ENDPOINT` points at DigitalOcean, which the denylist refuses,
+so anything still using the default connectors fails rather than leaving the stack:
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml \
-  -f apps/azure-local/docker-compose.az-connectors.yml up -d de-dagster-runner
+docker compose -f apps/stack/docker-compose.yml \
+  -f apps/stack/docker-compose.az-connectors.yml up -d de-dagster-runner
+```
+
+## Seed data
+
+`seed/seed.zip` is loaded into the buckets on every `up`. Each member is `<bucket>/<key>`. It's
+maintained by hand and kept to a few KB: one or two rows of each file the tests read. To change it:
+
+```bash
+cd "$(mktemp -d)" && unzip -q ~/path/to/repo/apps/stack/seed/seed.zip
+# add or edit files under edm-recipes/..., then
+rm -f seed.zip && zip -qrX seed.zip edm-recipes && cp seed.zip ~/path/to/repo/apps/stack/seed/
+docker compose -f apps/stack/docker-compose.yml up -d --wait     # reloads it
+```
+
+## Tests
+
+```bash
+apps/stack/test.sh          # up --wait, then pytest apps/stack/tests; extra args go to pytest
+```
+
+The tests run on the host with nothing but pytest, and drive the stack through
+`docker compose exec`: the `dagster` and `dcpy` CLIs in the runner. Checks read files (buckets
+through the gateway, the SFTP server's disk) or tables (Postgres), never dcpy's Python API. Each
+test clears the destinations it writes to first (`clear_blob`, `clear_sftp` in
+`tests/conftest.py`), so tests don't depend on each other. The daemon runs, and sensors tick every
+few seconds (`DAGSTER_INGEST_ARCHIVE_SYNC_INTERVAL_SECONDS=5`). `test_stack.py` checks the stack
+itself; module tests (ingest, builds -> distribute) go in their own files.
+
+To test an image as built, without the repo mounted (what CI does on main):
+
+```bash
+STACK_COMPOSE_OVERLAYS=docker-compose.image.yml DE_APPS_IMAGE=<image> apps/stack/test.sh
 ```
 
 ## Build the image
 
 ```bash
-apps/azure-local/build-image.sh          # tags de-apps:local
+apps/stack/build-image.sh          # tags de-apps:local
 ```
 
 This builds `apps/docker/Dockerfile` from a copy of the git-tracked and unignored files, so stray
@@ -52,12 +115,7 @@ untracked directories (an old `python/library/`, say) don't end up in the `pytho
 image is linux/amd64 (the geosupport base) and runs under emulation on Apple silicon. A cold build
 takes around 10 minutes.
 
-## Run
-
-```bash
-docker compose -f apps/azure-local/docker-compose.yml up -d
-docker compose -f apps/azure-local/docker-compose.yml ps    # wait for de-dagster-runner (healthy)
-```
+## More
 
 The webserver can come up before the runner; it shows the `data-engineering` location as failed
 until the runner answers, then reloads it on its own.
@@ -67,9 +125,9 @@ Launch an ingest (for a template with a dynamic partitions def, registers the ve
 waits for the run):
 
 ```bash
-python apps/azure-local/launch_ingest.py bpl_libraries                 # version defaults to today
-python apps/azure-local/launch_ingest.py bpl_libraries --version 20261124 --no-latest
-python apps/azure-local/launch_ingest.py dcp_ct2020 --version 26c      # a static quarterly key
+python apps/stack/launch_ingest.py bpl_libraries                 # version defaults to today
+python apps/stack/launch_ingest.py bpl_libraries --version 20261124 --no-latest
+python apps/stack/launch_ingest.py dcp_ct2020 --version 26c      # a static quarterly key
 ```
 
 Templates with `version_schedule: geosupport_quarterly` share static keys (`15a` through next
@@ -116,7 +174,7 @@ for o in s3.list_objects_v2(Bucket='edm-recipes', Prefix='ingest/datasets/bpl_li
 or in Azurite directly (the cert lives in the `certs` volume):
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml exec -T azurite cat /certs/azurite.pem > /tmp/azurite.pem
+docker compose -f apps/stack/docker-compose.yml exec -T azurite cat /certs/azurite.pem > /tmp/azurite.pem
 python -c "
 from azure.storage.blob import BlobServiceClient
 svc = BlobServiceClient(
@@ -136,23 +194,23 @@ Materialize `version_catalog` (group `catalog`) to fill it from `edm-recipes/ing
 ingest runs add their own archives as they go. To look:
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml exec postgres psql -U de_apps -d de_apps \
+docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_apps -d de_apps \
   -c "select key, version, is_latest, file_types, archived_at from catalog.versions order by 1, 2"
-docker compose -f apps/azure-local/docker-compose.yml exec de-dagster-runner \
+docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner \
   python -m dcpy.services catalog show --key dcp_ct2020
 ```
 
 Dagster's runs and event logs are in Postgres:
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml exec postgres psql -U dagster -d dagster
+docker compose -f apps/stack/docker-compose.yml exec postgres psql -U dagster -d dagster
 ```
 
 ## Stop
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml down       # keeps volumes
-docker compose -f apps/azure-local/docker-compose.yml down -v    # drops Postgres, Azurite, certs
+docker compose -f apps/stack/docker-compose.yml down       # keeps volumes
+docker compose -f apps/stack/docker-compose.yml down -v    # drops Postgres, Azurite, certs
 ```
 
 ## Gotchas this setup handles

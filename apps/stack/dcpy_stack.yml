@@ -1,0 +1,21 @@
+# Destinations that exist only in the local stack (apps/stack), added after gde.yml and gde_az.yml
+# in DCPY_CONFIG. Both are existing connector classes pointed at stack services.
+
+connectors:
+  # A bucket behind the S3 gateway (versitygw over Azurite), through the default AWS_* client.
+  stack.blob:
+    factory: dcpy.connectors.s3:S3Connector
+    kwargs:
+      conn_type: stack.blob
+      bucket: ${STACK_BLOB_BUCKET:-stack-destination}
+  # The sftp-server service; its test keys live in .devcontainer/sftp, mounted at /stack/sftp.
+  # Keys are paths under the dedev user's chroot, e.g. upload/<file>.
+  stack.sftp:
+    factory: dcpy.connectors.sftp:SFTPConnector
+    kwargs:
+      conn_type: stack.sftp
+      hostname: ${STACK_SFTP_HOST:-sftp-server}
+      username: dedev
+      port: 22
+      private_key_path: /stack/sftp/id_rsa_key_integration_test
+      known_hosts_path: /stack/sftp/known_hosts_integration_test

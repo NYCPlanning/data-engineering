@@ -73,6 +73,28 @@ jobs:
             -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest \
             .
 
+      # The new image must pass apps/stack's integration tests, as built (no repo mount), before
+      # it's pushed.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Stack tests on the new image
+        env:
+          DE_APPS_IMAGE: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
+          STACK_COMPOSE_OVERLAYS: docker-compose.image.yml
+        run: |
+          pip install pytest
+          apps/stack/test.sh -v
+
+      - name: Stack logs
+        if: failure()
+        run: docker compose -f apps/stack/docker-compose.yml logs --no-color --tail 200
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f apps/stack/docker-compose.yml down -v
+
       - name: Push de-apps to ACR
         run: |
           docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest

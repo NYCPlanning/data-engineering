@@ -1,18 +1,22 @@
-# Local copy of the Azure Dagster deployment: de-dagster (webserver + daemon) loads code over gRPC
-# from de-dagster-runner, runs execute on the runner, and S3 traffic goes through de-blob-gateway
-# (versitygw, Azure backend) to Azurite. See README.md next to this file.
+# The local stack: a copy of the Azure Dagster deployment plus what integration tests need.
+# de-dagster (webserver + daemon) loads code over gRPC from de-dagster-runner, runs execute on the
+# runner, and S3 traffic goes through de-blob-gateway (versitygw, Azure backend) to Azurite.
+# PostGIS holds Dagster's storage, the version catalog and the build engine. See README.md.
 #
-#   apps/azure-local/build-image.sh            # de-apps:local, only after a dependency change
-#   docker compose -f apps/azure-local/docker-compose.yml up -d
-#   docker compose -f apps/azure-local/docker-compose.yml down   # add -v to drop data
+#   apps/stack/build-image.sh                                    # de-apps:local, after a dependency change
+#   docker compose -f apps/stack/docker-compose.yml up -d --wait
+#   apps/stack/test.sh                                           # up, then the integration tests
+#   docker compose -f apps/stack/docker-compose.yml down -v
 
-name: de-azure-local
+name: de-stack
 
 # Both Dagster services run the de-apps image with the local repo mounted over the copy baked into
 # it. The editable dcpy installs point at /app/data-engineering, so code changes need a restart,
 # not a rebuild.
+# DE_APPS_IMAGE picks another image, e.g. the published one in CI. docker-compose.image.yml drops
+# the repo mount, to test an image as built.
 x-de-apps: &de-apps
-  image: de-apps:local
+  image: ${DE_APPS_IMAGE:-de-apps:local}
   platform: linux/amd64
   init: true
   volumes:
@@ -21,7 +25,7 @@ x-de-apps: &de-apps
 x-dagster-pg: &dagster-pg
   DAGSTER_PG_URL: postgresql://dagster:dagster@postgres:5432/dagster
 
-# What the runner and bucket-init use to reach the gateway. Never a real endpoint.
+# What the runner and stack-init use to reach the gateway. Never a real endpoint.
 x-s3-env: &s3-env
   AWS_S3_ENDPOINT: http://de-blob-gateway:7070
   AWS_ACCESS_KEY_ID: local
@@ -31,8 +35,11 @@ x-s3-env: &s3-env
   DCPY_S3_ENDPOINT_DENYLIST: nyc3.digitaloceanspaces.com
 
 services:
+  # One PostGIS server for Dagster's storage (dagster), the version catalog (de_apps) and the build
+  # engine (de_build). imresamu/postgis is the PostGIS maintainers' multi-arch build; the official
+  # postgis/postgis has no arm64 image.
   postgres:
-    image: postgres:18.7-alpine
+    image: imresamu/postgis:18-3.6-alpine
     environment:
       POSTGRES_USER: dagster
       POSTGRES_PASSWORD: dagster
@@ -49,14 +56,15 @@ services:
       timeout: 3s
       retries: 30
 
-  # Creates the de_apps role and database (the version catalog's home) if they're missing, as the
-  # superuser. The same script runs at first init; this covers volumes initialized before it.
+  # Creates the de_apps and de_build roles and databases if they're missing, as the superuser. The
+  # same scripts run at first init; this covers volumes initialized before them.
   db-init:
-    image: postgres:18.7-alpine
+    image: imresamu/postgis:18-3.6-alpine
     environment:
       PGPASSWORD: dagster
-    command: ["psql", "-h", "postgres", "-U", "dagster", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
-              "-f", "/init/01-de-apps.sql"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - for f in /init/*.sql; do psql -h postgres -U dagster -d postgres -v ON_ERROR_STOP=1 -f "$$f" || exit 1; done
     volumes:
       - ./postgres-init:/init:ro
     depends_on:
@@ -134,25 +142,39 @@ services:
       azurite:
         condition: service_healthy
 
-  # Creates the buckets (Azure containers) ingest and builds expect. As on Azure, there's no
+  # SFTP destination for distribute. Same server and test keys as .devcontainer/docker-compose.yml;
+  # dedev's chroot is read-only apart from upload/.
+  sftp-server:
+    image: atmoz/sftp:alpine
+    command: ["dedev::1001::upload"]
+    volumes:
+      - ../../.devcontainer/sftp/ssh_host_ed25519_integration_test.pub:/etc/ssh/ssh_host_ed25519_key.pub:ro
+      - ../../.devcontainer/sftp/ssh_host_ed25519_integration_test:/etc/ssh/ssh_host_ed25519_key
+      - ../../.devcontainer/sftp/id_rsa_key_integration_test.pub:/home/dedev/.ssh/keys/id_rsa_key_integration_test.pub:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 22"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot, on every `up`: creates the buckets and loads seed/seed.zip into them through the
+  # gateway (seed/seed.py), then applies the version catalog's migrations. As on Azure, there's no
   # edm-private: PRIVATE_BUCKET and INBOX_ROOT_FOLDER on the runner point everything at edm-recipes.
-  bucket-init:
+  stack-init:
     <<: *de-apps
-    environment: *s3-env
+    environment:
+      <<: *s3-env
+      DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
+      # Otherwise dcpy asks git for the branch, and a worktree's .git isn't in the mount.
+      BUILD_ENGINE_SCHEMA: stack
+    entrypoint: ["sh", "-c"]
     command:
-      - python
-      - -c
-      - |
-        from dcpy.utils import s3
-        client = s3.client()
-        existing = s3.list_buckets()
-        for bucket in ["edm-recipes", "edm-publishing"]:
-            if bucket not in existing:
-                client.create_bucket(Bucket=bucket)
-            print("bucket", bucket, "ready")
+      - python /app/data-engineering/apps/stack/seed/seed.py && python -m dcpy.services catalog migrate
     depends_on:
       de-blob-gateway:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
 
   de-dagster-runner:
     <<: *de-apps
@@ -160,8 +182,11 @@ services:
     environment:
       <<: [*dagster-pg, *s3-env]
       PUBLISHING_BUCKET: edm-publishing
-      # DCP's connectors; also baked into the image, but de-apps:local may predate that.
-      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/gde.yml
+      # DCP's connectors, the az.* copies (pointed at the same gateway) and the stack's destinations.
+      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/gde.yml:/app/data-engineering/python/gde/dcpy/gde/config/gde_az.yml:/app/data-engineering/apps/stack/dcpy_stack.yml
+      AZ_S3_ENDPOINT: http://de-blob-gateway:7070
+      AZ_S3_ACCESS_KEY_ID: local
+      AZ_S3_SECRET_ACCESS_KEY: local-secret
       # As on Azure: ingest's datasets/ and raw/ under ingest/, and no separate private bucket,
       # so edm.private lands in edm-recipes/ingest/datasets/ too.
       RECIPES_BUCKET_ROOT_FOLDER: ingest
@@ -172,6 +197,17 @@ services:
       DCPY_LIFECYCLE_DATA_DIR: /tmp/dcpy-lifecycle
       # The version catalog, in our own database, not Dagster's (see postgres-init/).
       DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
+      # The build engine.
+      BUILD_ENGINE_SERVER: postgresql://de_build:de_build@postgres:5432
+      BUILD_ENGINE_DB: de_build
+      BUILD_ENGINE_SCHEMA: stack
+      # Set by the entrypoint too; here so `docker compose exec ... dagster` finds the templates.
+      TEMPLATE_DIR: /app/data-engineering/ingest_templates
+      # Sensors tick every few seconds, so tests don't wait on them.
+      DAGSTER_INGEST_ARCHIVE_SYNC_INTERVAL_SECONDS: "5"
+    volumes:
+      - ../..:/app/data-engineering
+      - ../../.devcontainer/sftp:/stack/sftp:ro
     healthcheck:
       test: ["CMD", "dagster", "api", "grpc-health-check", "-p", "4000"]
       interval: 5s
@@ -181,10 +217,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      bucket-init:
+      stack-init:
         condition: service_completed_successfully
-      db-init:
-        condition: service_completed_successfully
+      sftp-server:
+        condition: service_healthy
 
   de-dagster:
     <<: *de-apps
