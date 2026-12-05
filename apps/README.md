@@ -12,7 +12,7 @@ deployed is in [`docker/README.md`](docker/README.md).
 Each container app's URL is `https://<app-name>.itd-data.dcp.nycnet`, e.g. the QA app is at
 https://de-tools.itd-data.dcp.nycnet. They're reachable only from CityNet or the VPN.
 
-Also in this folder: [`azure-local/`](azure-local/) (a local copy of the Azure Dagster stack),
+Also in this folder: [`stack/`](stack/) (a local copy of the Azure Dagster stack),
 [`notebook-server/`](notebook-server/) (marimo notebook server) and
 [`dcpy_integration_tests/`](dcpy_integration_tests/).
 
@@ -42,4 +42,4 @@ uv run --project .. dagster dev
 ```
 
 Access at: http://localhost:3000. For the Azure-like stack (Postgres, blob gateway, Azurite), see
-[`azure-local/`](azure-local/).
+[`stack/`](stack/).

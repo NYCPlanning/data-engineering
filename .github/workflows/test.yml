@@ -43,6 +43,15 @@ jobs:
               - .github/workflows/test_helper.yml
             product_metadata:
               - product-metadata/**
+            stack:
+              - uv.lock
+              - python/**
+              - apps/dagster/**
+              - apps/docker/**
+              - apps/stack/**
+              - products/template/**
+              - .github/workflows/test.yml
+              - .github/workflows/stack_test.yml
             admin_ops:
               - uv.lock
               - admin/ops/**
@@ -246,6 +255,14 @@ jobs:
     with:
       image_tag: ${{ needs.determine_image_logic.outputs.child_tag }}
       path_filter: ${{ needs.check_changes.outputs.pr_changes }}
+    secrets: inherit
+
+  # Integration tests against apps/stack, on the last published de-apps image with this branch
+  # mounted over its code. Main tests its new image before pushing it (azure_acr_publish.yml).
+  stack:
+    needs: check_changes
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && contains(needs.check_changes.outputs.pr_changes, 'stack')
+    uses: ./.github/workflows/stack_test.yml
     secrets: inherit
 
   build:

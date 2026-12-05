@@ -1,6 +1,6 @@
 """Launch an ingest asset on the local stack through the webserver's GraphQL API and wait for it.
 
-    python apps/azure-local/launch_ingest.py bpl_libraries [--version 20261124] [--no-latest]
+    python apps/stack/launch_ingest.py bpl_libraries [--version 20261124] [--no-latest]
 
 For a template with a dynamic partitions def (ingest_<template>), registers the version as a key
 there first. A template on a version schedule has static keys, so the version has to be one of

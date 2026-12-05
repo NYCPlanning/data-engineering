@@ -266,5 +266,5 @@ Postgres connection string of the form `postgresql://{user}:{password}@{host}:{p
 
 - QA app: `cd apps/qa && streamlit run src/index.py`, or run the `de-apps` image the way Azure does
   (`apps/docker/README.md`).
-- Dagster: `apps/azure-local/` runs a local copy of the Azure stack (Dagster, blob gateway, Postgres).
+- Dagster: `apps/stack/` runs a local copy of the Azure stack (Dagster, blob gateway, PostGIS, SFTP) and its integration tests.
 - Marimo notebooks live in `notebooks/marimo/`, organized by `lifecycle/` and `products/`.
