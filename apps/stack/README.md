@@ -37,14 +37,14 @@ DigitalOcean, which the denylist refuses, so anything still using the default co
 rather than leaving the stack:
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml \
-  -f apps/azure-local/docker-compose.az-connectors.yml up -d de-dagster-runner
+docker compose -f apps/stack/docker-compose.yml \
+  -f apps/stack/docker-compose.az-connectors.yml up -d de-dagster-runner
 ```
 
 ## Build the image
 
 ```bash
-apps/azure-local/build-image.sh          # tags de-apps:local
+apps/stack/build-image.sh          # tags de-apps:local
 ```
 
 This builds `apps/docker/Dockerfile` from a copy of the git-tracked and unignored files, so stray
@@ -55,8 +55,8 @@ takes around 10 minutes.
 ## Run
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml up -d
-docker compose -f apps/azure-local/docker-compose.yml ps    # wait for de-dagster-runner (healthy)
+docker compose -f apps/stack/docker-compose.yml up -d
+docker compose -f apps/stack/docker-compose.yml ps    # wait for de-dagster-runner (healthy)
 ```
 
 The webserver can come up before the runner; it shows the `data-engineering` location as failed
@@ -67,9 +67,9 @@ Launch an ingest (for a template with a dynamic partitions def, registers the ve
 waits for the run):
 
 ```bash
-python apps/azure-local/launch_ingest.py bpl_libraries                 # version defaults to today
-python apps/azure-local/launch_ingest.py bpl_libraries --version 20261124 --no-latest
-python apps/azure-local/launch_ingest.py dcp_ct2020 --version 26c      # a static quarterly key
+python apps/stack/launch_ingest.py bpl_libraries                 # version defaults to today
+python apps/stack/launch_ingest.py bpl_libraries --version 20261124 --no-latest
+python apps/stack/launch_ingest.py dcp_ct2020 --version 26c      # a static quarterly key
 ```
 
 Templates with `version_schedule: geosupport_quarterly` share static keys (`15a` through next
@@ -116,7 +116,7 @@ for o in s3.list_objects_v2(Bucket='edm-recipes', Prefix='ingest/datasets/bpl_li
 or in Azurite directly (the cert lives in the `certs` volume):
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml exec -T azurite cat /certs/azurite.pem > /tmp/azurite.pem
+docker compose -f apps/stack/docker-compose.yml exec -T azurite cat /certs/azurite.pem > /tmp/azurite.pem
 python -c "
 from azure.storage.blob import BlobServiceClient
 svc = BlobServiceClient(
@@ -136,23 +136,23 @@ Materialize `version_catalog` (group `catalog`) to fill it from `edm-recipes/ing
 ingest runs add their own archives as they go. To look:
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml exec postgres psql -U de_apps -d de_apps \
+docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_apps -d de_apps \
   -c "select key, version, is_latest, file_types, archived_at from catalog.versions order by 1, 2"
-docker compose -f apps/azure-local/docker-compose.yml exec de-dagster-runner \
+docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner \
   python -m dcpy.services catalog show --key dcp_ct2020
 ```
 
 Dagster's runs and event logs are in Postgres:
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml exec postgres psql -U dagster -d dagster
+docker compose -f apps/stack/docker-compose.yml exec postgres psql -U dagster -d dagster
 ```
 
 ## Stop
 
 ```bash
-docker compose -f apps/azure-local/docker-compose.yml down       # keeps volumes
-docker compose -f apps/azure-local/docker-compose.yml down -v    # drops Postgres, Azurite, certs
+docker compose -f apps/stack/docker-compose.yml down       # keeps volumes
+docker compose -f apps/stack/docker-compose.yml down -v    # drops Postgres, Azurite, certs
 ```
 
 ## Gotchas this setup handles
