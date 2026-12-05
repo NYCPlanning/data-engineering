@@ -738,8 +738,8 @@ def repeat_build(
                 "Recipe file for template must be supplied in if repeating an older build without build_metadata.json"
             )
 
-        if hasattr(product_key, "version"):
-            version = product_key.version
+        if key_version_attr := getattr(product_key, "version", None):
+            version = key_version_attr
         elif manual_version:
             version = manual_version
         else:
