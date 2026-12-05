@@ -18,8 +18,11 @@ mkdir -p output && (
     csv_export checkbook_spending_by_year &
     csv_export geospatial_check &
     csv_export cpdb_projects_without_budget_data &
-    csv_export cpdb_mapping_summary_by_source &
-    csv_export cpdb_mapping_summary_by_source_and_agency &
+    mkdir -p review
+    csv_export cpdb_mapping_summary_by_source review/cpdb_mapping_summary_by_source &
+    csv_export cpdb_mapping_summary_by_source_and_agency review/cpdb_mapping_summary_by_source_and_agency &
+    # dbt stores this warn-level test's failing rows. Fix them in seeds/dcp_manual_locations.csv
+    csv_export ${BUILD_ENGINE_SCHEMA}__tests.dcp_manual_locations_unresolved review/dcp_manual_locations_unresolved &
 
     cp ../source_data_versions.csv ./
     cp ../build_metadata.json ./
@@ -47,10 +50,10 @@ mkdir -p output && (
             -nln cpdb_projects_boundaries -nlt GEOMETRY
     ) &
 
-    # one GeoPackage for reviewing how projects were mapped. Layers are written one at a time
+    # one GeoPackage in review/ for reviewing how projects were mapped. Layers are written one at a time
     # since a GeoPackage can't take concurrent writes.
     (
-        ogr2ogr -f GPKG cpdb_mapping_review.gpkg PG:${BUILD_ENGINE} \
+        ogr2ogr -f GPKG review/cpdb_mapping_review.gpkg PG:${BUILD_ENGINE} \
             ${BUILD_ENGINE_SCHEMA:-public}.cpdb_projects -nln cpdb_projects
         for table in \
             cpdb_dcpattributes \
@@ -61,7 +64,7 @@ mkdir -p output && (
             cpdb_mapping_summary_by_source \
             cpdb_mapping_summary_by_source_and_agency
         do
-            ogr2ogr -f GPKG -update cpdb_mapping_review.gpkg PG:${BUILD_ENGINE} \
+            ogr2ogr -f GPKG -update review/cpdb_mapping_review.gpkg PG:${BUILD_ENGINE} \
                 ${BUILD_ENGINE_SCHEMA:-public}.${table} -nln ${table}
         done
     ) &

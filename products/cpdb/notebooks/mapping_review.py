@@ -16,7 +16,7 @@ with app.setup:
     from dcpy.lifecycle.stores import publishing
 
     PRODUCT = "db-cpdb"
-    GPKG = "cpdb_mapping_review.gpkg"
+    GPKG = "review/cpdb_mapping_review.gpkg"
     SHARED_GPKG = "cpdb_projects_boundaries.gpkg"
 
 
@@ -25,7 +25,7 @@ def _():
     mo.md(r"""
     # CPDB mapping review
 
-    How a set of CPDB files mapped its projects. Reads `cpdb_mapping_review.gpkg` from a build,
+    How a set of CPDB files mapped its projects. Reads `review/cpdb_mapping_review.gpkg` from a build,
     draft, or published version in edm-publishing, and answers:
 
     - How many projects are mapped, and from which sources?
@@ -104,7 +104,7 @@ def _(revision, stage, version):
     mo.stop(
         not publishing.file_exists(key, GPKG),
         mo.callout(
-            f"{key} has no `{GPKG}`. It's only exported by builds from the `dm-cpdb-mapping` branch or later.",
+            f"{key} has no `{GPKG}`. Older builds wrote it at the top level, not in `review/`.",
             kind="warn",
         ),
     )
@@ -120,7 +120,7 @@ def _(key):
         key_path: str, filename: str, built_at: str
     ) -> dict[str, pd.DataFrame]:
         # GDAL wants the .gpkg extension, so read from a file instead of bytes
-        path = Path(tempfile.gettempdir()) / f"{key_path.replace('/', '_')}_{filename}"
+        path = Path(tempfile.gettempdir()) / f"{key_path}_{filename}".replace("/", "_")
         path.write_bytes(publishing.get_file(key, filename).read())
         return {
             layer: gpd.read_file(path, layer=layer)
