@@ -30,9 +30,14 @@ def test_doctor_passes_on_dcp_connectors(monkeypatch):
         "edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector"
         in verbose.output
     )
-    assert "gde/config/connectors.yml" in verbose.output
+    assert "gde/config/gde.yml" in verbose.output
     assert "[✓] Stores (7 of 7 registered)" in verbose.output
     assert "dcpy-gde" in verbose.output
+    assert "[✓] Version schemes (MajorMinor, Date, CapitalBudget)" in verbose.output
+    assert (
+        "3. dcpy.gde.versions:CapitalBudget (python/gde/dcpy/gde/config/gde.yml)"
+        in verbose.output
+    )
 
 
 def test_doctor_fails_on_az_without_keys(monkeypatch):

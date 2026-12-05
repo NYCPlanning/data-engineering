@@ -20,6 +20,7 @@ from dcpy.connectors.registry import (
     config_paths_from_env,
     interpolate,
     load_connector_specs,
+    unclaimed_config_sections,
 )
 from dcpy.utils import s3
 
@@ -136,6 +137,10 @@ def config_section() -> Section:
             section.fail(str(e))
             continue
         section.info(f"{path}: {len(specs)} connectors")
+        for name in unclaimed_config_sections(path):
+            section.warn(
+                f"{path}: section {name!r} isn't read by any loaded package (a typo?); it's ignored"
+            )
 
     endpoint = os.environ.get(s3.ENDPOINT_ENV_VAR)
     denylist = os.environ.get(s3.ENDPOINT_DENYLIST_ENV_VAR, "")

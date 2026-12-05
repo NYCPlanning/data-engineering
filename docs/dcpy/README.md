@@ -20,8 +20,9 @@ dcpy is layered — **a package imports only from its own layer or a lower one:*
 4. **`dcpy-services`** — live services on top of lifecycle, e.g. the version catalog (Postgres).
    Depends on lifecycle like the apps do; nothing in the layers below imports it.
 5. **`dcpy-gde`** — the house package: DCP/GDE-specific code and config that isn't library code,
-   e.g. DCP's connector files for `DCPY_CONFIG` (`dcpy.gde.config`) and DCP's own connectors
-   (`dcpy.gde.connectors`: Bytes, Open Data, GIS, Checkbook NYC, the web scrapers). Depends on
+   e.g. DCP's connector files for `DCPY_CONFIG` (`dcpy.gde.config`), DCP's own connectors
+   (`dcpy.gde.connectors`: Bytes, Open Data, GIS, Checkbook NYC, the web scrapers), and the
+   capital budget version scheme (`dcpy.gde.versions`). Depends on
    lifecycle; nothing else in dcpy imports it, it plugs in through config.
 
 This hierarchy isn't just convention: each package
@@ -75,11 +76,11 @@ is empty, and a failed lookup says so. DCP's files are in dcpy-gde, `python/gde/
 
 | File | Connectors |
 |---|---|
-| `connectors.yml` | the `edm.*` stores, sources (`socrata`, `file_download`, scrapers, ...), SFTP hosts (`ginger`, `axway`) |
-| `connectors_az.yml` | opt-in: the `az.*` copy of the storage connectors (below) |
+| `gde.yml` | the `edm.*` stores, sources (`socrata`, `file_download`, scrapers, ...), SFTP hosts (`ginger`, `axway`); also DCP's `version_schemes` (below) |
+| `gde_az.yml` | opt-in: the `az.*` copy of the storage connectors (below) |
 
 The root `.envrc`, `.devcontainer`, the `de-apps` image, and `bash/docker_container_setup.sh` (CI)
-set `DCPY_CONFIG` to `connectors.yml`. Unit tests set it in their `conftest.py`.
+set `DCPY_CONFIG` to `gde.yml`. Unit tests set it in their `conftest.py`.
 
 ```yaml
 connectors:
@@ -107,6 +108,33 @@ The loader is generic (`dcpy.connectors.registry`); `dcpy.lifecycle.connector_re
 is the registry lifecycle uses. Tests can `register` a connector over a configured one;
 `connector_registry.reload()` goes back to the files.
 
+### Version schemes (`version_schemes:`)
+
+A `DCPY_CONFIG` file can also list version schemes: how version strings parse, order and bump
+(`dcpy.lifecycle.versions`: `parse`, `sort`, `bump`, `is_newer`, ...). Below lifecycle a version
+is an opaque string; connectors list and compare them as strings and never parse them.
+
+```yaml
+version_schemes:
+  - dcpy.lifecycle.versions:MajorMinor  # 24v2, 24v2.1, 24v2.1.3
+  - dcpy.lifecycle.versions:Date        # 2024-01-01, 2024-01, 24Q1, FY2024 (+ .N patches)
+  - dcpy.gde.versions:CapitalBudget     # 24prelim, 24exec, 24adopt, 24adopt.1
+```
+
+- Each entry is a `Version` subclass, imported on first use. `parse` tries them in order and
+  takes the first match.
+- Lists from several files are concatenated in file order (repeats dropped). When no file has the
+  section, lifecycle's own `MajorMinor` and `Date` are used; DCP's `gde.yml` lists all three.
+- A scheme implements `try_parse` (return `None` for a string that isn't one of its versions),
+  `label`, `bump`, and ordering. A `Date` orders against another scheme's version by
+  `calendar_year`, and raises for two versions in the same year.
+- Draft and plan revisions (`1-my-draft`, `2_note`) aren't schemes; they have their own parsers.
+
+Other packages can own a top-level section the same way: `register_config_section` it, read it
+with `read_config_section` (both in `dcpy.connectors.registry`). The loader ignores a section no
+package registered, so a process that never imports the owner can still read the file;
+`dcpy doctor` flags it with a `[!]` naming the file and section.
+
 ### `dcpy doctor`
 
 Checks this process's config, one line per section, like `flutter doctor`:
@@ -121,10 +149,13 @@ $ dcpy doctor
 ! Doctor found issues in 1 section.
 ```
 
-- **Config**: `DCPY_CONFIG`, each file and whether it exists and parses; `AWS_S3_ENDPOINT` and
+- **Config**: `DCPY_CONFIG`, each file and whether it exists and parses, with a `[!]` for a
+  top-level section no package reads (a typo, say); `AWS_S3_ENDPOINT` and
   `DCPY_S3_ENDPOINT_DENYLIST`.
 - **Connectors**: builds every registered connector; a failure names its cause, e.g. the missing
   env var.
+- **Version schemes**: the registered schemes in the order `parse` tries them, and the
+  `DCPY_CONFIG` file each came from (`-v`).
 - **Stores**: the connector each stage uses for its stores (`DCPY_BUILDS_CONNECTOR` and the rest,
   see below), with a `[!]` for one that isn't registered; `-v` also lists the installed `dcpy-*`
   packages, so you can see whether a house package like dcpy-gde is there.
@@ -152,14 +183,14 @@ overridden by env var:
 | `DCPY_PUBLISHED_CONNECTOR` | `edm.publishing.published` | published |
 | `DCPY_PLAN_CONNECTOR` | `edm.publishing.plan` | plans |
 
-With `connectors_az.yml` added to `DCPY_CONFIG`, the registry also has an `az.*` copy of the
+With `gde_az.yml` added to `DCPY_CONFIG`, the registry also has an `az.*` copy of the
 storage connectors (`az.edm.recipes.datasets`, `az.edm.recipes.raw_datasets`, `az.edm.private`,
 `az.edm.publishing.builds|drafts|published|plan`) pointed at `AZ_S3_ENDPOINT` with
 `AZ_S3_ACCESS_KEY_ID` and `AZ_S3_SECRET_ACCESS_KEY` (Azure Blob through the versitygw gateway);
 looking one up without those set fails, naming the missing variable. Buckets default to the
 `edm.*` names; `AZ_RECIPES_BUCKET`, `AZ_PUBLISHING_BUCKET`, `AZ_PRIVATE_BUCKET` override them. One
 process can then read DigitalOcean and write Azure, e.g.
-`DCPY_CONFIG=.../connectors.yml:.../connectors_az.yml` with
+`DCPY_CONFIG=.../gde.yml:.../gde_az.yml` with
 `DCPY_INGEST_DATASETS_CONNECTOR=az.edm.recipes.datasets`. Building a connector makes no network
 calls. A recipe's input `source` (default `edm.recipes.datasets`) is still a connector name of its
 own.
