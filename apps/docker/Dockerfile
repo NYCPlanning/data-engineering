@@ -30,8 +30,8 @@ COPY . .
 RUN uv pip install --system --no-deps $(for d in python/*/; do printf -- '-e %s ' "$d"; done) && \
     chmod +x apps/docker/entrypoints/*.sh
 
-# DCP's connectors (docs/dcpy/README.md). Append python/gde/dcpy/gde/config/gde_az.yml where a process uses
-# both stores.
+# DCP's connectors (docs/dcpy/README.md). Append python/gde/dcpy/gde/config/gde_do.yml where a process
+# reads recipes still on DigitalOcean.
 ENV DCPY_CONFIG=/app/data-engineering/python/gde/dcpy/gde/config/gde.yml
 
 ENV DAGSTER_HOME=/opt/dagster/dagster_home

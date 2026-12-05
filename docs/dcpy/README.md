@@ -49,7 +49,8 @@ the isolated per-package CI job and each package's `test/test_package_boundary.p
 
 ## Data stores
 
-`lifecycle` and `connectors` read and write three Digital Ocean (S3-compatible) stores:
+`lifecycle` and `connectors` read and write three stores, on Azure (Blob through the versitygw S3
+gateway, and Postgres):
 
 - **`edm-recipes`** — our data lake / long-term store. All ingested source data is versioned
   here and never deleted; completed build outputs are archived here too. Supplies (almost) all
@@ -65,8 +66,10 @@ Full cloud inventory (apps, compute, Azure plans) is on the Cloud Infrastructure
 
 ### Which store a process uses
 
-Every S3 client resolves its endpoint through `dcpy.utils.s3.resolve_endpoint`. `AWS_S3_ENDPOINT`
-is required (no default), and a host on `DCPY_S3_ENDPOINT_DENYLIST` (comma-separated) is refused.
+The stores are Azure Blob, reached through the versitygw S3 gateway. Every S3 client resolves its
+endpoint through `dcpy.utils.s3.resolve_endpoint`: `AWS_S3_ENDPOINT` is required (no default),
+and a host on `DCPY_S3_ENDPOINT_DENYLIST` (comma-separated) is refused, unless the connector is
+exempt (see [Reading DigitalOcean's recipes](#reading-digitaloceans-recipes)).
 
 ### Connector config (`DCPY_CONFIG`)
 
@@ -77,7 +80,7 @@ is empty, and a failed lookup says so. DCP's files are in dcpy-gde, `python/gde/
 | File | Connectors |
 |---|---|
 | `gde.yml` | the `edm.*` stores, sources (`socrata`, `file_download`, scrapers, ...), SFTP hosts (`ginger`, `axway`); also DCP's `version_schemes` (below) |
-| `gde_az.yml` | opt-in: the `az.*` copy of the storage connectors (below) |
+| `gde_do.yml` | opt-in: `do.edm.recipes.datasets`, DigitalOcean's edm-recipes, read-only (below) |
 
 The root `.envrc`, `.devcontainer`, the `de-apps` image, and `bash/docker_container_setup.sh` (CI)
 set `DCPY_CONFIG` to `gde.yml`. Unit tests set it in their `conftest.py`.
@@ -142,8 +145,8 @@ Checks this process's config, one line per section, like `flutter doctor`:
 ```
 $ dcpy doctor
 [✓] Config (DCPY_CONFIG: 1 file)
-[✗] Connectors (25 of 32 build)
-    ✗ az.edm.recipes.datasets: ConnectorConfigError: Environment variable AZ_S3_ENDPOINT isn't set
+[✗] Connectors (25 of 26 build)
+    ✗ do.edm.recipes.datasets: ConnectorConfigError: Environment variable DO_S3_ACCESS_KEY_ID isn't set
     ...
 
 ! Doctor found issues in 1 section.
@@ -164,7 +167,8 @@ $ dcpy doctor
   see below), with a `[!]` for one that isn't registered; `-v` also lists the installed `dcpy-*`
   packages, so you can see whether a house package like dcpy-gde is there.
 - `-v` shows every check: each connector's class, the file it came from, and its kwargs with env
-  vars filled in and secrets masked (any key containing key, secret, password or token).
+  vars filled in and secrets masked (any key containing key, secret, password or token). A
+  connector exempt from the denylist says `(exempt from DCPY_S3_ENDPOINT_DENYLIST)`.
 - No network calls by default. `--network` makes one call per storage connector (does its root
   exist?) and reports each.
 - Exits 1 on any `[✗]`; `[!]` is a warning.
@@ -187,26 +191,43 @@ overridden by env var:
 | `DCPY_PUBLISHED_CONNECTOR` | `edm.publishing.published` | published |
 | `DCPY_PLAN_CONNECTOR` | `edm.publishing.plan` | plans |
 
-With `gde_az.yml` added to `DCPY_CONFIG`, the registry also has an `az.*` copy of the
-storage connectors (`az.edm.recipes.datasets`, `az.edm.recipes.raw_datasets`, `az.edm.private`,
-`az.edm.publishing.builds|drafts|published|plan`) pointed at `AZ_S3_ENDPOINT` with
-`AZ_S3_ACCESS_KEY_ID` and `AZ_S3_SECRET_ACCESS_KEY` (Azure Blob through the versitygw gateway);
-looking one up without those set fails, naming the missing variable. Buckets default to the
-`edm.*` names; `AZ_RECIPES_BUCKET`, `AZ_PUBLISHING_BUCKET`, `AZ_PRIVATE_BUCKET` override them. One
-process can then read DigitalOcean and write Azure, e.g.
-`DCPY_CONFIG=.../gde.yml:.../gde_az.yml` with
-`DCPY_INGEST_DATASETS_CONNECTOR=az.edm.recipes.datasets`. Building a connector makes no network
-calls. A recipe's input `source` (default `edm.recipes.datasets`) is still a connector name of its
-own.
+A recipe's input `source` (default `edm.recipes.datasets`) is a connector name of its own. Build
+planning reads an input's version, file type, name, archive date and url through that connector,
+whenever it's an ingest archive (`dcpy.connectors.ingest_datastore.Connector`).
 
-Where in the buckets things go. All default to today's DigitalOcean layout:
+Where in the buckets things go:
 
 | Env var | Default | Effect |
 |---|---|---|
-| `RECIPES_BUCKET_ROOT_FOLDER` | empty | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket (`ingest` on Azure: `edm-recipes/ingest/datasets/...`). Applies to `edm.recipes.*` and to `dcpy.lifecycle.stores.recipes` (builds' file-type, archive-date and version lookups). Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
-| `AZ_RECIPES_BUCKET_ROOT_FOLDER` | unset: `RECIPES_BUCKET_ROOT_FOLDER` | the same for the `az.*` family; set it empty for the bucket root |
-| `PRIVATE_BUCKET` / `AZ_PRIVATE_BUCKET` | `edm-private` | bucket for `edm.private` / `az.edm.private`. Set to the recipes bucket (Azure has no `edm-private`) and private datasets share the recipes root folder, e.g. `edm-recipes/ingest/datasets/`. A separate private bucket keeps `datasets/` at its root. |
+| `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `edm-recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*`, `edm.private` and `dcpy.lifecycle.stores.recipes`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
+| `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`; private datasets sit under `RECIPES_BUCKET_ROOT_FOLDER` too, e.g. `edm-recipes/ingest/datasets/`. |
 | `INBOX_ROOT_FOLDER` | unset (off) | ingest templates with an `s3` source naming `bucket: edm-private` read `RECIPES_BUCKET/<INBOX_ROOT_FOLDER>/<key>` instead (`inbox` on Azure). The QA app's inbox upload follows it. Other buckets are untouched. |
+
+### Reading DigitalOcean's recipes
+
+Builds can read archives that stayed on DigitalOcean (edm-recipes, `datasets/` at the bucket
+root) through one read-only connector, `do.edm.recipes.datasets`, in `gde_do.yml`. Add the file
+after `gde.yml` in `DCPY_CONFIG` and point an input at it:
+
+```yaml
+inputs:
+  datasets:
+  - name: dcp_mappluto
+    version: 24v1
+    source: do.edm.recipes.datasets
+```
+
+| Env var | Default | |
+|---|---|---|
+| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | required | DigitalOcean keys. Never the `AWS_*` ones: looking the connector up without them fails, naming the variable. |
+| `DO_S3_ENDPOINT` | `https://nyc3.digitaloceanspaces.com` | |
+| `DO_RECIPES_BUCKET` | `edm-recipes` | |
+
+The connector refuses writes (`read_only: true`), and it's exempt from
+`DCPY_S3_ENDPOINT_DENYLIST` (`s3_denylist_exempt: true` in its kwargs): a process can deny
+DigitalOcean to everything else and still read these archives. The exemption is per connector, set
+in its config, and covers only the endpoint the connector names, never `AWS_S3_ENDPOINT`. Any
+ingest-datastore connector can carry it, but that's the only one that should.
 
 ### Storage destinations
 
@@ -300,9 +321,9 @@ python -m dcpy.services catalog migrate
 python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
 ```
 
-The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client, so they follow
-`RECIPES_BUCKET_ROOT_FOLDER`, never the `AZ_*` settings. The same goes for `INBOX_ROOT_FOLDER`,
-which uses `RECIPES_BUCKET`.
+The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client and
+`RECIPES_BUCKET_ROOT_FOLDER`, so they only see the `edm.*` recipes, never DigitalOcean's. The same
+goes for `INBOX_ROOT_FOLDER`, which uses `RECIPES_BUCKET`.
 
 ## Removed
 

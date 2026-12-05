@@ -161,7 +161,7 @@ services:
 
   # One-shot, on every `up`: creates the buckets and loads seed/seed.zip into them through the
   # gateway (seed/seed.py), then applies the version catalog's migrations. As on Azure, there's no
-  # edm-private: PRIVATE_BUCKET and INBOX_ROOT_FOLDER on the runner point everything at edm-recipes.
+  # edm-private: private datasets and INBOX_ROOT_FOLDER on the runner use edm-recipes.
   stack-init:
     <<: *de-apps
     environment:
@@ -184,15 +184,14 @@ services:
     environment:
       <<: [*dagster-pg, *s3-env]
       PUBLISHING_BUCKET: edm-publishing
-      # DCP's connectors, the az.* copies (pointed at the same gateway) and the stack's destinations.
-      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/gde.yml:/app/data-engineering/python/gde/dcpy/gde/config/gde_az.yml:/app/data-engineering/apps/stack/dcpy_stack.yml
-      AZ_S3_ENDPOINT: http://de-blob-gateway:7070
-      AZ_S3_ACCESS_KEY_ID: local
-      AZ_S3_SECRET_ACCESS_KEY: local-secret
-      # As on Azure: ingest's datasets/ and raw/ under ingest/, and no separate private bucket,
-      # so edm.private lands in edm-recipes/ingest/datasets/ too.
-      RECIPES_BUCKET_ROOT_FOLDER: ingest
-      PRIVATE_BUCKET: edm-recipes
+      # DCP's connectors, the read-only DigitalOcean recipes connector and the stack's destinations.
+      # The defaults put ingest's datasets/ and raw/ (and edm.private) under edm-recipes/ingest/.
+      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/gde.yml:/app/data-engineering/python/gde/dcpy/gde/config/gde_do.yml:/app/data-engineering/apps/stack/dcpy_stack.yml
+      # do.edm.recipes.datasets, stood in for by the gateway: edm-recipes/datasets/ at the bucket
+      # root, DigitalOcean's layout. The stack never reaches DigitalOcean.
+      DO_S3_ENDPOINT: http://de-blob-gateway:7070
+      DO_S3_ACCESS_KEY_ID: local
+      DO_S3_SECRET_ACCESS_KEY: local-secret
       # Templates' `bucket: edm-private` sources read edm-recipes/inbox/<key> instead.
       INBOX_ROOT_FOLDER: inbox
       # Keep run scratch out of the mounted repo (Azure uses the default, inside the image).

@@ -13,7 +13,6 @@ from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, Storag
 from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.version_index import InputRequest
-from dcpy.lifecycle.stores import recipes
 from dcpy.services import catalog
 from dcpy.services.catalog import db, ingest_versions
 from dcpy.services.catalog.version_index import CatalogVersionIndex
@@ -73,7 +72,8 @@ def _archive(key, version, ts, *, latest=False, extra_files=()):
 
 @pytest.fixture
 def archives(create_buckets, monkeypatch):
-    monkeypatch.delenv("RECIPES_BUCKET_ROOT_FOLDER", raising=False)
+    # datasets/ at the bucket root, as the connector below
+    monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "")
     # late in the evening, New York time: the next day in UTC
     _archive("ingested", "v1", "2026-10-01T23:30:00-04:00")
     _archive("ingested", "v2", "2026-11-01T23:30:00-04:00", latest=True)
@@ -147,12 +147,16 @@ def test_catalog_plan_matches_bucket_plan(recipe_path, tmp_path, monkeypatch):
 
     monkeypatch.setenv(catalog.CATALOG_PG_URL_ENV_VAR, "postgresql://catalog")
     monkeypatch.setattr(db, "query", query)
+    archive = ingest_datastore.Connector
     with (
         mock.patch.object(
-            recipes, "get_file_types", wraps=recipes.get_file_types
+            archive, "get_file_types", autospec=True, side_effect=archive.get_file_types
         ) as ft,
         mock.patch.object(
-            recipes, "get_archive_date", wraps=recipes.get_archive_date
+            archive,
+            "get_archive_date",
+            autospec=True,
+            side_effect=archive.get_archive_date,
         ) as ad,
     ):
         from_catalog = _lock(
@@ -165,8 +169,8 @@ def test_catalog_plan_matches_bucket_plan(recipe_path, tmp_path, monkeypatch):
         ("ingest", STORE, ["ingested", "ingested_csv", "library_era", "not_in_catalog"])
     ]
     # only the dataset the catalog doesn't have went to the bucket
-    assert {c.args[0].id for c in ft.call_args_list} == {"not_in_catalog"}
-    assert {c.args[0].id for c in ad.call_args_list} == {"not_in_catalog"}
+    assert {c.args[1] for c in ft.call_args_list} == {"not_in_catalog"}
+    assert {c.args[1] for c in ad.call_args_list} == {"not_in_catalog"}
 
     # what the lock says, to be sure the comparison means something
     planned = plan.recipe_from_yaml(tmp_path / "catalog.lock.yml")

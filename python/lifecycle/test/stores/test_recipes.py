@@ -23,7 +23,7 @@ PARQUET_FILEPATH = (
 RESOURCE_DIR = Path(__file__).parent / "resources"
 
 
-def _load_folder(mode, dataset_folder="datasets"):
+def _load_folder(mode, dataset_folder="ingest/datasets"):
     version_folder = f"{dataset_folder}/{TEST_DATASET}/{mode}/"
     s3.upload_folder(
         RECIPES_BUCKET,
@@ -158,7 +158,7 @@ def test_get_archive_date_config_without_timestamp_uses_date_created(
     create_buckets,
 ):
     """A library-era config.json without execution_details: date-created metadata."""
-    folder = "datasets/old/v1"
+    folder = "ingest/datasets/old/v1"
     _put(folder, "old.sql", b"", {"date-created": "2020-01-02T03:04:05+00:00"})
     _put(
         folder,
@@ -173,7 +173,7 @@ def test_get_archive_date_config_without_timestamp_uses_date_created(
 
 
 def test_get_archive_date_no_config_uses_last_modified(create_buckets):
-    folder = "datasets/bare/v1"
+    folder = "ingest/datasets/bare/v1"
     _put(folder, "bare.sql", b"")
     ds = DatasetKey(id="bare", version="v1")
     archived = recipes.get_archive_date(ds)
@@ -218,7 +218,13 @@ def no_root_folder(monkeypatch):
     monkeypatch.delenv("RECIPES_BUCKET_ROOT_FOLDER", raising=False)
 
 
-def test_default_keys_are_at_bucket_root(no_root_folder):
+def test_default_keys_are_under_ingest(no_root_folder):
+    ds = DatasetKey(id="x", version="v1")
+    assert recipes.s3_folder_path(ds) == "ingest/datasets/x/v1"
+
+
+def test_empty_root_folder_is_the_bucket_root(monkeypatch):
+    monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "")
     ds = DatasetKey(id="x", version="v1")
     assert recipes.s3_folder_path(ds) == "datasets/x/v1"
 
@@ -233,7 +239,9 @@ def test_root_folder_prefixes_keys(monkeypatch, root):
 
 def test_lookups_under_root_folder(create_buckets, monkeypatch):
     """Archives under ingest/datasets/ are found; ones at the root are not."""
-    _load_folder("library")  # at datasets/, should be invisible
+    _load_folder(
+        "library", dataset_folder="datasets"
+    )  # at the root, should be invisible
     _load_folder(INGEST_VERSION, dataset_folder="ingest/datasets")
     monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "ingest")
 

@@ -1,7 +1,7 @@
 """The stack itself: services up, config sound, seed loaded. Module tests (ingest, builds ->
 distribute) go in their own files and use the same `stack` fixture."""
 
-from conftest import Stack
+from conftest import RUNNER, Stack
 
 DESTINATION_BUCKET = "stack-destination"
 
@@ -12,6 +12,44 @@ def test_dcpy_doctor(stack: Stack):
     assert "[✓] Config (DCPY_CONFIG: 3 files)" in out
     assert "stack.blob: dcpy.connectors.s3.S3Connector" in out
     assert "stack.sftp: dcpy.connectors.sftp.SFTPConnector" in out
+    assert "do.edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector" in out
+    assert "(exempt from DCPY_S3_ENDPOINT_DENYLIST)" in out
+
+
+DO_RECIPE = """
+name: stack_do
+version: "1"
+product: db-stack
+env:
+  VERSION_PREV: "0"
+inputs:
+  missing_versions_strategy: find_latest
+  datasets:
+  - name: stack_do_seed
+    source: do.edm.recipes.datasets
+"""
+
+
+def test_plan_do_sourced_input(stack: Stack):
+    """A recipe input from do.edm.recipes.datasets (in the stack, a stand-in on the gateway at
+    edm-recipes/datasets/) resolves version and file type through that connector."""
+    folder = "/tmp/stack_do"
+    stack.exec(
+        RUNNER,
+        "sh",
+        "-c",
+        f"mkdir -p {folder} && cat > {folder}/recipe.yml",
+        input=DO_RECIPE,
+    )
+    stack.dcpy(
+        "lifecycle", "builds", "plan", "recipe",
+        "-r", f"{folder}/recipe.yml", "-o", f"{folder}/recipe.lock.yml",
+    )  # fmt: skip
+    lock = stack.exec(RUNNER, "cat", f"{folder}/recipe.lock.yml").stdout
+    assert "source: do.edm.recipes.datasets" in lock
+    assert "version: v1" in lock
+    assert "file_type: csv" in lock
+    assert "archive_date: '2025-06-01'" in lock or "archive_date: 2025-06-01" in lock
 
 
 def test_definitions_load(stack: Stack):
