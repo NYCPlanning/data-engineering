@@ -79,6 +79,13 @@ approval in the version's metadata. Distribution is its own job, later.
 ### Later
 - Runs from a branch or SHA.
 
+## Launching runs
+
+Runs are launched from de-tools, not Dagster's UI. dcpy defines each job's request (e.g.
+product, version, git ref); the Dagster job's config is that model, and de-tools builds its
+forms from the model's schema and launches through Dagster's API. The CLI takes the same
+requests.
+
 ## Migration
 
 Product builds move first: on Azure they read recipes from DigitalOcean, reachable from our
