@@ -193,6 +193,8 @@ def connectors_section(registry: ConnectorRegistry) -> Section:
             continue
         built += 1
         detail = f"{name}: {type(conn).__module__}.{type(conn).__qualname__}{origin}"
+        if spec and spec.kwargs.get("s3_denylist_exempt") is True:
+            detail += f" (exempt from {s3.ENDPOINT_DENYLIST_ENV_VAR})"
         if spec and spec.kwargs:
             detail += f"\n        {_resolved_kwargs(spec.kwargs)}"
         section.info(detail)

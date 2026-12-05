@@ -44,7 +44,7 @@ Definitions for terms and concepts used across Data Engineering products and pip
 
 **`dcpy`**: `dcpy` is the team's internal, product-agnostic Python package — utilities, connectors, and the `lifecycle` code that orchestrates a product from source to distribution.
 
-**`edm-recipes`**: `edm-recipes` is the team's data lake / long-term store (Digital Ocean S3-compatible). All ingested source datasets are versioned here and never deleted; it supplies almost all source data for builds.
+**`edm-recipes`**: `edm-recipes` is the team's data lake / long-term store (Azure Blob, through an S3 gateway). All ingested source datasets are versioned here and never deleted; it supplies almost all source data for builds.
 
 **`edm-data`**: `edm-data` is a Postgres cluster used as the build/transform engine (not for persistence) — a build loads source data into it, runs transforms, then exports results back to `edm-publishing`.
 

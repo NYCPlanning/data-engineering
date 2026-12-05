@@ -255,9 +255,12 @@ python -m build_scripts.transform
 Local credentials and runtime config live in `.env` (loaded by `bash/bin/export_recipe_env.sh` and
 by direnv). **Don't commit secrets** — CI uses 1Password and GitHub Secrets.
 
-S3 needs `AWS_S3_ENDPOINT` (e.g. `https://nyc3.digitaloceanspaces.com`), `AWS_ACCESS_KEY_ID` and
+S3 needs `AWS_S3_ENDPOINT` (the gateway's URL), `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`. There's no default endpoint: an S3 call without one fails.
 `DCPY_S3_ENDPOINT_DENYLIST` (comma-separated hosts) makes dcpy refuse those endpoints outright.
+To read recipes still on DigitalOcean, add `python/gde/dcpy/gde/config/gde_do.yml` to
+`DCPY_CONFIG` and set `DO_S3_ACCESS_KEY_ID` / `DO_S3_SECRET_ACCESS_KEY` (see
+[Reading DigitalOcean's recipes](./dcpy/README.md#reading-digitaloceans-recipes)).
 
 For SQL, prefer `run_sql_command` (on `PATH` via `bash/bin`). Otherwise use `BUILD_ENGINE_SERVER`, a
 Postgres connection string of the form `postgresql://{user}:{password}@{host}:{port}`.

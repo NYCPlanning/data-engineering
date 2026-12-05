@@ -3,13 +3,14 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 from unittest import TestCase
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock
 
 import pandas as pd
 import pytest
 
+from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
-from dcpy.connectors.registry import ConnectorRegistry, VersionedConnector
+from dcpy.connectors.registry import ConnectorRegistry
 from dcpy.lifecycle import connector_registry, versions
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import BuildExports, InputDataset, StageConfigValue
@@ -55,8 +56,19 @@ def set_mock_recipes_connector(
 ):
     connector_registry.connectors.clear()
 
-    edm_recipes_mock = MagicMock(spec=VersionedConnector)
+    edm_recipes_mock = MagicMock(spec=ingest_datastore.Connector)
     edm_recipes_mock.conn_type = conn_type
+    # An ingest archive with nothing but a pg_dump, archive date and url unknown.
+    edm_recipes_mock.get_file_types = Mock(return_value={DatasetType.pg_dump})
+    edm_recipes_mock.get_archive_date = Mock(return_value=None)
+    edm_recipes_mock.get_url = Mock(return_value=None)
+    edm_recipes_mock.get_preferred_file_type = Mock(
+        side_effect=lambda key, version, preferences: (
+            ingest_datastore.Connector.get_preferred_file_type(
+                edm_recipes_mock, key, version, preferences
+            )
+        )
+    )
     for method, response in method_responses.items():
         setattr(edm_recipes_mock, method, Mock(return_value=response))
     connector_registry.connectors.register(edm_recipes_mock, conn_type=conn_type)
@@ -209,14 +221,17 @@ class TestRecipesWithNoVersion(TestCase):
         assert planned.is_resolved, "Dataset is not resolved"
 
 
+def _recipes_connector() -> MagicMock:
+    return connector_registry.connectors["edm.recipes.datasets"]  # type: ignore[return-value]
+
+
 @pytest.mark.usefixtures("file_setup_teardown")
 @pytest.mark.usefixtures("create_buckets")
-@patch("dcpy.lifecycle.stores.recipes.get_file_types")
 class TestRecipesNoDefaults(TestCase):
-    def test_plan_recipe_default_type(self, get_file_types):
+    def test_plan_recipe_default_type(self):
         """Tests that default type is pg_dump if found when not otherwise specified."""
         add_required_version_var_to_env()
-        get_file_types.return_value = {
+        _recipes_connector().get_file_types.return_value = {
             DatasetType.pg_dump,
             DatasetType.parquet,
         }
@@ -224,28 +239,24 @@ class TestRecipesNoDefaults(TestCase):
         assert planned.inputs.datasets[0].file_type == DatasetType.pg_dump
         assert planned.is_resolved, "Dataset is not resolved"
 
-    def test_serializing_and_deserializing(self, get_file_types):
+    def test_serializing_and_deserializing(self):
         """Deserializing python models is a minefield."""
-        get_file_types.return_value = {
+        _recipes_connector().get_file_types.return_value = {
             DatasetType.pg_dump,
             DatasetType.parquet,
         }
         lock_file = plan.plan(RECIPE_NO_DEFAULTS_PATH)
         plan.recipe_from_yaml(lock_file)
 
-    @patch("dcpy.lifecycle.stores.recipes.get_archive_date")
-    def test_plan_recipe_populates_archive_date(
-        self, mock_archive_date, get_file_types
-    ):
-        get_file_types.return_value = {DatasetType.pg_dump}
-        mock_archive_date.return_value = datetime(2024, 6, 1, 12, 0, 0)
+    def test_plan_recipe_populates_archive_date(self):
+        _recipes_connector().get_archive_date.return_value = datetime(
+            2024, 6, 1, 12, 0, 0
+        )
         planned = plan.plan_recipe(RECIPE_NO_DEFAULTS_PATH)
         assert planned.inputs.datasets[0].archive_date == date(2024, 6, 1)
 
-    @patch("dcpy.lifecycle.stores.recipes.get_url")
-    def test_plan_recipe_populates_url(self, mock_url, get_file_types):
-        get_file_types.return_value = {DatasetType.pg_dump}
-        mock_url.return_value = "https://example.com/data"
+    def test_plan_recipe_populates_url(self):
+        _recipes_connector().get_url.return_value = "https://example.com/data"
         planned = plan.plan_recipe(RECIPE_NO_DEFAULTS_PATH)
         assert planned.inputs.datasets[0].url == "https://example.com/data"
 
@@ -461,8 +472,10 @@ class TestRepeat(TestCase):
                 }
             )
 
+            # Without a recipe file the lock lands at ./recipe.lock.yml: keep it in tmp.
             repeat_file = plan.repeat_build(
-                PublishKey(product="Tester", version="dummy")
+                PublishKey(product="Tester", version="dummy"),
+                recipe_file=tmp_path / "recipe.yml",
             )
             repeat = plan.recipe_from_yaml(repeat_file)
             assert repeat.is_resolved

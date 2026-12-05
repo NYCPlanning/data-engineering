@@ -101,6 +101,9 @@ class S3Endpoint(TypedDict, total=False):
     s3_endpoint_url: str | None
     s3_access_key_id: str | None
     s3_secret_access_key: str | None
+    # Reach s3_endpoint_url even if DCPY_S3_ENDPOINT_DENYLIST names it (see
+    # dcpy.utils.s3.resolve_endpoint). Set per connector, in its config.
+    s3_denylist_exempt: bool
 
 
 class S3Kwargs(S3Endpoint, total=False):
@@ -115,6 +118,7 @@ class StorageKwargs(TypedDict, total=True):
     s3_endpoint_url: NotRequired[str | None]
     s3_access_key_id: NotRequired[str | None]
     s3_secret_access_key: NotRequired[str | None]
+    s3_denylist_exempt: NotRequired[bool]
     s3_bucket: NotRequired[str]
     local_dir: NotRequired[Path]
     az_connection_string: NotRequired[str]
@@ -179,6 +183,7 @@ class HybridPathedStorage:
             s3_file_metadata: dict | None = None,
             s3_access_key_id: str | None = None,
             s3_secret_access_key: str | None = None,
+            s3_denylist_exempt: bool = False,
         ) -> "HybridPathedStorage":
             # Merge extra_args with ACL and Metadata if provided
             extra_args: dict[str, Any] = {}
@@ -193,7 +198,9 @@ class HybridPathedStorage:
                     s3_access_key_id, s3_secret_access_key
                 )
                 return S3Client(
-                    endpoint_url=s3_utils.resolve_endpoint(s3_endpoint_url),
+                    endpoint_url=s3_utils.resolve_endpoint(
+                        s3_endpoint_url, denylist_exempt=s3_denylist_exempt
+                    ),
                     aws_access_key_id=key_id,
                     aws_secret_access_key=secret,
                     extra_args=extra_args,
@@ -233,6 +240,7 @@ class HybridPathedStorage:
                     s3_endpoint_url=storage_kwargs.get("s3_endpoint_url"),
                     s3_access_key_id=storage_kwargs.get("s3_access_key_id"),
                     s3_secret_access_key=storage_kwargs.get("s3_secret_access_key"),
+                    s3_denylist_exempt=storage_kwargs.get("s3_denylist_exempt", False),
                     root_folder=storage_kwargs.get("root_folder") or "",
                 )
             case StorageType.AZURE:
@@ -320,6 +328,9 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
                 s3_access_key_id=self.base_storage_kwargs.get("s3_access_key_id"),
                 s3_secret_access_key=self.base_storage_kwargs.get(
                     "s3_secret_access_key"
+                ),
+                s3_denylist_exempt=self.base_storage_kwargs.get(
+                    "s3_denylist_exempt", False
                 ),
                 s3_public_upload_files=(acl == "public-read"),
                 s3_file_metadata=metadata,
