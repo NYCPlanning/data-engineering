@@ -99,3 +99,25 @@ def test_version_schemes_section(tmp_path, monkeypatch):
     bad.write_text("version_schemes: ['dcpy.lifecycle.versions:Nope']")
     monkeypatch.setenv("DCPY_CONFIG", str(bad))
     assert "Can't load" in doctor.version_schemes_section().render()
+
+
+def test_launch_choices_section(monkeypatch):
+    from dcpy.connectors.doctor import render
+    from dcpy.lifecycle.launch import choices
+
+    def missing():
+        raise FileNotFoundError("Ingest template directory not found: nope")
+
+    monkeypatch.setattr(choices, "build_products", lambda: ["template"])
+    monkeypatch.setattr(choices, "publishing_products", lambda: [])
+    monkeypatch.setattr(choices, "metadata_products", lambda: ["template_db"])
+    monkeypatch.setattr(choices, "ingest_templates", missing)
+
+    section = doctor.launch_choices_section()
+    rendered = render([section], verbose=True)
+    assert "build products: 1" in rendered
+    assert "publishing products: 0" in rendered
+    assert "ingest templates: can't list them" in rendered
+    assert section.summary == (
+        "1 build products, 0 publishing products, 1 metadata products"
+    )

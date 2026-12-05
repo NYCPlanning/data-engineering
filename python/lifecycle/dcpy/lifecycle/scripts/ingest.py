@@ -2,6 +2,7 @@ import typer
 
 from dcpy.configuration import INGEST_DEF_DIR
 from dcpy.lifecycle.ingest.run import ingest
+from dcpy.lifecycle.launch import IngestRequest
 
 
 def run(
@@ -29,20 +30,26 @@ def run(
     if INGEST_DEF_DIR is None:
         raise KeyError("Missing required env variable: 'TEMPLATE_DIR'")
 
-    # This entrypoint takes any dataset, and the recipes bucket isn't versioned, so
-    # naming the version is what keeps an overwrite from quietly eating whichever one
-    # happened to be derived.
-    if overwrite and not version:
-        raise ValueError(
-            "--overwrite requires an explicit --version, so replacing archived data is deliberate."
+    run_request(
+        IngestRequest(
+            template=dataset_id,
+            version=version,
+            overwrite=overwrite,
+            mode=mode,
+            latest=latest,
+            push=push_to_s3,
+            output_csv=csv,
         )
+    )
 
-    ingest(
-        dataset_id,
-        version,
-        mode=mode,
-        latest=latest,
-        push=push_to_s3,
-        output_csv=csv,
-        overwrite_okay=overwrite,
+
+def run_request(request: IngestRequest):
+    return ingest(
+        request.template,
+        request.version,
+        mode=request.mode,
+        latest=request.latest,
+        push=request.push,
+        output_csv=request.output_csv,
+        overwrite_okay=request.overwrite,
     )

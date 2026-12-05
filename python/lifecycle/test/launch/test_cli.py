@@ -1,0 +1,100 @@
+"""The CLIs build a launch request and hand it on, so their validation is the model's."""
+
+from unittest import mock
+
+from typer.testing import CliRunner
+
+from dcpy.lifecycle.launch import DistributeRequest, IngestRequest, PublishRequest
+from dcpy.lifecycle.scripts import ingest as ingest_script
+from dcpy.lifecycle.scripts import package_and_distribute
+from dcpy.lifecycle.stores import publishing
+
+runner = CliRunner()
+
+
+def _app(fn):
+    import typer
+
+    app = typer.Typer()
+    app.command()(fn)
+    return app
+
+
+def test_ingest_cli_builds_request():
+    with mock.patch.object(ingest_script, "run_request") as run_request:
+        result = runner.invoke(
+            _app(ingest_script.run), ["dcp_mappluto", "-v", "25v1", "--latest", "-s"]
+        )
+    assert result.exit_code == 0, result.output
+    run_request.assert_called_once_with(
+        IngestRequest(template="dcp_mappluto", version="25v1", latest=True, push=True)
+    )
+
+
+def test_ingest_cli_overwrite_without_version_fails():
+    with mock.patch.object(ingest_script, "ingest") as ingest:
+        result = runner.invoke(_app(ingest_script.run), ["dcp_mappluto", "--overwrite"])
+    assert result.exit_code != 0
+    assert "overwrite requires an explicit version" in str(result.exception)
+    ingest.assert_not_called()
+
+
+def test_publish_cli_builds_request():
+    with mock.patch.object(publishing, "publish_request") as publish_request:
+        result = runner.invoke(
+            publishing.app,
+            ["publish", "-p", "db-template", "-v", "2025", "-a", "public-read", "-l"],
+        )
+    assert result.exit_code == 0, result.output
+    publish_request.assert_called_once_with(
+        PublishRequest(
+            product="db-template", version="2025", acl="public-read", latest=True
+        )
+    )
+
+
+def test_distribute_cli_builds_request():
+    with mock.patch.object(
+        package_and_distribute, "run_request", return_value=[]
+    ) as run_request:
+        result = runner.invoke(
+            package_and_distribute.app,
+            ["pluto", "bytes", "-i", "socrata", "--dry-run"],
+        )
+    assert result.exit_code == 0, result.output
+    run_request.assert_called_once_with(
+        DistributeRequest(
+            product="pluto", source="bytes", destination_ids=["socrata"], dry_run=True
+        )
+    )
+
+
+def test_plan_cli_builds_request(tmp_path):
+    from dcpy.lifecycle.builds import plan
+
+    recipe = tmp_path / "template" / "recipe-minor.yml"
+    with (
+        mock.patch.object(plan, "plan") as plan_fn,
+        mock.patch.object(plan, "BuildRequest", wraps=plan.BuildRequest) as request,
+    ):
+        result = runner.invoke(
+            plan.app,
+            ["recipe", "-r", str(recipe), "-v", "2025"],
+            catch_exceptions=False,
+        )
+    assert result.exit_code == 0, result.output
+    request.assert_called_once_with(
+        product="template", version="2025", recipe_file="recipe-minor"
+    )
+    plan_fn.assert_called_once_with(recipe, "2025", output_path=None)
+
+
+def test_plan_request_recipe_path(tmp_path):
+    from dcpy.lifecycle.builds.plan import request_recipe_path
+    from dcpy.lifecycle.launch import BuildRequest
+
+    request = BuildRequest(product="pluto", recipe_file="recipe-minor")
+    assert (
+        request_recipe_path(request, tmp_path)
+        == tmp_path / "pluto" / "recipe-minor.yml"
+    )
