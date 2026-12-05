@@ -28,13 +28,14 @@ docker run --rm --env-file apps/.env -p 8501:8501 de-apps apps/docker/entrypoint
 
 Then open http://localhost:8501. See `apps/env.1pw` for the env vars the apps expect.
 
-For the Dagster apps with the S3 gateway and Azurite, see `apps/azure-local/`.
+For the Dagster apps with the S3 gateway and Azurite, see `apps/stack/`.
 
 ## Publishing to ACR
 
 `.github/workflows/azure_acr_publish.yml` builds and pushes `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`
 on every push to `main` that touches what the image copies in, or on manual dispatch. ACR credentials come from the `de_az_acr` item in the
-"Data Engineering" 1Password vault.
+"Data Engineering" 1Password vault. The new image is pushed only if `apps/stack`'s integration
+tests pass on it, run as built (no repo mount; see `apps/stack/README.md`).
 
 ## Deploying to Azure Container Apps
 
@@ -391,7 +392,7 @@ with their reasons (`replace: 26a -> 26b`, `kept: azure latest newer: ...`), the
 conflicts, object conflicts, and the total bytes to copy. After `--execute`: how many folders
 were completed (marker written); any left are finished by the next run.
 
-To try it locally, run the `apps/azure-local/` stack, create `do-recipes` etc. in the local gateway
+To try it locally, run the `apps/stack/` stack, create `do-recipes` etc. in the local gateway
 as a stand-in for DO, and pass `--source-recipes-bucket do-recipes` (and the private and publishing
 ones), with `AWS_S3_ENDPOINT` and `AZ_S3_ENDPOINT` both the gateway under two different hostnames.
 Tests: `pytest admin/ops/tests`.

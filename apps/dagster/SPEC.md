@@ -1,0 +1,132 @@
+# Dagster spec
+
+Everything built in Dagster so far is a proof of concept. This spec is what we build to.
+
+**Dagster is a super-thin wrapper around dcpy. Logic in Dagster is never GDE-specific, unless
+truly unavoidable.**
+
+## Assets
+
+An asset is something that persists: an ingested dataset, a product's builds, drafts and
+published versions. A partition is one version of it. Runs are jobs, not assets.
+Versions come from dcpy (the catalog when configured, otherwise the stores); sensors mirror
+them into Dagster as partitions and materializations.
+
+- Assets are nouns, keyed by what persists (`ingest/<dataset>`, `<product>/builds`,
+  `<product>/drafts`, `<product>/published`). Jobs are verbs (`ingest`, `build`, `publish`,
+  `distribute`).
+
+### Open: cycles
+Much of our data is produced per month or quarter, and products and ingested datasets share
+that cycle. Whether a partition is a version or a cycle, and how a build picks inputs for a
+cycle, is undecided. Triggers between products (e.g. PLUTO → ZTL) are out of scope for now.
+
+## Integration testing
+
+End-to-end tests run in CI against the `apps/stack` compose stack, one per module (ingest,
+builds → distribute, more as modules are added). No external sources, no mocking frameworks.
+Every check reads files or tables, never Python calls. Expected files are hardcoded, so a
+silent change in outputs fails the test.
+
+### Stack
+- Our services in compose: Dagster, PostGIS (Dagster, catalog with migrations applied, build engine),
+  versitygw over azurite, an SFTP server.
+- Seeded from a committed zip (a few kb): one or two rows of each file the tests read. Maintained by
+  hand; the inputs shouldn't change.
+- Tests run the `dagster` CLI in the runner container (jobs and assets). The daemon runs, with
+  sensor intervals of a few seconds.
+
+### Isolation
+- One stack per CI job.
+- Tests don't depend on each other or share data. Each clears its own destinations first.
+
+### CI
+- PRs touching `apps/dagster`, `python/*`, `uv.lock`, `apps/docker`, `products/template` or the
+  fixtures: the last published image, repo bind-mounted.
+- Merge to main: the newly built image; it's pushed only if the tests pass.
+
+### Ingest
+- An inbox template; two versions of its source file are seeded in azurite.
+- Ingest v2, then v1: both land in recipes storage, the catalog has both, and the dataset asset
+  has both partitions.
+- Ingest v2 again: dcpy exits early; no files rewritten, no new materialization.
+- Archive v3 with the dcpy CLI, outside Dagster: the mirror sensor adds its partition.
+
+### Builds → distribute
+- template_db, its inputs seeded in recipes storage.
+- Two destinations: blob storage and SFTP.
+- Create a partition, then materialize plan → build → draft → review → internal_publish → distribute.
+- Pass: every asset materialized, the expected build files are in blob storage, and each
+  destination's files pull back through the connector that pushed them.
+
+## Ingest
+
+Ingest is one unpartitioned job: it runs dcpy's ingest for a template, at a version when the
+template takes one, and reports the versions it archived as partitions of the dataset assets.
+Schedules launch it per template group; dcpy exits early when the source's version is already
+archived. A sensor mirrors archives that arrive any other way.
+
+## Product builds
+
+A build is one unpartitioned job for a product and version, one op per stage (plan, load,
+transform, package, QA), each a dcpy call. It reports the build and draft it writes as
+partitions of the product's assets. Approval comes through dcpy (today, a label on the draft's
+GitHub issue); a sensor launches publish when a draft is approved, and publish records the
+approval in the version's metadata. Distribution is its own job, later.
+
+### Storage layout
+- One container. Builds are disposable:
+  `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days.
+- Drafts and published versions are kept: `{product}/{version}/draft/{revision}/`,
+  `{product}/{version}/published/`.
+- Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
+
+### Later
+- Runs from a branch or SHA.
+
+## Launching runs
+
+Runs are launched from de-tools, not Dagster's UI. dcpy defines each job's request (e.g.
+product, version, git ref); the Dagster job's config is that model, and de-tools builds its
+forms from the model's schema and launches through Dagster's API. The CLI takes the same
+requests.
+
+- Anyone with de-tools access can launch any job; no per-user permissions.
+
+## Migration
+
+Product builds move first: on Azure they read recipes from DigitalOcean, reachable from our
+VNet for a year. Then recipes move. Each move is a hard cutover; we don't straddle. The POC is
+tagged, then deleted, when this work starts.
+
+### Builds
+- Every product listed gets its assets and jobs generated; making each one work is the next
+  step, product by product.
+- Config only: recipes connector on DigitalOcean, builds/drafts/published on Azure.
+- GitHub Actions ingest can't reach Azure's catalog; Dagster refreshes it from DigitalOcean on
+  a schedule until recipes move.
+- Cutover, once every product builds on Azure: disable the GitHub Actions build workflows, copy
+  `edm-publishing` to Azure (de-tools compares against past versions), switch over.
+
+### Recipes and ingest
+- Every ingest template gets its dataset assets generated, as for builds.
+- Cutover: disable GitHub Actions ingest, copy recipes to Azure without `latest/` folders,
+  switch the recipes connector, start Dagster ingest.
+
+### Out of scope
+- GIS's own migration. It gets a separate plan; they reuse our Dagster.
+
+## dbt builds
+
+dbt runs inside the build job's transform op, through dcpy. Its models aren't Dagster assets:
+build tables only last for a build. Per-model status and timing are reported as metadata on
+the build.
+
+## Later
+
+- Event log: a dcpy-services handler records lifecycle events (built, published, distributed, ...)
+  to Postgres; code emits them through `dcpy.lifecycle.events`.
+- `latest`/`freshest`: left alone for now. Once products are on Azure, Azure skips creating
+  `latest/` folders, and builds keep reading recipes with `latest`. When recipes move, that's
+  replaced: builds resolve the freshest version (highest by version order), and `latest` means
+  most recently archived.
