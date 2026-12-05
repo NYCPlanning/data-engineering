@@ -77,4 +77,25 @@ approval in the version's metadata. Distribution is its own job, later.
 
 ## Migration
 
+Product builds move first: on Azure they read recipes from DigitalOcean, reachable from our
+VNet for a year. Then recipes move. Each move is a hard cutover; we don't straddle. The POC is
+tagged, then deleted, when this work starts.
+
+### Builds
+- Every product listed gets its assets and jobs generated; making each one work is the next
+  step, product by product.
+- Config only: recipes connector on DigitalOcean, builds/drafts/published on Azure.
+- GitHub Actions ingest can't reach Azure's catalog; Dagster refreshes it from DigitalOcean on
+  a schedule until recipes move.
+- Cutover, once every product builds on Azure: disable the GitHub Actions build workflows, copy
+  `edm-publishing` to Azure (de-tools compares against past versions), switch over.
+
+### Recipes and ingest
+- Every ingest template gets its dataset assets generated, as for builds.
+- Cutover: disable GitHub Actions ingest, copy recipes to Azure without `latest/` folders,
+  switch the recipes connector, start Dagster ingest.
+
+### Out of scope
+- GIS's own migration. It gets a separate plan; they reuse our Dagster.
+
 ## dbt builds
