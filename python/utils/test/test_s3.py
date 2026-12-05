@@ -86,6 +86,16 @@ def test_denylist_applies_to_explicit_endpoint(aws_credentials, monkeypatch):
         s3.client(endpoint="https://nyc3.digitaloceanspaces.com")
 
 
+def test_denylist_exempt_explicit_endpoint(aws_credentials, monkeypatch):
+    monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "nyc3.digitaloceanspaces.com")
+    do = "https://nyc3.digitaloceanspaces.com"
+    assert s3.resolve_endpoint(do, denylist_exempt=True) == do
+    # The exemption covers an endpoint a connector names, never the AWS_* default.
+    monkeypatch.setenv("AWS_S3_ENDPOINT", do)
+    with pytest.raises(s3.S3ConfigError, match="DCPY_S3_ENDPOINT_DENYLIST"):
+        s3.resolve_endpoint(denylist_exempt=True)
+
+
 def test_denylist_matches_hosts_not_substrings(aws_credentials, monkeypatch):
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://notnyc3.digitaloceanspaces.com")
     monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "nyc3.digitaloceanspaces.com")
@@ -334,22 +344,12 @@ def test_client_uses_path_style_for_custom_endpoint(aws_credentials, monkeypatch
     assert s3_client.meta.config.s3["addressing_style"] == "path"
 
 
-@patch("dcpy.utils.s3.client")
-def test_get_bucket_region_digital_ocean(mock_client, monkeypatch):
-    monkeypatch.setenv("AWS_S3_ENDPOINT", "https://nyc3.digitaloceanspaces.com")
-    mock_client.return_value.head_bucket.return_value = {
-        "ResponseMetadata": {"RequestId": "tx00000-0065-nyc3c"}
-    }
-    assert s3.get_bucket_region(TEST_BUCKET) == "nyc3c"
-
-
 @pytest.mark.parametrize(
     "headers, expected",
     [({"x-amz-bucket-region": "eastus2"}, "eastus2"), ({}, "us-east-1")],
 )
 @patch("dcpy.utils.s3.client")
-def test_get_bucket_region_other_endpoint(mock_client, headers, expected, monkeypatch):
-    """Off DigitalOcean the request id says nothing about region, so it isn't parsed."""
+def test_get_bucket_region(mock_client, headers, expected, monkeypatch):
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://gateway.example.test")
     mock_client.return_value.head_bucket.return_value = {
         "ResponseMetadata": {"RequestId": "random-request-id", "HTTPHeaders": headers}

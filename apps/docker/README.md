@@ -172,19 +172,18 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `DAGSTER_PG_URL` | secret | same as `de-dagster` |
 | `DCPY_CATALOG_PG_URL` | secret | `postgresql://de_apps:<pw>@psql-azu-e2-dcp-de-nonprod.postgres.database.azure.com:5432/de_apps?sslmode=require`: the version catalog (see above). Unset, planning and the archive sync list the bucket and `version_catalog` fails |
 | `AWS_S3_ENDPOINT` | plain, required | `https://de-blob-gateway.itd-data.dcp.nycnet` (with scheme); no default, an S3 call without it fails |
-| `DCPY_S3_ENDPOINT_DENYLIST` | plain, optional | comma-separated hosts dcpy must never reach (subdomains included); `nyc3.digitaloceanspaces.com` at cutover |
+| `DCPY_S3_ENDPOINT_DENYLIST` | plain, optional | comma-separated hosts dcpy must never reach (subdomains included); `nyc3.digitaloceanspaces.com` at cutover. `do.edm.recipes.datasets` is exempt |
 | `AWS_ACCESS_KEY_ID` | secret | gateway access key |
 | `AWS_SECRET_ACCESS_KEY` | secret | gateway secret key |
 | `AWS_DEFAULT_REGION` | plain | `us-east-1`; the signing region, should match the gateway's |
 | `RECIPES_BUCKET` | plain | defaults to `edm-recipes` |
 | `PUBLISHING_BUCKET` | plain | e.g. `edm-publishing`; no default |
-| `PRIVATE_BUCKET` | plain | `edm-recipes` on Azure (there's no `edm-private`); defaults to `edm-private` |
-| `RECIPES_BUCKET_ROOT_FOLDER` | plain | `ingest` on Azure: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/`; empty (bucket root) by default, as on DigitalOcean |
+| `PRIVATE_BUCKET` | plain, optional | defaults to the recipes bucket (there's no `edm-private`) |
+| `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/` |
 | `INBOX_ROOT_FOLDER` | plain | `inbox` on Azure: templates' `bucket: edm-private` sources read `edm-recipes/inbox/<key>`; off by default |
-| `AZ_RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | root folder for the `az.*` connectors, only in a process that uses both stores; falls back to `RECIPES_BUCKET_ROOT_FOLDER` |
-| `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role, e.g. `az.edm.recipes.datasets`; see `docs/dcpy/README.md` |
-| `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/gde/dcpy/gde/config/gde.yml`. Append `python/gde/dcpy/gde/config/gde_az.yml` for the `az.*` connectors; see `docs/dcpy/README.md` |
-| `AZ_S3_ENDPOINT`, `AZ_S3_ACCESS_KEY_ID`, `AZ_S3_SECRET_ACCESS_KEY` | plain / secret, optional | endpoint and keys of the `az.*` connectors (`gde_az.yml` in `DCPY_CONFIG`); only needed when one process uses both stores |
+| `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role; see `docs/dcpy/README.md` |
+| `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/gde/dcpy/gde/config/gde.yml`. On the runner, append `python/gde/dcpy/gde/config/gde_do.yml` so builds can read recipes still on DigitalOcean (`do.edm.recipes.datasets`); see `docs/dcpy/README.md` |
+| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | secret, with `gde_do.yml` | DigitalOcean read keys for `do.edm.recipes.datasets`; `DO_S3_ENDPOINT` defaults to `https://nyc3.digitaloceanspaces.com` |
 | `DCPY_LIFECYCLE_DATA_DIR` | plain, optional | local scratch for runs; defaults to `.lifecycle/` in the working directory |
 | `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/<template>/<partition>/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |
 | `DAGSTER_INGEST_ARCHIVE_SYNC_INTERVAL_SECONDS`, `DAGSTER_INGEST_ARCHIVE_SYNC_BATCH_SIZE` | plain, optional | tick interval (default 60) and templates per tick (default 25, or all of them when reading the catalog) for the `ingest_archive_sync` sensor |

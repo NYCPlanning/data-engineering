@@ -1,4 +1,4 @@
-# Destinations that exist only in the local stack (apps/stack), added after gde.yml and gde_az.yml
+# Destinations that exist only in the local stack (apps/stack), added after gde.yml and gde_do.yml
 # in DCPY_CONFIG. Both are existing connector classes pointed at stack services.
 
 connectors:
