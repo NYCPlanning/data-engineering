@@ -16,7 +16,7 @@ class TestLifecycleE2E:
     def setup_class(cls):
         """Initialize test data shared across all test methods."""
         cls.product = "db-mock-product"
-        cls.build_name = "mock-build"
+        cls.build_name = "20260101T1200-24v3"
         cls.version = "24v3"
 
     def test_build_upload(self, setup_local_connectors, tmp_path):
@@ -52,7 +52,7 @@ class TestLifecycleE2E:
         )
 
         assert build_key.product == self.product
-        assert build_key.build == self.build_name
+        assert build_key.build_id == self.build_name
 
         # Query the uploaded build to verify it exists
         build_metadata = builds.get_build_metadata(
@@ -213,15 +213,15 @@ class TestLifecycleE2E:
     def test_plan_connector_push_list_pull(self, setup_local_connectors, tmp_path):
         """Test PlanConnector push, list, pull, and get_latest_version operations.
 
-        Plans are stored at {product}/plan/{version}/ without revision subfolders.
+        Plans are stored in their build's folder, without revision subfolders.
         Each version string is a unique identifier (e.g., partition key).
         """
         from dcpy.lifecycle.builds.connector import get_plan_default_connector
 
         plan_connector = get_plan_default_connector()
         product = "db-test-product"
-        version1 = "26v1:branch1:20260101T1200"
-        version2 = "26v1:branch1:20260102T1300"
+        version1 = "20260101T1200-26v1"
+        version2 = "20260102T1300-26v1"
 
         # 1. Create a simple recipe.lock.yml in a plan directory
         plan_dir = tmp_path / "plan_test"

@@ -10,7 +10,7 @@ import pyogrio
 import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.lifecycle.stores.models import BuildKey
+from dcpy.lifecycle.builds import builds
 from dcpy.utils import s3
 
 from .helpers import PRODUCT
@@ -22,7 +22,7 @@ DEFAULT_CLASSES = ["major", "minor", "new_only", "prior_only"]
 
 
 def _key(build: str) -> str:
-    return f"{BuildKey(PRODUCT, build).path}/{DISTRICT_REVIEW_FILE}"
+    return builds.build_path(PRODUCT, build, DISTRICT_REVIEW_FILE)
 
 
 def get_download_url(build: str) -> str:

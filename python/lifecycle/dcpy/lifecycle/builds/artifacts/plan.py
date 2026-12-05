@@ -51,7 +51,7 @@ def upload(
 
     meta = _generate_metadata()
 
-    logger.info(f"Uploading recipe.lock.yml to {product}/plan/{version}")
+    logger.info(f"Uploading recipe.lock.yml to plan {product} {version}")
 
     get_plan_default_connector().push_versioned(
         key=product,
@@ -64,7 +64,7 @@ def upload(
 
     plan_key = PlanKey(product, version=version, revision="")
 
-    logger.info(f"Successfully uploaded plan: {plan_key.path}")
+    logger.info(f"Successfully uploaded plan: {plan_key}")
     return plan_key
 
 
@@ -87,7 +87,7 @@ def download(
     Raises:
         FileNotFoundError: If the plan doesn't exist in blob storage.
     """
-    logger.info(f"Downloading plan from {product}/plan/{version}")
+    logger.info(f"Downloading plan {product} {version}")
 
     result = get_plan_default_connector().pull_versioned(
         key=product,
@@ -99,7 +99,7 @@ def download(
     downloaded_path = result.get("path")
     if not downloaded_path or not Path(downloaded_path).exists():
         raise FileNotFoundError(
-            f"Failed to download recipe.lock.yml for {product}/plan/{version}"
+            f"Failed to download recipe.lock.yml for plan {product} {version}"
         )
 
     logger.info(f"Successfully downloaded plan to: {downloaded_path}")

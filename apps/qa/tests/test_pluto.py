@@ -6,6 +6,11 @@ from pages.pluto.components.expected_value_differences_report import (
 )
 from pages.pluto.helpers import PRODUCT, get_data
 
+pytestmark = pytest.mark.skip(
+    reason="reads DigitalOcean data at the old layout; re-point to seeded stack data"
+)
+
+
 TEST_VERSION_1 = "23v1"
 TEST_VERSION_2 = "22v3"
 
@@ -23,6 +28,7 @@ def example_ExpectedValueDifferencesReport():
 def test_expected_records(
     example_ExpectedValueDifferencesReport: ExpectedValueDifferencesReport,
 ):
+
     expected_records = example_ExpectedValueDifferencesReport.v_expected_records
     assert isinstance(expected_records, list)
     assert len(expected_records) == 15

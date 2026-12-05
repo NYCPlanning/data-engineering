@@ -10,7 +10,6 @@ import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
 from dcpy.lifecycle.builds import builds
-from dcpy.lifecycle.stores.models import BuildKey
 from dcpy.utils import s3
 
 from .helpers import PRODUCT
@@ -23,7 +22,7 @@ WHOLE_ROW = "(whole row)"
 @st.cache_data(show_spinner=False, ttl=600)
 def get_field_diffs(build: str) -> pd.DataFrame | None:
     """The build's field diffs, or None for builds made before the QA stage wrote them."""
-    key = f"{BuildKey(PRODUCT, build).path}/{FIELD_DIFFS_FILE}"
+    key = builds.build_path(PRODUCT, build, FIELD_DIFFS_FILE)
     if not s3.object_exists(PUBLISHING_BUCKET, key):
         return None
     df = builds.read_parquet(PRODUCT, build, FIELD_DIFFS_FILE)
