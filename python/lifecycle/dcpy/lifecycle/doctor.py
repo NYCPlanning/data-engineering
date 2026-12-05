@@ -13,6 +13,7 @@ from dcpy.connectors import checks, doctor
 from dcpy.connectors.doctor import Section
 from dcpy.lifecycle import config, connectivity, versions
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.launch import choices
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,35 @@ def connectivity_section(options: Options) -> Section | None:
 
 
 register_section(connectivity_section)
+
+
+def launch_choices_section() -> Section:
+    """Whether the launch forms' choices can be listed: products, templates, product metadata.
+    A warning, not a failure: runs still work, the forms lose their pickers."""
+    section = Section("Launch choices")
+    listers: dict[str, Callable[[], list[str]]] = {
+        "build products": choices.build_products,
+        "publishing products": choices.publishing_products,
+        "metadata products": choices.metadata_products,
+        "ingest templates": choices.ingest_templates,
+    }
+    counts = []
+    for name, lister in listers.items():
+        try:
+            n = len(lister())
+        except Exception as e:
+            section.warn(f"{name}: can't list them: {type(e).__name__}: {e}")
+            continue
+        if n:
+            section.info(f"{name}: {n}")
+        else:
+            section.warn(f"{name}: {n}")
+        counts.append(f"{n} {name}")
+    section.summary = ", ".join(counts)
+    return section
+
+
+register_section(lambda _: launch_choices_section())
 
 
 def run(options: Options) -> list[Section]:
