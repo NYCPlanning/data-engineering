@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from dcpy.connectors import doctor
+from dcpy.connectors.checks import CheckResult, CheckStatus, ConnectorCheck
 from dcpy.connectors.doctor import Section, Status
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
 from dcpy.connectors.registry import ConnectorRegistry
@@ -175,31 +176,26 @@ def test_empty_registry_warns():
     assert section.status is Status.WARN
 
 
-def test_network_checks_storage_roots(tmp_path):
-    (tmp_path / "there").mkdir()
-    reg = ConnectorRegistry()
-    reg.register(local_storage(conn_type="present", local_dir=str(tmp_path / "there")))
-    reg.register(local_storage(conn_type="absent", local_dir=str(tmp_path / "gone")))
-    reg.register(WebConnector())
-
-    without = doctor.connectors_section(reg)
-    assert without.status is Status.OK
-    assert "exists" not in without.render(verbose=True)
-
-    section = doctor.connectors_section(reg, network=True)
-    text = section.render(verbose=True)
-    assert "present: reachable" in text
-    assert "! absent:" in text and "not found" in text
-    assert "file_download: reachable" not in text
-    assert section.status is Status.WARN
-
-
-def test_network_failure_is_reported_per_connector(monkeypatch):
-    conn = local_storage(conn_type="flaky", local_dir="/tmp")
-    monkeypatch.setattr(
-        doctor, "_check_reachable", lambda c: (_ for _ in ()).throw(OSError("timeout"))
+def test_connectivity_section():
+    ok = CheckResult(CheckStatus.OK, "HTTP 200 OK", latency_ms=12.0)
+    section = doctor.connectivity_section(
+        [
+            ConnectorCheck("web", "WebConnector", CheckResult.not_implemented()),
+            ConnectorCheck("store", "S3", ok),
+            ConnectorCheck("sftp", "SFTP", CheckResult.failed("tcp", "refused", 5.0)),
+        ],
+        [
+            ("a.test:443", ["t1", "t2", "t3", "t4"], ok),
+            ("b.test:443", [], CheckResult.failed("dns", "gaierror")),
+        ],
     )
-    reg = ConnectorRegistry()
-    reg.register(conn)
-    text = doctor.connectors_section(reg, network=True).render()
-    assert "✗ flaky: unreachable: OSError: timeout" in text
+    text = section.render(verbose=True)
+    assert section.status is Status.FAIL
+    assert "✗ connector sftp: failed at tcp, 5 ms: refused" in text
+    assert "• connector store: ok, 12 ms: HTTP 200 OK" in text
+    assert "• connector web: not implemented" in text
+    assert (
+        "host a.test:443: ok, 12 ms: HTTP 200 OK (used by t1, t2, t3 +1 more)" in text
+    )
+    assert "✗ host b.test:443: failed at dns: gaierror (used by nothing)" in text
+    assert "hosts: 1 ok, 1 failed" in section.summary
