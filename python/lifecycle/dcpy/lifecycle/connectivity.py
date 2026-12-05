@@ -4,6 +4,7 @@ each is reachable from here: DNS, TCP, then one HTTPS request, so a failure says
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -127,7 +128,7 @@ def check_source_hosts(
     """`checks.check_url` on each host, concurrently."""
     results = checks.run_concurrently(
         {
-            i: (lambda h=h: checks.check_url(h.url, timeout))
+            i: functools.partial(checks.check_url, h.url, timeout)
             for i, h in enumerate(hosts)
         },
         timeout=timeout,

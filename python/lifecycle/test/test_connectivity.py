@@ -1,6 +1,7 @@
 """Source hosts from the repo's real ingest templates and product metadata; checks stubbed."""
 
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -17,7 +18,9 @@ TEMPLATES = REPO / "ingest_templates"
 
 class _OpenData(Pull):
     conn_type: str = "open_data"
-    CHECK_URLS = ("https://data.cityofnewyork.us/api/catalog/v1?limit=1",)
+    CHECK_URLS: ClassVar[tuple[str, ...]] = (
+        "https://data.cityofnewyork.us/api/catalog/v1?limit=1",
+    )
 
     def pull(self, key: str, destination_path: Path, **kwargs) -> dict:
         return {}
@@ -30,7 +33,7 @@ class _Bytes(_OpenData):
 
 @pytest.fixture(scope="module")
 def hosts() -> dict[str, connectivity.SourceHost]:
-    registry = ConnectorRegistry()
+    registry: ConnectorRegistry = ConnectorRegistry()
     registry.register(_OpenData())
     registry.register(_Bytes())
     registry.register(

@@ -6,6 +6,7 @@ a wall-clock limit, so one hung host can't stall the report."""
 
 from __future__ import annotations
 
+import functools
 import socket
 import time
 from collections.abc import Callable, Mapping
@@ -94,7 +95,7 @@ def check_tcp(host: str, port: int, timeout: float = DEFAULT_TIMEOUT_SECONDS):
     """DNS, then a TCP connect. Returns (failure or None, resolved address)."""
     timer = _Timer()
     try:
-        addr = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)[0][4][0]
+        addr = str(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)[0][4][0])
     except OSError as e:
         return CheckResult.failed("dns", describe_error(e), timer.ms), None
     try:
@@ -213,7 +214,7 @@ def check_connectors(
             built[name] = CheckResult.failed("build", describe_error(e))
             continue
         classes[name] = f"{type(conn).__module__}.{type(conn).__qualname__}"
-        calls[name] = lambda conn=conn: conn.check(timeout=timeout)
+        calls[name] = functools.partial(conn.check, timeout=timeout)
     results = {**built, **run_concurrently(calls, timeout=timeout)}
     return [ConnectorCheck(name, classes[name], results[name]) for name in classes]
 
