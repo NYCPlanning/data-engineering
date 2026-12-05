@@ -16,7 +16,7 @@ from jinja2 import (
     meta,
 )
 
-from dcpy.configuration import BUILD_NAME, PRODUCTS_DIR
+from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds import config, utils
@@ -38,7 +38,7 @@ from dcpy.lifecycle.builds.version_index import (
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.launch import BuildRequest
 from dcpy.lifecycle.stores import recipes
-from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey
+from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey, make_build_id
 from dcpy.utils.logging import logger
 
 DEFAULT_RECIPE = "recipe.yml"
@@ -245,8 +245,8 @@ def plan_recipe(
         vars: Optional dict of template variables to use instead of BUILD_ENV_* environment
               variables. All vars or none approach - if provided, environment variables are
               not used for templating.
-        build_name: Optional build name/identifier (e.g., branch name, partition key).
-                   If not provided, falls back to BUILD_NAME environment variable.
+        build_name: Optional build id (`{timestamp}-{version}`). If not provided, one is
+                   made from the planned version and the current time.
         branch: Optional branch name (e.g., "main", "fix-bug").
                If provided, sets recipe.branch.
         env_vars: Optional dict of environment variables to add to recipe.env
@@ -273,17 +273,10 @@ def plan_recipe(
         recipe.branch = branch
         logger.info(f"Set branch from parameter: {branch}")
 
-    # Set build_name from parameter, or BUILD_NAME environment variable, or recipe
-    if build_name:
-        recipe.build_name = build_name
-        logger.info(f"Set build_name from parameter: {build_name}")
-    elif recipe.build_name is None:
-        recipe.build_name = BUILD_NAME
-        logger.info(
-            f"Set build_name from BUILD_NAME environment variable: {BUILD_NAME}"
-        )
-    else:
-        logger.info(f"Using build_name from recipe: {recipe.build_name}")
+    # The build id: `{timestamp}-{version}`, assigned here. Upload and the build directory
+    # read it from the lock file.
+    recipe.build_name = build_name or make_build_id(recipe.version)
+    logger.info(f"Build id: {recipe.build_name}")
 
     # Determine previous version
     if "VERSION_PREV" not in recipe.env:
@@ -738,8 +731,8 @@ def repeat_build(
                 "Recipe file for template must be supplied in if repeating an older build without build_metadata.json"
             )
 
-        if hasattr(product_key, "version"):
-            version = product_key.version
+        if key_version_attr := getattr(product_key, "version", None):
+            version = key_version_attr
         elif manual_version:
             version = manual_version
         else:
