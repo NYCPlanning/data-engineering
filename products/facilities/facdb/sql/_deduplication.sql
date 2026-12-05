@@ -145,6 +145,34 @@ INNER JOIN doe ON
     nysed.bin = doe.bin
     AND CLEAN_CHARTER_SCHOOL_NAME(nysed.facname) = CLEAN_CHARTER_SCHOOL_NAME(doe.facname);
 
+-- An agency's own facility list wins over COLP's record of the agency's property on
+-- the same lot or at the same address. COLP property the list doesn't cover stays.
+DELETE FROM facdb AS colp
+WHERE
+    colp.datasource = 'dcp_colp'
+    AND EXISTS (
+        SELECT 1 FROM facdb AS agency
+        WHERE
+            agency.datasource IN (SELECT source FROM agency_facility_lists)
+            AND agency.opabbrev = colp.opabbrev
+            AND (agency.bbl = colp.bbl OR agency.address = colp.address)
+    );
+
+-- Drop every record on the lot or in the building of a site an agency marks
+-- confidential, so no source reveals where it is
+DELETE FROM facdb
+WHERE EXISTS (
+    SELECT 1 FROM hra_facilities AS confidential
+    LEFT JOIN dcp_mappluto_wi AS lot ON lot.bbl::Bigint::Text = confidential.bbl
+    WHERE
+        confidential.confidential::Boolean
+        AND (
+            facdb.bbl::Text = confidential.bbl
+            OR facdb.bin::Text = confidential.bin
+            OR ST_INTERSECTS(facdb.geom, ST_SETSRID(lot.geom, 4326))
+        )
+);
+
 -- Remove records outside of NYC based on geometry
 DELETE FROM facdb
 WHERE geom IS NOT NULL AND uid NOT IN (

@@ -113,6 +113,7 @@ SELECT
     coalesce(a.facdomain, b.facdomain) AS facdomain,
     coalesce(a.facgroup, b.facgroup) AS facgroup,
     coalesce(a.facsubgrp, b.facsubgrp) AS facsubgrp,
+    cls.priority_label AS priority,
     coalesce(a.servarea, b.servarea) AS servarea,
     b.count_old,
     a.count_new,
@@ -127,6 +128,7 @@ INNER JOIN old AS b
         AND a.facgroup = b.facgroup
         AND a.facsubgrp = b.facsubgrp
         AND a.servarea = b.servarea
+LEFT JOIN lookup_classification AS cls ON upper(cls.facsubgrp) = a.facsubgrp
 ORDER BY abs(a.count_new - b.count_old) / b.count_old DESC;
 
 -- make sure capcaity types are consistent
@@ -203,6 +205,7 @@ SELECT
     coalesce(a.facdomain, b.facdomain) AS facdomain,
     coalesce(a.facgroup, b.facgroup) AS facgroup,
     coalesce(a.facsubgrp, b.facsubgrp) AS facsubgrp,
+    cls.priority_label AS priority,
     coalesce(a.factype, b.factype) AS factype,
     coalesce(a.datasource, b.datasource) AS datasource,
     coalesce(b.count_old, 0) AS count_old,
@@ -217,7 +220,9 @@ FULL JOIN geom_old AS b
         AND a.facgroup = b.facgroup
         AND a.facsubgrp = b.facsubgrp
         AND a.factype = b.factype
-        AND a.datasource = b.datasource;
+        AND a.datasource = b.datasource
+LEFT JOIN lookup_classification AS cls
+    ON upper(cls.facsubgrp) = coalesce(a.facsubgrp, b.facsubgrp);
 
 -- report Change in distribution of number of records by fac subgroup / group / domain between current and previous version
 DROP TABLE IF EXISTS qc_diff;
@@ -246,6 +251,7 @@ SELECT
     coalesce(old.facdomain, new.facdomain) AS facdomain,
     coalesce(old.facgroup, new.facgroup) AS facgroup,
     coalesce(old.facsubgrp, new.facsubgrp) AS facsubgrp,
+    cls.priority_label AS priority,
     coalesce(old.factype, new.factype) AS factype,
     coalesce(old.datasource, new.datasource) AS datasource,
     coalesce(count_old, 0) AS count_old,
@@ -261,6 +267,8 @@ FROM old FULL JOIN new
         AND old.facsubgrp = new.facsubgrp
         AND old.factype = new.factype
         AND old.datasource = new.datasource
+LEFT JOIN lookup_classification AS cls
+    ON upper(cls.facsubgrp) = coalesce(old.facsubgrp, new.facsubgrp)
 ORDER BY facdomain, facgroup, facsubgrp, factype;
 
 -- QC Number of records source vs facdb
@@ -300,3 +308,140 @@ INTO qc_subgrpbins
 FROM facdb
 GROUP BY facsubgrp
 ORDER BY count_repeat_bin DESC;
+
+-- Rows in agency facility lists whose BIN or BBL disagrees with PLUTO or the address,
+-- to send back to the agency. FacDB places these records by the agency's identifiers.
+DROP TABLE IF EXISTS qc_agency_identifiers;
+WITH agency_lists AS (
+    SELECT
+        uid,
+        source,
+        facname,
+        address,
+        bin,
+        bbl,
+        bbl_listed,
+        ownership_status = 'City Owned' AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM dsny_facilities
+    WHERE facility_type != 'Retaining Wall'
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        asset_name AS facname,
+        address1 AS address,
+        bin,
+        bbl,
+        bbl_listed,
+        agency_aims != 'LEASED' AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM dohmh_facilities
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        site_name AS facname,
+        address,
+        bin,
+        bbl,
+        bbl_listed,
+        coalesce(lease_status, '') NOT IN ('LEASE', 'LICENSE') AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM dot_facilities
+    -- DOT gives bridge houses no BBL or street address
+    WHERE site_type != 'Bridge House'
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        asset_name AS facname,
+        address1 AS address,
+        bin,
+        bbl,
+        bbl_listed,
+        true AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM hra_facilities
+    -- Confidential sites stay out of every export
+    WHERE NOT confidential::boolean
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        coalesce(facility_name, building_use) AS facname,
+        street_address AS address,
+        bin,
+        bbl,
+        bbl_listed,
+        coalesce(ownership = 'City Owned', section = 'dcas') AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM acs_facilities
+),
+
+agency AS (
+    SELECT
+        source AS datasource,
+        facname,
+        address,
+        bin,
+        bbl,
+        bbl_listed,
+        city_owned,
+        geo_bn::json -> 'result' ->> 'geo_grc' IN ('00', '01') AS bin_found,
+        nullif(geo_1b_address::json -> 'result' ->> 'geo_bbl', '') AS address_bbl
+    FROM agency_lists
+    WHERE uid NOT IN (
+        SELECT uid FROM manual_corrections
+        WHERE field = 'remove'
+    )
+),
+
+checked AS (
+    SELECT
+        agency.*,
+        pluto.address AS pluto_address,
+        pluto.ownername AS pluto_owner,
+        concat_ws(
+            '; ',
+            CASE WHEN agency.bin IS NOT null AND NOT agency.bin_found THEN 'BIN not found' END,
+            CASE
+                WHEN agency.bbl IS null AND agency.bbl_listed ~ '\d{10}' THEN 'several BBLs, none confirmed'
+                WHEN agency.bbl IS null THEN 'no BBL'
+            END,
+            CASE WHEN agency.bbl IS NOT null AND pluto.bbl IS null THEN 'BBL not in PLUTO' END,
+            CASE
+                WHEN agency.address_bbl IS NOT null AND agency.address_bbl != agency.bbl
+                    THEN 'address is on another lot'
+            END,
+            CASE
+                WHEN
+                    agency.city_owned
+                    AND coalesce(pluto.ownertype, '') NOT IN ('C', 'O', 'M', 'X')
+                    AND pluto.bbl IS NOT null
+                    THEN 'PLUTO owner is not public'
+            END
+        ) AS issues
+    FROM agency
+    LEFT JOIN dcp_mappluto_wi AS pluto ON pluto.bbl::bigint::text = agency.bbl
+)
+
+SELECT
+    datasource,
+    facname,
+    address,
+    bin,
+    bbl,
+    address_bbl,
+    pluto_address,
+    pluto_owner,
+    issues
+INTO qc_agency_identifiers
+FROM checked
+WHERE issues != ''
+ORDER BY datasource, facname;

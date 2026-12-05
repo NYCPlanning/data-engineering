@@ -28,6 +28,9 @@ SELECT
     NULL AS geo_bl,
     NULL AS geo_bn
 INTO _nysocfs_childcare
-FROM nysocfs_childcare;
+FROM nysocfs_childcare
+-- Licenses that had expired by the date OCFS's list was archived, so the result
+-- doesn't depend on the day FacDB is built
+WHERE license_expiration_date::date >= TO_DATE(data_library_version, 'YYYYMMDD');
 
 CALL APPEND_TO_FACDB_BASE('_nysocfs_childcare');

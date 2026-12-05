@@ -8,7 +8,14 @@ SELECT
     facdb_boro.zipcode,
     facdb_boro.boro,
     facdb_boro.borocode,
-    facdb_spatial.bin::integer AS bin,
+    (CASE
+        -- An agency's own BIN, when it's a real building
+        WHEN
+            facdb_base.source IN (SELECT source FROM agency_facility_lists)
+            AND facdb_base.geo_bn -> 'result' ->> 'geo_grc' IN ('00', '01')
+            THEN facdb_base.bin
+        ELSE facdb_spatial.bin
+    END)::integer AS bin,
     facdb_spatial.bbl::bigint AS bbl,
     facdb_spatial.commboard AS cd,
     facdb_spatial.nta2010,
@@ -53,14 +60,14 @@ INSERT INTO corrections_applied (uid, field)
     uid,
     'remove' AS field
 FROM manual_corrections
-WHERE uid IN (SELECT uid FROM facdb));
+WHERE field = 'remove' AND uid IN (SELECT uid FROM facdb));
 
 INSERT INTO corrections_not_applied (uid, field)
 (SELECT
     uid,
     'remove' AS field
 FROM manual_corrections
-WHERE uid NOT IN (SELECT uid FROM facdb));
+WHERE field = 'remove' AND uid NOT IN (SELECT uid FROM facdb));
 
 DELETE FROM facdb
 WHERE uid IN (
@@ -68,4 +75,19 @@ WHERE uid IN (
     WHERE field = 'remove'
 );
 
-CALL APPLY_CORRECTION(:'build_schema', 'facdb', 'manual_corrections');
+-- Corrections to a source's own columns were applied before geocoding, so skip
+-- them here even when FacDB has a column of the same name
+DROP TABLE IF EXISTS facdb_corrections;
+SELECT manual_corrections.*
+INTO facdb_corrections
+FROM manual_corrections
+LEFT JOIN facdb_base ON manual_corrections.uid = facdb_base.uid
+WHERE NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE
+        table_schema = :'build_schema'
+        AND table_name = facdb_base.source
+        AND column_name = manual_corrections.field
+);
+
+CALL APPLY_CORRECTION(:'build_schema', 'facdb', 'facdb_corrections');

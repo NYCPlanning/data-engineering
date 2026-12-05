@@ -1,4 +1,8 @@
 datasets:
+  - name: acs_facilities
+    scripts:
+      - acs_facilities.sql
+
   - name: nypl_libraries
     scripts:
       - nypl_libraries.sql
@@ -30,9 +34,17 @@ datasets:
     scripts:
       - dcp_pops.sql
 
-  - name: dsny_garages
+  - name: dohmh_facilities
     scripts:
-      - dsny_garages.sql
+      - dohmh_facilities.sql
+
+  - name: dsny_facilities
+    scripts:
+      - dsny_facilities.sql
+
+  - name: hra_facilities
+    scripts:
+      - hra_facilities.sql
 
   - name: dsny_specialwastedrop
     scripts:
@@ -82,25 +94,13 @@ datasets:
     scripts:
       - nysdec_lands.sql
 
-  - name: dot_bridgehouses
+  - name: dot_facilities
     scripts:
-      - dot_bridgehouses.sql
-
-  - name: dot_ferryterminals
-    scripts:
-      - dot_ferryterminals.sql
-
-  - name: dot_mannedfacilities
-    scripts:
-      - dot_mannedfacilities.sql
+      - dot_facilities.sql
 
   - name: dot_pedplazas
     scripts:
       - dot_pedplazas.sql
-
-  - name: dot_publicparking
-    scripts:
-      - dot_publicparking.sql
 
   - name: qpl_libraries
     scripts:

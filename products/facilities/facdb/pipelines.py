@@ -1,7 +1,10 @@
 import datetime
 import importlib
+import json
 import re
 from io import StringIO
+from pathlib import Path
+from typing import TypeGuard
 
 import geopandas as gpd
 import pandas as pd
@@ -209,49 +212,8 @@ def dot_bridgehouses(df: pd.DataFrame):
     return df
 
 
-def dot_ferryterminals(df: pd.DataFrame):
-    df["bbl"] = df.bbl.fillna(0).astype(float).astype(int)
-    df = sanitize_df(df)
-    df = parse_address(df, raw_address_field="address")
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = Function1B(
-        street_name_field="parsed_sname",
-        house_number_field="parsed_hnum",
-        borough_field="boroname",
-    ).geocode_a_dataframe(df)
-    return df
-
-
-def dot_mannedfacilities(df: pd.DataFrame):
-    df["address"] = df.address.apply(str)
-    df["bbl"] = df.bbl.fillna(0).astype(float).astype(int)
-    df = sanitize_df(df)
-    df = parse_address(df, raw_address_field="address")
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = Function1B(
-        street_name_field="parsed_sname",
-        house_number_field="parsed_hnum",
-        borough_field="boroname",
-    ).geocode_a_dataframe(df)
-    return df
-
-
 def dot_pedplazas(df: pd.DataFrame):
     df = sanitize_df(df)
-    return df
-
-
-def dot_publicparking(df: pd.DataFrame):
-    df["address"] = df.address.apply(str)
-    df["bbl"] = df.bbl.fillna(0).astype(float).astype(int)
-    df = sanitize_df(df)
-    df = parse_address(df, raw_address_field="address")
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = Function1B(
-        street_name_field="parsed_sname",
-        house_number_field="parsed_hnum",
-        borough_field="boroname",
-    ).geocode_a_dataframe(df)
     return df
 
 
@@ -282,19 +244,216 @@ def dpr_parksproperties(df: pd.DataFrame):
     return df
 
 
-def dsny_garages(df: pd.DataFrame):
-    df["address"] = df.address.apply(str)
+def _geocoded(geo: str | None) -> TypeGuard[str]:
+    """Whether a geocode placed the record. Dummy lots (lot 9999) return code 00
+    without coordinates."""
+    if not isinstance(geo, str):
+        return False
+    result = json.loads(geo)["result"]
+    return result["geo_grc"] in ("00", "01") and bool(result.get("geo_latitude"))
+
+
+def _result_bbl(geo: str | None) -> str | None:
+    if not _geocoded(geo):
+        return None
+    return json.loads(geo)["result"]["geo_bbl"] or None
+
+
+def _listed_bbls(listed: str | None) -> list[str]:
+    """BBLs in an agency's BBL field. A range like "3013420019 - 3013420038" on one
+    block stands for every lot in it."""
+    if not isinstance(listed, str):
+        return []
+    bbls = re.findall(r"\d{10}", listed)
+    for start, end in re.findall(r"(\d{10})\s*-\s*(\d{10})", listed):
+        if start[:6] == end[:6]:
+            lots = range(int(start[6:]), int(end[6:]) + 1)
+            bbls += [f"{start[:6]}{lot:04d}" for lot in lots]
+    return sorted(set(bbls))
+
+
+def _confirmed_bbl(row: pd.Series) -> str | None:
+    """Pick the one listed BBL that the agency's BIN or address also lands on."""
+    listed = _listed_bbls(row.bbl_listed)
+    if len(listed) == 1:
+        return listed[0]
+    for geo in (row.geo_bn, row.geo_1b):
+        if (bbl := _result_bbl(geo)) in listed:
+            return bbl
+    return None
+
+
+def _geocode_agency_list(
+    df: pd.DataFrame,
+    address_field: str,
+    borough_field: str,
+    zipcode_field: str,
+    bbl_field: str = "bbl",
+    bin_field: str | None = "bin",
+) -> pd.DataFrame:
+    """Geocode an agency facility list so the agency's own BIN or BBL places each record.
+
+    FacDB places a record by its address geocode when it has one, so that geocode is
+    dropped wherever the agency's BIN or BBL works. The source SQL and
+    qc_agency_identifiers still read it from geo_1b_address.
+    """
+    df["bbl_listed"] = df[bbl_field]
+    if bin_field is None:
+        df["bin"] = None
+    else:
+        df["bin"] = df[bin_field].str.strip()
+        # Agencies fill in placeholder BINs like 1000000 and 1999999
+        df.loc[df.bin.str.fullmatch(r"[1-5](0{6}|9{6})", na=False), "bin"] = None
     df = sanitize_df(df)
     df = FunctionBN(bin_field="bin").geocode_a_dataframe(df)
-    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
-    df = parse_address(df, raw_address_field="address")
+    df = parse_address(df, raw_address_field=address_field)
     df = Function1B(
         street_name_field="parsed_sname",
         house_number_field="parsed_hnum",
-        borough_field="boro",
-        zipcode_field="zip",
+        borough_field=borough_field,
+        zipcode_field=zipcode_field,
     ).geocode_a_dataframe(df)
+    # A row can list several lots. Keep one only when another identifier confirms
+    # it, so the order the agency listed them in doesn't decide.
+    # object dtype keeps a missing BBL as None. Inferred str dtype would make it NaN,
+    # which the geocoder writes into its JSON.
+    df["bbl"] = pd.Series(
+        [_confirmed_bbl(row) for _, row in df.iterrows()], index=df.index, dtype=object
+    )
+    df = FunctionBL(bbl_field="bbl").geocode_a_dataframe(df)
+    df["geo_1b_address"] = df.geo_1b
+    placed_by_agency = df.geo_bn.map(_geocoded) | df.geo_bl.map(_geocoded)
+    df.loc[placed_by_agency, "geo_1b"] = None
     return df
+
+
+def dsny_facilities(df: pd.DataFrame):
+    df = df[
+        (df.asset_status == "Active") & (df.sensitivity_status == "Not Sensitive")
+    ].copy()
+    return _geocode_agency_list(
+        df, address_field="address", borough_field="borough", zipcode_field="zipcode"
+    )
+
+
+def dot_facilities(df: pd.DataFrame):
+    # DOT fills in unique_site_filter on one row per site. The other rows describe a
+    # site's floors and divisions, and a summary table sits below the sites.
+    df = df[df.unique_site_filter.notna() & (df.status_of_occupancy == "Active")]
+    return _geocode_agency_list(
+        df.copy(),
+        address_field="address",
+        borough_field="borough",
+        zipcode_field="zip_code",
+        bin_field=None,
+    )
+
+
+def hra_facilities(df: pd.DataFrame):
+    df["confidential"] = df.asset_name2.str.contains("Confidential", na=False)
+    return _geocode_agency_list(
+        df, address_field="address1", borough_field="borough", zipcode_field="zip"
+    )
+
+
+def dohmh_facilities(df: pd.DataFrame):
+    # The leased sites follow a "Leased Sites" row and a repeated header
+    df = df[df.asset_name.notna() & ~df.asset_name.isin(["Leased Sites", "asset_name"])]
+    return _geocode_agency_list(
+        df.copy(),
+        address_field="address1",
+        borough_field="borough",
+        zipcode_field="zip",
+    )
+
+
+_BOROUGH_CODES = {"MN": "1", "BX": "2", "BK": "3", "QN": "4", "SI": "5"}
+_BOROUGH_SUFFIX = re.compile(
+    r"\s+(Manhattan|Bronx|Brooklyn|Queens|Staten Island)(\s+NY)?(\s+\d{5})?$",
+    re.IGNORECASE,
+)
+
+
+def _acs_bbl(row: pd.Series) -> str | None:
+    """ACS gives borough, block and lot separately, joining two lots with "&"."""
+    if pd.isna(row.block) or pd.isna(row.lot):
+        return None
+    blocks = re.findall(r"\d+", row.block)
+    lots = re.findall(r"\d+", row.lot)
+    if not blocks or len(blocks) != len(lots):
+        return None
+    return " ".join(
+        f"{row.borough_code}{int(b):05d}{int(lot):04d}" for b, lot in zip(blocks, lots)
+    )
+
+
+def acs_facilities(df: pd.DataFrame):
+    """ACS's sheet stacks three tables, each with its own columns: leased sites, ACS
+    space in DCAS buildings, and named facilities. A site can be in more than one."""
+    leased = df[df.site_building_number.str.fullmatch(r"\d+", na=False)].copy()
+    leased["section"] = "leased"
+    leased["street_address"] = leased.address
+
+    named = df[df.city.isin(["City Owned", "State Owned"])].copy()
+    named["section"] = "named"
+    named["facility_name"] = named.site_building_number
+    named["ownership"] = named.city
+    suffix = named.address.str.extract(_BOROUGH_SUFFIX)[0].str.upper()
+    named["borough_code"] = suffix.map(
+        {
+            "MANHATTAN": "1",
+            "BRONX": "2",
+            "BROOKLYN": "3",
+            "QUEENS": "4",
+            "STATEN ISLAND": "5",
+        }
+    )
+    named["street_address"] = named.address.str.replace(_BOROUGH_SUFFIX, "", regex=True)
+
+    dcas = df[
+        df.boro.isin(_BOROUGH_CODES)
+        & ~df.site_building_number.str.fullmatch(r"\d+", na=False)
+    ].copy()
+    dcas["section"] = "dcas"
+    dcas["borough_code"] = dcas.boro.map(_BOROUGH_CODES)
+    dcas["street_address"] = dcas.address
+
+    # Non-secure detention and limited secure placement sites aren't published
+    leased = leased[leased.building_use != "LSP"]
+    named = named[
+        ~named.facility_name.str.contains(
+            "NON SECURED DETENTION|LIMITED SECURED PLACEMENT", na=False
+        )
+    ]
+
+    sites = pd.concat([leased, named, dcas], ignore_index=True)
+    sites["site_key"] = (
+        sites.street_address.str.upper()
+        .str.replace(r"\s+", " ", regex=True)
+        .str.replace(r" AVE$", " AVENUE", regex=True)
+        .str.replace(r" ST$", " STREET", regex=True)
+        + sites.borough_code
+    )
+    # One record per site. A leased row has the BBL and building use, and a named
+    # row has the facility's name and ownership.
+    named_info = sites[sites.section == "named"].set_index("site_key")[
+        ["facility_name", "ownership"]
+    ]
+    sites["section_order"] = sites.section.map({"leased": 0, "named": 1, "dcas": 2})
+    sites = sites.sort_values("section_order").drop_duplicates("site_key")
+    sites = sites.drop(columns=["facility_name", "ownership"]).join(
+        named_info, on="site_key"
+    )
+    sites["bbl"] = pd.Series(
+        [_acs_bbl(row) for _, row in sites.iterrows()], index=sites.index, dtype=object
+    )
+    return _geocode_agency_list(
+        sites.drop(columns=["section_order", "site_key"]),
+        address_field="street_address",
+        borough_field="borough_code",
+        zipcode_field="zip",
+        bin_field=None,
+    )
 
 
 def dsny_specialwastedrop(df: pd.DataFrame):
@@ -664,11 +823,8 @@ def nysoasas_programs(df: pd.DataFrame):
 
 def nysocfs_childcare(df: pd.DataFrame):
     # family day care is home-based; school-age programs (SACC) aren't day care
-    df = df[
-        df.program_type.isin(["FDC", "GFDC"])
-        & (df.address_omitted != "Y")
-        & (pd.to_datetime(df.license_expiration_date) > datetime.datetime.today())
-    ]
+    # nysocfs_childcare.sql drops expired licenses
+    df = df[df.program_type.isin(["FDC", "GFDC"]) & (df.address_omitted != "Y")]
     df = sanitize_df(df)
     df["address"] = df.street_number + " " + df.street_name
     df = Function1B(
@@ -797,6 +953,37 @@ def usnps_parks(df: pd.DataFrame):
     return df
 
 
+def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
+    """Apply manual corrections to a source's own columns.
+
+    These run before geocoding, so a corrected borough or address places the record.
+    Corrections to FacDB's columns are applied to the finished table by
+    _create_facdb.sql.
+    """
+    corrections = pd.read_csv(
+        Path(__file__).parent / "data" / "manual_corrections.csv",
+        dtype=str,
+        keep_default_na=False,
+    )
+    corrections = corrections[
+        corrections.uid.isin(df.uid) & corrections.field.isin(df.columns)
+    ]
+    for c in corrections.itertuples():
+        row = df.uid == c.uid
+        field = str(c.field)
+        current = df.loc[row, field].iloc[0]
+        current = "" if pd.isna(current) else str(current)
+        if current == c.old_value:
+            df[field] = df[field].mask(row, c.new_value or None)
+            print(f"Applied correction to {c.field} of {c.uid}: {c.new_value!r}")
+        else:
+            print(
+                f"Can't apply correction to {c.field} of {c.uid}: "
+                f"expected {c.old_value!r}, found {current!r}"
+            )
+    return df
+
+
 def dispatch(name: str, df: pd.DataFrame):
     """Dispatch a pipeline defined in this module."""
     pipelines = importlib.import_module(__name__)
@@ -809,4 +996,9 @@ def dispatch(name: str, df: pd.DataFrame):
         )
 
     df["source"] = name  # legacy column. Easier to add here than modify SQL files
-    return df.pipe(hash_each_row).pipe(format_field_names).pipe(pipeline)
+    return (
+        df.pipe(hash_each_row)
+        .pipe(format_field_names)
+        .pipe(apply_source_corrections)
+        .pipe(pipeline)
+    )

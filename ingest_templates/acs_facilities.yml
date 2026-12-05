@@ -1,0 +1,32 @@
+id: acs_facilities
+
+attributes:
+  name: ACS Buildings List
+  description: >-
+    ACS's list of its buildings, returned to DCP as one sheet with three tables:
+    leased sites (with borough, block, lot and building use), ACS space in DCAS
+    buildings, and a list of named facilities with their ownership. The version is
+    the date the file was last saved.
+
+ingestion:
+  source:
+    type: s3
+    bucket: edm-private
+    key: acs/facilities/ACS_Buildings_List_{{ version }}.xlsx
+  file_format:
+    type: xlsx
+    sheet_name: Sheet1
+    dtype: str
+  processing_steps:
+  - name: clean_column_names
+    args: { strip: True, lower: True, replace: { " / ": "_", "- ": "_", "?": "", " ": "_" } }
+  - name: rename_columns
+    args:
+      # The sheet labels both lease dates "Lease Commencement Date"
+      map: { "lease_commencement_date.1": "lease_expiration_date" }
+  - name: pd_df_func
+    args:
+      function_name: replace
+      to_replace: ['\xa0', '^\s+|\s+$']
+      value: ''
+      regex: True

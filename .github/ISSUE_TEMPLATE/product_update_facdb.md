@@ -50,7 +50,6 @@ To see if a dataset needs to be uploaded, check date last updated in open data/b
 - [ ] dohmh_daycare (camps only, source stopped updating in 2023-04) https://data.cityofnewyork.us/Health/DOHMH-Childcare-Center-Inspections/dsg6-ifza
 - [ ] dpr_parksproperties https://nycopendata.socrata.com/Recreation/Parks-Properties/enfh-gkve
       NOTE: DPR open data table URLs are not consistent. Be sure to double-check before running from the recipes app.
-- [ ] dsny_garages https://data.cityofnewyork.us/Environment/DSNY-Garages/xw3j-2yxf
 - [ ] dsny_specialwastedrop https://data.cityofnewyork.us/Environment/DSNY-Special-Waste-Drop-off-Sites/242c-ru4i
 - [ ] dsny_donatenycdirectory https://data.cityofnewyork.us/Environment/DSNY-DonateNYC-Directory/gkgs-za6m
 - [ ] dsny_leafdrop https://data.cityofnewyork.us/Environment/Leaf-Drop-Off-Locations-in-NYC/8i9k-4gi5
@@ -102,11 +101,13 @@ The source datasets don't currently provide an API or export option on their web
 
 ### Will receive via email or FTP
 
-- [ ] dot_bridgehouses
-- [ ] dot_ferryterminals
-- [ ] dot_mannedfacilities
-- [ ] dot_publicparking
+- [ ] acs_facilities (ACS's buildings list, uploaded to edm-private)
+- [ ] dohmh_facilities (DOHMH's buildings from AIMS, uploaded to edm-private)
+- [ ] dot_facilities (DOT's facilities portfolio, uploaded to edm-private)
+- [ ] hra_facilities (HRA's buildings from AIMS, uploaded to edm-private)
+- [ ] dot_bridgehouses (only used for bridge house locations)
 - [ ] doe_universalprek (https://maps.nyc.gov/prek/data/pka/pka.csv)
+- [ ] dsny_facilities (DSNY's agency facility inventory, uploaded to edm-private)
 
 ## Last step
 
