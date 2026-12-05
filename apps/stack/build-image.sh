@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the de-apps image (apps/docker/Dockerfile) from git-tracked and unignored files only, so
 # stray local directories (e.g. an old python/library/) can't break the Dockerfile's python/*/
-# glob. Usage: apps/azure-local/build-image.sh [tag]   (default de-apps:local)
+# glob. Usage: apps/stack/build-image.sh [tag]   (default de-apps:local)
 set -euo pipefail
 
 tag="${1:-de-apps:local}"
