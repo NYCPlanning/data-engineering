@@ -5,8 +5,8 @@ from build_scripts import PG_CLIENT
 from dcpy.configuration import BUILD_NAME
 
 # TODO: publishing connector refactor - replace with: from dcpy.lifecycle.builds import builds
-from dcpy.connectors.edm import publishing
-from dcpy.connectors.edm.models import BuildKey
+from dcpy.lifecycle.stores import publishing
+from dcpy.lifecycle.stores.models import BuildKey
 
 PRODUCT_S3_NAME = "db-template"
 BUILD_KEY = BuildKey(product=PRODUCT_S3_NAME, build=str(BUILD_NAME))

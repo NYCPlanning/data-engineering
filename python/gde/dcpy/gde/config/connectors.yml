@@ -30,24 +30,24 @@ connectors:
 
   # edm-publishing (PUBLISHING_BUCKET)
   edm.publishing.builds:
-    factory: dcpy.connectors.edm.connectors:BuildsConnector.create
+    factory: dcpy.lifecycle.stores.connectors:BuildsConnector.create
   edm.publishing.drafts:
-    factory: dcpy.connectors.edm.connectors:DraftsConnector.create
+    factory: dcpy.lifecycle.stores.connectors:DraftsConnector.create
   edm.publishing.published:
-    factory: dcpy.connectors.edm.connectors:PublishedConnector.create
+    factory: dcpy.lifecycle.stores.connectors:PublishedConnector.create
   edm.publishing.plan:
-    factory: dcpy.connectors.edm.connectors:PlanConnector.create
+    factory: dcpy.lifecycle.stores.connectors:PlanConnector.create
   edm.publishing.gis:
-    factory: dcpy.connectors.edm.gis:GisDatasetsConnector.create
+    factory: dcpy.gde.connectors.gis:GisDatasetsConnector.create
 
   bytes:
-    factory: dcpy.connectors.edm.bytes:BytesConnector
+    factory: dcpy.gde.connectors.bytes:BytesConnector
   socrata:
     factory: dcpy.connectors.socrata.connector:SocrataConnector
   checkbook_nyc:
-    factory: dcpy.connectors.checkbook_nyc:CheckbookNYCConnector
+    factory: dcpy.gde.connectors.checkbook_nyc:CheckbookNYCConnector
   open_data:
-    factory: dcpy.connectors.edm.open_data_nyc:OpenDataConnector
+    factory: dcpy.gde.connectors.open_data_nyc:OpenDataConnector
   arcgis_feature_server:
     factory: dcpy.connectors.esri.arcgis_feature_service:ArcGISFeatureServiceConnector
   file_download:
@@ -55,17 +55,17 @@ connectors:
   api:
     factory: dcpy.connectors.web:WebConnector
   nycdoc:
-    factory: dcpy.connectors.web_scrapers.nycdoc:NYCDOCConnector
+    factory: dcpy.gde.connectors.web_scrapers.nycdoc:NYCDOCConnector
   doe_lcgms:
-    factory: dcpy.connectors.web_scrapers.doe_lcgms:DOELCGMSConnector
+    factory: dcpy.gde.connectors.web_scrapers.doe_lcgms:DOELCGMSConnector
   foodbankny:
-    factory: dcpy.connectors.web_scrapers.foodbankny:FoodBankNYConnector
+    factory: dcpy.gde.connectors.web_scrapers.foodbankny:FoodBankNYConnector
   myschools_nyc:
-    factory: dcpy.connectors.web_scrapers.myschools_nyc:MySchoolsNYCConnector
+    factory: dcpy.gde.connectors.web_scrapers.myschools_nyc:MySchoolsNYCConnector
   usps_locations:
-    factory: dcpy.connectors.web_scrapers.usps:USPSLocationsConnector
+    factory: dcpy.gde.connectors.web_scrapers.usps:USPSLocationsConnector
   usfws_wetlands:
-    factory: dcpy.connectors.usfws_wetlands:USFWSWetlandsConnector
+    factory: dcpy.gde.connectors.usfws_wetlands:USFWSWetlandsConnector
   local_file:
     factory: dcpy.connectors.filesystem:Connector
   s3:

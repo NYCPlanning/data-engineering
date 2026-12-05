@@ -6,7 +6,7 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import LineString
 
-from dcpy.connectors.edm.models import DatasetType
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import data_loader
 from dcpy.lifecycle.builds.models import InputDataset
 from dcpy.utils import duckdb as duckdb_utils

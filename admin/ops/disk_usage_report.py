@@ -22,7 +22,7 @@ import pandas as pd
 import typer
 from sqlalchemy import create_engine, text
 
-from dcpy.connectors.edm.connectors import BUILD_DBS
+from dcpy.lifecycle.stores.connectors import BUILD_DBS
 from dcpy.utils import postgres
 
 IGNORED_SCHEMAS = frozenset(

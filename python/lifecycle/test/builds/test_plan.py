@@ -8,11 +8,12 @@ from unittest.mock import MagicMock, Mock, patch
 import pandas as pd
 import pytest
 
-from dcpy.connectors.edm.models import BuildKey, DatasetType, PublishKey
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.connectors.registry import ConnectorRegistry, VersionedConnector
 from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import BuildExports, InputDataset, StageConfigValue
+from dcpy.lifecycle.stores.models import BuildKey, PublishKey
 from dcpy.utils import versions
 
 from .conftest import (
@@ -211,7 +212,7 @@ class TestRecipesWithNoVersion(TestCase):
 
 @pytest.mark.usefixtures("file_setup_teardown")
 @pytest.mark.usefixtures("create_buckets")
-@patch("dcpy.connectors.edm.recipes.get_file_types")
+@patch("dcpy.lifecycle.stores.recipes.get_file_types")
 class TestRecipesNoDefaults(TestCase):
     def test_plan_recipe_default_type(self, get_file_types):
         """Tests that default type is pg_dump if found when not otherwise specified."""
@@ -233,7 +234,7 @@ class TestRecipesNoDefaults(TestCase):
         lock_file = plan.plan(RECIPE_NO_DEFAULTS_PATH)
         plan.recipe_from_yaml(lock_file)
 
-    @patch("dcpy.connectors.edm.recipes.get_archive_date")
+    @patch("dcpy.lifecycle.stores.recipes.get_archive_date")
     def test_plan_recipe_populates_archive_date(
         self, mock_archive_date, get_file_types
     ):
@@ -242,7 +243,7 @@ class TestRecipesNoDefaults(TestCase):
         planned = plan.plan_recipe(RECIPE_NO_DEFAULTS_PATH)
         assert planned.inputs.datasets[0].archive_date == date(2024, 6, 1)
 
-    @patch("dcpy.connectors.edm.recipes.get_url")
+    @patch("dcpy.lifecycle.stores.recipes.get_url")
     def test_plan_recipe_populates_url(self, mock_url, get_file_types):
         get_file_types.return_value = {DatasetType.pg_dump}
         mock_url.return_value = "https://example.com/data"

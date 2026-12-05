@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from dcpy.connectors.edm.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import read_csv_cached
 
 PRODUCT = "db-colp"

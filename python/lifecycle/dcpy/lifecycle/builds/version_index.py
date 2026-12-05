@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
-from dcpy.connectors.edm.models import DatasetType
+from dcpy.connectors.ingest_datastore import DatasetType
 
 
 @dataclass(frozen=True)

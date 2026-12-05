@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.connectors.edm.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey
 from dcpy.utils import s3
 from shared.utils.publishing import read_csv_cached
 

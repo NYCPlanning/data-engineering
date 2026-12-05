@@ -1,10 +1,20 @@
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
 from dcpy.connectors.ingest_datastore import Connector as IngestDatastoreConnector
-from shared import DOWNSTREAM_DATASET_1, TEST_OUTPUT  # type: ignore[import-not-found]
+
+TEST_OUTPUT = Path(__file__).parent / "resources" / "test_dataset.parquet"
+
+
+class _Config(BaseModel):
+    id: str
+    version: str
+
+
+DOWNSTREAM_DATASET_1 = _Config(id="test_dataset", version="20250926")
 
 
 @pytest.fixture

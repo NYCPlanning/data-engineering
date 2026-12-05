@@ -5,7 +5,7 @@ from tabulate import tabulate  # type: ignore
 
 from dcpy.lifecycle import product_metadata
 from dcpy.product_metadata import generate
-from dcpy.product_metadata.writers.oti_xlsx.xlsx_writer import app as xlsx_writer_app
+from dcpy.product_metadata.writers.oti_xlsx import xlsx_writer
 
 from .assemble import assemble_dataset_package
 from .esri import app as esri_app
@@ -15,8 +15,45 @@ from .validate import _validate
 app = typer.Typer()
 app.command(name="validate")(_validate)
 app.add_typer(esri_app, name="esri")
-app.add_typer(xlsx_writer_app, name="oti")
 app.add_typer(shapefile_app, name="shapefile")
+
+oti_app = typer.Typer()
+
+
+@oti_app.command("generate_xlsx")
+def _write_xlsx_cli(
+    product: str,
+    dataset: str,
+    version: str,
+    artifact_name: Path = typer.Option(
+        None,
+        "--artifact-name",
+        "-n",
+        help="Name of the xlsx artifact to generate",
+    ),
+    output_path: Path = typer.Option(
+        Path("data_dictionary.xlsx"),
+        "--output-path",
+        "-o",
+        help="Output Path. Defaults to ./data_dictionary.xlsx",
+    ),
+    template_path_override: Path = typer.Option(
+        None,
+        "--template-path",
+        "-t",
+        help="(Override) Template Path",
+    ),
+):
+    xlsx_writer.write_xlsx(
+        product=product,
+        dataset=dataset,
+        org_md=product_metadata.load(version=version),
+        output_path=output_path,
+        template_path_override=template_path_override,
+    )
+
+
+app.add_typer(oti_app, name="oti")
 
 # Metadata commands
 metadata_app = typer.Typer()

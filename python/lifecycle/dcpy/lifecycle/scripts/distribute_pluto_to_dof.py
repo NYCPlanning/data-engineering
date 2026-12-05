@@ -10,9 +10,9 @@ from tempfile import TemporaryDirectory
 
 import typer
 
-from dcpy.connectors.edm import publishing
 from dcpy.connectors.sftp import SFTPConnector
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.stores import publishing
 from dcpy.utils.logging import logger
 
 PRODUCT = "db-pluto"

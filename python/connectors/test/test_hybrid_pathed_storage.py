@@ -109,6 +109,9 @@ def test_s3_storage_explicit_endpoint_and_keys_win(s3_env):
 def test_s3_storage_is_lazy_without_endpoint(monkeypatch):
     """Connectors are built at import, so a missing endpoint only fails on use."""
     monkeypatch.delenv("AWS_S3_ENDPOINT", raising=False)
+    # credentials set, so the missing endpoint is what fails (not the order tests run in)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     conn = PathedStorageConnector.from_storage_kwargs(
         conn_type="test",
         storage_backend=StorageType.S3,

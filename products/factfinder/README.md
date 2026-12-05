@@ -82,7 +82,7 @@ build output to QA before it's promoted/published.
 
 PFF is **not** wired into the shared publishing tooling — no `promote_to_draft.yml`, no `dcpy`
 publish command — because its folder layout can't be produced by `DraftKey`/`PublishKey`
-(`dcpy/connectors/edm/models.py`), which give `<product>/draft/<version>/<revision>` and
+(`dcpy/lifecycle/stores/models.py`), which give `<product>/draft/<version>/<revision>` and
 `<product>/publish/<version>`. PFF's is:
 
 ```

@@ -3,12 +3,12 @@ plain kwargs so a config file can build them."""
 
 from dcpy import configuration
 from dcpy.connectors import ingest_datastore as ingest_datastore_
-from dcpy.connectors.edm.connectors import EdmConnector, PrivateConnector
 from dcpy.connectors.hybrid_pathed_storage import (
     PathedStorageConnector,
     S3Endpoint,
     StorageType,
 )
+from dcpy.lifecycle.stores.connectors import EdmConnector, PrivateConnector
 
 
 def _s3(

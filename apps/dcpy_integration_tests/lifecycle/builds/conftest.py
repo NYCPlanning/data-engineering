@@ -1,14 +1,14 @@
 import pytest
 
-from dcpy.connectors.edm.connectors import (
+from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.lifecycle import connector_registry
+from dcpy.lifecycle.connector_registry import connectors as lifecycle_connectors
+from dcpy.lifecycle.stores.connectors import (
     BuildsConnector,
     DraftsConnector,
     PlanConnector,
     PublishedConnector,
 )
-from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
-from dcpy.lifecycle import connector_registry
-from dcpy.lifecycle.connector_registry import connectors as lifecycle_connectors
 
 
 @pytest.fixture(scope="module")

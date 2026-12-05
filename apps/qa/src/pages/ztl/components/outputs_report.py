@@ -1,7 +1,7 @@
 import plotly.graph_objects as go
 import streamlit as st
 
-from dcpy.connectors.edm.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey
 from shared.constants import COLOR_SCHEME
 from shared.utils.publishing import read_csv_cached
 from shared.utils.source_report import get_source_data_versions_cached

@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from dcpy.connectors.edm.gis import GisDatasetsConnector
 from dcpy.connectors.hybrid_pathed_storage import (
     PathedStorageConnector,
     StorageType,
 )
+from dcpy.gde.connectors.gis import GisDatasetsConnector
 
 
 def calculate_test_path():

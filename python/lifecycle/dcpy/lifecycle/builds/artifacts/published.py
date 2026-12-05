@@ -15,7 +15,6 @@ from zipfile import ZipFile
 import pandas as pd
 import yaml
 
-from dcpy.connectors.edm.models import PublishKey
 from dcpy.lifecycle.builds import connector as build_conns
 from dcpy.lifecycle.builds.artifacts.drafts import (
     get_dataset_version_revisions,
@@ -28,6 +27,7 @@ from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
 )
 from dcpy.lifecycle.builds.models import BuildMetadata
+from dcpy.lifecycle.stores.models import PublishKey
 from dcpy.utils import versions
 from dcpy.utils.logging import logger
 

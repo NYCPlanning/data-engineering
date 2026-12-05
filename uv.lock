@@ -1500,65 +1500,44 @@ name = "dcpy-connectors"
 version = "0.0.1"
 source = { editable = "python/connectors" }
 dependencies = [
-    { name = "beautifulsoup4" },
     { name = "cloudpathlib", extra = ["all"] },
     { name = "dcpy-product-metadata" },
     { name = "dcpy-utils" },
-    { name = "pandas" },
     { name = "pydantic" },
-    { name = "pytz" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
     { name = "socrata-py" },
     { name = "typer" },
     { name = "typing-extensions" },
-    { name = "usaddress" },
-]
-
-[package.optional-dependencies]
-geo = [
-    { name = "geopandas" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "moto" },
-    { name = "pandas-stubs" },
     { name = "pytest" },
-    { name = "types-beautifulsoup4" },
-    { name = "types-pytz" },
     { name = "types-pyyaml" },
     { name = "types-requests" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "beautifulsoup4" },
     { name = "cloudpathlib", extras = ["all"] },
     { name = "dcpy-product-metadata", editable = "python/product-metadata" },
     { name = "dcpy-utils", editable = "python/utils" },
-    { name = "geopandas", marker = "extra == 'geo'" },
-    { name = "pandas" },
     { name = "pydantic" },
-    { name = "pytz" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
     { name = "socrata-py" },
     { name = "typer" },
     { name = "typing-extensions" },
-    { name = "usaddress" },
 ]
-provides-extras = ["geo"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "moto" },
-    { name = "pandas-stubs" },
     { name = "pytest" },
-    { name = "types-beautifulsoup4" },
-    { name = "types-pytz" },
     { name = "types-pyyaml", specifier = ">=6.0.1" },
     { name = "types-requests" },
 ]
@@ -1608,28 +1587,51 @@ name = "dcpy-gde"
 version = "0.0.1"
 source = { editable = "python/gde" }
 dependencies = [
+    { name = "beautifulsoup4" },
     { name = "dcpy-connectors" },
     { name = "dcpy-lifecycle" },
     { name = "dcpy-utils" },
+    { name = "pandas" },
+    { name = "pydantic" },
+    { name = "requests" },
+    { name = "usaddress" },
+]
+
+[package.optional-dependencies]
+geo = [
+    { name = "geopandas" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "moto" },
+    { name = "pandas-stubs" },
     { name = "pytest" },
+    { name = "types-beautifulsoup4" },
+    { name = "types-requests" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "beautifulsoup4" },
     { name = "dcpy-connectors", editable = "python/connectors" },
     { name = "dcpy-lifecycle", editable = "python/lifecycle" },
     { name = "dcpy-utils", editable = "python/utils" },
+    { name = "geopandas", marker = "extra == 'geo'" },
+    { name = "pandas" },
+    { name = "pydantic" },
+    { name = "requests" },
+    { name = "usaddress" },
 ]
+provides-extras = ["geo"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "moto" },
+    { name = "pandas-stubs" },
     { name = "pytest" },
+    { name = "types-beautifulsoup4" },
+    { name = "types-requests" },
 ]
 
 [[package]]
@@ -1964,6 +1966,7 @@ dev = [
     { name = "openpyxl-stubs" },
     { name = "pandas-stubs" },
     { name = "pyarrow-stubs" },
+    { name = "pydantic-xml" },
     { name = "pytest" },
     { name = "sqlalchemy-stubs" },
     { name = "types-paramiko" },
@@ -2007,6 +2010,7 @@ dev = [
     { name = "openpyxl-stubs" },
     { name = "pandas-stubs" },
     { name = "pyarrow-stubs" },
+    { name = "pydantic-xml" },
     { name = "pytest" },
     { name = "sqlalchemy-stubs" },
     { name = "types-paramiko" },

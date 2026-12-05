@@ -363,7 +363,7 @@ def list_area(
 
 def _latest_version(client, area: Area, dataset_id: str) -> str | None:
     """The version `<id>/latest/` points at, from its config.json (ingest and library)."""
-    from dcpy.connectors.edm.models import SparseConfig
+    from dcpy.connectors.ingest_datastore import SparseConfig
 
     key = f"{area.source_prefix}{dataset_id}/latest/config.json"
     try:
@@ -650,10 +650,13 @@ class ConfigInfo:
 def read_config(client, bucket: str, key: str) -> ConfigInfo | None:
     """A config.json's version and archive date. None when there's no such object.
 
-    The archive date resolves as dcpy.connectors.edm.recipes.get_archive_date does: the run
+    The archive date resolves as dcpy.lifecycle.stores.recipes.get_archive_date does: the run
     timestamp in the config (ingest or library), then its date-created metadata, then its
     LastModified."""
-    from dcpy.connectors.edm.models import SparseConfig, archive_timestamp_from_config
+    from dcpy.connectors.ingest_datastore import (
+        SparseConfig,
+        archive_timestamp_from_config,
+    )
 
     try:
         obj = client.get_object(Bucket=bucket, Key=key)

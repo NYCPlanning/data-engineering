@@ -21,9 +21,9 @@ top-to-bottom as "depends on what's below":
 
 ```mermaid
 flowchart TD
-    gde["dcpy-gde — house package: DCP config"]
+    gde["dcpy-gde — house package: DCP config + connectors"]
     services["dcpy-services — catalog"]
-    lifecycle["dcpy-lifecycle — ingest · builds · package · distribute · validate · scripts · cli"]
+    lifecycle["dcpy-lifecycle — ingest · builds · package · distribute · validate · stores · scripts · cli"]
     connectors["dcpy-connectors"]
     geospatial["dcpy-geospatial"]
     data["dcpy-data"]
@@ -54,10 +54,10 @@ declares a dependency on any other dcpy package.
 
 | Package | Role |
 |---|---|
-| **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. Today that's DCP's connector files for `DCPY_CONFIG` and the factories they name (`dcpy.gde.config`: `connectors.yml`, `connectors_az.yml`, `factories.py`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it, it's reached through `DCPY_CONFIG`'s factory import paths. DCP's connector classes still live in `dcpy-connectors` until they move here. |
+| **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. DCP's connector files for `DCPY_CONFIG` and the factories they name (`dcpy.gde.config`: `connectors.yml`, `connectors_az.yml`, `factories.py`), and DCP's own connectors (`dcpy.gde.connectors`: `bytes`, `gis`, `open_data_nyc`, `checkbook_nyc`, `usfws_wetlands`, `web_scrapers`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it, it's reached through `DCPY_CONFIG`'s factory import paths. |
 | **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`), and events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group. |
-| **`dcpy-lifecycle`** | The lifecycle stages (`ingest`, `builds`, `package`, `distribute`, `validate`), their shared base (`config`, `data_loader`, `product_metadata`, `connector_registry`), cross-stage `scripts`, and the CLI entrypoints (`dcpy.__main__`, `lifecycle._cli`, `lifecycle._connectors_cli`). May depend on every package except `dcpy-services` and `dcpy-gde`. |
-| **`dcpy-connectors`** | Atomic get/push to external systems (`registry`, `s3`, `web`, `socrata`, `esri`, `sftp`, …) plus the DCP-specific `connectors.edm` (`edm.recipes`, `edm.publishing`) that composes them. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
+| **`dcpy-lifecycle`** | The lifecycle stages (`ingest`, `builds`, `package`, `distribute`, `validate`), their shared base (`config`, `data_loader`, `product_metadata`, `connector_registry`, and `stores`: lifecycle's own layout in the recipes and publishing buckets — product keys, the builds/drafts/published/plan connectors, `publishing`, `recipes`), cross-stage `scripts`, and the CLI entrypoints (`dcpy.__main__`, `lifecycle._cli`, `lifecycle._connectors_cli`). May depend on every package except `dcpy-services` and `dcpy-gde`. |
+| **`dcpy-connectors`** | Atomic get/push to external systems (`registry`, `s3`, `web`, `socrata`, `esri`, `sftp`, `filesystem`, `hybrid_pathed_storage`, `ingest_datastore`, …). Nothing DCP-specific in its layout: lifecycle's stores are in `dcpy.lifecycle.stores`, DCP's own connectors in `dcpy-gde`. `socrata.publish` still reads DCP's product-metadata shape. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
 | **`dcpy-geospatial`** | Geospatial format conversion/comparison helpers. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
 | **`dcpy-data`** | Dataset comparison and data helpers (e.g. `dcpy.data.compare`). Depends on `dcpy-utils`. |
 | **`dcpy-product-metadata`** | Product/dataset metadata models, readers, writers. Depends on `dcpy-utils`. |
@@ -143,10 +143,9 @@ An import that crosses one of these boundaries isn't just against convention —
 ## Per-package `models.py`
 
 There's no single foundational `dcpy.models` package. Every package keeps its own `models.py`
-(`lifecycle.builds.models`, `lifecycle.ingest.models`, `connectors.edm.models`,
+(`lifecycle.builds.models`, `lifecycle.ingest.models`, `lifecycle.stores.models`,
 `utils.models`, …), and that's the accepted design — not a gap to close. Most of these stay inside
-their own package. The exception is a couple of `lifecycle.*.models` modules that get imported
-*upward* by `dcpy-connectors` and `dcpy-product-metadata` — see [Known deviations](#known-deviations-to-review).
+their own package.
 
 ## Enforcement
 
@@ -180,16 +179,11 @@ dependency to that package's `pyproject.toml` rather than working around the mis
 
 ## Known deviations (to review)
 
-Two real, currently-undeclared *upward* imports are carved out in `bash/run_isolated_tests.sh` /
-`test_helper.yml` (both packages are synced together with `dcpy-lifecycle` so their tests can even
-collect), and each is tracked as an `xfail`-marked case in that package's `test_package_boundary.py`
-so the suite fails loudly if it's ever fixed without removing the marker. A third, unrelated gap —
-an undeclared *third-party* dependency — is carved out the same way:
+No package imports upward: each package's `test_package_boundary.py` passes in an isolated sync.
+One gap remains, an undeclared *third-party* dependency, carved out of the isolated run:
 
 | Theme | Where | Likely disposition |
 |---|---|---|
-| `dcpy-connectors` reaches into `dcpy-lifecycle` | `connectors/edm/open_data_nyc.py`, `connectors/edm/publishing.py` → `dcpy.lifecycle.*` | Resolves when the shared models are relocated. |
-| `dcpy-product-metadata` reaches into `dcpy-lifecycle` | `product_metadata/writers/oti_xlsx/xlsx_writer.py` → `dcpy.lifecycle.product_metadata` | Clarify the split between the two `product_metadata` modules. |
 | `dcpy-utils` has an undeclared runtime dependency on `geopandas` | `dcpy.utils.postgres` imports `geopandas`, which isn't declared in `dcpy-utils`'s `pyproject.toml` — declaring it would drag GDAL into every consumer | Needs an actual decision (lazy import? move the geospatial bits out of `dcpy-utils`?); `python/utils/test/test_postgres.py` is excluded from the isolated run in the meantime. |
 
 Run `bash/run_isolated_tests.sh` for the authoritative, current list.

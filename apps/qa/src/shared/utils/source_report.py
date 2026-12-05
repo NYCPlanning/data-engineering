@@ -5,15 +5,11 @@ import pandas as pd
 import streamlit as st
 
 from app_globals import QAQC_DB_SCHEMA_SOURCE_DATA
-from dcpy.connectors.edm.models import (
-    BuildKey,
-    DatasetType,
-    ProductKey,
-    PublishKey,
-)
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import data_loader
 from dcpy.lifecycle.builds import builds, published
 from dcpy.lifecycle.builds.models import InputDataset
+from dcpy.lifecycle.stores.models import BuildKey, ProductKey, PublishKey
 from shared.constants import construct_dataset_by_version
 
 

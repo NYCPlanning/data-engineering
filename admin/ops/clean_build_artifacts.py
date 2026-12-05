@@ -4,8 +4,8 @@ import subprocess
 import requests
 import typer
 
-from dcpy.connectors.edm import connectors
 from dcpy.lifecycle.builds import metadata
+from dcpy.lifecycle.stores import connectors
 from dcpy.utils import postgres
 from dcpy.utils.git import github
 from dcpy.utils.logging import logger

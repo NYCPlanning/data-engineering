@@ -11,7 +11,7 @@ os.environ["PUBLISHING_BUCKET"] = "test-publishing"
 os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
 
 from dcpy import configuration  # noqa: E402
-from dcpy.lifecycle import product_metadata  # noqa: E402
+from dcpy.product_metadata.models.metadata.org import OrgMetadata  # noqa: E402
 
 PRODUCT_METADATA_REPO_PATH: Path = Path(configuration.PRODUCT_METADATA_REPO_PATH)
 
@@ -53,7 +53,7 @@ def org_md():
     NOTE: No template variables are passed. All Jinja2 templates in the
     product-metadata repo MUST have corresponding entries in snippets/strings.yml.
     """
-    return product_metadata.load()
+    return OrgMetadata.from_path(PRODUCT_METADATA_REPO_PATH, template_vars={})
 
 
 @pytest.fixture

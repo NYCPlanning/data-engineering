@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 import dcpy.product_metadata.models.metadata.product as md
-from dcpy.connectors.edm import models as recipes
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import config, data_loader
 from dcpy.lifecycle import product_metadata as org_metadata_loader
 from dcpy.lifecycle.builds.models import InputDataset, InputDatasetDestination
@@ -218,7 +218,7 @@ def pull_destination_files(
                 id=f.custom.get("key", ds_id),
                 version=version,
                 source=dest.type,
-                file_type=recipes.DatasetType.other,  # We don't yet put file_types in product-metadata files.
+                file_type=DatasetType.other,  # We don't yet put file_types in product-metadata files.
                 destination=InputDatasetDestination.file,
                 custom=connector_args,
             )

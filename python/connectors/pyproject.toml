@@ -5,30 +5,20 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dcpy-connectors"
 version = "0.0.1"
-description = "DCP Data Engineering - atomic get/push connectors to external systems (s3, socrata, esri, sftp, edm, ...)"
+description = "DCP Data Engineering - atomic get/push connectors to external systems (s3, socrata, esri, sftp, ...)"
 requires-python = ">=3.12"
 dependencies = [
     "dcpy-utils",
     "dcpy-product-metadata",
-    "beautifulsoup4",
     "cloudpathlib[all]",
-    "pandas",
     "pydantic",
-    "pytz",
     "requests",
     "rich",
     "socrata-py",
     "typer",
     "typing_extensions",
-    "usaddress",
     "PyYAML",
 ]
-
-# geopandas is only needed by edm/publishing.py's read_shapefile() (lazily imported there) -
-# kept optional so consumers that don't need that (e.g. apps/dagster, via dcpy-lifecycle)
-# aren't forced to install it.
-[project.optional-dependencies]
-geo = ["geopandas"]
 
 [tool.uv.sources]
 dcpy-utils = { workspace = true }
@@ -38,9 +28,6 @@ dcpy-product-metadata = { workspace = true }
 dev = [
     "pytest",
     "moto",
-    "pandas-stubs",
-    "types-beautifulsoup4",
-    "types-pytz",
     "types-PyYAML>=6.0.1",
     "types-requests",
 ]
@@ -49,5 +36,3 @@ dev = [
 include = ["dcpy*"]
 namespaces = true
 
-[tool.setuptools.package-data]
-dcpy = ["connectors/edm/bytes/site_map.json"]

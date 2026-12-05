@@ -1,6 +1,6 @@
 from tabulate import tabulate  # type: ignore
 
-from dcpy.connectors.edm.bytes import BytesConnector
+from dcpy.gde.connectors.bytes import BytesConnector
 from dcpy.utils.logging import logger
 
 

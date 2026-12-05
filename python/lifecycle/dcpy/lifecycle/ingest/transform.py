@@ -7,7 +7,6 @@ from typing import Literal
 import geopandas as gpd
 import pandas as pd
 
-from dcpy.connectors.edm import recipes
 from dcpy.geospatial import data, transform
 from dcpy.geospatial import parquet as geoparquet
 from dcpy.lifecycle.ingest.models import (
@@ -16,6 +15,7 @@ from dcpy.lifecycle.ingest.models import (
     ProcessingStep,
     ProcessingSummary,
 )
+from dcpy.lifecycle.stores import recipes
 from dcpy.utils import formats as file
 from dcpy.utils.logging import logger
 

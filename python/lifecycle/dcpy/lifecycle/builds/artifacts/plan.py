@@ -5,8 +5,8 @@ This module provides functions for uploading planned recipes to blob storage.
 
 from pathlib import Path
 
-from dcpy.connectors.edm.models import PlanKey
 from dcpy.lifecycle.builds.connector import get_plan_default_connector
+from dcpy.lifecycle.stores.models import PlanKey
 from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 

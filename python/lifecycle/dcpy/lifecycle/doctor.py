@@ -3,6 +3,7 @@
 Config and Connectors come from dcpy-connectors' generic report. Other packages add theirs with
 `register_section`, called at import of a module the CLI imports."""
 
+import importlib.metadata
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -10,6 +11,7 @@ import typer
 
 from dcpy.connectors import doctor
 from dcpy.connectors.doctor import Section
+from dcpy.lifecycle import config
 from dcpy.lifecycle.connector_registry import connectors
 
 
@@ -33,6 +35,36 @@ register_section(lambda _: doctor.config_section())
 register_section(
     lambda options: doctor.connectors_section(connectors, network=options.network)
 )
+
+
+def stores_section() -> Section:
+    """The connector each stage uses for its stores (builds, drafts, ingest archives, ...),
+    and the dcpy packages installed: a house package's connectors only exist when it is."""
+    section = Section("Stores")
+    names = sorted(connectors.list_registered())
+    missing = 0
+    for (stage, key), env_var in config.CONNECTOR_ENV_VARS.items():
+        name = config.connector_name(stage, key)
+        store = f"{stage}.{key.removeprefix('default_').removesuffix('_connector')}"
+        if name in names:
+            section.info(f"{store}: {name} ({env_var})")
+        else:
+            missing += 1
+            section.warn(f"{store}: {name} isn't registered (set {env_var} or add it)")
+    section.summary = (
+        f"{len(config.CONNECTOR_ENV_VARS) - missing} of "
+        f"{len(config.CONNECTOR_ENV_VARS)} registered"
+    )
+    packages = sorted(
+        f"{name} {dist.version}"
+        for dist in importlib.metadata.distributions()
+        if (name := dist.metadata["Name"] or "").startswith("dcpy-")
+    )
+    section.info(f"dcpy packages: {', '.join(packages)}")
+    return section
+
+
+register_section(lambda _: stores_section())
 
 
 def run(options: Options) -> list[Section]:

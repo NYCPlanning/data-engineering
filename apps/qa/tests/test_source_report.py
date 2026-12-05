@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from app_globals import QAQC_DB, QAQC_DB_SCHEMA_SOURCE_DATA
-from dcpy.connectors.edm.models import PublishKey
+from dcpy.lifecycle.stores.models import PublishKey
 from dcpy.utils.postgres import PostgresClient
 from shared.constants import DATASET_NAMES
 from shared.utils.source_report import (

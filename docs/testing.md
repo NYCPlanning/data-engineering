@@ -55,7 +55,7 @@ does (see [How CI runs the dcpy suite](#how-ci-runs-the-dcpy-suite) below). **CI
 mistaken boundary import** — a package importing a sibling it doesn't declare as a dependency — as
 a test-collection failure on that package's isolated sync, not as a separate lint step. See
 [dcpy architecture → Enforcement](./dcpy/architecture.md#enforcement) for the full mechanics and the
-currently-known, `xfail`-tracked exceptions.
+currently-known exceptions.
 
 ### dcpy integration tests (`apps/dcpy_integration_tests/`)
 
@@ -95,10 +95,9 @@ Defined as a matrix in [`.github/workflows/data/pytest.yml`](../.github/workflow
   vs. slow runs in the **`template` product suite** (`-m 'not end_to_end'` / `-m 'end_to_end'`); it
   is declared but unused inside `python/*/test`.
 - **`xfail_strict = true`:** an `xfail` that unexpectedly passes is a failure — keep xfails honest.
-  This is also how the known package-boundary deviations are tracked (see
-  [Isolated packages](#isolated-packages-package-boundaries) above): an `xfail`-marked
-  `test_package_boundary.py` case that starts passing means the coupling was fixed and the marker
-  should come off.
+  A known package-boundary deviation, if one comes back, is tracked the same way: an
+  `xfail`-marked `test_package_boundary.py` case that starts passing means the coupling was fixed
+  and the marker should come off.
 - **New processing functions need a test.** When you add an ingest processing step or similar
   reusable function, add a unit test for it.
 - **Don't introduce flaky tests** into `python/*/test` or `apps/dcpy_integration_tests`.
@@ -120,13 +119,11 @@ to real infra). Roughly:
 
 ```bash
 # main unit suite: each package synced and tested in isolation (uv sync --package dcpy-<pkg>),
-# one invocation per package — connectors and product-metadata sync dcpy-lifecycle alongside them
-# too, to cover the known deviations (see dcpy/architecture.md#enforcement). connectors, data,
-# lifecycle, and utils also need --extra geo: GDAL/geosupport-backed functionality (e.g.
+# one invocation per package. data, gde, lifecycle, and utils also need --extra geo: GDAL/geosupport-backed functionality (e.g.
 # dcpy.data.compare's spatial comparisons, dcpy.lifecycle.ingest.validate's gpd.GeoDataFrame
 # usage) lives behind each package's own optional "geo" extra rather than a hard dependency.
 for pkg in connectors data gde geospatial lifecycle product-metadata services utils; do
-  uv sync --package "dcpy-$pkg" [--package dcpy-lifecycle] [--extra geo]
+  uv sync --package "dcpy-$pkg" [--extra geo]
   uv run --no-sync pytest "python/$pkg/test" --cov="python/$pkg" --cov-report="xml:coverage-$pkg.xml"
 done
 ```
