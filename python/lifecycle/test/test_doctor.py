@@ -164,3 +164,21 @@ def test_storage_destinations_section():
     assert "✗ p.d.bad: ValidationError" in rendered
     assert "! broken: metadata didn't load: ValueError: bad yaml" in rendered
     assert "socrata" not in rendered
+
+
+def test_storage_destinations_skipped_without_products(monkeypatch):
+    def fail(**_):
+        raise AssertionError("product metadata shouldn't load")
+
+    monkeypatch.setattr(doctor.product_metadata, "load", fail)
+    section = doctor._storage_destinations(doctor.Options())
+    assert section.render() == "[✓] Storage destinations (skipped: use --products)"
+
+
+def test_storage_destinations_with_products(monkeypatch):
+    from types import SimpleNamespace
+
+    org_md = SimpleNamespace(metadata=SimpleNamespace(products=[]))
+    monkeypatch.setattr(doctor.product_metadata, "load", lambda **_: org_md)
+    section = doctor._storage_destinations(doctor.Options(products=True))
+    assert section.summary == "0 found"

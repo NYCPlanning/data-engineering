@@ -158,7 +158,8 @@ $ dcpy doctor
   `DCPY_CONFIG` file each came from (`-v`).
 - **Storage destinations**: each `type: storage` destination in product metadata, with a `[✗]`
   for an invalid config or a connector that isn't registered (see
-  [Storage destinations](#storage-destinations)). Loads all product metadata, a few seconds.
+  [Storage destinations](#storage-destinations)). Only with `--products`: it loads all product
+  metadata, which takes a few seconds.
 - **Stores**: the connector each stage uses for its stores (`DCPY_BUILDS_CONNECTOR` and the rest,
   see below), with a `[!]` for one that isn't registered; `-v` also lists the installed `dcpy-*`
   packages, so you can see whether a house package like dcpy-gde is there.
@@ -233,7 +234,7 @@ nothing is written if any is missing from the package.
 
 Where the storage is (bucket, host, credentials) belongs to the connector in `DCPY_CONFIG`;
 where in it the files go belongs to the destination. Product metadata validation checks the
-`custom` block, and `dcpy doctor` flags a storage destination whose connector isn't registered.
+`custom` block, and `dcpy doctor --products` flags a storage destination whose connector isn't registered.
 
 ### Version catalog
 

@@ -23,6 +23,7 @@ from dcpy.product_metadata.models.metadata.org import OrgMetadata
 @dataclass(frozen=True)
 class Options:
     network: bool = False
+    products: bool = False
 
 
 SectionFn = Callable[[Options], Section]
@@ -156,7 +157,10 @@ def storage_destinations_section(
     return section
 
 
-def _storage_destinations(_: Options) -> Section:
+def _storage_destinations(options: Options) -> Section:
+    if not options.products:
+        # loading all product metadata takes seconds; doctor runs at startup
+        return Section("Storage destinations", summary="skipped: use --products")
     try:
         org_md = product_metadata.load(version="doctor")
     except Exception as e:
@@ -191,8 +195,13 @@ def cli(
         "--network",
         help="One cheap call per storage connector to check it's reachable",
     ),
+    products: bool = typer.Option(
+        False,
+        "--products",
+        help="Load product metadata and check its storage destinations (a few seconds)",
+    ),
 ):
     """Check dcpy's config and connectors. Exits nonzero on any [✗]."""
-    sections = run(Options(network=network))
+    sections = run(Options(network=network, products=products))
     typer.echo(doctor.render(sections, verbose=verbose))
     raise typer.Exit(doctor.exit_code(sections))
