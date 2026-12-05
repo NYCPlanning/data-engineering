@@ -3,7 +3,7 @@
 One table, `catalog.versions`, keyed by (domain, store, key, version). `domain` says what kind of
 asset a row is (`ingest` for processed ingest datasets; builds, drafts and published later),
 `store` is the registry name of the connector it lives behind, so rows for two stores holding the
-same datasets (DigitalOcean and Azure) sit side by side.
+same datasets sit side by side.
 
 Migrations are the numbered SQL files in ./migrations, applied in order by `migrate`.
 """

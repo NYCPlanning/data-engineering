@@ -128,7 +128,7 @@ def test_sync_store_deletes_missing_in_that_store_only(db):
         [
             _row("a", "v1"),
             _row("a", "v2"),
-            _row("a", "v1", store="az.edm.recipes.datasets"),
+            _row("a", "v1", store="do.edm.recipes.datasets"),
         ],
         conn_url=db,
     )
@@ -139,7 +139,7 @@ def test_sync_store_deletes_missing_in_that_store_only(db):
     assert sorted(
         (r.store, r.key, r.version) for r in catalog.query("ingest", conn_url=db)
     ) == [
-        ("az.edm.recipes.datasets", "a", "v1"),
+        ("do.edm.recipes.datasets", "a", "v1"),
         (STORE, "a", "v2"),
         (STORE, "b", "v1"),
     ]
