@@ -156,6 +156,10 @@ $ dcpy doctor
   env var.
 - **Version schemes**: the registered schemes in the order `parse` tries them, and the
   `DCPY_CONFIG` file each came from (`-v`).
+- **Storage destinations**: each `type: storage` destination in product metadata, with a `[✗]`
+  for an invalid config or a connector that isn't registered (see
+  [Storage destinations](#storage-destinations)). Only with `--products`: it loads all product
+  metadata, which takes a few seconds.
 - **Stores**: the connector each stage uses for its stores (`DCPY_BUILDS_CONNECTOR` and the rest,
   see below), with a `[!]` for one that isn't registered; `-v` also lists the installed `dcpy-*`
   packages, so you can see whether a house package like dcpy-gde is there.
@@ -203,6 +207,34 @@ Where in the buckets things go. All default to today's DigitalOcean layout:
 | `AZ_RECIPES_BUCKET_ROOT_FOLDER` | unset: `RECIPES_BUCKET_ROOT_FOLDER` | the same for the `az.*` family; set it empty for the bucket root |
 | `PRIVATE_BUCKET` / `AZ_PRIVATE_BUCKET` | `edm-private` | bucket for `edm.private` / `az.edm.private`. Set to the recipes bucket (Azure has no `edm-private`) and private datasets share the recipes root folder, e.g. `edm-recipes/ingest/datasets/`. A separate private bucket keeps `datasets/` at its root. |
 | `INBOX_ROOT_FOLDER` | unset (off) | ingest templates with an `s3` source naming `bucket: edm-private` read `RECIPES_BUCKET/<INBOX_ROOT_FOLDER>/<key>` instead (`inbox` on Azure). The QA app's inbox upload follows it. Other buckets are untouched. |
+
+### Storage destinations
+
+Any registered storage connector (`filesystem`, `s3`, `sftp`, a `PathedStorageConnector`, …)
+can be a distribution destination. In product metadata, give the destination `type: storage`
+and name the connector in `custom`:
+
+```yaml
+destinations:
+  - id: partner_sftp
+    type: storage
+    custom:
+      connector: partner.sftp                 # a name in the connector registry
+      path: "{product}/{version}/{dataset}"   # the default; also {destination_id}
+    files:                                    # optional
+      - id: primary_csv
+      - id: readme
+```
+
+Distribute writes each listed file under `path`, by its destination filename. With no `files`,
+it writes the whole package folder there, keeping its layout. `--metadata-only` writes only
+metadata files (`is_metadata: true`, or, for a whole package, `attachments/` and the top-level
+files). `--publish` does nothing: plain storage has no publish step. Files are overwritten, and
+nothing is written if any is missing from the package.
+
+Where the storage is (bucket, host, credentials) belongs to the connector in `DCPY_CONFIG`;
+where in it the files go belongs to the destination. Product metadata validation checks the
+`custom` block, and `dcpy doctor --products` flags a storage destination whose connector isn't registered.
 
 ### Version catalog
 

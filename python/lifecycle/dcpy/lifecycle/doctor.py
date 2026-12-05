@@ -8,17 +8,22 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import typer
+from pydantic import ValidationError
 
+import dcpy.product_metadata.models.metadata.product as md
 from dcpy.connectors import checks, doctor
 from dcpy.connectors.doctor import Section
-from dcpy.lifecycle import config, connectivity, versions
+from dcpy.connectors.registry import ConnectorRegistry
+from dcpy.lifecycle import config, connectivity, product_metadata, versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.launch import choices
+from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
 
 @dataclass(frozen=True)
 class Options:
     network: bool = False
+    products: bool = False
 
 
 SectionFn = Callable[[Options], Section | None]  # None: nothing to report
@@ -134,6 +139,54 @@ def launch_choices_section() -> Section:
 register_section(lambda _: launch_choices_section())
 
 
+def storage_destinations_section(
+    org_md: OrgMetadata, registry: ConnectorRegistry
+) -> Section:
+    """Each `type: storage` destination in product metadata: its config parses, and the
+    connector it names is registered."""
+    section = Section("Storage destinations")
+    registered = set(registry.list_registered())
+    found = 0
+    for product in org_md.metadata.products:
+        try:
+            destinations = org_md.product(product).all_destinations()
+        except Exception as e:
+            section.warn(f"{product}: metadata didn't load: {doctor._first_line(e)}")
+            continue
+        for d in destinations:
+            if d["destination_type"] != md.STORAGE_DESTINATION_TYPE:
+                continue
+            found += 1
+            key = d["destination_path"]
+            try:
+                config = md.StorageDestination.model_validate(d["custom"])
+            except ValidationError as e:
+                section.fail(f"{key}: {doctor._first_line(e)}")
+                continue
+            if config.connector in registered:
+                section.info(f"{key}: {config.connector}, {config.path}")
+            else:
+                section.fail(f"{key}: connector {config.connector!r} isn't registered")
+    section.summary = f"{found} found"
+    return section
+
+
+def _storage_destinations(options: Options) -> Section:
+    if not options.products:
+        # loading all product metadata takes seconds; doctor runs at startup
+        return Section("Storage destinations", summary="skipped: use --products")
+    try:
+        org_md = product_metadata.load(version="doctor")
+    except Exception as e:
+        section = Section("Storage destinations")
+        section.warn(f"product metadata didn't load: {doctor._first_line(e)}")
+        return section
+    return storage_destinations_section(org_md, connectors)
+
+
+register_section(_storage_destinations)
+
+
 def run(options: Options) -> list[Section]:
     sections = []
     for fn in _sections:
@@ -159,8 +212,13 @@ def cli(
         help="Check connectivity: each connector's check(), and DNS/TCP/HTTPS to every host "
         "our ingest templates and distribution destinations reach",
     ),
+    products: bool = typer.Option(
+        False,
+        "--products",
+        help="Load product metadata and check its storage destinations (a few seconds)",
+    ),
 ):
     """Check dcpy's config and connectors. Exits nonzero on any [✗]."""
-    sections = run(Options(network=network))
+    sections = run(Options(network=network, products=products))
     typer.echo(doctor.render(sections, verbose=verbose))
     raise typer.Exit(doctor.exit_code(sections))
