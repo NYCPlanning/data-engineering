@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,9 +48,33 @@ from dcpy.connectors.registry import GenericConnector, VersionedConnector
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds.models import BuildMetadata
 from dcpy.lifecycle.launch import PublishRequest
-from dcpy.lifecycle.stores.models import BuildKey, DraftKey, ProductKey, PublishKey
+from dcpy.lifecycle.stores.models import (
+    LAYOUT,
+    BuildKey,
+    DraftKey,
+    ProductKey,
+    PublishKey,
+)
 from dcpy.utils import s3, s3_metadata
 from dcpy.utils.logging import logger
+
+
+def _prefix_exists(bucket: str, prefix: str) -> bool:
+    """Whether anything sits under `prefix/`, directly or in a subfolder."""
+    resp = s3.client().list_objects_v2(
+        Bucket=bucket, Prefix=f"{prefix.rstrip('/')}/", MaxKeys=1
+    )
+    return resp.get("KeyCount", 0) > 0
+
+
+class _BucketLister:
+    """The default bucket, for listing versions with the layout."""
+
+    def exists(self, key: str) -> bool:
+        return _prefix_exists(_bucket(), key)
+
+    def get_subfolders(self, prefix: str) -> list[str]:
+        return s3.get_subfolders(_bucket(), f"{prefix}/")
 
 
 def _bucket() -> str:
@@ -61,7 +85,7 @@ def _bucket() -> str:
 
 
 def exists(key: ProductKey) -> bool:
-    return s3.folder_exists(_bucket(), key.path)
+    return _prefix_exists(_bucket(), key.path)
 
 
 # TODO: publishing connector refactor
@@ -70,7 +94,7 @@ def exists(key: ProductKey) -> bool:
 # Search for: "publishing.get_build_metadata"
 def get_build_metadata(product_key: ProductKey) -> BuildMetadata:
     """Retrieve a product build metadata from s3."""
-    key = f"{product_key.path}/build_metadata.json"
+    key = f"{LAYOUT.files_path(product_key)}/build_metadata.json"
     bucket = _bucket()
     if not s3.object_exists(bucket, key):
         if not exists(product_key):
@@ -102,7 +126,7 @@ def get_latest_version(product: str) -> str | None:
 
 
 def get_published_versions(product: str, exclude_latest: bool = True) -> list[str]:
-    all_versions = s3.get_subfolders(_bucket(), f"{product}/publish/")
+    all_versions = LAYOUT.list_published(product, _BucketLister())
     output = (
         [v for v in all_versions if v != "latest"] if exclude_latest else all_versions
     )
@@ -110,19 +134,13 @@ def get_published_versions(product: str, exclude_latest: bool = True) -> list[st
 
 
 def get_draft_versions(product: str) -> list[str]:
-    return sorted(s3.get_subfolders(_bucket(), f"{product}/draft/"), reverse=True)
+    versions = {version for version, _ in LAYOUT.list_drafts(product, _BucketLister())}
+    return sorted(versions, reverse=True)
 
 
 def get_draft_version_revisions(product: str, version: str) -> list[str]:
     return sorted(
-        s3.get_subfolders(_bucket(), f"{product}/draft/{version}/"), reverse=True
-    )
-
-
-def get_plan_version_revisions(product: str, version: str) -> list[str]:
-    """Get all plan revisions for a product version."""
-    return sorted(
-        s3.get_subfolders(_bucket(), f"{product}/plan/{version}/"), reverse=True
+        LAYOUT.list_draft_revisions(product, version, _BucketLister()), reverse=True
     )
 
 
@@ -147,29 +165,12 @@ def get_draft_revision_label(product: str, version: str, revision_num: int) -> s
     return draft_revision_label
 
 
-def get_plan_revision_label(product: str, version: str, revision_num: int) -> str:
-    """Given a plan revision number, return plan revision label in s3."""
-    plan_revision_label = None
-    plan_revision_objects = [
-        versions.parse_plan_version(revision)
-        for revision in get_plan_version_revisions(product, version)
-        if versions.parse_plan_version(revision).revision_num == revision_num
-    ]
-    if len(plan_revision_objects) != 0:
-        plan_revision_label = plan_revision_objects[0].label
-    if plan_revision_label is None:
-        raise ValueError(
-            f"A plan revision with revision number of {revision_num} doesn't exist. Try again"
-        )
-    return plan_revision_label
-
-
 # TODO: publishing connector refactor
 # Used in: products/template/tests/test_build.py
 # Replace with: builds.list_builds(product)
 # Search for: "publishing.get_builds"
 def get_builds(product: str) -> list[str]:
-    return sorted(s3.get_subfolders(_bucket(), f"{product}/build/"), reverse=True)
+    return sorted(LAYOUT.list_builds(product, _BucketLister()), reverse=True)
 
 
 def get_previous_version(
@@ -210,7 +211,7 @@ def get_previous_version(
 # Replace with: builds.get_filenames(product, build) [currently NotImplemented]
 # Search for: "publishing.get_filenames"
 def get_filenames(product_key: ProductKey) -> set[str]:
-    return s3.get_filenames(_bucket(), product_key.path)
+    return s3.get_filenames(_bucket(), LAYOUT.files_path(product_key))
 
 
 def generate_metadata() -> dict[str, str]:
@@ -318,7 +319,7 @@ def upload_build(
         raise ValueError(
             f"Build name supplied via CLI or the env var 'BUILD_NAME' cannot be '{build_name}'."
         )
-    build_key = BuildKey(product, build_name)
+    build_key = BuildKey.from_build_id(product, build_name)
     logger.info(f'Uploading {output_path} to {build_key.path} with ACL "{acl}"')
     upload(output_path, build_key, acl=acl, max_files=max_files)
 
@@ -352,9 +353,9 @@ def promote_to_draft(
 
     # promote from build to draft
     draft_key = DraftKey(build_key.product, version, draft_revision_label)
-    source = build_key.path + "/"
     target = draft_key.path + "/"
-    s3.copy_folder(bucket, source, target, acl, max_files=max_files)
+    whole_build = replace(build_key, stage=None).path + "/"
+    s3.copy_folder(bucket, whole_build, target, acl, max_files=max_files)
 
     # upload updated metadata file. Staged in a temp dir rather than the cwd,
     # which left a build_metadata.json behind wherever promote was run from.
@@ -365,7 +366,7 @@ def promote_to_draft(
         s3.upload_file(
             bucket,
             build_metadata_path,
-            f"{target}{build_metadata_path.name}",
+            f"{target}{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
             acl,
         )
 
@@ -373,7 +374,7 @@ def promote_to_draft(
         f"Promoted {build_key.product} to drafts as {version}/{draft_revision_label}"
     )
     if not keep_build:
-        s3.delete(bucket, source)
+        s3.delete(bucket, whole_build)
 
     if download_metadata:
         download_file(
@@ -460,7 +461,7 @@ def publish(
             s3.upload_file(
                 bucket,
                 build_metadata_path,
-                f"{target}{build_metadata_path.name}",
+                f"{target}{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
                 acl,
             )
         # if current version comes after 'latest' version or there are no files in 'latest' folder,
@@ -480,7 +481,7 @@ def publish(
                 s3.copy_folder(
                     bucket,
                     source,
-                    f"{draft_key.product}/publish/latest/",
+                    f"{PublishKey(draft_key.product, 'latest').path}/",
                     acl,
                     max_files=max_files,
                 )
@@ -488,7 +489,7 @@ def publish(
                     s3.upload_file(
                         bucket,
                         build_metadata_path,
-                        f"{draft_key.product}/publish/latest/{build_metadata_path.name}",
+                        f"{PublishKey(draft_key.product, 'latest').path}/{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
                         acl,
                     )
             else:
@@ -520,7 +521,7 @@ def download_published_version(
     )
     s3.download_folder(
         bucket,
-        f"{publish_key.path}/",
+        f"{LAYOUT.files_path(publish_key)}/",
         output_dir,
         include_prefix_in_export=include_prefix_in_export,
     )
@@ -528,7 +529,9 @@ def download_published_version(
 
 def file_exists(product_key: ProductKey, filepath: str) -> bool:
     """Returns true if given file exists within outputs for given product key"""
-    return s3.object_exists(bucket=_bucket(), key=f"{product_key.path}/{filepath}")
+    return s3.object_exists(
+        bucket=_bucket(), key=f"{LAYOUT.files_path(product_key)}/{filepath}"
+    )
 
 
 # TODO: publishing connector refactor
@@ -537,7 +540,9 @@ def file_exists(product_key: ProductKey, filepath: str) -> bool:
 # Search for: "publishing.get_file"
 def get_file(product_key: ProductKey, filepath: str) -> BytesIO:
     """Returns file as BytesIO given product key and path within output folder"""
-    return s3.get_file_as_stream(_bucket(), f"{product_key.path}/{filepath}")
+    return s3.get_file_as_stream(
+        _bucket(), f"{LAYOUT.files_path(product_key)}/{filepath}"
+    )
 
 
 T = TypeVar("T")
@@ -560,28 +565,9 @@ def read_csv(product_key: ProductKey, filepath: str, **kwargs) -> pd.DataFrame:
     product_key -- a key to find a specific instance of a data product
     filepath -- the filepath of the desired csv in the output folder
     """
-    return _read_data_helper(f"{product_key.path}/{filepath}", pd.read_csv, **kwargs)
-
-
-# TODO: publishing connector refactor
-# Used in: apps/qa/src/pages/edde/helpers.py (non-standard folder structure)
-# Replace with: Move to EDDE-specific helper or keep minimal wrapper
-# Search for: "publishing.read_csv_legacy"
-def read_csv_legacy(
-    product: str, version: str, filepath: str, **kwargs
-) -> pd.DataFrame:
-    """Legacy function which reads csv into pandas dataframe from edm-publishing
-    Works for zipped or standard csvs
-    Replaced by read_csv which assumes outputs are in "publish" or "draft" folders in s3
-
-    Keyword arguments:
-    product -- the name of the data product
-    version -- a specific version of a product
-    filepath -- the filepath of the desired csv in the output folder
-    """
-    with s3.get_file_as_stream(_bucket(), f"{product}/{version}/{filepath}") as stream:
-        df = pd.read_csv(stream, **kwargs)
-    return df
+    return _read_data_helper(
+        f"{LAYOUT.files_path(product_key)}/{filepath}", pd.read_csv, **kwargs
+    )
 
 
 def read_shapefile(product_key: ProductKey, filepath: str) -> gpd.GeoDataFrame:
@@ -593,7 +579,9 @@ def read_shapefile(product_key: ProductKey, filepath: str) -> gpd.GeoDataFrame:
     """
     import geopandas as gpd
 
-    return _read_data_helper(f"{product_key.path}/{filepath}", gpd.read_file)
+    return _read_data_helper(
+        f"{LAYOUT.files_path(product_key)}/{filepath}", gpd.read_file
+    )
 
 
 def get_zip(product_key: ProductKey, filepath: str) -> ZipFile:
@@ -603,7 +591,9 @@ def get_zip(product_key: ProductKey, filepath: str) -> ZipFile:
     product_key -- a key to find a specific instance of a data product
     filepath -- the filepath of the desired csv in the output folder
     """
-    stream = s3.get_file_as_stream(_bucket(), f"{product_key.path}/{filepath}")
+    stream = s3.get_file_as_stream(
+        _bucket(), f"{LAYOUT.files_path(product_key)}/{filepath}"
+    )
     zip = ZipFile(stream)
     return zip
 
@@ -630,7 +620,9 @@ def download_file(
         output_dir / Path(filepath).name if not is_file_path else output_dir
     )
     logger.info(f"Downloading {product_key}, {filepath} -> {output_filepath}")
-    s3.download_file(_bucket(), f"{product_key.path}/{filepath}", output_filepath)
+    s3.download_file(
+        _bucket(), f"{LAYOUT.files_path(product_key)}/{filepath}", output_filepath
+    )
     return output_filepath
 
 
@@ -650,7 +642,7 @@ def publish_add_created_date(
         with s3.get_file(bucket, f"{source}version.txt") as f:
             version = str(f.read())
     old_metadata = s3.get_metadata(bucket, f"{source}{file_for_creation_date}")
-    target = f"{product}/publish/{version}/"
+    target = f"{PublishKey(product, version).path}/"
     s3.copy_folder(
         bucket,
         source,

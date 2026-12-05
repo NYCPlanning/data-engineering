@@ -26,7 +26,7 @@ from dcpy.lifecycle.builds.connector import (
     get_drafts_default_connector,
 )
 from dcpy.lifecycle.builds.models import BuildMetadata
-from dcpy.lifecycle.stores.models import BuildKey, DraftKey
+from dcpy.lifecycle.stores.models import LAYOUT, BuildKey, DraftKey
 from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 
@@ -74,15 +74,16 @@ def _copy_to_draft(
     with TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir)
 
-        # Pull entire build folder to temp
+        # Pull the whole build (every stage folder) to temp
         get_builds_default_connector().pull_versioned(
             key=product,
             version=build,
             destination_path=temp_path,
             connector_args={"build_note": build},
+            stage=None,
         )
 
-        # Push entire folder to draft
+        # Push it to the draft, stage folders and all
         get_drafts_default_connector().push_versioned(
             key=product,
             version=draft_version,
@@ -90,9 +91,7 @@ def _copy_to_draft(
             acl=acl,
         )
 
-        logger.info(
-            f"Copied build {product}/{build} to draft {product}/{draft_version}"
-        )
+    logger.info(f"Copied build {product}/{build} to draft {product}/{draft_version}")
 
 
 def upload(
@@ -126,10 +125,10 @@ def upload(
             f"Build name supplied via CLI or the env var 'BUILD_NAME' cannot be '{build_name}'."
         )
 
-    build_key = BuildKey(product, build_name)
+    build_key = BuildKey.from_build_id(product, build_name)
     meta = _generate_metadata()
 
-    logger.info(f"Uploading {output_path} to {build_key.path}")
+    logger.info(f"Uploading {output_path} to build {product}/{build_name}")
     result = get_builds_default_connector().push_versioned(
         key=product,
         version=build_name,
@@ -203,7 +202,7 @@ def promote_to_draft(
             key=product,
             version=draft_version_revision,
             source_path=md_file_path,
-            target_path="build_metadata.json",
+            target_path=f"{LAYOUT.CONTENT_STAGE}/build_metadata.json",
             acl=acl,
         )
         logger.info(
@@ -222,6 +221,17 @@ def promote_to_draft(
 
 
 # File Query Functions (for QA apps)
+
+
+def build_path(product: str, build: str, filepath: str = "") -> str:
+    """The key of a build's `build/` folder (with `filepath` appended) in the builds store."""
+    conn = get_builds_default_connector()
+    path = (
+        conn.version_path(product, build)
+        if hasattr(conn, "version_path")
+        else BuildKey.from_build_id(product, build).path
+    )
+    return f"{path}/{filepath}" if filepath else path
 
 
 def list_builds(product: str) -> list[str]:

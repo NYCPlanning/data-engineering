@@ -53,7 +53,7 @@ def upload_build(
     if not recipe.build_name:
         raise ValueError(
             "recipe.build_name must be set to upload a build. "
-            "This should be set during planning from the BUILD_NAME environment variable."
+            "Planning sets it: plan the recipe first."
         )
 
     connector_args = stage_config.get_connector_args_dict()

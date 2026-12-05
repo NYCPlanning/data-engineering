@@ -7,7 +7,7 @@ This module provides connectors for different stages of the EDM publishing pipel
 - PlanConnector: For planned recipes
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Callable, Unpack
 
@@ -24,6 +24,7 @@ from dcpy.connectors.hybrid_pathed_storage import (
 )
 from dcpy.connectors.registry import VersionedConnector
 from dcpy.lifecycle.stores.models import (
+    LAYOUT,
     BuildKey,
     DraftKey,
     PlanKey,
@@ -163,6 +164,34 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
     ) -> checks.CheckResult:
         return self.storage.check(timeout)
 
+
+    def _path(self, product_key: ProductKey) -> str:
+        return LAYOUT.path(product_key)
+
+    def _key(self, key: str, version: str, kwargs: dict | None = None) -> ProductKey:
+        """The key for a product and version string. A builds or plan connector's version
+        is the build id `{timestamp}-{version}`; a builds connector's `stage` kwarg picks a
+        stage (default `build`, None for the whole build)."""
+        if self._config.folder_name == "build":
+            build_key = BuildKey.from_build_id(_map_product_name(key), version)
+            return replace(build_key, stage=(kwargs or {}).get("stage", "build"))
+        version_parts = (
+            self._config.version_parser(version) if self._config.version_parser else {}
+        )
+        return self._config.key_factory(key, version, version_parts)
+
+    def version_path(self, key: str, version: str, **kwargs) -> str:
+        """Where a product version sits in this store."""
+        return self._path(self._key(key, version, kwargs))
+
+    def _read_root(self, product_key: ProductKey, path: str, kwargs: dict) -> str:
+        """What a read of `path` in a version is relative to: a draft's or published
+        version's files (a `stage` kwarg picks the stage), or the whole version for a
+        directory read without a `stage`."""
+        if not path and "stage" not in kwargs:
+            return self._path(product_key)
+        return LAYOUT.files_path(product_key, kwargs.get("stage"))
+
     def _parse_version(self, version: str) -> tuple[str, str]:
         """Parse version string using the configured version_parser.
 
@@ -175,9 +204,14 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         return ("", "")
 
     def _download_file(
-        self, product_key: ProductKey, filepath: str, output_dir: Path | None = None
+        self,
+        product_key: ProductKey,
+        filepath: str,
+        output_dir: Path | None = None,
+        root: str | None = None,
     ) -> Path:
         output_dir = output_dir or Path(".")
+        root = root or self._path(product_key)
 
         # Determine if we're downloading a directory or a file
         # If filepath is empty, we're downloading the entire version directory
@@ -186,11 +220,11 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         if is_directory_download:
             # For directory downloads, use the product_key.path as the source
             # and output_dir as the destination
-            source_key = product_key.path
+            source_key = root
             output_filepath = output_dir
         else:
             # For file downloads, build the full source path
-            source_key = f"{product_key.path}/{filepath}"
+            source_key = f"{root}/{filepath}"
             is_file_path = output_dir.suffix in _TEMP_PUBLISHING_FILE_SUFFIXES
             output_filepath = (
                 output_dir / Path(filepath).name if not is_file_path else output_dir
@@ -218,13 +252,14 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
             error_msg = f"{'Directory' if is_directory_download else 'File'} {source_key} not found"
 
             # Check if the product version directory exists
-            if self.storage.exists(product_key.path):
+            version_path = self._path(product_key)
+            if self.storage.exists(version_path):
                 # List available files in this version
                 try:
-                    available_files = self.storage.get_subfolders(product_key.path)
+                    available_files = self.storage.get_subfolders(version_path)
                     if available_files:
                         error_msg += (
-                            f"\n\nAvailable files/directories in {product_key.path}:"
+                            f"\n\nAvailable files/directories in {version_path}:"
                         )
                         for file in available_files[:10]:  # Limit to first 10
                             error_msg += f"\n  - {file}"
@@ -238,7 +273,7 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
                     available_versions = self.list_versions(product_key.product)
                     if available_versions:
                         error_msg += (
-                            f"\n\nVersion {product_key.path.split('/')[-1]} not found."
+                            f"\n\nVersion {version_path.split('/')[-1]} not found."
                         )
                         error_msg += (
                             f"\n\nAvailable versions for {product_key.product}:"
@@ -262,13 +297,7 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
     def pull_versioned(
         self, key: str, version: str, destination_path: Path, **kwargs
     ) -> dict:
-        # Parse version if needed
-        version_parts = {}
-        if self._config.version_parser:
-            version_parts = self._config.version_parser(version)
-
-        # Create the product key
-        product_key = self._config.key_factory(key, version, version_parts)
+        product_key = self._key(key, version, kwargs)
 
         # Handle filepath/dataset parameters
         filepath = kwargs.get("filepath", kwargs.get("source_path", ""))
@@ -276,7 +305,12 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         path_prefix = f"{dataset}/" if dataset else ""
         full_filepath = f"{path_prefix}{filepath}"
 
-        pulled_path = self._download_file(product_key, full_filepath, destination_path)
+        pulled_path = self._download_file(
+            product_key,
+            full_filepath,
+            destination_path,
+            root=self._read_root(product_key, full_filepath, kwargs),
+        )
         return {"path": pulled_path}
 
     def push_versioned(self, key: str, version: str, **kwargs) -> dict:
@@ -284,18 +318,13 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         if not source_path:
             raise ValueError("source_path is required for push_versioned")
 
-        # Parse version if needed
-        version_parts = {}
-        if self._config.version_parser:
-            version_parts = self._config.version_parser(version)
-
-        # Create the product key
-        product_key = self._config.key_factory(key, version, version_parts)
+        product_key = self._key(key, version, kwargs)
 
         # Build target key
         target_path = kwargs.get("target_path", "")
+        version_path = self._path(product_key)
         full_target_key = (
-            f"{product_key.path}/{target_path}" if target_path else product_key.path
+            f"{version_path}/{target_path}" if target_path else version_path
         )
 
         logger.info(
@@ -304,7 +333,9 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
 
         # Add metadata if available
         push_kwargs = {
-            k: v for k, v in kwargs.items() if k not in ["source_path", "target_path"]
+            k: v
+            for k, v in kwargs.items()
+            if k not in ["source_path", "target_path", "stage"]
         }
         if self._config.metadata_generator and "metadata" not in push_kwargs:
             push_kwargs["metadata"] = self._config.metadata_generator()
@@ -357,18 +388,11 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         Returns:
             True if resource exists, False otherwise
         """
-        # Parse version if needed
-        version_parts = {}
-        if self._config.version_parser:
-            version_parts = self._config.version_parser(version)
-
-        # Create the product key
-        product_key = self._config.key_factory(key, version, version_parts)
+        product_key = self._key(key, version, kwargs)
 
         # Build full storage key
-        full_key = (
-            f"{product_key.path}/{resource_path}" if resource_path else product_key.path
-        )
+        root = self._read_root(product_key, resource_path, kwargs)
+        full_key = f"{root}/{resource_path}" if resource_path else root
 
         return self.storage.exists(full_key)
 
@@ -382,26 +406,6 @@ def _parse_draft_version(version: str) -> dict:
     """Parse version in format 'version.revision' into dict."""
     if "." not in version:
         raise ValueError(f"Version '{version}' should be in format 'version.revision'")
-    parts = version.rsplit(".", 1)
-    return {"version": parts[0], "revision": parts[1]}
-
-
-def _parse_plan_version(version: str) -> dict:
-    """Parse plan version in format 'version.revision' or partition format into dict.
-
-    Examples:
-        "26v1.1" -> {"version": "26v1", "revision": "1"}
-        "26v1.1_my_note" -> {"version": "26v1", "revision": "1_my_note"}
-        "2026v1:main:20260622T1325" -> {"version": "2026v1:main:20260622T1325", "revision": ""}
-    """
-    # Check if this is a partition key (format: version:branch:timestamp)
-    if version.count(":") == 2:
-        return {"version": version, "revision": ""}
-    # Otherwise, parse traditional version.revision format
-    if "." not in version:
-        raise ValueError(
-            f"Version '{version}' should be in format 'version.revision' or 'version:branch:timestamp'"
-        )
     parts = version.rsplit(".", 1)
     return {"version": parts[0], "revision": parts[1]}
 
@@ -425,9 +429,8 @@ def _create_publish_key(product: str, version: str, parsed: dict) -> PublishKey:
 
 
 def _create_plan_key(product: str, version: str, parsed: dict) -> PlanKey:
-    """Create plan key. Plans don't use revisions - version is the complete identifier."""
+    """Create plan key. A plan's version is its build's id; plans have no revisions."""
     mapped_product = _map_product_name(product)
-    # Plans are stored at {product}/plan/{version}/ without revision subfolders
     return PlanKey(mapped_product, version=version, revision="")
 
 
@@ -437,36 +440,34 @@ def _create_private_key(product: str, version: str, parsed: dict) -> PrivateKey:
 
 
 # List versions implementations
+# Note: key is already mapped by the time it reaches these functions.
 def _list_draft_versions(
     connector: "EdmConnector", key: str, kwargs: dict
 ) -> list[str]:
-    """List draft versions in version.revision format.
-    Note: key is already mapped by the time it reaches this function."""
-    draft_folder_key = f"{key}/draft"
-    if not connector.storage.exists(draft_folder_key):
-        return []
-
-    versions = []
-    version_folders = connector.storage.get_subfolders(draft_folder_key)
-    for version_name in version_folders:
-        revision_folder_key = f"{key}/draft/{version_name}"
-        revision_folders = connector.storage.get_subfolders(revision_folder_key)
-        for revision_name in revision_folders:
-            versions.append(f"{version_name}.{revision_name}")
-
-    return versions
+    """List draft versions in version.revision format."""
+    return [
+        f"{version}.{revision}"
+        for version, revision in LAYOUT.list_drafts(key, connector.storage)
+    ]
 
 
 def _list_plan_versions(connector: "EdmConnector", key: str, kwargs: dict) -> list[str]:
-    """List plan versions.
-    Plans are stored at {product}/plan/{version}/ without revision subfolders.
-    Note: key is already mapped by the time it reaches this function."""
-    plan_folder_key = f"{key}/plan"
-    if not connector.storage.exists(plan_folder_key):
-        return []
+    """List plan versions. Plans don't use revisions: the version is the identifier."""
+    return LAYOUT.list_plans(key, connector.storage)
 
-    # Plans don't use revisions - just return version folders directly
-    versions = connector.storage.get_subfolders(plan_folder_key)
+
+def _list_build_versions(
+    connector: "EdmConnector", key: str, kwargs: dict
+) -> list[str]:
+    return LAYOUT.list_builds(key, connector.storage)
+
+
+def _list_published_versions(
+    connector: "EdmConnector", key: str, kwargs: dict
+) -> list[str]:
+    versions = LAYOUT.list_published(key, connector.storage)
+    if kwargs.get("exclude_latest"):
+        versions = [v for v in versions if v != "latest"]
     return versions
 
 
@@ -501,6 +502,7 @@ def create_builds_connector(
         conn_type=conn_type or "edm.publishing.builds",
         folder_name="build",
         key_factory=_create_build_key,
+        list_versions_impl=_list_build_versions,
         supports_latest=False,
         metadata_generator=_generate_build_metadata,
     )
@@ -519,6 +521,7 @@ def create_published_connector(
         conn_type=conn_type or "edm.publishing.published",
         folder_name="publish",
         key_factory=_create_publish_key,
+        list_versions_impl=_list_published_versions,
     )
     return EdmConnector(config=config, storage=storage, s3=s3)
 
@@ -532,7 +535,6 @@ def create_plan_connector(
         conn_type=conn_type or "edm.publishing.plan",
         folder_name="plan",
         key_factory=_create_plan_key,
-        version_parser=_parse_plan_version,
         list_versions_impl=_list_plan_versions,
         supports_latest=True,
         metadata_generator=_generate_build_metadata,
@@ -600,6 +602,7 @@ class _BuildsConnector(EdmConnector):
         acl: s3.ACL | None = None,
         build_name: str | None = None,
         merge: bool = False,
+        stage: str | None = None,
     ) -> BuildKey:
         """
         Uploads a product build to an S3 bucket using cloudpathlib.
@@ -621,10 +624,11 @@ class _BuildsConnector(EdmConnector):
                 f"Build name supplied via CLI or the env var 'BUILD_NAME' cannot be '{build_name}'."
             )
         # Map product name (e.g., "edde" -> "db-eddt")
-        mapped_product = _map_product_name(product)
-        build_key = BuildKey(mapped_product, build_name)
+        build_key = self._key(product, build_name, {"stage": stage or "build"})
+        assert isinstance(build_key, BuildKey)
+        build_path = self._path(build_key)
 
-        logger.info(f'Uploading {build_dir} to {build_key.path} with ACL "{acl}"')
+        logger.info(f'Uploading {build_dir} to {build_path} with ACL "{acl}"')
 
         # Generate metadata using the config's metadata_generator
         metadata = (
@@ -632,7 +636,7 @@ class _BuildsConnector(EdmConnector):
         )
 
         self.storage.push(
-            key=build_key.path,
+            key=build_path,
             filepath=str(build_dir),
             acl=str(acl) if acl else "private",
             metadata=metadata,
@@ -657,6 +661,7 @@ class _BuildsConnector(EdmConnector):
             acl=acl,
             build_name=version,
             merge=bool(connector_args.get("merge", False)),
+            stage=kwargs.get("stage"),
         )
         return asdict(result)
 
@@ -684,7 +689,7 @@ class _PlanConnector(EdmConnector):
         """
         Uploads a planned recipe to S3.
 
-        Plans are stored directly at {product}/plan/{version}/ without revision subfolders.
+        Plans are stored directly in their version's folder, without revision subfolders.
         The version string itself serves as the unique identifier.
 
         Args:
@@ -704,20 +709,19 @@ class _PlanConnector(EdmConnector):
         if not plan_dir.exists():
             raise FileNotFoundError(f"Path {plan_dir} does not exist")
 
-        # Map product name to S3 product name
-        mapped_product = _map_product_name(product)
-
         # Plans don't use revisions - the version is the complete identifier
-        plan_key = PlanKey(mapped_product, version, "")
+        plan_key = self._key(product, version)
+        assert isinstance(plan_key, PlanKey)
+        plan_path = self._path(plan_key)
 
         # Determine upload path
         if target_filename:
             # Single file upload - append filename to path
-            upload_key = f"{plan_key.path}{target_filename}"
+            upload_key = f"{plan_path.rstrip('/')}/{target_filename}"
             logger.info(f'Uploading plan file to {upload_key} with ACL "{acl}"')
         else:
             # Directory upload
-            upload_key = plan_key.path
+            upload_key = plan_path
             logger.info(f'Uploading plan directory to {upload_key} with ACL "{acl}"')
 
         # Generate metadata using the config's metadata_generator
@@ -849,8 +853,9 @@ class PrivateConnector:
 
 # Helper function for external use
 def get_builds(product: str) -> list[str]:
-    """Get all build versions for a product."""
+    """Get all build ids for a product."""
     mapped_product = _map_product_name(product)
     return sorted(
-        s3.get_subfolders(_bucket(), f"{mapped_product}/build/"), reverse=True
+        s3.get_subfolders(_bucket(), f"{LAYOUT.builds_root(mapped_product)}/"),
+        reverse=True,
     )

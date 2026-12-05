@@ -12,7 +12,7 @@ from dcpy.utils import s3
 from ..conftest import PUBLISHING_BUCKET
 
 TEST_PRODUCT_NAME = "test-product"
-TEST_BUILD = "build-branch"
+TEST_BUILD = "20240101T1200-24v2"
 TEST_VERSION_OBJ = versions.MajorMinor(year=24, major=2)  # matches conftest.py
 TEST_VERSION = TEST_VERSION_OBJ.label
 TEST_ACL = "bucket-owner-read"
@@ -325,7 +325,8 @@ def mock_versions_data():
     for product in versions_by_product:
         for version in versions_by_product[product]:
             s3.client().put_object(
-                Bucket=TEST_BUCKET_NAME, Key=f"{product}/publish/{version}/dummy.txt"
+                Bucket=TEST_BUCKET_NAME,
+                Key=f"{publishing.PublishKey(product, version).path}/dummy.txt",
             )
 
 
@@ -458,7 +459,7 @@ def test_missing_build_metadata_error(create_buckets):
     )
     with pytest.raises(
         FileNotFoundError,
-        match=f"Build metadata not found at path {PUBLISHING_BUCKET}/{product_key.path}/build_metadata.json",
+        match=f"Build metadata not found at path {PUBLISHING_BUCKET}/{product_key.path}/build/build_metadata.json",
     ):
         publishing.get_build_metadata(product_key)
 
