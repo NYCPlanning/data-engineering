@@ -95,6 +95,8 @@ forms from the model's schema and launches through Dagster's API. The CLI takes 
 requests.
 
 - Anyone with de-tools access can launch any job; no per-user permissions.
+- de-tools has a connectors page: every configured connector and every source host, with a
+  button to check connectivity from inside the VNet (`dcpy doctor --network`).
 
 ## Migration
 
