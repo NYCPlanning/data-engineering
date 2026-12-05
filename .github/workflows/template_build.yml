@@ -42,6 +42,9 @@ env:
   PUBLISHING_BUCKET: ${{ inputs.dev_bucket || 'edm-publishing' }}
   DEV_FLAG: ${{ inputs.dev_bucket && 'true' || 'false' }}
   DCPY_LIFECYCLE_DATA_DIR: ${{ github.workspace }}/.lifecycle
+  # GitHub Actions builds run against DigitalOcean (DO_keys): its layout, not dcpy's defaults.
+  RECIPES_BUCKET_ROOT_FOLDER: ""
+  PRIVATE_BUCKET: edm-private
 
 jobs:
   build:
