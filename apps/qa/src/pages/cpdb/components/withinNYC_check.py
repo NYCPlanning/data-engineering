@@ -6,7 +6,7 @@ from st_aggrid import AgGrid
 
 
 def withinNYC_check(data):
-    st.header("Mapped Capital Projects That Are Not in NYC")
+    st.subheader("Mapped Projects Outside NYC")
     st.markdown(
         """
         We check whether all mapped capital projects are located within the NYC borough boundaries (water included).
