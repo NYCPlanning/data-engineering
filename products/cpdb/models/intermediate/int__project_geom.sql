@@ -52,7 +52,7 @@ SELECT
     -- geometries from the agency datasets are trusted over DCP's flags. `geomsource NOT IN`
     -- is null for a null geomsource, so those geometries are kept.
     CASE
-        WHEN s.geom IS NULL THEN NULL
+        WHEN s.geom IS NULL OR s.geomsource = 'DCP manual' THEN NULL
         WHEN
             s.maprojid IN (SELECT maprojid FROM {{ ref('cpdb_badgeoms') }})
             AND s.geomsource NOT IN ('dpr', 'dot', 'ddc')

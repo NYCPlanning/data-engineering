@@ -200,6 +200,7 @@ LEFT JOIN (
         OR geomsource = 'AD Sprint'
         OR geomsource = 'DCP_geojson'
         OR geomsource = 'footprint_script'
+        OR geomsource = 'DCP manual'
     ) AND geom IS NOT NULL
     GROUP BY magencyacro
 ) AS m

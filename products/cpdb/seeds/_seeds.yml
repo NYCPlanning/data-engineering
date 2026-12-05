@@ -26,14 +26,29 @@ seeds:
       - name: maprojid
         tests: [ not_null ]
 
-  - name: dcp_id_bin_map
+  - name: dcp_manual_locations
     description: |
-      Mapping between maprojid and BIN.
+      Project locations DCP assigned by hand. They outrank every other geometry source,
+      including agency-verified locations, and are never removed for a bad geometry or an
+      agency's mappability answer. Each row names one place by building (`bin`), tax lot
+      (`bbl`), or park (`gispropnum`). A project with several rows gets all of them.
+    config:
+      column_types:
+        bin: text
+        bbl: text
+        gispropnum: text
+        note: text
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "num_nonnulls(bin, bbl, gispropnum) = 1"
     columns:
       - name: maprojid
-        tests: [ unique, not_null ]
-      - name: bin
         tests: [ not_null ]
+      - name: bin
+      - name: bbl
+      - name: gispropnum
+      - name: note
+        description: Why the project is mapped here, when the target alone doesn't say.
 
   - name: dcp_cpdb_agencyverified
     description: |

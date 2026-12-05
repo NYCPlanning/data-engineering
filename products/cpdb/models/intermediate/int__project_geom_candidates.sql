@@ -2,6 +2,7 @@
 -- geometry is its top-ranked candidate (see int__project_geom).
 WITH priorities (candidate, method, priority) AS (
     VALUES
+    ('dcp_manual_locations', 'dcp manual', 0),
     ('dcp_cpdb_agencyverified', 'agency verified', 1),
     ('ddc_capitalprojects_publicbuildings', 'agency dataset', 2),
     ('ddc_capitalprojects_infrastructure', 'agency dataset', 3),
@@ -12,7 +13,6 @@ WITH priorities (candidate, method, priority) AS (
     ('dot_projects_intersections', 'agency dataset', 8),
     ('dot_projects_bridges', 'agency dataset', 9),
     ('dcp_manual_geoms_2020', 'dcp curated', 10),
-    ('dcp_id_bin_map', 'dcp curated', 11),
     ('dcp_json', 'dcp curated', 12),
     ('sprints', 'dcp curated', 13),
     ('dpr_park_id', 'string match', 14),

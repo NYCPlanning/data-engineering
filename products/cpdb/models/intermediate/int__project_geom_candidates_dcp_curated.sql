@@ -13,15 +13,29 @@ WITH manual_geoms_2020 AS (
     WHERE geometry IS NOT NULL
 ),
 
-id_bin_map AS (
+-- DCP's hand-assigned locations, by building (centroid), tax lot (centroid), or park
+manual_location_geoms AS (
     SELECT
         m.maprojid,
-        'dcp_id_bin_map'::text AS candidate,
-        'footprint_script'::text AS geomsource,
-        ST_CENTROID(b.wkb_geometry) AS geom
-    FROM {{ ref('dcp_id_bin_map') }} AS m
-    INNER JOIN {{ ref('stg__doitt_buildingfootprints') }} AS b ON m.bin::bigint = b.bin::bigint
-    WHERE b.wkb_geometry IS NOT NULL
+        COALESCE(ST_CENTROID(bldg.wkb_geometry), ST_CENTROID(lot.wkb_geometry), park.wkb_geometry) AS geom
+    FROM {{ ref('dcp_manual_locations') }} AS m
+    LEFT JOIN {{ ref('stg__doitt_buildingfootprints') }} AS bldg
+        ON m.bin::bigint = bldg.bin::bigint
+    LEFT JOIN {{ ref('stg__dcp_mappluto_wi') }} AS lot
+        ON m.bbl = lot.bbl::numeric::bigint::text
+    LEFT JOIN {{ ref('stg__dpr_parksproperties') }} AS park
+        ON m.gispropnum = park.gispropnum
+),
+
+manual_locations AS (
+    SELECT
+        maprojid,
+        'dcp_manual_locations'::text AS candidate,
+        'DCP manual'::text AS geomsource,
+        ST_MULTI(ST_UNION(geom)) AS geom
+    FROM manual_location_geoms
+    WHERE geom IS NOT NULL
+    GROUP BY maprojid
 ),
 
 dcp_json AS (
@@ -47,7 +61,7 @@ sprints AS (
 all_candidates AS (
     SELECT * FROM manual_geoms_2020
     UNION ALL
-    SELECT * FROM id_bin_map
+    SELECT * FROM manual_locations
     UNION ALL
     SELECT * FROM dcp_json
     UNION ALL

@@ -46,13 +46,14 @@ models:
         tests: [ not_null ]
       - name: method
         description: |
-          How the source links to the project: `agency verified` (the agency's answer in
+          How the source links to the project: `dcp manual` (a location DCP assigned by hand in
+          `dcp_manual_locations`), `agency verified` (the agency's answer in
           `dcp_cpdb_agencyverified`), `agency dataset` (an agency dataset with the project's
-          FMS ID), `dcp curated` (DCP assigned it), or `string match` (the project's
-          description names a park or facility).
+          FMS ID), `dcp curated` (other DCP-assigned geometries), or `string match` (the
+          project's description names a park or facility).
         tests:
           - accepted_values:
-              values: [ agency verified, agency dataset, dcp curated, string match ]
+              values: [ dcp manual, agency verified, agency dataset, dcp curated, string match ]
       - name: priority
         description: Rank among a project's candidates. 1 wins.
         tests: [ not_null ]
