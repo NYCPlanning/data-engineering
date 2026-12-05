@@ -3,6 +3,7 @@ from pathlib import Path
 
 import requests
 
+from dcpy.connectors.checks import root_url
 from dcpy.connectors.registry import Pull
 from dcpy.utils.logging import logger
 
@@ -11,6 +12,7 @@ BASE_MAP_URL = "https://fbnycmap.z13.web.core.windows.net/"
 
 class FoodBankNYConnector(Pull):
     conn_type: str = "foodbankny"
+    CHECK_URLS = (root_url(BASE_MAP_URL),)
     filename: str = "customsearch_agency_map_data.csv"
 
     def push(self, key: str, **kwargs) -> dict:

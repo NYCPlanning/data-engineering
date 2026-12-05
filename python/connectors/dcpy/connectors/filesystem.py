@@ -1,6 +1,7 @@
 import shutil
 from pathlib import Path
 
+from dcpy.connectors import checks
 from dcpy.connectors.registry import StorageConnector
 from dcpy.utils.logging import logger
 
@@ -18,6 +19,20 @@ class Connector(StorageConnector):
             path = Path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        """Local disk: whether the configured path exists. Without one, nothing to reach."""
+        path = self.path
+        if path is None:
+            return checks.CheckResult.not_implemented(
+                "local files, no fixed path: nothing to reach"
+            )
+        return checks.timed(
+            lambda: f"{path} {'exists' if path.exists() else 'not found'}",
+            stage="list",
+        )
 
     def exists(self, key, path_prefix: Path | None = None) -> bool:
         return self._path(key, path_prefix).exists()

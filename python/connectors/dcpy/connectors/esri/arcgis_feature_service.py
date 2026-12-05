@@ -14,7 +14,12 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
-from dcpy.connectors.esri.models import FeatureServer, FeatureServerLayer, Server
+from dcpy.connectors.esri.models import (
+    FeatureServer,
+    FeatureServerLayer,
+    Server,
+    services_url,
+)
 from dcpy.connectors.registry import Connector
 from dcpy.product_metadata.models.metadata import product as metadata
 from dcpy.utils.logging import logger
@@ -301,6 +306,8 @@ def _export_metadata(
 
 class ArcGISFeatureServiceConnector(Connector):
     conn_type: str = "arcgis_feature_server"
+    # DCP's own server first: that's the one check() calls
+    CHECK_URLS = tuple(f"{services_url(server)}?f=json" for server in Server)
 
     def push(self, key: str, **kwargs) -> dict:
         raise NotImplementedError()

@@ -16,6 +16,7 @@ from dcpy.configuration import (
     PUBLISHING_BUCKET,
     PUBLISHING_BUCKET_ROOT_FOLDER,
 )
+from dcpy.connectors import checks
 from dcpy.connectors.hybrid_pathed_storage import (
     PathedStorageConnector,
     S3Kwargs,
@@ -156,6 +157,11 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
                 **s3,
             )
         return self._storage
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        return self.storage.check(timeout)
 
     def _parse_version(self, version: str) -> tuple[str, str]:
         """Parse version string using the configured version_parser.

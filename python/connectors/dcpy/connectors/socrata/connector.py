@@ -2,11 +2,14 @@ from pathlib import Path
 
 from dcpy.connectors.registry import Connector
 from dcpy.connectors.socrata import extract
-from dcpy.connectors.socrata.configuration import Org, ValidFormat
+from dcpy.connectors.socrata.configuration import Org, ValidFormat, server_url
 
 
 class SocrataConnector(Connector):
     conn_type: str = "socrata"
+    CHECK_URLS = tuple(
+        f"https://{server_url(org)}/api/catalog/v1?limit=1" for org in Org
+    )
 
     def push(self, key: str, **kwargs) -> dict:
         raise NotImplementedError()

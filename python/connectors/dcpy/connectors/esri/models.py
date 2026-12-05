@@ -30,15 +30,21 @@ servers = {
 }
 
 
+def services_url(server: Server | str) -> str:
+    """The root of a server's REST services directory."""
+    subdomain = servers[server].get("subdomain", "services")
+    return (
+        f"https://{subdomain}.arcgis.com/{servers[server]['id']}/ArcGIS/rest/services"
+    )
+
+
 class FeatureServer(BaseModel, extra="forbid"):
     server: Server
     name: str
 
     @property
     def url(self) -> str:
-        subdomain = servers[self.server].get("subdomain", "services")
-        server_id = servers[self.server]["id"]
-        return f"https://{subdomain}.arcgis.com/{server_id}/ArcGIS/rest/services/{self.name}/FeatureServer"
+        return f"{services_url(self.server)}/{self.name}/FeatureServer"
 
 
 class FeatureServerLayer(BaseModel, extra="forbid"):

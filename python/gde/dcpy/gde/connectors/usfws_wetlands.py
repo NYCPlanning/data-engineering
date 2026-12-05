@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 import pandas as pd
 import requests
 
+from dcpy.connectors.checks import root_url
 from dcpy.connectors.registry import Pull
 from dcpy.utils.logging import logger
 
@@ -27,6 +28,7 @@ def zip_url(watershed: str) -> str:
 
 class USFWSWetlandsConnector(Pull):
     conn_type: str = "usfws_wetlands"
+    CHECK_URLS = (root_url(BASE_URL),)
 
     def get_latest_version(self, key: str, **kwargs) -> str:
         return self._latest_version(**kwargs)

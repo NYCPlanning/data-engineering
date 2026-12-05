@@ -46,6 +46,7 @@ def scrape_schools_api(base_url) -> list[dict[str, Any]]:
 
 class MySchoolsNYCConnector(Pull):
     conn_type: str = "myschools_nyc"
+    CHECK_URLS = ("https://www.myschools.nyc/",)
     filename: str = "myschools_nyc.json"
 
     # I believe process/5 is specific to prek? Have not explored the full api

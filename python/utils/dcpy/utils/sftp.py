@@ -18,6 +18,9 @@ class SFTPServer(BaseModel):
     password: str | None = None
     known_hosts_path: Path = KNOWN_HOSTS_DEFAULT_PATH
     port: int = 22
+    connect_timeout: float | None = (
+        None  # seconds, for the TCP connect, banner and auth
+    )
 
     @model_validator(mode="after")
     def check_auth_method(self) -> Self:
@@ -54,6 +57,9 @@ class SFTPServer(BaseModel):
             password=self.password,
             look_for_keys=False,
             allow_agent=False,
+            timeout=self.connect_timeout,
+            banner_timeout=self.connect_timeout,
+            auth_timeout=self.connect_timeout,
         )
 
         try:

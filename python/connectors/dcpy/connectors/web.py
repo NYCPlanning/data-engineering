@@ -2,6 +2,7 @@ from pathlib import Path
 
 import requests
 
+from dcpy.connectors import checks
 from dcpy.connectors.registry import Pull
 from dcpy.utils.logging import logger
 
@@ -22,6 +23,13 @@ def download_file(url: str, path: Path) -> None:
 
 class WebConnector(Pull):
     conn_type: str = "file_download"
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        return checks.CheckResult.not_implemented(
+            "no fixed host: each template names its own URL (see source hosts)"
+        )
 
     def pull(
         self,

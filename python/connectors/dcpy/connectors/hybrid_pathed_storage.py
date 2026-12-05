@@ -10,6 +10,7 @@ from cloudpathlib import CloudPath, S3Client
 from cloudpathlib.azure import AzureBlobClient
 from typing_extensions import NotRequired, TypedDict
 
+from dcpy.connectors import checks
 from dcpy.connectors.registry import Connector
 from dcpy.utils import s3 as s3_utils
 from dcpy.utils import s3_metadata
@@ -374,6 +375,35 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
 
     def exists(self, key: str) -> bool:
         return (self.storage.root_path / key).exists()
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        """List one key under the root. On S3, DNS and TCP to the endpoint first, so a block
+        shows which stage it's at. A missing root is still reachable: ok, and the detail says so."""
+        root = self.storage.root_path
+        if self.storage.storage_type == StorageType.S3:
+            s3_client = root.client.client  # type: ignore[union-attr]
+            endpoint = s3_client.meta.endpoint_url
+            host, port = checks.host_port(endpoint)
+            failed, _ = checks.check_tcp(host, port, timeout)
+            if failed:
+                return failed
+
+            def list_one() -> str:
+                prefix = root.key.strip("/")  # type: ignore[union-attr]
+                found = s3_client.list_objects_v2(
+                    Bucket=root.bucket,  # type: ignore[union-attr]
+                    Prefix=f"{prefix}/" if prefix else "",
+                    MaxKeys=1,
+                ).get("KeyCount", 0)
+                return f"{endpoint}: {root} {'listed' if found else 'is empty or not found'}"
+
+            return checks.timed(list_one, stage="list")
+        return checks.timed(
+            lambda: f"{root} {'exists' if root.exists() else 'not found'}",
+            stage="list",
+        )
 
     def list_files(self, prefix: str = "") -> Iterator[tuple[str, datetime | None]]:
         """Every file under `prefix`, recursively, as (key relative to the root, last modified).
