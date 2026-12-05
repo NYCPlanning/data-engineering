@@ -8,7 +8,7 @@ def cpdb():
     from .components.geometry_visualization_report import (
         geometry_visualization_report,
     )
-    from .components.lost_locations import lost_locations
+    from .components.location_changes import lost_locations, newly_mapped
     from .components.mapping_review import (
         mapping_by_source,
         unresolved_manual_locations,
@@ -66,6 +66,7 @@ def cpdb():
     st.header("Mapping Review")
     mapping_by_source(staging_product_key)
     lost_locations(data)
+    newly_mapped(data)
     unresolved_manual_locations(staging_product_key)
     withinNYC_check(data)
 
