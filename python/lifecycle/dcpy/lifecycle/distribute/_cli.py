@@ -3,6 +3,7 @@ from pathlib import Path
 import typer
 
 from dcpy.lifecycle import distribute
+from dcpy.lifecycle.models import make_results_table
 
 app = typer.Typer()
 
@@ -27,7 +28,7 @@ def _dist_from_local(
         help="Only push metadata (including attachments).",
     ),
 ):
-    distribute.to_dataset_destination(
+    result = distribute.to_dataset_destination(
         product=product,
         dataset=dataset,
         version=version,
@@ -36,3 +37,6 @@ def _dist_from_local(
         package_path=package_path,
         metadata_only=metadata_only,
     )
+    typer.echo(make_results_table([result]))
+    if not result.success:
+        raise typer.Exit(1)
