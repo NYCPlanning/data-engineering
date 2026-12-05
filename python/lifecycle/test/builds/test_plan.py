@@ -472,8 +472,10 @@ class TestRepeat(TestCase):
                 }
             )
 
+            # Without a recipe file the lock lands at ./recipe.lock.yml: keep it in tmp.
             repeat_file = plan.repeat_build(
-                PublishKey(product="Tester", version="dummy")
+                PublishKey(product="Tester", version="dummy"),
+                recipe_file=tmp_path / "recipe.yml",
             )
             repeat = plan.recipe_from_yaml(repeat_file)
             assert repeat.is_resolved
