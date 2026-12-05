@@ -121,3 +121,46 @@ def test_launch_choices_section(monkeypatch):
     assert section.summary == (
         "1 build products, 0 publishing products, 1 metadata products"
     )
+
+
+def test_storage_destinations_section():
+    from types import SimpleNamespace
+
+    from dcpy.connectors import filesystem
+    from dcpy.connectors.registry import ConnectorRegistry
+
+    def dest(dest_id, dest_type, custom):
+        return {
+            "destination_type": dest_type,
+            "destination_path": f"p.d.{dest_id}",
+            "custom": custom,
+        }
+
+    dests = {
+        "p": [
+            dest("ok", "storage", {"connector": "store"}),
+            dest("missing", "storage", {"connector": "nope"}),
+            dest("bad", "storage", {"path": "x"}),
+            dest("socrata", "socrata", {"four_four": "abcd-1234"}),
+        ]
+    }
+
+    def product(name):
+        if name == "broken":
+            raise ValueError("bad yaml")
+        return SimpleNamespace(all_destinations=lambda: dests[name])
+
+    org_md = SimpleNamespace(
+        metadata=SimpleNamespace(products=["p", "broken"]), product=product
+    )
+    registry = ConnectorRegistry()
+    registry.register(filesystem.Connector(), conn_type="store")
+
+    section = doctor.storage_destinations_section(org_md, registry)  # type: ignore[arg-type]
+    rendered = section.render(verbose=True)
+    assert section.summary == "3 found"
+    assert "• p.d.ok: store, {product}/{version}/{dataset}" in rendered
+    assert "✗ p.d.missing: connector 'nope' isn't registered" in rendered
+    assert "✗ p.d.bad: ValidationError" in rendered
+    assert "! broken: metadata didn't load: ValueError: bad yaml" in rendered
+    assert "socrata" not in rendered
