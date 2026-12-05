@@ -1,4 +1,4 @@
-"""version_catalog: refreshes the `ingest` rows of the version catalog from the datasets store(s).
+"""version_catalog: refreshes the `ingest` rows of the version catalog from the datasets store.
 
 The catalog (dcpy.services.catalog, in the database DCPY_CATALOG_PG_URL points at) is
 what build planning and ingest_archive_sync read instead of listing the store. Ingests write
@@ -18,22 +18,12 @@ from dagster import (
     asset,
 )
 
-AZURE_DATASETS_CONNECTOR = "az.edm.recipes.datasets"
-
 
 def catalog_stores() -> list[str]:
-    """The connector ingest writes to, plus the Azure family's datasets store if it's registered
-    and isn't that one."""
+    """The connector ingest writes to."""
     from dcpy.lifecycle import config
-    from dcpy.lifecycle.connector_registry import connectors
 
-    stores = [config.connector_name("ingest", "default_datasets_connector")]
-    if (
-        AZURE_DATASETS_CONNECTOR in connectors.list_registered()
-        and AZURE_DATASETS_CONNECTOR not in stores
-    ):
-        stores.append(AZURE_DATASETS_CONNECTOR)
-    return stores
+    return [config.connector_name("ingest", "default_datasets_connector")]
 
 
 @asset(
