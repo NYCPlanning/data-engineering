@@ -74,6 +74,13 @@ partitions of the product's assets. Approval comes through dcpy (today, a label 
 GitHub issue); a sensor launches publish when a draft is approved, and publish records the
 approval in the version's metadata. Distribution is its own job, later.
 
+### Storage layout
+- One container. Builds are disposable:
+  `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days.
+- Drafts and published versions are kept: `{product}/{version}/draft/{revision}/`,
+  `{product}/{version}/published/`.
+- Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
+
 ### Later
 - Runs from a branch or SHA.
 
