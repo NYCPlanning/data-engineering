@@ -126,4 +126,25 @@ def test_connectivity_only_with_network(monkeypatch):
     assert section is not None
     assert "✗ host blocked.test:443: failed at tcp: timed out (used by t)" in (
         section.render()
+
+
+def test_launch_choices_section(monkeypatch):
+    from dcpy.connectors.doctor import render
+    from dcpy.lifecycle.launch import choices
+
+    def missing():
+        raise FileNotFoundError("Ingest template directory not found: nope")
+
+    monkeypatch.setattr(choices, "build_products", lambda: ["template"])
+    monkeypatch.setattr(choices, "publishing_products", lambda: [])
+    monkeypatch.setattr(choices, "metadata_products", lambda: ["template_db"])
+    monkeypatch.setattr(choices, "ingest_templates", missing)
+
+    section = doctor.launch_choices_section()
+    rendered = render([section], verbose=True)
+    assert "build products: 1" in rendered
+    assert "publishing products: 0" in rendered
+    assert "ingest templates: can't list them" in rendered
+    assert section.summary == (
+        "1 build products, 0 publishing products, 1 metadata products"
     )
