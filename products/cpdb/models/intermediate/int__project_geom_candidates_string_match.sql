@@ -6,7 +6,16 @@ WITH projects AS (
         magency,
         magencyacro,
         projectid,
-        description
+        description,
+        -- DPR project IDs like P-405... carry the park's borough in their first digit, in the
+        -- order of gispropnum's borough letters
+        CASE SUBSTRING(projectid FROM '^P-([1-5])')
+            WHEN '1' THEN 'X'
+            WHEN '2' THEN 'B'
+            WHEN '3' THEN 'M'
+            WHEN '4' THEN 'Q'
+            WHEN '5' THEN 'R'
+        END AS dpr_borough
     FROM {{ ref('int__ccp_projects') }}
 ),
 
@@ -26,9 +35,9 @@ dpr_park_id AS (
     ORDER BY p.maprojid ASC, b.gispropnum ASC
 ),
 
--- DPR park name in the description, longest name first. Generic names like PARK are skipped,
--- and BRIDGE PARK only counts when nothing else matches. Several parks share a name, so
--- gispropnum breaks ties.
+-- DPR park name in the description, longest name first. Generic names like PARK and PLAZA are
+-- skipped, and BRIDGE PARK only counts when nothing else matches. Parks in a different borough
+-- than the project ID's are skipped. Several parks share a name, so the largest one wins.
 dpr_park_name_like AS (
     SELECT DISTINCT ON (p.magency, p.projectid)
         p.maprojid,
@@ -39,11 +48,12 @@ dpr_park_name_like AS (
         ON UPPER(p.description) LIKE UPPER('%' || b.signname || '%')
     WHERE
         p.magency = '846'
-        AND UPPER(b.signname) NOT IN ('PARK', 'LOT', 'GARDEN', 'TRIANGLE', 'SITTING AREA')
+        AND UPPER(b.signname) NOT IN ('PARK', 'PLAZA', 'LOT', 'GARDEN', 'TRIANGLE', 'SITTING AREA')
+        AND (p.dpr_borough IS NULL OR LEFT(b.gispropnum, 1) = p.dpr_borough)
     ORDER BY
         p.magency ASC, p.projectid ASC,
         UPPER(b.signname) = 'BRIDGE PARK' ASC,
-        LENGTH(b.signname) DESC, b.signname ASC, b.gispropnum ASC
+        LENGTH(b.signname) DESC, b.signname ASC, ST_AREA(b.geom) DESC, b.gispropnum ASC
 ),
 
 -- a description within 3 edits of a park name, for close spellings
@@ -57,11 +67,14 @@ dpr_park_name_close_spelling AS (
         ON LEVENSHTEIN(UPPER(p.description), UPPER('%' || b.signname || '%')) <= 3
     WHERE
         p.magency = '846'
-        AND UPPER(b.signname) NOT IN ('PARK', 'LOT', 'GARDEN', 'TRIANGLE', 'SITTING AREA', 'BRIDGE PARK')
+        AND UPPER(b.signname) NOT IN (
+            'PARK', 'PLAZA', 'LOT', 'GARDEN', 'TRIANGLE', 'SITTING AREA', 'BRIDGE PARK'
+        )
+        AND (p.dpr_borough IS NULL OR LEFT(b.gispropnum, 1) = p.dpr_borough)
     ORDER BY
         p.magency ASC, p.projectid ASC,
         LEVENSHTEIN(UPPER(p.description), UPPER('%' || b.signname || '%')) ASC,
-        LENGTH(b.signname) DESC, b.signname ASC, b.gispropnum ASC
+        LENGTH(b.signname) DESC, b.signname ASC, ST_AREA(b.geom) DESC, b.gispropnum ASC
 ),
 
 dpr_park_name AS (
