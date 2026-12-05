@@ -2,7 +2,6 @@ from copy import copy
 from pathlib import Path
 
 import openpyxl  # type: ignore
-import typer
 from openpyxl.cell.rich_text import CellRichText, TextBlock  # type: ignore
 from openpyxl.cell.text import InlineFont  # type: ignore
 from openpyxl.drawing.image import Image  # type: ignore
@@ -13,7 +12,6 @@ from openpyxl.worksheet.dimensions import (  # type: ignore
     DimensionHolder,
 )
 
-from dcpy.lifecycle import product_metadata
 from dcpy.product_metadata.models.design import elements as de
 from dcpy.product_metadata.models.metadata.org import OrgMetadata
 from dcpy.utils.logging import logger
@@ -225,39 +223,3 @@ def write_xlsx(
     out_path = output_path or Path("./data_dictionary.xlsx")
     logger.info(f"Saving OTI XLSX to {out_path}")
     xlsx_wb.save(out_path)
-
-
-app = typer.Typer()
-
-
-@app.command("generate_xlsx")
-def _write_xlsx_cli(
-    product: str,
-    dataset: str,
-    version: str,
-    artifact_name: Path = typer.Option(
-        None,
-        "--artifact-name",
-        "-n",
-        help="Name of the xlsx artifact to generate",
-    ),
-    output_path: Path = typer.Option(
-        Path("data_dictionary.xlsx"),
-        "--output-path",
-        "-o",
-        help="Output Path. Defaults to ./data_dictionary.xlsx",
-    ),
-    template_path_override: Path = typer.Option(
-        None,
-        "--template-path",
-        "-t",
-        help="(Override) Template Path",
-    ),
-):
-    write_xlsx(
-        product=product,
-        dataset=dataset,
-        org_md=product_metadata.load(version=version),
-        output_path=output_path,
-        template_path_override=template_path_override,
-    )

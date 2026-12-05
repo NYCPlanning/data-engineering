@@ -57,3 +57,30 @@ def test_registered_sections_run_and_a_broken_one_is_contained(monkeypatch):
     sections = doctor.run(doctor.Options())
     assert [s.name for s in sections][-2:] == ["Extra", "broken"]
     assert "bad check" in sections[-1].render()
+
+
+def test_stores_section(tmp_path, monkeypatch):
+    path = tmp_path / "connectors.yml"
+    path.write_text(
+        """
+connectors:
+  edm.publishing.builds: {factory: "dcpy.connectors.web:WebConnector"}
+  my_drafts: {factory: "dcpy.connectors.web:WebConnector"}
+"""
+    )
+    monkeypatch.setenv("DCPY_CONFIG", str(path))
+    monkeypatch.setenv("DCPY_DRAFTS_CONNECTOR", "my_drafts")
+    connector_registry.reload()
+    try:
+        section = doctor.stores_section()
+        rendered = section.render(verbose=True)
+        assert section.summary == "2 of 7 registered"
+        assert (
+            "builds.builds: edm.publishing.builds (DCPY_BUILDS_CONNECTOR)" in rendered
+        )
+        assert "builds.drafts: my_drafts (DCPY_DRAFTS_CONNECTOR)" in rendered
+        assert "! builds.plan: edm.publishing.plan isn't registered" in rendered
+        assert "dcpy-lifecycle" in rendered
+    finally:
+        monkeypatch.undo()
+        connector_registry.reload()

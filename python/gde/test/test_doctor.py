@@ -31,6 +31,8 @@ def test_doctor_passes_on_dcp_connectors(monkeypatch):
         in verbose.output
     )
     assert "gde/config/connectors.yml" in verbose.output
+    assert "[✓] Stores (7 of 7 registered)" in verbose.output
+    assert "dcpy-gde" in verbose.output
 
 
 def test_doctor_fails_on_az_without_keys(monkeypatch):

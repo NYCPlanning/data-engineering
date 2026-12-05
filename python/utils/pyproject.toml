@@ -43,6 +43,8 @@ dev = [
     "boto3-stubs[s3]",
     "openpyxl-stubs",
     "pandas-stubs",
+    # code_gen's tests import the pydantic-xml classes it generates
+    "pydantic-xml",
     "pyarrow-stubs",
     "sqlalchemy-stubs",
     "types-paramiko",

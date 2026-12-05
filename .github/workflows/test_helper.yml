@@ -326,13 +326,7 @@ jobs:
     # resolve an implicit PEP 420 namespace package passed by import name. Scoping by
     # directory path sidesteps that entirely.)
     #
-    # connectors and product-metadata have a real, currently-undeclared runtime dependency
-    # on dcpy-lifecycle (dcpy/connectors/edm/open_data_nyc.py, dcpy/connectors/edm/publishing.py, and
-    # dcpy/product_metadata/writers/oti_xlsx/xlsx_writer.py all import from
-    # dcpy.lifecycle) - sync lifecycle alongside them too until that's cleaned up, or
-    # their tests won't even collect.
-    #
-    # connectors/data/lifecycle/utils each declare a "geo" extra (see their pyproject.toml)
+    # data/gde/lifecycle/utils each declare a "geo" extra (see their pyproject.toml)
     # for GDAL/geosupport-backed functionality that isn't a hard dependency -
     # dcpy.data.compare (spatial comparisons), dcpy.lifecycle.ingest.validate
     # (gpd.GeoDataFrame usage) and others, dcpy.utils.postgres/datastores (lazily imported,
@@ -347,10 +341,7 @@ jobs:
       run: |
         for pkg in connectors data gde geospatial lifecycle product-metadata services utils; do
           sync_extra=()
-          if [[ "$pkg" == "connectors" || "$pkg" == "product-metadata" ]]; then
-            sync_extra=(--package dcpy-lifecycle)
-          fi
-          if [[ "$pkg" == "connectors" || "$pkg" == "data" || "$pkg" == "lifecycle" || "$pkg" == "utils" ]]; then
+          if [[ "$pkg" == "gde" || "$pkg" == "data" || "$pkg" == "lifecycle" || "$pkg" == "utils" ]]; then
             sync_extra+=(--extra geo)
           fi
           docker exec --user root de \

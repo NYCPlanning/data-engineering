@@ -1,18 +1,120 @@
 import json
 import shutil
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import yaml
-from pydantic import BaseModel
+from pydantic import AliasChoices, AliasPath, BaseModel, Field
 
-from dcpy.connectors.edm.models import DatasetType, SparseConfig
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector
 from dcpy.connectors.registry import VersionedConnector
 from dcpy.utils.logging import logger
 
 config_filename = "config.json"
+
+
+class DatasetType(StrEnum):
+    pg_dump = "pg_dump"
+    csv = "csv"
+    parquet = "parquet"
+    xlsx = "xlsx"  # needed for a few "legacy" products. Aim to phase out
+    json = "json"
+    shapefile = "shapefile"
+    geodatabase = "gdb"
+    # a zip of parquet files, loaded as one table per file in a schema named import_as
+    parquet_bundle = "parquet_bundle"
+    other = "Other"
+
+    def to_extension(self) -> str:
+        mapping = {
+            "pg_dump": "sql",
+            "csv": "csv",
+            "parquet": "parquet",
+            "xlsx": "xlsx",
+            "json": "json",
+            "shapefile": "shp",
+            "gdb": "gdb.zip",
+            "parquet_bundle": "zip",
+            "other": "dat",
+        }
+        return mapping[self.value]
+
+    @classmethod
+    def from_extension(cls, s: str) -> "DatasetType | None":
+        match s:
+            case "sql":
+                return cls.pg_dump
+            case "csv":
+                return cls.csv
+            case "parquet":
+                return cls.parquet
+            case "xlsx":
+                return cls.xlsx
+            case _:
+                return None
+
+
+# Reads the config.json of any edm-recipes archive, ingest or library-era.
+class SparseConfig(BaseModel, extra="allow"):
+    id: str = Field(
+        validation_alias=AliasChoices(
+            "id",  # ingest
+            "name",  # ingest - outdated
+            AliasPath("dataset", "name"),  # library
+        )
+    )
+    version: str = Field(
+        validation_alias=AliasChoices(
+            "timestamp",  # ingest - raw
+            "version",  # ingest
+            AliasPath("dataset", "version"),  # library
+        )
+    )
+    name: str | None = Field(
+        None,
+        validation_alias=AliasChoices(
+            AliasPath("attributes", "name"),  # ingest
+        ),
+    )
+    run_timestamp: datetime | None = Field(
+        None,
+        validation_alias=AliasChoices(
+            AliasPath("transformation", "run_details", "timestamp"),  # ingest
+            "timestamp",  # ingest - raw
+            AliasPath("run_details", "timestamp"),  # ingest - outdated
+            AliasPath("execution_details", "timestamp"),
+        ),
+    )
+
+
+# Where a dataset config.json records when it was archived: ingest, older ingest, library.
+_ARCHIVE_TIMESTAMP_PATHS = [
+    ("transformation", "run_details", "timestamp"),
+    ("run_details", "timestamp"),
+    ("execution_details", "timestamp"),
+]
+
+
+def archive_timestamp_from_config(config: dict) -> datetime | None:
+    """When the archive was written, by the run's own clock, from its config.json.
+
+    Unlike object dates, this survives a copy to another store. None when the config
+    doesn't say, or says something unparseable.
+    """
+    for path in _ARCHIVE_TIMESTAMP_PATHS:
+        value: object = config
+        for part in path:
+            value = value.get(part) if isinstance(value, dict) else None
+        if isinstance(value, datetime):
+            return value
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value)
+            except ValueError:
+                continue
+    return None
 
 
 class Connector(VersionedConnector, arbitrary_types_allowed=True):

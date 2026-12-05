@@ -20,9 +20,9 @@ dcpy is layered — **a package imports only from its own layer or a lower one:*
 4. **`dcpy-services`** — live services on top of lifecycle, e.g. the version catalog (Postgres).
    Depends on lifecycle like the apps do; nothing in the layers below imports it.
 5. **`dcpy-gde`** — the house package: DCP/GDE-specific code and config that isn't library code,
-   e.g. DCP's connector files for `DCPY_CONFIG` (`dcpy.gde.config`). Depends on lifecycle;
-   nothing else in dcpy imports it, it plugs in through config. (DCP's connector classes still
-   live in dcpy-connectors for now.)
+   e.g. DCP's connector files for `DCPY_CONFIG` (`dcpy.gde.config`) and DCP's own connectors
+   (`dcpy.gde.connectors`: Bytes, Open Data, GIS, Checkbook NYC, the web scrapers). Depends on
+   lifecycle; nothing else in dcpy imports it, it plugs in through config.
 
 This hierarchy isn't just convention: each package
 declares its actual dcpy dependencies in its own `pyproject.toml`, so `uv sync --package dcpy-X`
@@ -125,6 +125,9 @@ $ dcpy doctor
   `DCPY_S3_ENDPOINT_DENYLIST`.
 - **Connectors**: builds every registered connector; a failure names its cause, e.g. the missing
   env var.
+- **Stores**: the connector each stage uses for its stores (`DCPY_BUILDS_CONNECTOR` and the rest,
+  see below), with a `[!]` for one that isn't registered; `-v` also lists the installed `dcpy-*`
+  packages, so you can see whether a house package like dcpy-gde is there.
 - `-v` shows every check: each connector's class, the file it came from, and its kwargs with env
   vars filled in and secrets masked (any key containing key, secret, password or token).
 - No network calls by default. `--network` makes one call per storage connector (does its root
@@ -165,7 +168,7 @@ Where in the buckets things go. All default to today's DigitalOcean layout:
 
 | Env var | Default | Effect |
 |---|---|---|
-| `RECIPES_BUCKET_ROOT_FOLDER` | empty | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket (`ingest` on Azure: `edm-recipes/ingest/datasets/...`). Applies to `edm.recipes.*` and to `dcpy.connectors.edm.recipes` (builds' file-type, archive-date and version lookups). Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
+| `RECIPES_BUCKET_ROOT_FOLDER` | empty | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket (`ingest` on Azure: `edm-recipes/ingest/datasets/...`). Applies to `edm.recipes.*` and to `dcpy.lifecycle.stores.recipes` (builds' file-type, archive-date and version lookups). Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
 | `AZ_RECIPES_BUCKET_ROOT_FOLDER` | unset: `RECIPES_BUCKET_ROOT_FOLDER` | the same for the `az.*` family; set it empty for the bucket root |
 | `PRIVATE_BUCKET` / `AZ_PRIVATE_BUCKET` | `edm-private` | bucket for `edm.private` / `az.edm.private`. Set to the recipes bucket (Azure has no `edm-private`) and private datasets share the recipes root folder, e.g. `edm-recipes/ingest/datasets/`. A separate private bucket keeps `datasets/` at its root. |
 | `INBOX_ROOT_FOLDER` | unset (off) | ingest templates with an `s3` source naming `bucket: edm-private` read `RECIPES_BUCKET/<INBOX_ROOT_FOLDER>/<key>` instead (`inbox` on Azure). The QA app's inbox upload follows it. Other buckets are untouched. |
@@ -203,7 +206,7 @@ python -m dcpy.services catalog migrate
 python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
 ```
 
-The legacy `dcpy.connectors.edm.recipes` functions use the default `AWS_*` client, so they follow
+The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client, so they follow
 `RECIPES_BUCKET_ROOT_FOLDER`, never the `AZ_*` settings. The same goes for `INBOX_ROOT_FOLDER`,
 which uses `RECIPES_BUCKET`.
 
