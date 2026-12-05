@@ -47,6 +47,7 @@ from dcpy.configuration import (
 from dcpy.connectors.registry import GenericConnector, VersionedConnector
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds.models import BuildMetadata
+from dcpy.lifecycle.launch import PublishRequest
 from dcpy.lifecycle.stores.models import BuildKey, DraftKey, ProductKey, PublishKey
 from dcpy.utils import s3, s3_metadata
 from dcpy.utils.logging import logger
@@ -949,24 +950,40 @@ def _cli_wrapper_publish(
         help="Download metadata from 'publish' folder after publishing?",
     ),
 ):
-    acl_literal = s3.string_as_acl(acl)
+    publish_request(
+        PublishRequest(
+            product=product,
+            version=version,
+            draft_revision_num=draft_revision_num,
+            acl=s3.string_as_acl(acl),
+            latest=latest,
+            is_patch=is_patch,
+            download_metadata=download_metadata,
+        )
+    )
 
-    # Get draft_key
-    if draft_revision_num is not None:
+
+def publish_request(request: PublishRequest) -> PublishKey:
+    """Publish the draft a launch request names: its revision, or the latest one."""
+    if request.draft_revision_num is not None:
         draft_revision_label = get_draft_revision_label(
-            product, version, draft_revision_num
+            request.product, request.version, request.draft_revision_num
         )
     else:
-        draft_revision_label = get_draft_version_revisions(product, version)[0]
+        draft_revision_label = get_draft_version_revisions(
+            request.product, request.version
+        )[0]
     draft_key = DraftKey(
-        product=product, version=version, revision=draft_revision_label
+        product=request.product,
+        version=request.version,
+        revision=draft_revision_label,
     )
-    publish(
+    return publish(
         draft_key=draft_key,
-        acl=acl_literal,
-        latest=latest,
-        is_patch=is_patch,
-        download_metadata=download_metadata,
+        acl=request.acl,
+        latest=request.latest,
+        is_patch=request.is_patch,
+        download_metadata=request.download_metadata,
     )
 
 
