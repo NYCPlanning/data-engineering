@@ -27,6 +27,10 @@ on:
       dev_bucket:
         type: string
         required: false
+    outputs:
+      build_id:
+        description: The build id planning assigned ({timestamp}-{version})
+        value: ${{ jobs.build.outputs.build_id }}
 
 env:
   TOY_SECRET_GITHUB: ${{ secrets.TOY_SECRET }}
@@ -45,6 +49,8 @@ jobs:
     runs-on: ubuntu-22.04
     container:
       image: nycplanning/dev:${{ inputs.image_tag || 'latest' }}
+    outputs:
+      build_id: ${{ steps.plan.outputs.build_id }}
     defaults:
       run:
         shell: bash
@@ -86,11 +92,14 @@ jobs:
           ./bash/build_env_setup.sh
 
       - name: Plan build
+        id: plan
         run: |
           # Set BUILD_ENGINE_SCHEMA from branch name (lowercase, replace - with _)
           export BUILD_ENGINE_SCHEMA=$(echo "$BUILD_ENV_BRANCH" | tr '[:upper:]' '[:lower:]' | tr '-' '_')
           echo "BUILD_ENGINE_SCHEMA=$BUILD_ENGINE_SCHEMA" >> $GITHUB_ENV
           uv run python -m dcpy.lifecycle.builds.plan ${{ inputs.plan_command }} --output-path ${{ inputs.recipe_file }}.lock.yml
+          # Planning assigns the build id; upload reads it from the lock file
+          echo "build_id=$(yq '.build_name' ${{ inputs.recipe_file }}.lock.yml)" >> "$GITHUB_OUTPUT"
 
       - name: Set recipe env vars
         working-directory: ./

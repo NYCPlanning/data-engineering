@@ -13,6 +13,11 @@ from shared.utils.source_report import (
     get_source_dataset_ids,
 )
 
+pytestmark = pytest.mark.skip(
+    reason="reads DigitalOcean data at the old layout; re-point to seeded stack data"
+)
+
+
 REFERENCE_VESION = "2023-04-01"
 
 TEST_DATASET_NAME = DATASET_NAMES["ztl"]

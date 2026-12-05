@@ -28,7 +28,7 @@ from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
 )
 from dcpy.lifecycle.builds.models import BuildMetadata
-from dcpy.lifecycle.stores.models import PublishKey
+from dcpy.lifecycle.stores.models import LAYOUT, PublishKey
 from dcpy.utils.logging import logger
 
 if TYPE_CHECKING:
@@ -56,6 +56,7 @@ def download(product: str, version: str) -> Path:
         key=product,
         version=version,
         destination_path=temp_dir,
+        stage=LAYOUT.CONTENT_STAGE,
     )
 
     logger.info(f"Downloaded published build {product}/{version} to {temp_dir}")
@@ -190,7 +191,7 @@ def patch_metadata(
         key=product,
         version=publish_version,
         source_path=str(patched_md_path),
-        target_path="build_metadata.json",
+        target_path=f"{LAYOUT.CONTENT_STAGE}/build_metadata.json",
         acl=acl,
     )
 

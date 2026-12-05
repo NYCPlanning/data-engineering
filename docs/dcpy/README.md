@@ -236,6 +236,37 @@ Where the storage is (bucket, host, credentials) belongs to the connector in `DC
 where in it the files go belongs to the destination. Product metadata validation checks the
 `custom` block, and `dcpy doctor --products` flags a storage destination whose connector isn't registered.
 
+### Publishing layout
+
+Every path in the publishing bucket is built by `PublishingLayout` in
+`dcpy.lifecycle.stores.models` (keys' `.path`, the store connectors, promotion):
+
+| What | Path |
+|---|---|
+| build | `builds/{product}/{build id}/{plan\|build\|package\|qa}/` |
+| draft | `{product}/{version}/draft/{revision}/{stage}/` |
+| published | `{product}/{version}/published/{stage}/` |
+
+A build id is `{timestamp}-{version}`, e.g. `20261205T1432-26v1` (`models.make_build_id`), and
+nothing else: it's the version string the builds and plan connectors take. Planning assigns
+it and writes it to the lock file's `build_name`, which upload and the build directory read. Branch, SHA and
+launcher go in the build's metadata, not its path.
+
+Promoting a build copies the whole build, stage folders and all, into the draft, and publishing
+copies the whole draft. Reading a file from a draft or published version reads its `build/`
+folder (`LAYOUT.files_path`; pass `stage=` to a connector for another), which is where a build's
+output and `build_metadata.json` are.
+
+Builds are disposable: on Azure, a lifecycle management rule on the storage account deletes blobs
+under `builds/` 90 days after they were last modified. That's storage account config, not dcpy
+code. Drafts and published versions are kept.
+
+DigitalOcean's layout (`{product}/{publish|draft|build|plan}/{version}/...`) appears only in
+`models.migrate_digitalocean_key`, which maps its keys for the copy. A DigitalOcean version is one
+build's output, so it lands in `build/`: `pluto/publish/25v1/x` to `pluto/25v1/published/build/x`,
+`pluto/draft/25v1/2/x` to `pluto/25v1/draft/2/build/x`. Builds, plans and `latest/` folders map
+to `None` and aren't copied.
+
 ### Version catalog
 
 | Env var | Default | Effect |
