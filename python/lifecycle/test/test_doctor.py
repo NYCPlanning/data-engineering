@@ -84,3 +84,18 @@ connectors:
     finally:
         monkeypatch.undo()
         connector_registry.reload()
+
+
+def test_version_schemes_section(tmp_path, monkeypatch):
+    monkeypatch.setenv("DCPY_CONFIG", "")
+    section = doctor.version_schemes_section()
+    assert section.summary == "MajorMinor, Date"
+    assert (
+        "2. dcpy.lifecycle.versions:Date (lifecycle default: no version_schemes: in DCPY_CONFIG)"
+        in section.render(verbose=True)
+    )
+
+    bad = tmp_path / "bad.yml"
+    bad.write_text("version_schemes: ['dcpy.lifecycle.versions:Nope']")
+    monkeypatch.setenv("DCPY_CONFIG", str(bad))
+    assert "Can't load" in doctor.version_schemes_section().render()

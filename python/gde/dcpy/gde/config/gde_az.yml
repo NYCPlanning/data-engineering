@@ -1,6 +1,6 @@
 # Opt-in: an az.* copy of the storage connectors, pointed at Azure Blob through the versitygw S3
 # gateway (AZ_S3_ENDPOINT and its keys), so one process can read DigitalOcean and write Azure.
-# Add after connectors.yml in DCPY_CONFIG. Buckets default to the edm.* ones;
+# Add after gde.yml in DCPY_CONFIG. Buckets default to the edm.* ones;
 # AZ_RECIPES_BUCKET_ROOT_FOLDER falls back to RECIPES_BUCKET_ROOT_FOLDER when unset (set it
 # empty for the bucket root).
 

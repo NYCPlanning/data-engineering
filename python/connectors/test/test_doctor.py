@@ -119,7 +119,7 @@ def test_config_section_bad_files(config, tmp_path, monkeypatch):
     monkeypatch.setenv("DCPY_CONFIG", f"{config}:{tmp_path / 'nope.yml'}:{broken}")
     text = doctor.config_section().render()
     assert "nope.yml: not found" in text
-    assert "unknown section" in text
+    assert f"! {broken}: section 'conectors' isn't read by any loaded package" in text
 
 
 def test_config_section_denied_endpoint(config, monkeypatch):

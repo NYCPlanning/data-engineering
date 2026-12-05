@@ -1,4 +1,4 @@
-# Overlay: the runner adds the az.* connectors (connectors_az.yml, AZ_S3_*) and writes ingest
+# Overlay: the runner adds the az.* connectors (gde_az.yml, AZ_S3_*) and writes ingest
 # through them instead of the default edm.* ones, the way a process that reads DigitalOcean and
 # writes Azure would. The plain AWS_* endpoint points at DigitalOcean, which the denylist refuses,
 # so anything that still goes through the defaults fails instead of leaving the stack.
@@ -13,7 +13,7 @@ services:
       AWS_ACCESS_KEY_ID: unused
       AWS_SECRET_ACCESS_KEY: unused
       DCPY_S3_ENDPOINT_DENYLIST: nyc3.digitaloceanspaces.com
-      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/connectors.yml:/app/data-engineering/python/gde/dcpy/gde/config/connectors_az.yml
+      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/gde.yml:/app/data-engineering/python/gde/dcpy/gde/config/gde_az.yml
       AZ_S3_ENDPOINT: http://de-blob-gateway:7070
       AZ_S3_ACCESS_KEY_ID: local
       AZ_S3_SECRET_ACCESS_KEY: local-secret

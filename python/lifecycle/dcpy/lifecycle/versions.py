@@ -1,14 +1,30 @@
+"""Version strings and the schemes that parse, order and bump them.
+
+A scheme is a `Version` subclass. `parse()` tries the registered schemes in order: those listed
+under `version_schemes:` in the DCPY_CONFIG files (import paths, `module.path:Class`), or, when no
+file lists any, lifecycle's own `DEFAULT_SCHEMES`. Below lifecycle a version is an opaque string."""
+
 from __future__ import annotations
 
 import re
+import threading
 from abc import abstractmethod
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import date
-from enum import IntEnum, StrEnum
+from enum import StrEnum
 from functools import total_ordering
+from pathlib import Path
 
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel
+
+from dcpy.connectors.registry import (
+    ConnectorConfigError,
+    config_paths_from_env,
+    import_object,
+    read_config_section,
+    register_config_section,
+)
 
 
 class DateVersionFormat(StrEnum):
@@ -16,12 +32,6 @@ class DateVersionFormat(StrEnum):
     quarter = "Quarter"
     month = "Month"
     date = "Date"
-
-
-class CapitalBudgetRelease(IntEnum):
-    prelim = 1
-    exec = 2
-    adopt = 3
 
 
 @dataclass
@@ -46,66 +56,40 @@ class RegexSpmMatch:
         return value
 
 
+class VersionSubType(StrEnum):
+    major = "major"
+    minor = "minor"
+    patch = "patch"
+
+
 @total_ordering
 class Version:
+    """A version scheme. Subclasses parse their own strings (`try_parse`) and bump themselves."""
+
+    @classmethod
+    def try_parse(cls, v: str) -> Version | None:
+        """This scheme's version for `v`, or None if `v` isn't one."""
+        raise NotImplementedError("Version is an abstract class")
+
     @property
     @abstractmethod
     def label(self) -> str:
         raise NotImplementedError("Version is an abstract class")
 
+    @property
+    def calendar_year(self) -> int | None:
+        """The calendar year this version falls in, if it has one. Date versions order against
+        other schemes by it."""
+        return None
+
+    def bump(self, bump_type: VersionSubType | None, bump_by: int) -> Version:
+        raise ValueError(f"Unsupported version format {self}")
+
     def __lt__(self, other) -> bool:
         raise NotImplementedError("Version is an abstract class")
 
     def __eq__(self, other) -> bool:
         raise NotImplementedError("Version is an abstract class")
-
-
-@dataclass
-class CapitalBudget(Version):
-    year: int
-    release: CapitalBudgetRelease
-    patch: int = 0
-
-    @property
-    def release_name(self) -> str:
-        return self.release.name
-
-    @property
-    def label(self) -> str:
-        if self.patch == 0:
-            return f"{self.year}{self.release_name}"
-        else:
-            return f"{self.year}{self.release_name}.{self.patch}"
-
-    def __lt__(self, other) -> bool:
-        match other:
-            case CapitalBudget():
-                return (self.year, self.release, self.patch) < (
-                    other.year,
-                    other.release,
-                    other.patch,
-                )
-            case Date():
-                self_year = self.year + 2000
-                if self_year != other.date.year:
-                    return self_year < other.date.year
-                else:
-                    raise ValueError(
-                        "Cannot compare Date and CapitalBudget versions of the same year"
-                    )
-            case _:
-                raise TypeError(f"Cannot compare Version with type '{type(other)}'")
-
-    def __eq__(self, other) -> bool:
-        match other:
-            case CapitalBudget():
-                return (self.year, self.release, self.patch) == (
-                    other.year,
-                    other.release,
-                    other.patch,
-                )
-            case _:
-                return False
 
 
 @dataclass
@@ -114,6 +98,42 @@ class MajorMinor(Version):
     major: int
     minor: int = 0
     patch: int = 0
+
+    @classmethod
+    def try_parse(cls, v: str) -> MajorMinor | None:
+        match RegexSpmMatch(v):
+            case r"^(\d{2})v(\d+)$" as m:
+                return MajorMinor(year=int(m[1]), major=int(m[2]))
+            case r"^(\d{2})v(\d+)\.(\d+)$" as m:
+                return MajorMinor(year=int(m[1]), major=int(m[2]), minor=int(m[3]))
+            case r"^(\d{2})v(\d+)\.(\d+)\.(\d+)$" as m:
+                return MajorMinor(
+                    year=int(m[1]), major=int(m[2]), minor=int(m[3]), patch=int(m[4])
+                )
+            case _:
+                return None
+
+    @property
+    def calendar_year(self) -> int:
+        return self.year + 2000
+
+    def bump(self, bump_type: VersionSubType | None, bump_by: int) -> MajorMinor:
+        match bump_type:
+            case VersionSubType.minor:
+                return MajorMinor(
+                    year=self.year, major=self.major, minor=self.minor + bump_by
+                )
+            case VersionSubType.major | None:
+                return MajorMinor(year=self.year, major=self.major + bump_by)
+            case VersionSubType.patch:
+                return MajorMinor(
+                    year=self.year,
+                    major=self.major,
+                    minor=self.minor,
+                    patch=self.patch + bump_by,
+                )
+            case _:
+                raise ValueError(f"Unsupported version format {self}")
 
     @property
     def label(self) -> str:
@@ -163,6 +183,89 @@ class Date(Version):
     format: DateVersionFormat
     patch: int = 0
 
+    @classmethod
+    def try_parse(cls, v: str) -> Date | None:
+        match RegexSpmMatch(v):
+            case r"^FY(\d{4})$" as m:
+                return Date(
+                    date(int(m[1]), 1, 1),
+                    format=DateVersionFormat.fiscal_year,
+                )
+            case r"^(\d{2})Q(\d)$" as m:
+                return Date(
+                    date(2000 + int(m[1]), int(m[2]) * 3 - 2, 1),
+                    format=DateVersionFormat.quarter,
+                )
+            case r"^(\d{2})Q(\d)\.(\d+)$" as m:
+                return Date(
+                    date(2000 + int(m[1]), int(m[2]) * 3 - 2, 1),
+                    format=DateVersionFormat.quarter,
+                    patch=int(m[3]),
+                )
+            case r"^(\d{4})-(\d{2})-(\d{2})$" as m:
+                return Date(
+                    date(int(m[1]), int(m[2]), int(m[3])),
+                    format=DateVersionFormat.date,
+                )
+            case r"^(\d{4})-(\d{2})-(\d{2})\.(\d+)$" as m:
+                return Date(
+                    date(int(m[1]), int(m[2]), int(m[3])),
+                    format=DateVersionFormat.date,
+                    patch=int(m[4]),
+                )
+            case r"^(\d{4})-(\d{2})$" as m:
+                return Date(
+                    date(int(m[1]), int(m[2]), 1),
+                    format=DateVersionFormat.month,
+                )
+            case r"^(\d{4})-(\d{2}).(\d+)$" as m:
+                return Date(
+                    date(int(m[1]), int(m[2]), 1),
+                    format=DateVersionFormat.month,
+                    patch=int(m[3]),
+                )
+            case _:
+                return None
+
+    @property
+    def calendar_year(self) -> int:
+        return self.date.year
+
+    def bump(self, bump_type: VersionSubType | None, bump_by: int) -> Date:
+        match self.format, bump_type:
+            case DateVersionFormat.fiscal_year, None:
+                return Date(
+                    date=self.date + relativedelta(years=bump_by), format=self.format
+                )
+            case DateVersionFormat.quarter, None:
+                return Date(
+                    date=self.date + relativedelta(months=bump_by * 3),
+                    format=self.format,
+                )
+            case DateVersionFormat.month, None:
+                return Date(
+                    date=self.date + relativedelta(months=bump_by), format=self.format
+                )
+            case (
+                DateVersionFormat.quarter
+                | DateVersionFormat.month
+                | DateVersionFormat.date,
+                VersionSubType.patch,
+            ):
+                return Date(
+                    date=self.date, format=self.format, patch=self.patch + bump_by
+                )
+            case DateVersionFormat.date, None:
+                raise NotImplementedError(
+                    "Date version cannot be bumped except for patch"
+                )
+            case _, None:
+                raise ValueError(f"Unsupported date format {self.format}")
+            case _:
+                raise ValueError(
+                    f"Version subtype {bump_type} not applicable for Date versions"
+                )
+
     @property
     def label(self) -> str:
         match self.format:
@@ -199,21 +302,12 @@ class Date(Version):
                     other.format,
                     other.patch,
                 )
-            case MajorMinor():
-                other_year = other.year + 2000
+            case Version() if (other_year := other.calendar_year) is not None:
                 if self.date.year != other_year:
                     return self.date.year < other_year
                 else:
                     raise ValueError(
-                        "Cannot compare Date and MajorMinor versions of the same year"
-                    )
-            case CapitalBudget():
-                other_year = other.year + 2000
-                if self.date.year != other_year:
-                    return self.date.year < other_year
-                else:
-                    raise ValueError(
-                        "Cannot compare Date and CapitalBudget versions of the same year"
+                        f"Cannot compare Date and {type(other).__name__} versions of the same year"
                     )
             case _:
                 raise TypeError(f"Cannot compare Version with type '{type(other)}'")
@@ -255,76 +349,74 @@ class SimpleVersionStrategy(StrEnum):
 VersionStrategy = SimpleVersionStrategy | BumpLatestRelease | PinToSourceDataset
 
 
-class VersionSubType(StrEnum):
-    major = "major"
-    minor = "minor"
-    patch = "patch"
+VERSION_SCHEMES_SECTION = "version_schemes"
+register_config_section(VERSION_SCHEMES_SECTION)
+
+DEFAULT_SCHEMES = (
+    "dcpy.lifecycle.versions:MajorMinor",
+    "dcpy.lifecycle.versions:Date",
+)
+
+
+@dataclass(frozen=True)
+class RegisteredScheme:
+    path: str  # module.path:Class
+    scheme: type[Version]
+    source: Path | None  # the DCPY_CONFIG file that listed it; None for DEFAULT_SCHEMES
+
+
+def load_schemes(paths: list[Path]) -> list[RegisteredScheme]:
+    """The `version_schemes:` of each file, in order (repeats dropped). When no file has the
+    section, DEFAULT_SCHEMES."""
+    listed: list[tuple[str, Path | None]] = []
+    for path, entries in read_config_section(paths, VERSION_SCHEMES_SECTION):
+        if not isinstance(entries, list) or not all(
+            isinstance(e, str) for e in entries
+        ):
+            raise ConnectorConfigError(
+                f"{path}: {VERSION_SCHEMES_SECTION} must be a list of 'module.path:Class'"
+            )
+        listed += [(e, path) for e in entries]
+    if not listed:
+        listed = [(e, None) for e in DEFAULT_SCHEMES]
+
+    schemes: dict[str, RegisteredScheme] = {}
+    for import_path, source in listed:
+        if import_path in schemes:
+            continue
+        scheme = import_object(import_path)
+        if not (isinstance(scheme, type) and issubclass(scheme, Version)):
+            raise ConnectorConfigError(
+                f"{source}: version scheme {import_path!r} isn't a Version subclass"
+            )
+        schemes[import_path] = RegisteredScheme(import_path, scheme, source)
+    return list(schemes.values())
+
+
+_schemes: dict[tuple[Path, ...], list[RegisteredScheme]] = {}
+_schemes_lock = threading.Lock()
+
+
+def schemes() -> list[RegisteredScheme]:
+    """The schemes `parse()` tries, in order, from the files in DCPY_CONFIG (read once per
+    value of DCPY_CONFIG)."""
+    paths = tuple(config_paths_from_env())
+    with _schemes_lock:
+        if paths not in _schemes:
+            _schemes[paths] = load_schemes(list(paths))
+        return _schemes[paths]
 
 
 def parse(v: str) -> Version:
-    """Takes a version string and attempts to parse it into one of our defined version types"""
-    match RegexSpmMatch(v):
-        case r"^(\d{2})v(\d+)$" as m:
-            return MajorMinor(year=int(m[1]), major=int(m[2]))
-        case r"^(\d{2})v(\d+)\.(\d+)$" as m:
-            return MajorMinor(year=int(m[1]), major=int(m[2]), minor=int(m[3]))
-        case r"^(\d{2})v(\d+)\.(\d+)\.(\d+)$" as m:
-            return MajorMinor(
-                year=int(m[1]), major=int(m[2]), minor=int(m[3]), patch=int(m[4])
-            )
-        case r"^FY(\d{4})$" as m:
-            return Date(
-                date(int(m[1]), 1, 1),
-                format=DateVersionFormat.fiscal_year,
-            )
-        case r"^(\d{2})Q(\d)$" as m:
-            return Date(
-                date(2000 + int(m[1]), int(m[2]) * 3 - 2, 1),
-                format=DateVersionFormat.quarter,
-            )
-        case r"^(\d{2})Q(\d)\.(\d+)$" as m:
-            return Date(
-                date(2000 + int(m[1]), int(m[2]) * 3 - 2, 1),
-                format=DateVersionFormat.quarter,
-                patch=int(m[3]),
-            )
-        case r"^(\d{4})-(\d{2})-(\d{2})$" as m:
-            return Date(
-                date(int(m[1]), int(m[2]), int(m[3])),
-                format=DateVersionFormat.date,
-            )
-        case r"^(\d{4})-(\d{2})-(\d{2})\.(\d+)$" as m:
-            return Date(
-                date(int(m[1]), int(m[2]), int(m[3])),
-                format=DateVersionFormat.date,
-                patch=int(m[4]),
-            )
-        case r"^(\d{4})-(\d{2})$" as m:
-            return Date(
-                date(int(m[1]), int(m[2]), 1),
-                format=DateVersionFormat.month,
-            )
-        case r"^(\d{4})-(\d{2}).(\d+)$" as m:
-            return Date(
-                date(int(m[1]), int(m[2]), 1),
-                format=DateVersionFormat.month,
-                patch=int(m[3]),
-            )
-        case r"^(\d{2})(adopt|exec|prelim)$" as m:
-            return CapitalBudget(
-                year=int(m[1]),
-                release=CapitalBudgetRelease[m[2]],
-            )
-        case r"^(\d{2})(adopt|exec|prelim)\.(\d+)$" as m:
-            return CapitalBudget(
-                year=int(m[1]),
-                release=CapitalBudgetRelease[m[2]],
-                patch=int(m[3]),
-            )
-        case _:
-            raise ValueError(
-                f"Tried to parse version {v} but it did not match the expected format"
-            )
+    """Takes a version string and parses it with the first registered scheme that matches"""
+    registered = schemes()
+    for s in registered:
+        if (parsed := s.scheme.try_parse(v)) is not None:
+            return parsed
+    raise ValueError(
+        f"Tried to parse version {v} but it did not match the expected format "
+        f"of any version scheme ({', '.join(s.scheme.__name__ for s in registered)})"
+    )
 
 
 def sort(versions: list[Version]) -> list[Version]:
@@ -405,86 +497,13 @@ def bump(
     bump_type: VersionSubType | None = None,
     bump_by: int | None = None,
 ) -> Version:
-    """Takes a version string, attempts to parse it, bumps it, and returns the string label of the bumped version"""
+    """Takes a version string or Version (a string is parsed with the registered schemes), and
+    returns the bumped Version"""
     if isinstance(previous_version, str):
         previous_version = parse(previous_version)
-    bump_by = bump_by or 1
-    match previous_version, bump_type:
-        case MajorMinor(), VersionSubType.minor:
-            return MajorMinor(
-                year=previous_version.year,
-                major=previous_version.major,
-                minor=previous_version.minor + bump_by,
-            )
-        case MajorMinor(), (VersionSubType.major | None):
-            return MajorMinor(
-                year=previous_version.year, major=previous_version.major + bump_by
-            )
-        case MajorMinor(), VersionSubType.patch:
-            return MajorMinor(
-                year=previous_version.year,
-                major=previous_version.major,
-                minor=previous_version.minor,
-                patch=previous_version.patch + bump_by,
-            )
-        case Date(format=DateVersionFormat.fiscal_year), None:
-            return Date(
-                date=previous_version.date + relativedelta(years=bump_by),
-                format=previous_version.format,
-            )
-        case Date(format=DateVersionFormat.quarter), None:
-            return Date(
-                date=previous_version.date + relativedelta(months=bump_by * 3),
-                format=previous_version.format,
-            )
-        case Date(format=DateVersionFormat.quarter), VersionSubType.patch:
-            return Date(
-                date=previous_version.date,
-                format=previous_version.format,
-                patch=previous_version.patch + bump_by,
-            )
-        case Date(format=DateVersionFormat.month), None:
-            return Date(
-                date=previous_version.date + relativedelta(months=bump_by),
-                format=previous_version.format,
-            )
-        case Date(format=DateVersionFormat.month), VersionSubType.patch:
-            return Date(
-                date=previous_version.date,
-                format=previous_version.format,
-                patch=previous_version.patch + bump_by,
-            )
-        case Date(format=DateVersionFormat.date), VersionSubType.patch:
-            return Date(
-                date=previous_version.date,
-                format=previous_version.format,
-                patch=previous_version.patch + bump_by,
-            )
-        case Date(format=DateVersionFormat.date), None:
-            raise NotImplementedError("Date version cannot be bumped except for patch")
-        case Date(), None:
-            raise ValueError(f"Unsupported date format {previous_version.format}")
-        case Date(), _:
-            raise ValueError(
-                f"Version subtype {bump_type} not applicable for Date versions"
-            )
-        case CapitalBudget(), None:
-            total_bumped_value = previous_version.release + bump_by
-            bumped_release = (total_bumped_value - 1) % 3 + 1
-            bumped_year = previous_version.year + ((total_bumped_value - 1) // 3)
-
-            return CapitalBudget(
-                year=bumped_year,
-                release=CapitalBudgetRelease(bumped_release),
-            )
-        case CapitalBudget(), VersionSubType.patch:
-            return CapitalBudget(
-                year=previous_version.year,
-                release=previous_version.release,
-                patch=previous_version.patch + bump_by,
-            )
-        case _:
-            raise ValueError(f"Unsupported version format {previous_version}")
+    if not isinstance(previous_version, Version):
+        raise ValueError(f"Unsupported version format {previous_version}")
+    return previous_version.bump(bump_type, bump_by or 1)
 
 
 @dataclass(order=True)

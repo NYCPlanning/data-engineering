@@ -188,7 +188,6 @@ def test_factory_must_return_a_connector(tmp_path):
     [
         ('connectors: {a: {factory: "no_colon"}}', "module.path:Callable"),
         ('connectors: {a: {factory: "m:f", kwarg: {}}}', "kwarg"),
-        ("conectors: {}", "unknown section"),
         ("- a list", "mapping"),
     ],
 )
@@ -247,3 +246,23 @@ def test_plain_registries_dont_share_state():
     a.register(WebConnector())
     assert b.list_registered() == []
     assert registry_module.DCPY_CONFIG_ENV_VAR == "DCPY_CONFIG"
+
+
+def test_unknown_sections_are_ignored(tmp_path):
+    path = tmp_path / "c.yml"
+    path.write_text(
+        'conectors: {}\nsomeone_elses: [1]\nx-anchor: 1\nconnectors: {a: {factory: "m:f"}}\n'
+    )
+    assert list(registry_module.load_connector_specs([path])) == ["a"]
+    assert registry_module.unclaimed_config_sections(path) == [
+        "conectors",
+        "someone_elses",
+    ]
+    registry_module.register_config_section("someone_elses")
+    try:
+        assert registry_module.unclaimed_config_sections(path) == ["conectors"]
+        assert registry_module.read_config_section([path], "someone_elses") == [
+            (path, [1])
+        ]
+    finally:
+        registry_module._CONFIG_SECTIONS.discard("someone_elses")

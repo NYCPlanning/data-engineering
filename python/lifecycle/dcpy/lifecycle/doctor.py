@@ -11,7 +11,7 @@ import typer
 
 from dcpy.connectors import doctor
 from dcpy.connectors.doctor import Section
-from dcpy.lifecycle import config
+from dcpy.lifecycle import config, versions
 from dcpy.lifecycle.connector_registry import connectors
 
 
@@ -65,6 +65,29 @@ def stores_section() -> Section:
 
 
 register_section(lambda _: stores_section())
+
+
+def version_schemes_section() -> Section:
+    """The schemes version strings are parsed with, in the order they're tried, and the
+    DCPY_CONFIG file each came from."""
+    section = Section("Version schemes")
+    try:
+        registered = versions.schemes()
+    except Exception as e:
+        section.fail(f"{type(e).__name__}: {e}")
+        return section
+    for i, scheme in enumerate(registered, 1):
+        origin = (
+            doctor._display_path(scheme.source)
+            if scheme.source
+            else f"lifecycle default: no {versions.VERSION_SCHEMES_SECTION}: in DCPY_CONFIG"
+        )
+        section.info(f"{i}. {scheme.path} ({origin})")
+    section.summary = ", ".join(s.scheme.__name__ for s in registered)
+    return section
+
+
+register_section(lambda _: version_schemes_section())
 
 
 def run(options: Options) -> list[Section]:

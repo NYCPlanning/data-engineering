@@ -1,0 +1,93 @@
+from datetime import date
+
+import pytest
+
+from dcpy.gde.versions import CapitalBudget, CapitalBudgetRelease
+from dcpy.lifecycle import versions
+
+
+@pytest.mark.parametrize(
+    "version, parsed",
+    [
+        ["26prelim", CapitalBudget(year=26, release=CapitalBudgetRelease(1))],
+        ["24exec", CapitalBudget(year=24, release=CapitalBudgetRelease(2))],
+        ["22adopt", CapitalBudget(year=22, release=CapitalBudgetRelease(3))],
+        ["25adopt.3", CapitalBudget(year=25, release=CapitalBudgetRelease(3), patch=3)],
+        ["25prelim", CapitalBudget(year=25, release=CapitalBudgetRelease(1), patch=0)],
+    ],
+)
+def test_parse(version, parsed):
+    assert versions.parse(version) == parsed
+
+
+@pytest.mark.parametrize("version", ["25PRELIM", "25executive"])
+def test_parse_invalid(version):
+    with pytest.raises(ValueError):
+        versions.parse(version)
+
+
+def test_dcp_config_registers_capital_budget():
+    assert [s.scheme.__name__ for s in versions.schemes()] == [
+        "MajorMinor",
+        "Date",
+        "CapitalBudget",
+    ]
+
+
+def test_sort_with_dates():
+    unsorted = [
+        "24exec",
+        "2023-03-10",
+        "25prelim",
+        "2023-05-24",
+        "2022-02-05",
+        "24prelim",
+    ]
+    assert [v.label for v in sorted(versions.parse(v) for v in unsorted)] == [
+        "2022-02-05",
+        "2023-03-10",
+        "2023-05-24",
+        "24prelim",
+        "24exec",
+        "25prelim",
+    ]
+
+
+def test_sort_same_year_as_date_fails():
+    with pytest.raises(ValueError):
+        [
+            CapitalBudget(year=25, release=CapitalBudgetRelease(1)),
+            versions.Date(date(2025, 1, 1), format=versions.DateVersionFormat.date),
+        ].sort()
+    with pytest.raises(ValueError):
+        versions.is_newer("25adopt", "2025-08-01")
+
+
+@pytest.mark.parametrize(
+    "version_1, version_2, expected",
+    [["25exec", "25prelim", True], ["24exec", "25exec", False]],
+)
+def test_is_newer(version_1, version_2, expected):
+    assert versions.is_newer(version_1, version_2) == expected
+
+
+@pytest.mark.parametrize(
+    "bump_type, bump_by, version, expected",
+    [
+        [None, 1, "24exec", "24adopt"],
+        [None, 1, "24adopt", "25prelim"],
+        [None, 2, "24adopt", "25exec"],
+        [None, 6, "23prelim", "25prelim"],
+        [None, 2, "24prelim", "24adopt"],
+        ["patch", 1, "24prelim", "24prelim.1"],
+        ["patch", 2, "24prelim.2", "24prelim.4"],
+    ],
+)
+def test_bump(bump_type, bump_by, version, expected):
+    assert versions.bump(version, bump_type, bump_by).label == expected
+
+
+def test_group_versions_by_base():
+    assert versions.group_versions_by_base(
+        "24prelim", ["24adopt", "24prelim.1", "25prelim"]
+    ) == ["24prelim.1"]

@@ -10,8 +10,8 @@ from pydantic import AliasChoices, BaseModel, Field, model_serializer, model_val
 from typing_extensions import Self
 
 from dcpy.connectors.ingest_datastore import DatasetType
+from dcpy.lifecycle import versions
 from dcpy.lifecycle.stores import models as recipes
-from dcpy.utils import versions
 
 
 class RecipeInputsVersionStrategy(StrEnum):

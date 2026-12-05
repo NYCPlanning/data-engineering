@@ -138,6 +138,29 @@ class ConnectorConfigError(Exception):
     pass
 
 
+def register_config_section(name: str):
+    """Claim a top-level `name:` section of DCPY_CONFIG files, for the package that owns it to
+    read with `read_config_section`. The loader ignores sections nobody claimed; `dcpy doctor`
+    warns about them."""
+    _CONFIG_SECTIONS.add(name)
+
+
+def import_object(path: str) -> Any:
+    """The object at `module.path:Attr` (or `module.path:Class.attr`)."""
+    module_name, _, attr_path = path.partition(":")
+    if not (module_name and attr_path):
+        raise ConnectorConfigError(
+            f"Expected an import path like 'module.path:Name', got {path!r}"
+        )
+    try:
+        obj: Any = importlib.import_module(module_name)
+        for attr in attr_path.split("."):
+            obj = getattr(obj, attr)
+    except (ImportError, AttributeError) as e:
+        raise ConnectorConfigError(f"Can't load {path!r}: {e}") from e
+    return obj
+
+
 class ConnectorSpec(BaseModel, extra="forbid"):
     """One entry under `connectors:`. `factory` is `module.path:Callable`, e.g.
     `dcpy.connectors.web:WebConnector` or `dcpy.lifecycle.stores.connectors:DraftsConnector.create`.
@@ -163,15 +186,7 @@ class ConnectorSpec(BaseModel, extra="forbid"):
         return factory
 
     def resolve_factory(self) -> Callable[..., Any]:
-        module_name, _, attr_path = self.factory.partition(":")
-        try:
-            obj: Any = importlib.import_module(module_name)
-            for attr in attr_path.split("."):
-                obj = getattr(obj, attr)
-        except (ImportError, AttributeError) as e:
-            raise ConnectorConfigError(
-                f"Can't load factory {self.factory!r}: {e}"
-            ) from e
+        obj = import_object(self.factory)
         if not callable(obj):
             raise ConnectorConfigError(f"Factory {self.factory!r} isn't callable")
         return obj
@@ -247,26 +262,49 @@ def config_paths_from_env() -> list[Path]:
     return [Path(p) for p in value.split(":") if p.strip()]
 
 
+def _read_config_file(path: Path) -> dict:
+    """A DCPY_CONFIG file's top level."""
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError) as e:
+        raise ConnectorConfigError(
+            f"Can't read {path} (from {DCPY_CONFIG_ENV_VAR}): {e}"
+        ) from e
+    if not isinstance(data, dict):
+        raise ConnectorConfigError(f"{path}: expected a mapping at the top level")
+    return data
+
+
+def unclaimed_config_sections(path: Path | str) -> list[str]:
+    """Top-level keys of a DCPY_CONFIG file that no package registered (likely a typo, or the
+    package that reads it isn't imported). Keys starting with `x-` are a place for YAML anchors,
+    never a section."""
+    data = _read_config_file(Path(path))
+    return sorted(
+        str(k)
+        for k in data
+        if not str(k).startswith("x-") and k not in _CONFIG_SECTIONS
+    )
+
+
+def read_config_section(
+    paths: Sequence[Path | str], section: str
+) -> list[tuple[Path, Any]]:
+    """`section` of each file that has one, in order, with the file it came from."""
+    found = []
+    for path in map(Path, paths):
+        data = _read_config_file(path)
+        if section in data:
+            found.append((path, data[section]))
+    return found
+
+
 def load_connector_specs(paths: Sequence[Path | str]) -> dict[str, ConnectorSpec]:
     """The `connectors:` of each file, merged in order: a later file's entry replaces an earlier
-    one of the same name. Top-level keys starting with `x-` are ignored (a place for YAML
-    anchors)."""
+    one of the same name."""
     specs: dict[str, ConnectorSpec] = {}
-    for path in map(Path, paths):
-        try:
-            data = yaml.safe_load(path.read_text()) or {}
-        except (OSError, yaml.YAMLError) as e:
-            raise ConnectorConfigError(
-                f"Can't read {path} (from {DCPY_CONFIG_ENV_VAR}): {e}"
-            ) from e
-        if not isinstance(data, dict):
-            raise ConnectorConfigError(f"{path}: expected a mapping at the top level")
-        unknown = {k for k in data if not str(k).startswith("x-")} - _CONFIG_SECTIONS
-        if unknown:
-            raise ConnectorConfigError(
-                f"{path}: unknown section(s) {sorted(unknown)}; expected {sorted(_CONFIG_SECTIONS)}"
-            )
-        for name, entry in (data.get("connectors") or {}).items():
+    for path, entries in read_config_section(paths, "connectors"):
+        for name, entry in (entries or {}).items():
             try:
                 specs[name] = ConnectorSpec.model_validate(entry)
                 specs[name]._source = path

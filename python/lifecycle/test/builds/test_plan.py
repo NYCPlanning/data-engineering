@@ -10,11 +10,10 @@ import pytest
 
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.connectors.registry import ConnectorRegistry, VersionedConnector
-from dcpy.lifecycle import connector_registry
+from dcpy.lifecycle import connector_registry, versions
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import BuildExports, InputDataset, StageConfigValue
 from dcpy.lifecycle.stores.models import BuildKey, PublishKey
-from dcpy.utils import versions
 
 from .conftest import (
     REQUIRED_VERSION_ENV_VAR,

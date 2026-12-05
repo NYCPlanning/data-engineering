@@ -1,8 +1,14 @@
-# DCP's connectors: the edm.* stores, sources, and SFTP hosts. Loaded through DCPY_CONFIG; see
+# DCP's connectors (the edm.* stores, sources, and SFTP hosts) and version schemes. Loaded through DCPY_CONFIG; see
 # docs/dcpy/README.md for the format. Connectors are built on first lookup, so an unset env var
 # only matters to the connector that uses it.
 
 x-factories: &ingest_datastore dcpy.gde.config.factories:ingest_datastore
+
+# How version strings parse, order and bump: dcpy.lifecycle.versions tries these in order.
+version_schemes:
+  - dcpy.lifecycle.versions:MajorMinor
+  - dcpy.lifecycle.versions:Date
+  - dcpy.gde.versions:CapitalBudget
 
 connectors:
   # ingest's archive, in the recipes bucket under RECIPES_BUCKET_ROOT_FOLDER
