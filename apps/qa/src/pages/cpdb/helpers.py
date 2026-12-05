@@ -27,8 +27,8 @@ def get_data(
     rv = {}
     tables = {
         "analysis": ["cpdb_summarystats_sagency", "cpdb_summarystats_magency"],
-        "others": ["cpdb_adminbounds"],
-        "no_version_compare": ["geospatial_check", "cpdb_projects"],
+        "others": ["cpdb_adminbounds", "cpdb_projects"],
+        "no_version_compare": ["geospatial_check"],
         "geometries": ["cpdb_dcpattributes_pts", "cpdb_dcpattributes_poly"],
     }
 
