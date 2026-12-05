@@ -49,6 +49,9 @@ class SFTPConnector(StorageConnector):
             port=self.port,
         )
 
+    def check_urls(self) -> tuple[str, ...]:
+        return (f"sftp://{self.hostname}:{self.port}",) if self.hostname else ()
+
     def check(
         self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
     ) -> checks.CheckResult:

@@ -86,7 +86,7 @@ def host_port(url: str) -> tuple[str, int]:
     parts = urlsplit(url)
     if not parts.hostname:
         raise ValueError(f"No host in {url!r}")
-    default = 80 if parts.scheme == "http" else 443
+    default = {"http": 80, "sftp": 22, "ssh": 22}.get(parts.scheme, 443)
     return parts.hostname, parts.port or default
 
 
@@ -110,12 +110,19 @@ def check_tcp(host: str, port: int, timeout: float = DEFAULT_TIMEOUT_SECONDS):
 def check_url(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> CheckResult:
     """DNS resolve, TCP connect, then one GET (headers only, no redirects followed). Fails at
     the first stage that does. Behind a proxy (HTTPS_PROXY etc.) the DNS and TCP stages are
-    skipped: the proxy does those."""
+    skipped: the proxy does those. A non-HTTP URL (sftp://host:22) stops after TCP."""
     timer = _Timer()
     try:
         host, port = host_port(url)
     except ValueError as e:
         return CheckResult.failed("config", str(e))
+    if urlsplit(url).scheme not in ("http", "https"):
+        failed, addr = check_tcp(host, port, timeout)
+        if failed:
+            return failed
+        return CheckResult(
+            CheckStatus.OK, f"TCP {addr}:{port} open", latency_ms=timer.ms
+        )
     via = ""
     if requests.utils.get_environ_proxies(url):
         via = " via proxy"

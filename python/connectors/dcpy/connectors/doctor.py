@@ -12,7 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector
+from dcpy.connectors.checks import CheckResult, CheckStatus, ConnectorCheck
 from dcpy.connectors.registry import (
     DCPY_CONFIG_ENV_VAR,
     ConnectorConfigError,
@@ -177,25 +177,9 @@ def _resolved_kwargs(kwargs: dict) -> str:
     return ", ".join(f"{k}={v!r}" for k, v in mask_secrets(out).items())
 
 
-def _check_reachable(conn: Any) -> str | None:
-    """One cheap call: does the root of the connector's storage exist? None if it has no
-    fixed storage location to check."""
-    storage = conn if isinstance(conn, PathedStorageConnector) else None
-    if storage is None and isinstance(
-        getattr(conn, "storage", None), PathedStorageConnector
-    ):
-        storage = conn.storage
-    if storage is None:
-        return None
-    root = storage.storage.root_path
-    return f"{root} exists" if root.exists() else f"{root} not found"
-
-
-def connectors_section(
-    registry: ConnectorRegistry, *, network: bool = False
-) -> Section:
+def connectors_section(registry: ConnectorRegistry) -> Section:
     """Builds every registered connector; a failure names its cause (e.g. a missing env var).
-    With `network`, one call per storage connector to check its root is reachable."""
+    No network calls: `connectivity_section` makes those."""
     section = Section("Connectors")
     names = registry.list_registered()
     built = 0
@@ -212,21 +196,49 @@ def connectors_section(
         if spec and spec.kwargs:
             detail += f"\n        {_resolved_kwargs(spec.kwargs)}"
         section.info(detail)
-        if network:
-            try:
-                result = _check_reachable(conn)
-            except Exception as e:
-                section.fail(f"{name}: unreachable: {_first_line(e)}")
-                continue
-            if result is None:
-                continue
-            if result.endswith("not found"):
-                section.warn(f"{name}: {result}")
-            else:
-                section.info(f"{name}: reachable, {result}")
     section.summary = f"{built} of {len(names)} build"
-    if network:
-        section.summary += ", network checked"
     if not names:
         section.warn("none registered")
+    return section
+
+
+def _result_text(result: CheckResult) -> str:
+    latency = f", {result.latency_ms:.0f} ms" if result.latency_ms is not None else ""
+    if result.status is CheckStatus.FAIL:
+        return f"failed at {result.stage}{latency}: {result.detail}"
+    return f"{result.status.value}{latency}" + (
+        f": {result.detail}" if result.detail else ""
+    )
+
+
+def connectivity_section(
+    connector_checks: list[ConnectorCheck],
+    host_checks: list[tuple[str, list[str], CheckResult]] | None = None,
+) -> Section:
+    """Each connector's `check()`, then each external host (`host:port`, what uses it, result).
+    Failures say the stage they failed at (dns, tcp, tls, http, list, ...)."""
+    section = Section("Connectivity")
+    counts: dict[str, int] = {}
+    for check in connector_checks:
+        text = f"connector {check.name}: {_result_text(check.result)}"
+        if check.result.status is CheckStatus.FAIL:
+            section.fail(text)
+        else:
+            section.info(text)
+        counts[check.result.status.value] = counts.get(check.result.status.value, 0) + 1
+    summary = [f"connectors: {', '.join(f'{n} {s}' for s, n in counts.items())}"]
+    if host_checks is not None:
+        failed = 0
+        for host, used_by, result in host_checks:
+            users = ", ".join(used_by[:3]) + (
+                f" +{len(used_by) - 3} more" if len(used_by) > 3 else ""
+            )
+            text = f"host {host}: {_result_text(result)} (used by {users or 'nothing'})"
+            if result.status is CheckStatus.FAIL:
+                failed += 1
+                section.fail(text)
+            else:
+                section.info(text)
+        summary.append(f"hosts: {len(host_checks) - failed} ok, {failed} failed")
+    section.summary = "; ".join(summary)
     return section

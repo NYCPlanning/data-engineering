@@ -24,14 +24,19 @@ class GenericConnector(ABC, BaseModel, extra="forbid"):
     # reports attribute a template or destination that names this connector to a host.
     CHECK_URLS: ClassVar[tuple[str, ...]] = ()
 
+    def check_urls(self) -> tuple[str, ...]:
+        """The URLs this connector reaches (CHECK_URLS, unless its config names its host)."""
+        return self.CHECK_URLS
+
     def check(
         self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
     ) -> checks.CheckResult:
         """A cheap, read-only call to see if this connector's backend is reachable. By default,
-        one GET to the first of CHECK_URLS; not implemented when there are none."""
-        if not self.CHECK_URLS:
+        one GET to the first of `check_urls()`; not implemented when there are none."""
+        urls = self.check_urls()
+        if not urls:
             return checks.CheckResult.not_implemented()
-        return checks.check_url(self.CHECK_URLS[0], timeout)
+        return checks.check_url(urls[0], timeout)
 
 
 class Push(GenericConnector, ABC):

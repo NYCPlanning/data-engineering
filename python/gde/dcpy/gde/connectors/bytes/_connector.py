@@ -49,6 +49,7 @@ class BytesConnector(VersionedConnector):
         for url in (
             _sitemap.BYTES_PAGE_URL_PREFIX,
             _sitemap.BYTES_CATALOG_URL_PREFIX,
+            _sitemap.BYTES_API_PREFIX,
             _sitemap.S_MEDIA_FILES_URL_BASE,
             _sitemap.PLANNING_ASSETS_URL_BASE,
         )
