@@ -86,6 +86,8 @@ product, version, git ref); the Dagster job's config is that model, and de-tools
 forms from the model's schema and launches through Dagster's API. The CLI takes the same
 requests.
 
+- Anyone with de-tools access can launch any job; no per-user permissions.
+
 ## Migration
 
 Product builds move first: on Azure they read recipes from DigitalOcean, reachable from our
@@ -114,3 +116,8 @@ tagged, then deleted, when this work starts.
 dbt runs inside the build job's transform op, through dcpy. Its models aren't Dagster assets:
 build tables only last for a build. Per-model status and timing are reported as metadata on
 the build.
+
+## Later
+
+- Event log: a dcpy-services handler records lifecycle events (built, published, distributed, ...)
+  to Postgres; code emits them through `dcpy.lifecycle.events`.
