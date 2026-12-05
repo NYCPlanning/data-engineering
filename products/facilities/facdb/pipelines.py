@@ -4,6 +4,7 @@ import json
 import re
 from io import StringIO
 from pathlib import Path
+from typing import TypeGuard
 
 import geopandas as gpd
 import pandas as pd
@@ -243,7 +244,7 @@ def dpr_parksproperties(df: pd.DataFrame):
     return df
 
 
-def _geocoded(geo: str | None) -> bool:
+def _geocoded(geo: str | None) -> TypeGuard[str]:
     """Whether a geocode placed the record. Dummy lots (lot 9999) return code 00
     without coordinates."""
     if not isinstance(geo, str):
@@ -969,10 +970,11 @@ def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
     ]
     for c in corrections.itertuples():
         row = df.uid == c.uid
-        current = df.loc[row, c.field].iloc[0]
+        field = str(c.field)
+        current = df.loc[row, field].iloc[0]
         current = "" if pd.isna(current) else str(current)
         if current == c.old_value:
-            df.loc[row, c.field] = c.new_value or None
+            df[field] = df[field].mask(row, c.new_value or None)
             print(f"Applied correction to {c.field} of {c.uid}: {c.new_value!r}")
         else:
             print(
