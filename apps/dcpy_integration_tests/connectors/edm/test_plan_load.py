@@ -8,6 +8,11 @@ from dcpy.lifecycle.builds import load, plan
 from dcpy.lifecycle.builds.models import InputDatasetDestination
 from dcpy.utils import postgres
 
+pytestmark = pytest.mark.skip(
+    reason="reads DigitalOcean data at the old layout; re-point to seeded stack data"
+)
+
+
 RESOURCES = Path(__file__).parent / "resources"
 RECIPE_PATH = RESOURCES / "recipe.yml"
 RECIPE_WITH_JSON_PATH = RESOURCES / "recipe_with_json_input.yml"

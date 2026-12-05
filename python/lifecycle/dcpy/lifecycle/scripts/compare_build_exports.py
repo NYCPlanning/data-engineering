@@ -45,8 +45,8 @@ def comparison_report(
     dev = _load_export(product, build_name_dev, file_name_dev)
     prod = _load_export(product, build_name_prod, file_name_prod)
     print(
-        f"Comparing {product}/build/{build_name_dev}/{file_name_dev} (dev) "
-        f"to {product}/build/{build_name_prod}/{file_name_prod} (prod)"
+        f"Comparing {product} build {build_name_dev}/{file_name_dev} (dev) "
+        f"to build {build_name_prod}/{file_name_prod} (prod)"
     )
     report = compare.get_df_keyed_report(dev, prod, key_columns)
     print(indented_report(report.model_dump(), include_line_breaks=True))
