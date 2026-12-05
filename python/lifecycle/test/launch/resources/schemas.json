@@ -1,0 +1,264 @@
+{
+  "ingest": {
+    "additionalProperties": false,
+    "description": "Ingest one template: extract its source, archive raw and processed datasets.",
+    "properties": {
+      "template": {
+        "description": "Ingest template id (file stem in TEMPLATE_DIR)",
+        "title": "Template",
+        "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to archive. Required by templates with a {{ version }} placeholder; otherwise derived from the source when blank.",
+        "title": "Version"
+      },
+      "overwrite": {
+        "default": false,
+        "description": "Replace the archived version if it exists. Requires a version.",
+        "title": "Overwrite",
+        "type": "boolean"
+      },
+      "mode": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Preprocessing mode, if the template has one",
+        "title": "Mode"
+      },
+      "latest": {
+        "default": false,
+        "description": "Also write the version to the latest folder",
+        "title": "Latest",
+        "type": "boolean"
+      },
+      "push": {
+        "default": false,
+        "description": "Archive to the recipes store (off: local only)",
+        "title": "Push",
+        "type": "boolean"
+      },
+      "output_csv": {
+        "default": false,
+        "description": "Write a csv locally as well as parquet",
+        "title": "Output Csv",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "template"
+    ],
+    "title": "IngestRequest",
+    "type": "object"
+  },
+  "build": {
+    "additionalProperties": false,
+    "description": "Build one product: plan, load, transform, export.",
+    "properties": {
+      "product": {
+        "description": "Product directory under products/",
+        "title": "Product",
+        "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to build. Blank: the version the recipe resolves.",
+        "title": "Version"
+      },
+      "recipe_file": {
+        "default": "recipe",
+        "description": "Recipe file in the product directory, without .yml",
+        "title": "Recipe File",
+        "type": "string"
+      },
+      "git_ref": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Branch or SHA to build from. Not supported yet.",
+        "readOnly": true,
+        "title": "Git Ref"
+      }
+    },
+    "required": [
+      "product"
+    ],
+    "title": "BuildRequest",
+    "type": "object"
+  },
+  "publish": {
+    "additionalProperties": false,
+    "description": "Publish one draft: copy it to the published folder.",
+    "properties": {
+      "product": {
+        "description": "Product name in the publishing store, e.g. db-pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "version": {
+        "description": "Draft version to publish",
+        "title": "Version",
+        "type": "string"
+      },
+      "draft_revision_num": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Draft revision to publish. Blank: the latest.",
+        "title": "Draft Revision Num"
+      },
+      "acl": {
+        "description": "Access level of the published files",
+        "enum": [
+          "authenticated-read",
+          "aws-exec-read",
+          "bucket-owner-full-control",
+          "bucket-owner-read",
+          "private",
+          "public-read",
+          "public-read-write"
+        ],
+        "title": "Acl",
+        "type": "string"
+      },
+      "latest": {
+        "default": false,
+        "description": "Also publish to the latest folder",
+        "title": "Latest",
+        "type": "boolean"
+      },
+      "is_patch": {
+        "default": false,
+        "description": "Publish as a patch version if the version exists",
+        "title": "Is Patch",
+        "type": "boolean"
+      },
+      "download_metadata": {
+        "default": false,
+        "description": "Download build_metadata.json after publishing",
+        "title": "Download Metadata",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "product",
+      "version",
+      "acl"
+    ],
+    "title": "PublishRequest",
+    "type": "object"
+  },
+  "distribute": {
+    "additionalProperties": false,
+    "description": "Package a product's datasets and push them to their destinations.",
+    "properties": {
+      "product": {
+        "description": "Product name in product metadata, e.g. pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "source": {
+        "description": "Package source id, e.g. bytes",
+        "title": "Source",
+        "type": "string"
+      },
+      "destination_ids": {
+        "description": "Destination ids. Empty: no filter.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Destination Ids",
+        "type": "array"
+      },
+      "datasets": {
+        "description": "Dataset ids. Empty: every dataset.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Datasets",
+        "type": "array"
+      },
+      "destination_tags": {
+        "description": "Destination tags to filter for",
+        "items": {
+          "type": "string"
+        },
+        "title": "Destination Tags",
+        "type": "array"
+      },
+      "destination_types": {
+        "description": "Destination types to filter for, e.g. open_data",
+        "items": {
+          "type": "string"
+        },
+        "title": "Destination Types",
+        "type": "array"
+      },
+      "publish": {
+        "default": false,
+        "description": "Publish the Socrata revision, or leave it open",
+        "title": "Publish",
+        "type": "boolean"
+      },
+      "metadata_only": {
+        "default": false,
+        "description": "Only push metadata (including attachments)",
+        "title": "Metadata Only",
+        "type": "boolean"
+      },
+      "validate_dataset_files": {
+        "default": false,
+        "description": "Validate assembled dataset files",
+        "title": "Validate Dataset Files",
+        "type": "boolean"
+      },
+      "dry_run": {
+        "default": false,
+        "description": "Only list the destinations",
+        "title": "Dry Run",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "product",
+      "source"
+    ],
+    "title": "DistributeRequest",
+    "type": "object"
+  }
+}

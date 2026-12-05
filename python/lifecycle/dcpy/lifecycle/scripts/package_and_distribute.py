@@ -4,6 +4,7 @@ import typer
 
 from dcpy.lifecycle import distribute, package, product_metadata
 from dcpy.lifecycle import models as event_result
+from dcpy.lifecycle.launch import DistributeRequest
 from dcpy.utils.logging import logger
 
 
@@ -128,6 +129,25 @@ def run(
     return results
 
 
+def run_request(request: DistributeRequest) -> list[event_result.DistributeResult]:
+    return run(
+        source_id=request.source,
+        destination_ids=request.destination_ids,
+        prod_ds_dest_filters={
+            "product_ids": {request.product},
+            "dataset_ids": set(request.datasets),
+            "destination_filter": {
+                "tags": set(request.destination_tags),
+                "types": set(request.destination_types),
+            },
+        },
+        metadata_only=request.metadata_only,
+        publish=request.publish,
+        validate_dataset_files=request.validate_dataset_files,
+        dry_run=request.dry_run,
+    )
+
+
 app = typer.Typer()
 
 
@@ -184,22 +204,19 @@ def package_and_distribute_product(
         help="Perform a dry run (will just list destinations).",
     ),
 ):
-    results = run(
-        source_id=source,
+    request = DistributeRequest(
+        product=product,
+        source=source,
         destination_ids=destination_ids,
-        prod_ds_dest_filters={
-            "product_ids": {product},
-            "dataset_ids": set(datasets),
-            "destination_filter": {
-                "tags": set(destination_tags),
-                "types": set(destination_types),
-            },
-        },
-        metadata_only=metadata_only,
+        datasets=datasets,
+        destination_tags=destination_tags,
+        destination_types=destination_types,
         publish=publish,
+        metadata_only=metadata_only,
         validate_dataset_files=validate_dataset_files,
         dry_run=dry_run,
     )
+    results = run_request(request)
 
     typer.echo(event_result.make_results_table(results))
     if any([not r.success for r in results]):
