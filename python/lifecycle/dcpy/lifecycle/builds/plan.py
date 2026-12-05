@@ -16,7 +16,7 @@ from jinja2 import (
     meta,
 )
 
-from dcpy.configuration import BUILD_NAME
+from dcpy.configuration import BUILD_NAME, PRODUCTS_DIR
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds import config, utils
@@ -36,6 +36,7 @@ from dcpy.lifecycle.builds.version_index import (
     VersionIndex,
 )
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.launch import BuildRequest
 from dcpy.lifecycle.stores import recipes
 from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey
 from dcpy.utils.logging import logger
@@ -628,6 +629,29 @@ def plan(
     return lock_file
 
 
+def request_recipe_path(
+    request: BuildRequest, products_dir: Path = PRODUCTS_DIR
+) -> Path:
+    """The recipe file a build request names."""
+    return products_dir / request.product / f"{request.recipe_file}.yml"
+
+
+def plan_request(
+    request: BuildRequest,
+    *,
+    products_dir: Path = PRODUCTS_DIR,
+    output_path: Path | None = None,
+    version_index: VersionIndex | None = None,
+) -> Path:
+    """Plan the build a launch request names."""
+    return plan(
+        request_recipe_path(request, products_dir),
+        request.version,
+        output_path=output_path,
+        version_index=version_index,
+    )
+
+
 def write_source_data_versions(recipe_file: Path):
     source_data_versions_path = recipe_file.parent / "source_data_versions.csv"
     logger.info(f"Writing source data versions to {source_data_versions_path}")
@@ -766,7 +790,13 @@ def _cli_wrapper_plan_recipe(
         help="Path to write recipe.lock.yml (default: auto-determined based on build_name)",
     ),
 ):
-    plan(recipe_path, version, output_path=output_path)
+    # The recipe's directory is the product, wherever the recipe lives.
+    request = BuildRequest(
+        product=recipe_path.resolve().parent.name,
+        version=version,
+        recipe_file=recipe_path.name.removesuffix(".yml"),
+    )
+    plan(recipe_path, request.version, output_path=output_path)
 
 
 @app.command("repeat")
