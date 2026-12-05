@@ -34,7 +34,8 @@ For the Dagster apps with the S3 gateway and Azurite, see `apps/stack/`.
 
 `.github/workflows/azure_acr_publish.yml` builds and pushes `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`
 on every push to `main` that touches what the image copies in, or on manual dispatch. ACR credentials come from the `de_az_acr` item in the
-"Data Engineering" 1Password vault.
+"Data Engineering" 1Password vault. The new image is pushed only if `apps/stack`'s integration
+tests pass on it, run as built (no repo mount; see `apps/stack/README.md`).
 
 ## Deploying to Azure Container Apps
 
