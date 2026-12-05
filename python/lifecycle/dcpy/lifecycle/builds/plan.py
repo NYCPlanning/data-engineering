@@ -18,6 +18,7 @@ from jinja2 import (
 
 from dcpy.configuration import BUILD_NAME
 from dcpy.connectors.ingest_datastore import DatasetType
+from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds import config, utils
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
@@ -37,7 +38,6 @@ from dcpy.lifecycle.builds.version_index import (
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.stores import recipes
 from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey
-from dcpy.utils import versions
 from dcpy.utils.logging import logger
 
 DEFAULT_RECIPE = "recipe.yml"

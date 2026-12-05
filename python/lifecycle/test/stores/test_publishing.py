@@ -5,8 +5,9 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+from dcpy.lifecycle import versions
 from dcpy.lifecycle.stores import publishing
-from dcpy.utils import s3, versions
+from dcpy.utils import s3
 
 from ..conftest import PUBLISHING_BUCKET
 

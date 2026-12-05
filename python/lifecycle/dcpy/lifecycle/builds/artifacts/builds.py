@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     import geopandas as gpd
 
 from dcpy.configuration import BUILD_NAME
+from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds.artifacts import drafts
 from dcpy.lifecycle.builds.connector import (
     get_builds_default_connector,
@@ -26,7 +27,7 @@ from dcpy.lifecycle.builds.connector import (
 )
 from dcpy.lifecycle.builds.models import BuildMetadata
 from dcpy.lifecycle.stores.models import BuildKey, DraftKey
-from dcpy.utils import s3_metadata, versions
+from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 
 
