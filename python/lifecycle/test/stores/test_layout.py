@@ -1,0 +1,261 @@
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.lifecycle.builds.artifacts import builds
+from dcpy.lifecycle.stores import connectors, publishing
+from dcpy.lifecycle.stores.models import (
+    LAYOUT,
+    BuildKey,
+    DraftKey,
+    PlanKey,
+    PrivateKey,
+    PublishKey,
+    make_build_id,
+    migrate_digitalocean_key,
+    parse_build_id,
+)
+
+BUILD_ID = "20261205T1432-26v1"
+
+
+@pytest.mark.parametrize(
+    "key, expected",
+    [
+        (PublishKey("db-pluto", "25v1"), "db-pluto/25v1/published"),
+        (PublishKey("db-pluto", "latest"), "db-pluto/latest/published"),
+        (DraftKey("db-pluto", "25v1", "2-fix"), "db-pluto/25v1/draft/2-fix"),
+        (BuildKey("db-pluto", BUILD_ID), f"builds/db-pluto/{BUILD_ID}/build"),
+        (
+            BuildKey("db-pluto", "20261205T1432", version="26v1", stage="package"),
+            f"builds/db-pluto/{BUILD_ID}/package",
+        ),
+        (
+            BuildKey.from_build_id("db-pluto", BUILD_ID, "qa"),
+            f"builds/db-pluto/{BUILD_ID}/qa",
+        ),
+        (PlanKey("db-pluto", BUILD_ID), f"builds/db-pluto/{BUILD_ID}/plan"),
+        (
+            BuildKey.from_build_id("db-pluto", BUILD_ID, None),
+            f"builds/db-pluto/{BUILD_ID}",
+        ),
+        (PrivateKey("dob_jobs", "20250101"), "dob_jobs/20250101"),
+    ],
+)
+def test_paths(key, expected):
+    assert key.path == expected
+    assert LAYOUT.path(key) == expected
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        BuildKey("db-pluto", "my-branch"),
+        BuildKey("db-pluto", "my-branch", version="26v1"),
+        PlanKey("db-pluto", "26v1:main:20260622T1325"),
+    ],
+)
+def test_build_ids_are_strict(key):
+    with pytest.raises(ValueError, match="timestamp"):
+        key.path
+
+
+def test_files_path():
+    draft = DraftKey("db-pluto", "26v1", "1-first")
+    assert LAYOUT.files_path(draft) == "db-pluto/26v1/draft/1-first/build"
+    assert LAYOUT.files_path(draft, "qa") == "db-pluto/26v1/draft/1-first/qa"
+    assert (
+        LAYOUT.files_path(PublishKey("db-pluto", "26v1"))
+        == "db-pluto/26v1/published/build"
+    )
+    build = BuildKey.from_build_id("db-pluto", BUILD_ID, "package")
+    assert LAYOUT.files_path(build) == build.path
+
+
+def test_build_ids():
+    assert parse_build_id(BUILD_ID) == ("20261205T1432", "26v1")
+    assert parse_build_id("20261205T1432-2026-01-01") == ("20261205T1432", "2026-01-01")
+    assert make_build_id("26v1", "20261205T1432") == BUILD_ID
+    assert parse_build_id(make_build_id("26v1"))[1] == "26v1"
+    assert BuildKey.from_build_id("p", BUILD_ID) == BuildKey(
+        "p", "20261205T1432", "26v1"
+    )
+    with pytest.raises(ValueError):
+        BuildKey.from_build_id("p", "my-branch")
+    with pytest.raises(ValueError):
+        parse_build_id("26v1-20261205T1432")
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("pluto/publish/25v1/x", "pluto/25v1/published/build/x"),
+        ("pluto/publish/25v1/a/b.csv", "pluto/25v1/published/build/a/b.csv"),
+        ("pluto/publish/latest/x", None),
+        ("pluto/draft/latest/1/x", None),
+        ("pluto/draft/25v1/2/x", "pluto/25v1/draft/2/build/x"),
+        ("pluto/draft/25v1/2-fix/a/b.zip", "pluto/25v1/draft/2-fix/build/a/b.zip"),
+        ("pluto/build/my-branch/x", None),
+        ("pluto/plan/25v1/recipe.lock.yml", None),
+    ],
+)
+def test_migrate_digitalocean_key(old, new):
+    assert migrate_digitalocean_key(old) == new
+
+
+@pytest.mark.parametrize(
+    "bad", ["pluto/publish", "pluto/other/x", "x", "pluto/draft/25v1"]
+)
+def test_migrate_rejects_other_keys(bad):
+    with pytest.raises(ValueError):
+        migrate_digitalocean_key(bad)
+
+
+# Connectors, against local storage
+
+
+def _local(tmp_path: Path, conn_type: str) -> PathedStorageConnector:
+    return PathedStorageConnector.from_storage_kwargs(
+        conn_type=conn_type, storage_backend=StorageType.LOCAL, local_dir=tmp_path
+    )
+
+
+def _stores(tmp_path: Path):
+    return (
+        connectors.create_builds_connector(_local(tmp_path, "b")),
+        connectors.create_drafts_connector(_local(tmp_path, "d")),
+        connectors.create_published_connector(_local(tmp_path, "p")),
+        connectors.create_plan_connector(_local(tmp_path, "pl")),
+    )
+
+
+def _files(root: Path) -> set[str]:
+    return {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
+
+
+def _dir(tmp_path: Path, name: str, files: dict[str, str]) -> Path:
+    d = tmp_path / name
+    for file, content in files.items():
+        (d / file).parent.mkdir(parents=True, exist_ok=True)
+        (d / file).write_text(content)
+    return d
+
+
+def test_connectors(tmp_path):
+    store = tmp_path / "store"
+    store.mkdir()
+    builds_conn, drafts_conn, published_conn, plan_conn = _stores(store)
+    src = _dir(tmp_path, "src", {"a.csv": "a"})
+    lock = _dir(tmp_path, "lock", {"recipe.lock.yml": "x"}) / "recipe.lock.yml"
+
+    plan_conn.push_versioned(
+        "pluto", BUILD_ID, source_path=lock, target_path="recipe.lock.yml"
+    )
+    builds_conn.push_versioned("pluto", BUILD_ID, build_path=src, connector_args={})
+    builds_conn.push_versioned(
+        "pluto", BUILD_ID, build_path=src, connector_args={}, stage="package"
+    )
+    drafts_conn.push_versioned("pluto", "26v1.1-first", source_path=src)
+    published_conn.push_versioned("pluto", "25v1", source_path=src)
+
+    assert _files(store) == {
+        f"builds/db-pluto/{BUILD_ID}/plan/recipe.lock.yml",
+        f"builds/db-pluto/{BUILD_ID}/build/a.csv",
+        f"builds/db-pluto/{BUILD_ID}/package/a.csv",
+        "db-pluto/26v1/draft/1-first/a.csv",
+        "db-pluto/25v1/published/a.csv",
+    }
+    assert builds_conn.list_versions("pluto") == [BUILD_ID]
+    assert plan_conn.list_versions("pluto") == [BUILD_ID]
+    assert drafts_conn.list_versions("pluto") == ["26v1.1-first"]
+    assert published_conn.list_versions("pluto") == ["25v1"]
+    assert builds_conn.resource_exists("pluto", BUILD_ID, "a.csv", stage="package")
+    assert not builds_conn.resource_exists("pluto", BUILD_ID, "", stage="qa")
+    assert (
+        builds_conn.version_path("pluto", BUILD_ID)
+        == f"builds/db-pluto/{BUILD_ID}/build"
+    )
+
+
+def _promote(tmp_path, build_files: dict[str, dict[str, str]]) -> set[str]:
+    store = tmp_path / "store"
+    store.mkdir()
+    builds_conn, drafts_conn, _, _ = _stores(store)
+    for stage, files in build_files.items():
+        src = _dir(tmp_path, f"src_{stage}", files)
+        builds_conn.push_versioned(
+            "pluto", BUILD_ID, build_path=src, connector_args={}, stage=stage
+        )
+    # BuildMetadata needs a whole recipe; promotion only needs its version.
+    metadata = MagicMock(version="26v1")
+    metadata.model_dump.return_value = {"version": "26v1"}
+    with (
+        patch.object(builds, "get_build_metadata", return_value=metadata),
+        patch.object(builds, "get_builds_default_connector", return_value=builds_conn),
+        patch.object(builds, "get_drafts_default_connector", return_value=drafts_conn),
+        patch.object(
+            builds.drafts, "get_drafts_default_connector", return_value=drafts_conn
+        ),
+    ):
+        builds.promote_to_draft("pluto", BUILD_ID, draft_revision_summary="first")
+    return {f for f in _files(store) if not f.startswith("builds/")}
+
+
+def test_promote_copies_the_whole_build(tmp_path):
+    files = _promote(
+        tmp_path,
+        {
+            "build": {"pluto.zip": "z", "build_metadata.json": "{}"},
+            "package": {"pluto.zip": "z"},
+            "qa": {"report.csv": "r"},
+        },
+    )
+    draft = "db-pluto/26v1/draft/1-first"
+    assert files == {
+        f"{draft}/build/pluto.zip",
+        f"{draft}/build/build_metadata.json",
+        f"{draft}/package/pluto.zip",
+        f"{draft}/qa/report.csv",
+    }
+
+
+def test_draft_reads_come_from_its_build_folder(tmp_path):
+    store = tmp_path / "store"
+    store.mkdir()
+    _, drafts_conn, _, _ = _stores(store)
+    src = _dir(tmp_path, "src", {"build/a.csv": "built", "qa/a.csv": "checked"})
+    drafts_conn.push_versioned("pluto", "26v1.1-first", source_path=src)
+
+    out = drafts_conn.pull_versioned(
+        "pluto", "26v1.1-first", tmp_path / "out.csv", filepath="a.csv"
+    )["path"]
+    assert Path(out).read_text() == "built"
+    out = drafts_conn.pull_versioned(
+        "pluto", "26v1.1-first", tmp_path / "qa.csv", filepath="a.csv", stage="qa"
+    )["path"]
+    assert Path(out).read_text() == "checked"
+    assert drafts_conn.resource_exists("pluto", "26v1.1-first", "a.csv")
+    assert not drafts_conn.resource_exists("pluto", "26v1.1-first", "qa/a.csv")
+
+
+def test_legacy_publishing_lists_the_layout():
+    folders = {
+        "p/": ["25v1", "26v1"],
+        "p/25v1/draft/": ["1-a", "2-b"],
+        "builds/p/": [BUILD_ID],
+    }
+    existing = {"p", "p/25v1/published", "p/25v1/draft", "builds/p"}
+    with (
+        patch.object(
+            publishing.s3, "get_subfolders", side_effect=lambda _, f: folders[f]
+        ),
+        patch.object(
+            publishing, "_prefix_exists", side_effect=lambda _, k: k in existing
+        ),
+    ):
+        assert publishing.get_published_versions("p") == ["25v1"]
+        assert publishing.get_draft_versions("p") == ["25v1"]
+        assert publishing.get_draft_version_revisions("p", "25v1") == ["2-b", "1-a"]
+        assert publishing.get_builds("p") == [BUILD_ID]

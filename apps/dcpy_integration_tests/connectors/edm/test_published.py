@@ -9,6 +9,7 @@ from dcpy.connectors.hybrid_pathed_storage import (
     StorageType,
 )
 from dcpy.lifecycle.stores.connectors import EdmConnector, PublishedConnector
+from dcpy.lifecycle.stores.models import LAYOUT, PublishKey
 
 
 def calculate_test_path():
@@ -58,8 +59,9 @@ def _create_published_files(conn: EdmConnector, tmp_path: Path):
                 local_file.write_text(f"README for {product} version {version}")
 
             # Push to storage using the connector's interface
-            # For published, the structure is: {product}/publish/{version}/{filename}
-            storage_key = f"{product}/publish/{version}/{filename}"
+            storage_key = (
+                f"{LAYOUT.files_path(PublishKey(product, version))}/{filename}"
+            )
             conn.storage.push(key=storage_key, filepath=str(local_file))
 
 
@@ -182,8 +184,12 @@ def _test_published_connector_error_cases(conn: EdmConnector, tmp_path):
     test_file.write_text("test content")
 
     # Push a directory to a new version
+    # A version holds its build's stage folders; readers read the build's output.
     result = conn.push_versioned(
-        "test_product", "test_version", source_path=str(test_dir)
+        "test_product",
+        "test_version",
+        source_path=str(test_dir),
+        target_path=LAYOUT.CONTENT_STAGE,
     )
 
     # Verify the push was successful
