@@ -361,6 +361,19 @@ WITH agency_lists AS (
     FROM hra_facilities
     -- Confidential sites stay out of every export
     WHERE NOT confidential::boolean
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        coalesce(facility_name, building_use) AS facname,
+        street_address AS address,
+        bin,
+        bbl,
+        bbl_listed,
+        coalesce(ownership = 'City Owned', section = 'dcas') AS city_owned,
+        geo_bn,
+        geo_1b_address
+    FROM acs_facilities
 ),
 
 agency AS (

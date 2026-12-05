@@ -1,4 +1,8 @@
 datasets:
+  - name: acs_facilities
+    scripts:
+      - acs_facilities.sql
+
   - name: nypl_libraries
     scripts:
       - nypl_libraries.sql

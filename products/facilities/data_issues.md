@@ -27,6 +27,7 @@ This file covers what that table can't find.
 | [FACDB-04](#facdb-04) | `hra_facilities` | Brownsville Multi Service Center may not be open yet | Open | 27v1 |
 | [FACDB-05](#facdb-05) | `dot_facilities` | Bridge houses have no BBL or address, and 3 have no location | Open | 27v1 |
 | [FACDB-06](#facdb-06) | `nycdoc_corrections` | DOC's website lists 2 Rikers jails that DOC says are closed | Open | 27v1 |
+| [FACDB-07](#facdb-07) | `acs_facilities` | Some leases have ended, and some BBLs and ZIP codes are wrong | Open | 27v1 |
 
 ## FACDB-01
 
@@ -105,3 +106,28 @@ DOC's list also has 11 Rikers support buildings (a freezer, laundry, power house
 It gives them no address or lot, so FacDB doesn't include them.
 
 **What would settle it:** DOC removing AMKC and NIC from its facility locations page.
+
+## FACDB-07
+
+ACS's buildings list (version `20260803`) has problems FacDB doesn't fix.
+
+Three leases ended before this release, and a fourth ends in December 2026:
+
+| Address | Lease ends |
+|---|---|
+| 66 John Street | 2026-06-14 |
+| 55 West 125th Street | 2026-08-31 |
+| 1274 Bedford Avenue | 2026-11-30 |
+| 1775 Grand Concourse | 2026-12-19 |
+
+FacDB includes all four, since they're on ACS's list.
+
+Some blocks, lots and ZIP codes don't match the address.
+FacDB places these records by ACS's BBL when Geosupport recognizes it, and `qc_agency_identifiers` lists the disagreements.
+`manual_corrections.csv` fixes a borough code that contradicts ACS's own borough column, and a misspelled street name.
+FacDB geocodes by borough, so the wrong ZIP codes don't move any record.
+
+ACS's list also has non-secure detention and limited secure placement sites.
+FacDB doesn't publish them.
+
+**What would settle it:** ACS confirming which leases are still active, and correcting the BBLs `qc_agency_identifiers` lists.

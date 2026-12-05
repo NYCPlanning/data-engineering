@@ -366,6 +366,95 @@ def dohmh_facilities(df: pd.DataFrame):
     )
 
 
+_BOROUGH_CODES = {"MN": "1", "BX": "2", "BK": "3", "QN": "4", "SI": "5"}
+_BOROUGH_SUFFIX = re.compile(
+    r"\s+(Manhattan|Bronx|Brooklyn|Queens|Staten Island)(\s+NY)?(\s+\d{5})?$",
+    re.IGNORECASE,
+)
+
+
+def _acs_bbl(row: pd.Series) -> str | None:
+    """ACS gives borough, block and lot separately, joining two lots with "&"."""
+    if pd.isna(row.block) or pd.isna(row.lot):
+        return None
+    blocks = re.findall(r"\d+", row.block)
+    lots = re.findall(r"\d+", row.lot)
+    if not blocks or len(blocks) != len(lots):
+        return None
+    return " ".join(
+        f"{row.borough_code}{int(b):05d}{int(lot):04d}" for b, lot in zip(blocks, lots)
+    )
+
+
+def acs_facilities(df: pd.DataFrame):
+    """ACS's sheet stacks three tables, each with its own columns: leased sites, ACS
+    space in DCAS buildings, and named facilities. A site can be in more than one."""
+    leased = df[df.site_building_number.str.fullmatch(r"\d+", na=False)].copy()
+    leased["section"] = "leased"
+    leased["street_address"] = leased.address
+
+    named = df[df.city.isin(["City Owned", "State Owned"])].copy()
+    named["section"] = "named"
+    named["facility_name"] = named.site_building_number
+    named["ownership"] = named.city
+    suffix = named.address.str.extract(_BOROUGH_SUFFIX)[0].str.upper()
+    named["borough_code"] = suffix.map(
+        {
+            "MANHATTAN": "1",
+            "BRONX": "2",
+            "BROOKLYN": "3",
+            "QUEENS": "4",
+            "STATEN ISLAND": "5",
+        }
+    )
+    named["street_address"] = named.address.str.replace(_BOROUGH_SUFFIX, "", regex=True)
+
+    dcas = df[
+        df.boro.isin(_BOROUGH_CODES)
+        & ~df.site_building_number.str.fullmatch(r"\d+", na=False)
+    ].copy()
+    dcas["section"] = "dcas"
+    dcas["borough_code"] = dcas.boro.map(_BOROUGH_CODES)
+    dcas["street_address"] = dcas.address
+
+    # Non-secure detention and limited secure placement sites aren't published
+    leased = leased[leased.building_use != "LSP"]
+    named = named[
+        ~named.facility_name.str.contains(
+            "NON SECURED DETENTION|LIMITED SECURED PLACEMENT", na=False
+        )
+    ]
+
+    sites = pd.concat([leased, named, dcas], ignore_index=True)
+    sites["site_key"] = (
+        sites.street_address.str.upper()
+        .str.replace(r"\s+", " ", regex=True)
+        .str.replace(r" AVE$", " AVENUE", regex=True)
+        .str.replace(r" ST$", " STREET", regex=True)
+        + sites.borough_code
+    )
+    # One record per site. A leased row has the BBL and building use, and a named
+    # row has the facility's name and ownership.
+    named_info = sites[sites.section == "named"].set_index("site_key")[
+        ["facility_name", "ownership"]
+    ]
+    sites["section_order"] = sites.section.map({"leased": 0, "named": 1, "dcas": 2})
+    sites = sites.sort_values("section_order").drop_duplicates("site_key")
+    sites = sites.drop(columns=["facility_name", "ownership"]).join(
+        named_info, on="site_key"
+    )
+    sites["bbl"] = pd.Series(
+        [_acs_bbl(row) for _, row in sites.iterrows()], index=sites.index, dtype=object
+    )
+    return _geocode_agency_list(
+        sites.drop(columns=["section_order", "site_key"]),
+        address_field="street_address",
+        borough_field="borough_code",
+        zipcode_field="zip",
+        bin_field=None,
+    )
+
+
 def dsny_specialwastedrop(df: pd.DataFrame):
     df = sanitize_df(df)
     df = parse_address(df, raw_address_field="address")

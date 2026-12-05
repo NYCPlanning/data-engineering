@@ -12,6 +12,7 @@ CREATE TABLE lookup_boro (
 DROP TABLE IF EXISTS agency_facility_lists;
 CREATE TABLE agency_facility_lists (source TEXT);
 INSERT INTO agency_facility_lists VALUES
+('acs_facilities'),
 ('dohmh_facilities'),
 ('dot_facilities'),
 ('dsny_facilities'),

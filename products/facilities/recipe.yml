@@ -7,6 +7,10 @@ inputs:
     file_type: parquet
   missing_versions_strategy: find_latest
   datasets:
+  - name: acs_facilities
+    preprocessor:
+      module: facdb.pipelines
+      function: dispatch
   - name: dcp_facilities_with_unmapped
     version_env_var: VERSION_PREV
   - name: dcp_mappluto_wi
