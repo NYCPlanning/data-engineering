@@ -822,11 +822,8 @@ def nysoasas_programs(df: pd.DataFrame):
 
 def nysocfs_childcare(df: pd.DataFrame):
     # family day care is home-based; school-age programs (SACC) aren't day care
-    df = df[
-        df.program_type.isin(["FDC", "GFDC"])
-        & (df.address_omitted != "Y")
-        & (pd.to_datetime(df.license_expiration_date) > datetime.datetime.today())
-    ]
+    # nysocfs_childcare.sql drops expired licenses
+    df = df[df.program_type.isin(["FDC", "GFDC"]) & (df.address_omitted != "Y")]
     df = sanitize_df(df)
     df["address"] = df.street_number + " " + df.street_name
     df = Function1B(
