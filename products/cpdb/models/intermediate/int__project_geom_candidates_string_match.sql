@@ -92,23 +92,28 @@ dpr_park_name AS (
     ) AS matches
 ),
 
--- facility name in the description, limited to names that are unique citywide and have at
--- least 3 words. Both sides are filtered before the join, which compares every pair.
+-- facility name in the description, limited to names with at least 3 words that are at one
+-- place citywide: one facility, or several on the same tax lot, since FacDB lists a site once
+-- per source dataset. BBL 0 is FacDB's placeholder for no lot. Both sides are filtered before
+-- the join, which compares every pair.
 facilities_unique_names AS (
     SELECT facname
     FROM {{ ref('stg__dcp_facilities') }}
     WHERE facname LIKE '% % %'
     GROUP BY facname
-    HAVING COUNT(facname) = 1
+    HAVING
+        COUNT(*) = 1
+        OR (COUNT(DISTINCT bbl) = 1 AND COUNT(bbl) = COUNT(*) AND MIN(bbl) > 0)
 ),
 
 facilities_matchable AS (
-    SELECT
+    SELECT DISTINCT ON (b.facname)
         b.facname,
         UPPER(b.facname) AS facname_upper,
         b.wkb_geometry
     FROM {{ ref('stg__dcp_facilities') }} AS b
     INNER JOIN facilities_unique_names AS u ON b.facname = u.facname
+    ORDER BY b.facname ASC, b.uid ASC
 ),
 
 facility_name_projects AS (
