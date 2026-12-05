@@ -15,6 +15,9 @@ them into Dagster as partitions and materializations.
 - Assets are nouns, keyed by what persists (`ingest/<dataset>`, `<product>/builds`,
   `<product>/drafts`, `<product>/published`). Jobs are verbs (`ingest`, `build`, `publish`,
   `distribute`).
+- No pointer folders (`latest/`). `latest` is the most recently archived version; `freshest`
+  is the highest by version order. Builds resolve `freshest` into the lock file and refuse
+  `latest`.
 
 ### Open: cycles
 Much of our data is produced per month or quarter, and products and ingested datasets share
@@ -126,7 +129,3 @@ the build.
 
 - Event log: a dcpy-services handler records lifecycle events (built, published, distributed, ...)
   to Postgres; code emits them through `dcpy.lifecycle.events`.
-- `latest`/`freshest`: left alone for now. Once products are on Azure, Azure skips creating
-  `latest/` folders, and builds keep reading recipes with `latest`. When recipes move, that's
-  replaced: builds resolve the freshest version (highest by version order), and `latest` means
-  most recently archived.
