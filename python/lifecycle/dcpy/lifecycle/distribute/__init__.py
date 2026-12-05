@@ -2,8 +2,10 @@ from pathlib import Path
 
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.distribute import storage
 from dcpy.lifecycle.models import DistributeResult
 from dcpy.product_metadata.keys import DestinationKey
+from dcpy.product_metadata.models.metadata.product import STORAGE_DESTINATION_TYPE
 from dcpy.utils.logging import logger
 
 
@@ -85,15 +87,26 @@ def to_dataset_destination(
         )
 
     try:
-        conn = connectors.push[dest_type]
-
-        result = conn.push(
-            key=f"{product}.{dataset}.{destination_id}",
-            version=version,
-            dataset_package_path=package_path,
-            publish=publish,
-            metadata_only=metadata_only,
-        )
+        if dest_type == STORAGE_DESTINATION_TYPE:
+            result = storage.push(
+                connectors=connectors,
+                metadata=ds_md,
+                product=product,
+                dataset=dataset,
+                destination_id=destination_id,
+                version=version,
+                package_path=package_path,
+                publish=publish,
+                metadata_only=metadata_only,
+            )
+        else:
+            result = connectors.push[dest_type].push(
+                key=f"{product}.{dataset}.{destination_id}",
+                version=version,
+                dataset_package_path=package_path,
+                publish=publish,
+                metadata_only=metadata_only,
+            )
         return dist_result(
             success=True,
             result_summary="Distribution succeeded",
