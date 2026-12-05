@@ -12,6 +12,10 @@ published versions. A partition is one version of it. Runs are jobs, not assets.
 Versions come from dcpy (the catalog when configured, otherwise the stores); sensors mirror
 them into Dagster as partitions and materializations.
 
+- Assets are nouns, keyed by what persists (`ingest/<dataset>`, `<product>/builds`,
+  `<product>/drafts`, `<product>/published`). Jobs are verbs (`ingest`, `build`, `publish`,
+  `distribute`).
+
 ### Open: cycles
 Much of our data is produced per month or quarter, and products and ingested datasets share
 that cycle. Whether a partition is a version or a cycle, and how a build picks inputs for a
@@ -99,3 +103,7 @@ tagged, then deleted, when this work starts.
 - GIS's own migration. It gets a separate plan; they reuse our Dagster.
 
 ## dbt builds
+
+dbt runs inside the build job's transform op, through dcpy. Its models aren't Dagster assets:
+build tables only last for a build. Per-model status and timing are reported as metadata on
+the build.
