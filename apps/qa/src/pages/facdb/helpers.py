@@ -5,6 +5,21 @@ from shared.utils.publishing import read_csv_cached
 
 PRODUCT = "db-facilities"
 REPO_NAME = "data-engineering"
+# CAPS's subgroup priorities, highest first. Builds before 27v1 don't have them.
+PRIORITIES = ["High", "Medium", "Low"]
+
+
+def filter_by_priority(df: pd.DataFrame, priority: str) -> pd.DataFrame:
+    if "priority" not in df.columns or priority not in PRIORITIES:
+        return df
+    return df[df["priority"] == priority]
+
+
+def group_priorities(df: pd.DataFrame, level: str) -> pd.Series:
+    """The priorities in each group, highest first, like "High, Low"."""
+    return df.groupby(level)["priority"].agg(
+        lambda values: ", ".join(p for p in PRIORITIES if p in set(values))
+    )
 
 
 def get_latest_data(

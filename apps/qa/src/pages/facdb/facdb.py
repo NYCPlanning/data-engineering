@@ -5,7 +5,13 @@ import streamlit as st
 from shared.components import build_outputs, sidebar
 from shared.constants import COLOR_SCHEME
 
-from .helpers import PRODUCT, get_latest_data
+from .helpers import (
+    PRIORITIES,
+    PRODUCT,
+    filter_by_priority,
+    get_latest_data,
+    group_priorities,
+)
 
 
 def facdb():
@@ -58,6 +64,14 @@ def facdb():
         st.subheader(general_or_classification)
 
         qc_tables, qc_diff, qc_mapped = get_latest_data(product_key)
+        if "priority" in qc_diff.columns:
+            priority = st.sidebar.selectbox(
+                "Subgroup priority",
+                ["All"] + PRIORITIES,
+                help="CAPS's priority for each facility subgroup. Start with High.",
+            )
+            qc_diff = filter_by_priority(qc_diff, priority)
+            qc_mapped = filter_by_priority(qc_mapped, priority)
 
         def count_comparison(df, width=1000, height=1000):
             fig = go.Figure()
@@ -167,11 +181,13 @@ def facdb():
                 """
             )
             qc_diff_agg = qc_diff.groupby(level).sum()
+            if "priority" in qc_diff.columns:
+                qc_diff_agg["priority"] = group_priorities(qc_diff, level)
             qc_diff_agg["diff_abs"] = qc_diff_agg["diff"].abs()
             qc_diff_agg["diff_abs_pct"] = (
                 qc_diff_agg["diff_abs"] / qc_diff_agg["count_old"]
             ).round(3) * 100
-            max_val = qc_diff_agg["diff"].max() - 1
+            max_val = max(int(qc_diff_agg["diff"].max()) - 1, 0)
             thresh = st.sidebar.number_input(
                 "difference threshold",
                 min_value=0,
@@ -221,6 +237,8 @@ def facdb():
             """
             )
             qc_map_agg = qc_mapped.groupby(level).sum()
+            if "priority" in qc_mapped.columns:
+                qc_map_agg["priority"] = group_priorities(qc_mapped, level)
             # qc_map_agg.insert(0, level, qc_map_agg.index)
             qc_map_agg["pct_mapped_old"] = (
                 qc_map_agg["with_geom_old"] / qc_map_agg["count_old"]

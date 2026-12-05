@@ -113,6 +113,7 @@ SELECT
     coalesce(a.facdomain, b.facdomain) AS facdomain,
     coalesce(a.facgroup, b.facgroup) AS facgroup,
     coalesce(a.facsubgrp, b.facsubgrp) AS facsubgrp,
+    cls.priority_label AS priority,
     coalesce(a.servarea, b.servarea) AS servarea,
     b.count_old,
     a.count_new,
@@ -127,6 +128,7 @@ INNER JOIN old AS b
         AND a.facgroup = b.facgroup
         AND a.facsubgrp = b.facsubgrp
         AND a.servarea = b.servarea
+LEFT JOIN lookup_classification AS cls ON upper(cls.facsubgrp) = a.facsubgrp
 ORDER BY abs(a.count_new - b.count_old) / b.count_old DESC;
 
 -- make sure capcaity types are consistent
@@ -203,6 +205,7 @@ SELECT
     coalesce(a.facdomain, b.facdomain) AS facdomain,
     coalesce(a.facgroup, b.facgroup) AS facgroup,
     coalesce(a.facsubgrp, b.facsubgrp) AS facsubgrp,
+    cls.priority_label AS priority,
     coalesce(a.factype, b.factype) AS factype,
     coalesce(a.datasource, b.datasource) AS datasource,
     coalesce(b.count_old, 0) AS count_old,
@@ -217,7 +220,9 @@ FULL JOIN geom_old AS b
         AND a.facgroup = b.facgroup
         AND a.facsubgrp = b.facsubgrp
         AND a.factype = b.factype
-        AND a.datasource = b.datasource;
+        AND a.datasource = b.datasource
+LEFT JOIN lookup_classification AS cls
+    ON upper(cls.facsubgrp) = coalesce(a.facsubgrp, b.facsubgrp);
 
 -- report Change in distribution of number of records by fac subgroup / group / domain between current and previous version
 DROP TABLE IF EXISTS qc_diff;
@@ -246,6 +251,7 @@ SELECT
     coalesce(old.facdomain, new.facdomain) AS facdomain,
     coalesce(old.facgroup, new.facgroup) AS facgroup,
     coalesce(old.facsubgrp, new.facsubgrp) AS facsubgrp,
+    cls.priority_label AS priority,
     coalesce(old.factype, new.factype) AS factype,
     coalesce(old.datasource, new.datasource) AS datasource,
     coalesce(count_old, 0) AS count_old,
@@ -261,6 +267,8 @@ FROM old FULL JOIN new
         AND old.facsubgrp = new.facsubgrp
         AND old.factype = new.factype
         AND old.datasource = new.datasource
+LEFT JOIN lookup_classification AS cls
+    ON upper(cls.facsubgrp) = coalesce(old.facsubgrp, new.facsubgrp)
 ORDER BY facdomain, facgroup, facsubgrp, factype;
 
 -- QC Number of records source vs facdb
