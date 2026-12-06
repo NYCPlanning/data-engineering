@@ -31,8 +31,10 @@ jobs:
         run: ./bash/docker_container_setup.sh
 
       - name: Run python tests
+        # test_build.py is end-to-end only, and needs a build engine to import (build_scripts).
         run: |
-          python3 -m pytest ./products/template -m "not end_to_end" -s --verbose --verbose
+          python3 -m pytest ./products/template -m "not end_to_end" \
+            --ignore products/template/tests/test_build.py -s --verbose --verbose
 
   # Build and end-to-end tests, both in the local stack (apps/stack/template_build.sh): no real
   # buckets or build database.
