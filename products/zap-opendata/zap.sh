@@ -34,7 +34,6 @@ function upload_to_digital_ocean {
     version=${2}
     output_suffix=${3}
     do_bucket=${4}
-    acl=${5:-private}
 
     filename=${dataset}_${output_suffix}.csv
     output_filepath=.output/${dataset}/${filename}
@@ -46,9 +45,8 @@ function upload_to_digital_ocean {
 
 	filepath = Path("${output_filepath}")
 	bucket = "${do_bucket}"
-	acl = "${acl}"
-	s3.upload_file(bucket=bucket, path=filepath, key="db-zap/${version}/${dataset}/${filename}", acl=acl)
-	s3.upload_file(bucket=bucket, path=filepath, key="db-zap/latest/${dataset}/${filename}", acl=acl)
+	s3.upload_file(bucket=bucket, path=filepath, key="db-zap/${version}/${dataset}/${filename}")
+	s3.upload_file(bucket=bucket, path=filepath, key="db-zap/latest/${dataset}/${filename}")
 	EOF
 }
 
@@ -89,6 +87,6 @@ case $1 in
     upload_visible_do )
         dataset=$2
         version=${3:-$VERSION}
-        upload_to_digital_ocean ${dataset} ${version} "visible" "$PUBLISHING_BUCKET" public-read
+        upload_to_digital_ocean ${dataset} ${version} "visible" "$PUBLISHING_BUCKET"
 
 esac

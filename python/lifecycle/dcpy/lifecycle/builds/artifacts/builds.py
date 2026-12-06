@@ -62,9 +62,7 @@ def get_build_metadata(product: str, build: str) -> BuildMetadata:
         return BuildMetadata(**yaml.safe_load(open(metadata_path).read()))
 
 
-def _copy_to_draft(
-    product: str, build: str, draft_version: str, acl: str = "private"
-) -> None:
+def _copy_to_draft(product: str, build: str, draft_version: str) -> None:
     """Copy all files from build to draft using connectors.
 
     Note: draft_version is in the form of {dataset version}.{revision num and label}
@@ -88,7 +86,6 @@ def _copy_to_draft(
             key=product,
             version=draft_version,
             source_path=temp_path,
-            acl=acl,
         )
 
     logger.info(f"Copied build {product}/{build} to draft {product}/{draft_version}")
@@ -98,7 +95,6 @@ def upload(
     output_path: Path,
     product: str,
     build: str | None = None,
-    acl: str = "",  # TODO: keep in mind when you swap the references in gha
 ) -> BuildKey:
     """
     Uploads a product build using the configured builds connector.
@@ -107,7 +103,6 @@ def upload(
         output_path: Path to local output folder to upload
         product: Name of data product
         build: Label of build (defaults to BUILD_NAME env var)
-        acl: Access control level for uploaded files
 
     Returns:
         BuildKey: The key for the uploaded build
@@ -133,7 +128,7 @@ def upload(
         key=product,
         version=build_name,
         build_path=output_path,
-        connector_args={"build_note": build_name, "acl": acl, "metadata": meta},
+        connector_args={"build_note": build_name, "metadata": meta},
     )
 
     logger.info(f"Successfully uploaded build: {result}")
@@ -143,7 +138,6 @@ def upload(
 def promote_to_draft(
     product: str,
     build: str,
-    acl: str = "",
     # keep_build: bool = True, # TODO: implement delete
     draft_revision_summary: str = "",
     metadata_file_dir: Path | None = None,
@@ -155,7 +149,6 @@ def promote_to_draft(
     Args:
         product: Name of data product
         build: Label of build to promote
-        acl: Access control level for uploaded files
         keep_build: Whether to keep the original build after promotion
         draft_revision_summary: Summary description for the draft revision
         metadata_file_dir: Optional dir to save metadata file after promotion
@@ -168,7 +161,7 @@ def promote_to_draft(
         FileNotFoundError: If the build does not exist.
         ValueError: If required metadata is missing.
     """
-    logger.info(f'Promoting {product} {build} to draft with ACL "{acl}"')
+    logger.info(f"Promoting {product} {build} to draft")
     if get_builds_default_connector().resource_exists(product, build, "failed"):
         raise ValueError(f"Build {product} {build} failed, so it can't be promoted")
 
@@ -184,7 +177,7 @@ def promote_to_draft(
     # promote from build to draft
     draft_key = DraftKey(product, version, draft_revision_label)
     draft_version_revision = f"{version}.{draft_revision_label}"
-    _copy_to_draft(product, build, draft_version_revision, acl)
+    _copy_to_draft(product, build, draft_version_revision)
 
     # Push updated metadata file to draft
     # TODO: We could push this file with the initial go above,
@@ -203,7 +196,6 @@ def promote_to_draft(
             version=draft_version_revision,
             source_path=md_file_path,
             target_path=f"{LAYOUT.CONTENT_STAGE}/build_metadata.json",
-            acl=acl,
         )
         logger.info(
             f"Updated metadata for {product}/{draft_version_revision} with draft revision {draft_revision_label}"

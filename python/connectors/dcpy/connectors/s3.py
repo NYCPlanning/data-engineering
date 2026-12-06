@@ -69,7 +69,6 @@ class S3Connector(StorageConnector):
         *,
         filepath: Path,
         bucket: str | None = None,
-        acl: s3.ACL = "private",
         metadata: dict | None = None,
         **kwargs,
     ) -> dict:
@@ -80,7 +79,6 @@ class S3Connector(StorageConnector):
             bucket=bucket,
             path=filepath,
             key=key,
-            acl=acl,
             metadata=metadata,
         )
         return {"bucket": bucket, "key": key}

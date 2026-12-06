@@ -29,14 +29,12 @@ def _load_folder(mode, dataset_folder="ingest/datasets"):
         RECIPES_BUCKET,
         RESOURCE_DIR / mode,
         Path(version_folder),
-        "private",
         contents_only=True,
     )
     s3.copy_folder(
         RECIPES_BUCKET,
         version_folder,
         f"{dataset_folder}/{TEST_DATASET}/latest",
-        "private",
     )
     with open(RESOURCE_DIR / mode / "config.json") as f:
         return json.load(f)

@@ -309,7 +309,7 @@ def _build(
     _check_inputs(version)
     bundle = build(version, out_dir)
     if upload:
-        s3.upload_file(SNAPSHOT_BUCKET, bundle, key, "private")
+        s3.upload_file(SNAPSHOT_BUCKET, bundle, key)
         logger.info(f"Uploaded to s3://{SNAPSHOT_BUCKET}/{key}")
 
 
