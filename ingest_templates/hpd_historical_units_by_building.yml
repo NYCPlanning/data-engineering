@@ -1,5 +1,4 @@
 id: hpd_historical_units_by_building
-acl: private
 
 attributes:
   name: HPD Historical Units by Building

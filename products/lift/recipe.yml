@@ -1,7 +1,5 @@
 name: LIFT
 product: lift
-# Some inputs are private datasets.
-acl: private
 version: 26v1
 
 inputs:

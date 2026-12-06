@@ -43,13 +43,11 @@ def test_publish_cli_builds_request():
     with mock.patch.object(publishing, "publish_request") as publish_request:
         result = runner.invoke(
             publishing.app,
-            ["publish", "-p", "db-template", "-v", "2025", "-a", "public-read", "-l"],
+            ["publish", "-p", "db-template", "-v", "2025", "-l"],
         )
     assert result.exit_code == 0, result.output
     publish_request.assert_called_once_with(
-        PublishRequest(
-            product="db-template", version="2025", acl="public-read", latest=True
-        )
+        PublishRequest(product="db-template", version="2025", latest=True)
     )
 
 

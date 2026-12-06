@@ -58,9 +58,9 @@ class TestReadDefinition:
         ):
             plan.read_definition_file(_d_path("invalid_jinja"), version="dummy")
 
-    def test_public_acl_rejected(self, tmp_path):
-        definition = tmp_path / "public.yml"
-        definition.write_text("acl: public-read\n" + _d_path("simple").read_text())
+    def test_acl_rejected(self, tmp_path):
+        definition = tmp_path / "acl.yml"
+        definition.write_text("acl: private\n" + _d_path("simple").read_text())
         with pytest.raises(ValidationError, match="acl"):
             plan.read_definition_file(definition)
 

@@ -81,7 +81,6 @@ def resolve_definition(
             downstream_datasets = [
                 ResolvedDownstreamDataset(
                     id=definition.id,
-                    acl=definition.acl,
                     attributes=definition.attributes,
                     **args,
                 )
@@ -102,7 +101,6 @@ def resolve_definition(
 
     return ResolvedDataSource(
         id=definition.id,
-        acl=definition.acl,
         version=version,
         attributes=definition.attributes,
         source=source,

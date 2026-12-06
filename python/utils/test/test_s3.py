@@ -190,9 +190,7 @@ def test_upload_file(create_buckets):
     RESOURCES_DIR = Path(__file__).parent / "resources"
     test_file_key = TEST_DIR_NAME_1 + "/" + TEST_FILE_NAME
     test_file_path = Path(RESOURCES_DIR / "data_wkb.csv")
-    s3.upload_file(
-        bucket=TEST_BUCKET, path=test_file_path, key=test_file_key, acl="public-read"
-    )
+    s3.upload_file(bucket=TEST_BUCKET, path=test_file_path, key=test_file_key)
     assert s3.object_exists(TEST_BUCKET, test_file_key)
 
 
@@ -205,14 +203,13 @@ def test_upload_file_obj(create_buckets):
         file_obj=file_obj,
         bucket=TEST_BUCKET,
         key=test_file_key,
-        acl="public-read",
     )
     assert s3.object_exists(TEST_BUCKET, test_file_key)
 
 
 def test_copy_folder_via_download(create_buckets, put_test_objects):
     s3.copy_folder_via_download(
-        TEST_BUCKET, RECIPES_BUCKET, TEST_DIR_NAME_1, TEST_DIR_NAME_1, acl="public-read"
+        TEST_BUCKET, RECIPES_BUCKET, TEST_DIR_NAME_1, TEST_DIR_NAME_1
     )
     assert s3.get_filenames(RECIPES_BUCKET, "") == set(TEST_OBJECTS[:2])
 
@@ -220,7 +217,7 @@ def test_copy_folder_via_download(create_buckets, put_test_objects):
 @patch("dcpy.utils.s3.copy_folder_via_download")
 def test_copy_folder_within_bucket(copy: MagicMock, create_buckets, put_test_objects):
     new_folder = "new_folder"
-    s3.copy_folder(TEST_BUCKET, TEST_DIR_NAME_1, new_folder, acl="public-read")
+    s3.copy_folder(TEST_BUCKET, TEST_DIR_NAME_1, new_folder)
     assert not copy.called
     assert s3.get_filenames(TEST_BUCKET, new_folder) == s3.get_filenames(
         TEST_BUCKET, TEST_DIR_NAME_1
@@ -243,7 +240,6 @@ def test_copy_folder_within_region(
         TEST_BUCKET,
         TEST_DIR_NAME_1,
         TEST_DIR_NAME_1,
-        acl="public-read",
         target_bucket=RECIPES_BUCKET,
     )
     assert not copy.called
@@ -259,7 +255,6 @@ def test_copy_folder_across_regions_calls_manual_copy(
         TEST_BUCKET,
         TEST_DIR_NAME_1,
         TEST_DIR_NAME_1,
-        acl="public-read",
         target_bucket=PUBLISHING_BUCKET,
     )
     assert copy.called
@@ -272,7 +267,6 @@ def test_copy_folder_across_regions(bucket_region, create_buckets, put_test_obje
         TEST_BUCKET,
         TEST_DIR_NAME_1,
         TEST_DIR_NAME_1,
-        acl="public-read",
         target_bucket=PUBLISHING_BUCKET,
     )
     assert s3.get_filenames(PUBLISHING_BUCKET, "") == set(TEST_OBJECTS[:2])
@@ -288,7 +282,6 @@ def test_copy_folder_across_regions_keep_existing(
         TEST_BUCKET,
         TEST_DIR_NAME_1,
         TEST_DIR_NAME_1,
-        acl="public-read",
         target_bucket=PUBLISHING_BUCKET,
         keep_existing=True,
     )

@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 import pandas as pd
-from pydantic import AliasChoices, BaseModel, Field, TypeAdapter
+from pydantic import AliasChoices, BaseModel, Field, TypeAdapter, model_validator
 
 from dcpy.lifecycle.ingest.version_schedules import VersionSchedule
 from dcpy.lifecycle.stores import models as recipes
@@ -12,9 +12,16 @@ from dcpy.utils.models import SortedSerializedBase, TemplatedYamlReader
 from dcpy.utils.schema import COLUMN_TYPES
 from dcpy.utils.schema import Column as BaseColumn
 
-# Source data in edm-recipes is private, so templates can't ask for public-read.
-# Archived configs keep recipes.ValidAclValues because older ones say public-read.
-TemplateAcl = Literal["private"]
+
+class _IgnoresArchivedAcl(BaseModel):
+    """Configs archived before ACLs were dropped carry `acl`. It's ignored."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_acl(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "acl" in data:
+            data = {k: v for k, v in data.items() if k != "acl"}
+        return data
 
 
 class DatasetAttributes(SortedSerializedBase):
@@ -64,7 +71,6 @@ class DatasetDefinition(TemplatedYamlReader, extra="forbid"):
 
     id: str
     depends_on: list[str] = []
-    acl: TemplateAcl | None = None
     # Versions follow a calendar shared with other templates (see version_schedules).
     version_schedule: VersionSchedule | None = None
 
@@ -87,7 +93,6 @@ class DownstreamDatasetDefinition(BaseModel, extra="forbid"):
     """
 
     id: str
-    acl: TemplateAcl | None = None
     attributes: DatasetAttributes
 
     target_crs: str | None = None
@@ -118,7 +123,6 @@ class DataSourceDefinition(TemplatedYamlReader, extra="forbid"):
 
     id: str
     depends_on: list[str] = []
-    acl: TemplateAcl | None = None
     version_schedule: VersionSchedule | None = None
     attributes: DatasetAttributes
     source: Source
@@ -129,9 +133,8 @@ class DataSourceDefinition(TemplatedYamlReader, extra="forbid"):
 IngestDefinition = TypeAdapter(DatasetDefinition | DataSourceDefinition)  # type: ignore
 
 
-class ResolvedDownstreamDataset(SortedSerializedBase):
+class ResolvedDownstreamDataset(_IgnoresArchivedAcl, SortedSerializedBase):
     id: str
-    acl: recipes.ValidAclValues | None = None
     attributes: DatasetAttributes
 
     target_crs: str | None = None
@@ -141,23 +144,23 @@ class ResolvedDownstreamDataset(SortedSerializedBase):
     checks: list[str | dict[str, Any]] | None = None
 
 
-class ResolvedDataSource(SortedSerializedBase, TemplatedYamlReader):
+class ResolvedDataSource(
+    _IgnoresArchivedAcl, SortedSerializedBase, TemplatedYamlReader
+):
     """After reading in definitions from yml, the first object created"""
 
     id: str
-    acl: recipes.ValidAclValues | None = None
 
     version: str | None = None
     attributes: DatasetAttributes
     source: Source
     datasets: list[ResolvedDownstreamDataset]
 
-    _head_sort_order = ["id", "acl", "version", "attributes", "source", "datasets"]
+    _head_sort_order = ["id", "version", "attributes", "source", "datasets"]
 
 
-class DataSourceArchivalDetails(SortedSerializedBase):
+class DataSourceArchivalDetails(_IgnoresArchivedAcl, SortedSerializedBase):
     id: str
-    acl: recipes.ValidAclValues | None = None
     timestamp: datetime
     attributes: DatasetAttributes
     version: str | None = None
@@ -216,7 +219,9 @@ class Transformation(SortedSerializedBase):
     run_details: RunDetails
 
 
-class IngestedDataset(SortedSerializedBase, TemplatedYamlReader, extra="forbid"):
+class IngestedDataset(
+    _IgnoresArchivedAcl, SortedSerializedBase, TemplatedYamlReader, extra="forbid"
+):
     """
     Resolved definition with details of
     Stored in config.json in edm-recipes/raw_datasets and edm-recipes/datasets
@@ -226,7 +231,6 @@ class IngestedDataset(SortedSerializedBase, TemplatedYamlReader, extra="forbid")
     version: str
     crs: str | None = None
 
-    acl: recipes.ValidAclValues | None = None
     attributes: DatasetAttributes
     source: DataSourceArchivalDetails
     transformation: Transformation

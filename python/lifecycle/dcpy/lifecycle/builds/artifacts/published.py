@@ -177,7 +177,6 @@ def patch_metadata(
     publish_version: str,
     tmp_dir: Path,
     published_conn,
-    acl: str = "",
 ) -> None:
     """Update metadata with patched version and upload to published."""
     logger.info(
@@ -193,7 +192,6 @@ def patch_metadata(
         version=publish_version,
         source_path=str(patched_md_path),
         target_path=f"{LAYOUT.CONTENT_STAGE}/build_metadata.json",
-        acl=acl,
     )
 
 
@@ -201,7 +199,6 @@ def _copy_draft_to_published(
     product: str,
     draft_version_revision: str,
     publish_version: str,
-    acl: str = "",
     is_patch: bool = False,
     copy_to_latest: bool = False,
 ) -> None:
@@ -218,7 +215,7 @@ def _copy_draft_to_published(
 
         # Push entire folder to published
         published_conn.push_versioned(
-            key=product, version=publish_version, source_path=str(tmp_dir), acl=acl
+            key=product, version=publish_version, source_path=str(tmp_dir)
         )
         logger.info(
             f"Copied draft {product}/{draft_version_revision} to published {product}/{publish_version}"
@@ -234,7 +231,6 @@ def _copy_draft_to_published(
                 publish_version=publish_version,
                 tmp_dir=tmp_dir,
                 published_conn=published_conn,
-                acl=acl,
             )
 
         # TODO: TEMPORARY HACK - copy_to_latest is a workaround until we iron out
@@ -245,7 +241,6 @@ def _copy_draft_to_published(
                 key=product,
                 version="latest",
                 source_path=str(tmp_dir),
-                acl=acl,
             )
             logger.info(
                 f"Copied {product}/{publish_version} to latest folder (temporary hack)"
@@ -259,7 +254,6 @@ def _copy_draft_to_published(
                     publish_version="latest",  # Updated for latest
                     tmp_dir=tmp_dir,
                     published_conn=published_conn,
-                    acl=acl,
                 )
 
 
@@ -267,7 +261,6 @@ def publish(
     product: str,
     version: str,
     draft_revision_num: int = 0,
-    acl: str = "",
     latest: bool = False,
     is_patch: bool = False,
     metadata_file_dir: Path | None = None,
@@ -280,7 +273,6 @@ def publish(
         product: Data product name
         version: Data product release version
         draft_revision_num: Draft revision number to publish (if 0, uses latest)
-        acl: Access control level for uploaded files
         latest: Whether to publish to latest folder as well
         is_patch: Whether to create a patched version if version already exists
         metadata_file_dir: dir to download metadata after publishing
@@ -293,7 +285,7 @@ def publish(
         FileNotFoundError: If the draft does not exist.
         ValueError: If version validation fails.
     """
-    logger.info(f'Publishing {product} version {version} with ACL "{acl}"')
+    logger.info(f"Publishing {product} version {version}")
 
     # Get the full draft version information
     if draft_revision_num == 0:
@@ -317,7 +309,7 @@ def publish(
         publish_version = validate_or_patch_version(
             product, draft_key.dataset_version, is_patch
         )
-    logger.info(f'Publishing {draft_key} as version {publish_version} with ACL "{acl}"')
+    logger.info(f"Publishing {draft_key} as version {publish_version}")
 
     # When "latest" is requested, determine if that's possible
     if latest:
@@ -345,7 +337,6 @@ def publish(
         product,
         draft_version_revision=f"{draft_key.dataset_version}.{draft_key.revision}",
         publish_version=publish_version,
-        acl=acl,
         copy_to_latest=latest,
         is_patch=(version != publish_version),
     )

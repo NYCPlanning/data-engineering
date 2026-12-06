@@ -1,5 +1,4 @@
 id: dcp_projectmilestones
-acl: private
 
 attributes:
   name: ZAP Project Milestones
