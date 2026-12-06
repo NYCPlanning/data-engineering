@@ -296,8 +296,12 @@ from what's archived:
 
 - **freshest**: the highest version by version order (`versions.freshest`, using the
   [version schemes](#version-schemes-version_schemes)). Planning resolves a recipe input with no
-  version, or `version: freshest`, to it and pins it in the lock file. A version no scheme parses
-  is an error naming it, not skipped: pin the input, or register a scheme.
+  version, or `version: freshest`, to it and pins it in the lock file. Versions no scheme parses
+  are skipped with a warning naming them, unless the most recently archived version (latest) is
+  one of them: then it's an error, since where the newest data sorts is unknown. Also an error:
+  nothing parses, or two versions can't be ordered (a `Date` and a `MajorMinor` in the same
+  year). Pin the input, or register a scheme. In publishing, which has no archive times, any
+  unparseable version is an error.
 - **latest**: the most recently archived version, by archive date (config.json's run timestamp,
   then date-created, then last-modified): `ingest_datastore.Connector.get_latest_version`, and
   the catalog's `is_latest`. For QA and debugging. A recipe input that asks for `latest` fails

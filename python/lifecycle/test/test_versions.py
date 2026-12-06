@@ -320,9 +320,31 @@ class TestFreshest:
         # Date labels differ by format; the version is the folder name, not a relabel.
         assert versions.freshest(["2024-01-05", "20240104"]) == "2024-01-05"
 
-    def test_unparseable_is_an_error(self):
+    def test_old_unparseable_versions_are_skipped_with_a_warning(self, caplog):
+        assert (
+            versions.freshest(["20240105", "test", "23v1_1"], latest="20240105")
+            == "20240105"
+        )
+        assert "skipping ['23v1_1', 'test']" in caplog.text
+
+    def test_latest_is_only_computed_when_needed(self):
+        def boom():
+            raise AssertionError("not needed: everything parses")
+
+        assert versions.freshest(["20240105", "20240106"], latest=boom) == "20240106"
+        assert versions.freshest(["20240105", "test"], latest=lambda: "20240105")
+
+    def test_newest_unparseable_is_an_error(self):
+        with pytest.raises(ValueError, match="most recently archived version, 'test'"):
+            versions.freshest(["20240105", "test"], key="ds", latest="test")
+
+    def test_unparseable_without_latest_is_an_error(self):
         with pytest.raises(ValueError, match=r"of ds: \['test'\] don't parse"):
             versions.freshest(["20240105", "test"], key="ds")
+
+    def test_nothing_parses_is_an_error(self):
+        with pytest.raises(ValueError, match="none of"):
+            versions.freshest(["test", "junk"], latest="test")
 
     def test_incomparable_is_an_error(self):
         with pytest.raises(ValueError, match="don't share an order"):

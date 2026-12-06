@@ -68,7 +68,11 @@ def _archived(source: SourceDataset) -> tuple[str, datetime | None]:
     if source.upstream_kind is None:
         return _read_in_place(source)
     datastore = get_processed_datastore_connector()
-    version = versions.freshest(datastore.list_versions(source.id), key=source.id)
+    version = versions.freshest(
+        datastore.list_versions(source.id),
+        key=source.id,
+        latest=lambda: datastore.get_latest_version(source.id),
+    )
     config = datastore.get_sparse_config(key=source.id, version=version)
     return config.version, config.run_timestamp
 

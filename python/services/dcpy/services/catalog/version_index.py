@@ -73,11 +73,14 @@ class CatalogVersionIndex:
         by_key: dict[str, list[str]] = {}
         for key, archived in by_version:
             by_key.setdefault(key, []).append(archived)
+        latest = {r.key: r.version for r in by_version.values() if r.is_latest}
 
         def freshest(key: str) -> str | None:
             # Left to the bucket, whose listing raises the same error with the full story.
             try:
-                return versions.freshest(by_key.get(key, []), key=key)
+                return versions.freshest(
+                    by_key.get(key, []), key=key, latest=latest.get(key)
+                )
             except (LookupError, ValueError):
                 return None
 

@@ -14,7 +14,7 @@ from datetime import date
 from enum import StrEnum
 from functools import total_ordering
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel
@@ -26,6 +26,7 @@ from dcpy.connectors.registry import (
     read_config_section,
     register_config_section,
 )
+from dcpy.utils.logging import logger
 
 
 class DateVersionFormat(StrEnum):
@@ -471,12 +472,20 @@ FRESHEST = "freshest"
 LATEST = "latest"
 
 
-def freshest(versions: Iterable[str], *, key: str = "") -> str:
+def freshest(
+    versions: Iterable[str],
+    *,
+    key: str = "",
+    latest: str | Callable[[], str | None] | None = None,
+) -> str:
     """The highest of `versions` by version order: the input string, not a relabel.
 
-    Raises ValueError, naming the versions, when any doesn't parse under a registered scheme or
-    two can't be compared (e.g. a Date and a MajorMinor in the same year), and LookupError when
-    there are none."""
+    Versions no registered scheme parses are skipped, with a warning naming them, unless one of
+    them is `latest` (the most recently archived version; pass it, or a function computing it,
+    which is called only when something doesn't parse): then where the newest data sorts is
+    unknown, and it's an error. Without `latest`, any unparseable version is an error.
+    Also ValueError when nothing parses, or two versions can't be compared (e.g. a Date and a
+    MajorMinor in the same year), and LookupError when there are none."""
     what = f" of {key}" if key else ""
     strings = list(versions)
     if not strings:
@@ -488,15 +497,35 @@ def freshest(versions: Iterable[str], *, key: str = "") -> str:
             parsed[v] = parse(v)
         except ValueError:
             unparseable.append(v)
-    if unparseable:
-        names = ", ".join(s.scheme.__name__ for s in schemes())
+    names = ", ".join(s.scheme.__name__ for s in schemes())
+    fix = (
+        "Pin a version, or register a scheme for it (version_schemes: in DCPY_CONFIG)."
+    )
+    if not parsed:
         raise ValueError(
-            f"Can't pick the freshest version{what}: {sorted(unparseable)} don't parse under "
-            f"any version scheme ({names}). Pin a version, or register a scheme for them "
-            "(version_schemes: in DCPY_CONFIG)."
+            f"Can't pick the freshest version{what}: none of {sorted(unparseable)} parse "
+            f"under any version scheme ({names}). {fix}"
+        )
+    if unparseable:
+        newest = latest() if callable(latest) else latest
+        if newest is None:
+            raise ValueError(
+                f"Can't pick the freshest version{what}: {sorted(unparseable)} don't parse "
+                f"under any version scheme ({names}), and which version was archived last "
+                f"isn't known here. {fix}"
+            )
+        if newest in unparseable:
+            raise ValueError(
+                f"Can't pick the freshest version{what}: the most recently archived version, "
+                f"{newest!r}, doesn't parse under any version scheme ({names}), so where the "
+                f"newest data sorts is unknown. {fix}"
+            )
+        logger.warning(
+            f"Freshest version{what}: skipping {sorted(unparseable)}, which don't parse under "
+            f"any version scheme ({names})"
         )
     try:
-        return max(strings, key=lambda v: parsed[v])
+        return max(parsed, key=lambda v: parsed[v])
     except (TypeError, ValueError) as e:
         raise ValueError(
             f"Can't pick the freshest version{what}: its versions don't share an order "

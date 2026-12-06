@@ -1,4 +1,5 @@
 import csv
+import functools
 import os
 import re
 import time
@@ -98,9 +99,19 @@ class PreserveUndefined(Undefined):
 
 def freshest_version(connector, key: str, *, source: str = "") -> str:
     """The highest archived version of `key` by version order (versions.freshest), from the
-    connector's listing. Errors, rather than skipping, on a version no scheme parses."""
+    connector's listing. Versions no scheme parses are skipped unless the most recently archived
+    one is among them; outside an ingest datastore, where archive times aren't known, any
+    unparseable version is an error."""
+    # Read (one archive date per version) only when some version doesn't parse.
+    latest = (
+        functools.partial(connector.get_latest_version, key)
+        if isinstance(connector, ingest_datastore.Connector)
+        else None
+    )
     return versions.freshest(
-        connector.list_versions(key), key=f"{key} in {source}" if source else key
+        connector.list_versions(key),
+        key=f"{key} in {source}" if source else key,
+        latest=latest,
     )
 
 
