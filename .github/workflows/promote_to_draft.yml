@@ -49,6 +49,11 @@ on:
         type: boolean
         default: true
         required: true
+      data_update_issue:
+        description: "Data update issue number. The QA issue becomes its sub-issue."
+        type: string
+        required: false
+        default: ''
   workflow_call:
     inputs:
       product:
@@ -71,6 +76,9 @@ on:
       create_qa_github_issue:
         type: boolean
         default: false
+      data_update_issue:
+        type: string
+        default: ''
 
 jobs:
   promote:
@@ -136,7 +144,8 @@ jobs:
           echo "draft_path=${PUBLISHING_BUCKET}/${{ inputs.product }}/draft/${version}/${draft_number}/" >> $GITHUB_ENV
 
       - name: Create Github Issue for QA
-        if: ${{ inputs.create_qa_github_issue }}      
+        id: qa_issue
+        if: ${{ inputs.create_qa_github_issue }}
         uses: JasonEtco/create-an-issue@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -148,3 +157,28 @@ jobs:
         with:
           filename: .github/ISSUE_TEMPLATE/product_qa.md
           update_existing: false
+
+      - name: Make the QA issue a sub-issue of the data update issue
+        if: ${{ inputs.create_qa_github_issue && inputs.data_update_issue != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          QA_ISSUE: ${{ steps.qa_issue.outputs.number }}
+          DATA_UPDATE_ISSUE: ${{ inputs.data_update_issue }}
+        run: |
+          parent="${DATA_UPDATE_ISSUE#\#}"
+          if ! [[ "$parent" =~ ^[0-9]+$ ]]; then
+            echo "::error::data_update_issue should be an issue number, got '$DATA_UPDATE_ISSUE'"
+            exit 1
+          fi
+          api() {
+            curl --silent --show-error --fail-with-body \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$@"
+          }
+          # The sub-issues API takes the issue's id, not its number
+          qa_issue_id=$(api "https://api.github.com/repos/$REPO/issues/$QA_ISSUE" | jq -r .id)
+          api -X POST "https://api.github.com/repos/$REPO/issues/$parent/sub_issues" \
+            -d "{\"sub_issue_id\": $qa_issue_id}" > /dev/null
+          echo "QA issue #$QA_ISSUE is now a sub-issue of #$parent"
