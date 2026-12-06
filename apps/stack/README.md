@@ -82,8 +82,7 @@ All S3 traffic from the runner goes to `http://de-blob-gateway:7070` with the lo
 
 The runner uses the defaults, as on Azure: ingest archives land in `edm-recipes/ingest/datasets/`
 and `edm-recipes/ingest/raw/`, and `edm.private` uses `edm-recipes/ingest/datasets/` too.
-`INBOX_ROOT_FOLDER=inbox`: a template whose source says `bucket: edm-private` reads
-`edm-recipes/inbox/<key>`.
+Inbox templates name `bucket: edm-recipes` and a key under `inbox/` directly.
 
 `do.edm.recipes.datasets` (DigitalOcean's edm-recipes, read-only) points at the gateway too
 (`DO_S3_*`), so it reads `edm-recipes/datasets/` at the bucket root, DigitalOcean's layout. The

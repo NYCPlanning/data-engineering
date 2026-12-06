@@ -57,8 +57,8 @@ az containerapp create \
 Use `/_stcore/health` on port 8501 for the health probe.
 
 `de-tools` reads the same stores as `de-dagster-runner`, so give it the same bucket layout:
-`RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes`, `INBOX_ROOT_FOLDER=inbox`
-(see the runner's env table below).
+`RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes` (see the runner's env table
+below).
 
 Archives written to Azure before `RECIPES_BUCKET_ROOT_FOLDER=ingest` sit at `datasets/` and are no
 longer found: so far only `dcp_ct2020`, which needs re-ingesting or moving to `ingest/datasets/`.
@@ -180,7 +180,6 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `PUBLISHING_BUCKET` | plain | e.g. `edm-publishing`; no default |
 | `PRIVATE_BUCKET` | plain, optional | defaults to the recipes bucket (there's no `edm-private`) |
 | `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/` |
-| `INBOX_ROOT_FOLDER` | plain | `inbox` on Azure: templates' `bucket: edm-private` sources read `edm-recipes/inbox/<key>`; off by default |
 | `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role; see `docs/dcpy/README.md` |
 | `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/gde/dcpy/gde/config/gde.yml`. On the runner, append `python/gde/dcpy/gde/config/gde_do.yml` so builds can read recipes still on DigitalOcean (`do.edm.recipes.datasets`); see `docs/dcpy/README.md` |
 | `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | secret, with `gde_do.yml` | DigitalOcean read keys for `do.edm.recipes.datasets`; `DO_S3_ENDPOINT` defaults to `https://nyc3.digitaloceanspaces.com` |
@@ -197,9 +196,8 @@ endpoint is checked when a client is made, not at import, so the apps start with
 metadata goes through `dcpy.utils.s3_metadata`: names are written lowercase with underscores
 (`date_created`, `commit`, `run_url`), since Azure rejects `date-created`, and read ignoring case and
 `-` vs `_`, since Azure capitalizes them and older DigitalOcean archives use hyphens. Ingest templates with an `s3` source name
-their bucket directly (`edm-recipes`, `edm-private`). Azure has no `edm-private`:
-`INBOX_ROOT_FOLDER=inbox` sends the `edm-private` ones to `edm-recipes/inbox/<key>`, so upload
-those source files there.
+their bucket and key directly: inbox files (sent to us, uploaded by hand) are in
+`edm-recipes/inbox/<key>`.
 `dcp_developments` and `dcp_housing` download from the public DigitalOcean URL and keep doing so.
 
 ```bash
@@ -253,12 +251,12 @@ gateway up.
 | `edm-recipes/datasets/<id>/<version>/` | `edm-recipes/ingest/datasets/<id>/<version>/` | `datasets` |
 | `edm-recipes/raw/<id>/<timestamp>/` | `edm-recipes/ingest/raw/<id>/<timestamp>/` | `raw` |
 | `edm-private/datasets/<id>/<version>/` | `edm-recipes/ingest/datasets/<id>/<version>/` | `private` |
-| `edm-private/<key>`, for keys a template's `bucket: edm-private` source reads | `edm-recipes/inbox/<key>` | `inbox` |
+| `edm-private/<key>`, for keys a template reads as `edm-recipes` `inbox/<key>` | `edm-recipes/inbox/<key>` | `inbox` |
 | `edm-recipes/inbox/<key>`, for keys a template reads | `edm-recipes/inbox/<key>` | `recipes_inbox` |
 | `edm-publishing/...` | `edm-publishing/...` | `publishing` |
 
-`ingest` and `inbox` come from `AZ_RECIPES_BUCKET_ROOT_FOLDER` / `RECIPES_BUCKET_ROOT_FOLDER` and
-`INBOX_ROOT_FOLDER`, defaulting to those values. The mapping is `mapping()` in the script. Inbox
+`ingest` comes from `AZ_RECIPES_BUCKET_ROOT_FOLDER` / `RECIPES_BUCKET_ROOT_FOLDER`, defaulting to
+that value; `inbox/` is fixed, since templates name it. The mapping is `mapping()` in the script. Inbox
 files are matched against the templates' `key`s; a dry run lists the files under those prefixes
 that no template reads, and `--include-unmatched-inbox` copies them too.
 
