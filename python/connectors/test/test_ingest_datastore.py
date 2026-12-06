@@ -1,3 +1,5 @@
+import json
+import os
 from pathlib import Path
 
 import pytest
@@ -29,51 +31,61 @@ def connector(tmp_path):
     )
 
 
-def test_push_latest_replaces_earlier_files(
+def test_push_writes_no_pointer_folder(
     connector: IngestDatastoreConnector, tmp_path: Path
 ):
-    """`latest` mirrors one archive, so a prior archive's files must not survive.
-
-    A library-era `.sql` left beside the new parquet wins file-type resolution, which
-    silently points consumers at the older archive.
-    """
     ds = DOWNSTREAM_DATASET_1
-    latest = tmp_path / ds.id / "latest"
-    latest.mkdir(parents=True)
-    (latest / f"{ds.id}.sql").write_text("-- archived by library")
-    (latest / "config.yml").write_text("dataset:\n  name: leftover\n")
-
     connector.push_versioned(
-        key=ds.id, version=ds.version, config=ds, filepath=TEST_OUTPUT, latest=True
+        key=ds.id, version=ds.version, config=ds, filepath=TEST_OUTPUT
     )
-
-    assert sorted(p.name for p in latest.iterdir()) == [
-        "config.json",
-        TEST_OUTPUT.name,
-    ], "latest should hold only what this archive wrote"
+    assert [p.name for p in (tmp_path / ds.id).iterdir()] == [ds.version]
 
 
-def test_push_latest_is_independent_of_the_versioned_archive(
+def _archive(tmp_path: Path, key: str, version: str, run_timestamp: str | None):
+    folder = tmp_path / key / version
+    folder.mkdir(parents=True)
+    config: dict = {"id": key, "version": version}
+    if run_timestamp:
+        config["transformation"] = {"run_details": {"timestamp": run_timestamp}}
+    (folder / "config.json").write_text(json.dumps(config))
+    (folder / f"{key}.parquet").write_text("data")
+
+
+def test_latest_is_most_recently_archived(
     connector: IngestDatastoreConnector, tmp_path: Path
 ):
-    """`latest` can be repointed without rewriting the versioned copy.
+    """An older version re-archived last is latest, whatever its version says."""
+    _archive(tmp_path, "ds", "20260101", "2026-01-01T09:00:00-05:00")
+    _archive(tmp_path, "ds", "20260301", "2026-03-01T09:00:00-05:00")
+    _archive(tmp_path, "ds", "20250601", "2026-04-01T09:00:00-04:00")
+    assert connector.get_latest_version("ds") == "20250601"
 
-    Ingest skips archival when a version is already present and unchanged, so
-    refreshing `latest` has to work on its own or the pointer goes stale.
-    """
-    ds = DOWNSTREAM_DATASET_1
-    latest = tmp_path / ds.id / "latest"
-    latest.mkdir(parents=True)
-    (latest / f"{ds.id}.sql").write_text("-- archived by library")
 
-    config_path = tmp_path / "config.json"
-    config_path.write_text("{}")
-    connector.push_latest(ds.id, filepath=TEST_OUTPUT, config_path=config_path)
+def test_latest_skips_legacy_pointer_and_library_folders(
+    connector: IngestDatastoreConnector, tmp_path: Path
+):
+    """DigitalOcean's `latest/` (and set-aside library archives) aren't versions, even when
+    they're the newest thing in the folder."""
+    _archive(tmp_path, "ds", "20260101", "2026-01-01T09:00:00-05:00")
+    _archive(tmp_path, "ds", "latest", "2027-01-01T09:00:00-05:00")
+    _archive(tmp_path, "ds", "20260101_library", "2027-01-01T09:00:00-05:00")
+    assert connector.list_versions("ds") == ["20260101"]
+    assert connector.get_latest_version("ds") == "20260101"
 
-    assert sorted(p.name for p in latest.iterdir()) == ["config.json", TEST_OUTPUT.name]
-    assert not (tmp_path / ds.id / ds.version).exists(), (
-        "refreshing latest should not create the versioned archive"
-    )
+
+def test_latest_falls_back_to_file_dates(
+    connector: IngestDatastoreConnector, tmp_path: Path
+):
+    """Without a run timestamp in config.json, the file's last-modified time decides."""
+    _archive(tmp_path, "ds", "b", None)
+    _archive(tmp_path, "ds", "a", None)
+    os.utime(tmp_path / "ds" / "b" / "config.json", (1_000_000, 1_000_000))
+    assert connector.get_latest_version("ds") == "a"
+
+
+def test_latest_without_versions(connector: IngestDatastoreConnector):
+    with pytest.raises(LookupError, match="No archived versions"):
+        connector.get_latest_version("missing")
 
 
 def test_overwrite_sets_library_archive_aside(
@@ -81,8 +93,8 @@ def test_overwrite_sets_library_archive_aside(
 ):
     """Overwriting a library-era version moves library's files to `<version>_library/`.
 
-    Builds resolve `latest` to a version and pick a file type from that version's
-    folder, so a library `.sql` left beside the new parquet wins.
+    Builds pick a file type from the version's folder, so a library `.sql` left beside the
+    new parquet would win.
     """
     ds = DOWNSTREAM_DATASET_1
     versioned = tmp_path / ds.id / ds.version

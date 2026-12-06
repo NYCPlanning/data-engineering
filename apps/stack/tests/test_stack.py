@@ -25,7 +25,7 @@ product: db-stack
 env:
   VERSION_PREV: "0"
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: stack_do_seed
     source: do.edm.recipes.datasets

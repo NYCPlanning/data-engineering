@@ -122,12 +122,11 @@ class TestArchiveTransformedDatasets:
         run.archive_transformed_datasets(
             datasets=run_process_datasets,
             staging_dir=tmp_path / ".staging",
-            latest=True,
         )
         assert True
 
     def test_runs_from_staging_dir(self, tmp_path):
-        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging", latest=True)
+        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
         assert True
 
     def test_outputs_in_datastore(self, tmp_path, run_process_datasets):
@@ -136,22 +135,20 @@ class TestArchiveTransformedDatasets:
             assert not datastore.version_exists(dataset.id, dataset.version), (
                 "Error in test setup - version should not exist yet"
             )
-        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging", latest=True)
+        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
         for dataset in run_process_datasets:
             assert datastore.version_exists(dataset.id, dataset.version)
             assert datastore.get_latest_version(dataset.id) == dataset.version
 
     def test_repeat_version(self, tmp_path, run_process_datasets):
-        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging", latest=True)
+        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
 
         with mock.patch(
             "dcpy.lifecycle.ingest.run.get_processed_datastore_connector"
         ) as patch_connector:
             connector = mock.MagicMock()
             patch_connector.return_value = connector
-            run.archive_transformed_datasets(
-                staging_dir=tmp_path / ".staging", latest=True
-            )
+            run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
             print(connector.mock_calls)
             assert connector.version_exists.call_count == 2  # two downstream datasets
             assert not connector.push.called
@@ -163,7 +160,7 @@ class TestArchiveTransformedDatasets:
             gdf.to_parquet(output_path)
             return {"path": output_path}
 
-        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging", latest=True)
+        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
 
         # patch the pull_versioned method to dump a different parquet file so that
         # when the archive function tries to pull the existing version, it will get different data
@@ -172,42 +169,26 @@ class TestArchiveTransformedDatasets:
                 FileExistsError,
                 match="already exists and has different data.",
             ):
-                run.archive_transformed_datasets(
-                    staging_dir=tmp_path / ".staging", latest=True
-                )
+                run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
 
     def test_emits_datasets_archived(self, tmp_path, run_process_datasets, monkeypatch):
         seen: list = []
         monkeypatch.setattr(events, "_handlers", [("fake", seen.append)])
-        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging", latest=True)
+        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
         [event] = seen
         assert isinstance(event, events.DatasetsArchived)
-        assert event.store == "edm.recipes.datasets" and event.latest
+        assert event.store == "edm.recipes.datasets"
         assert {(d.key, d.version) for d in event.datasets} == {
             (ds.id, ds.version) for ds in run_process_datasets
         }
 
-    def test_latest_only_still_emits(self, tmp_path, run_process_datasets, monkeypatch):
-        run.archive_transformed_datasets(
-            staging_dir=tmp_path / ".staging", latest=False
-        )
-        seen: list = []
-        monkeypatch.setattr(events, "_handlers", [("fake", seen.append)])
-        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging", latest=True)
-        [event] = seen
-        assert event.latest and len(event.datasets) == len(run_process_datasets)
-
     def test_nothing_archived_emits_nothing(
         self, tmp_path, run_process_datasets, monkeypatch
     ):
-        run.archive_transformed_datasets(
-            staging_dir=tmp_path / ".staging", latest=False
-        )
+        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
         seen: list = []
         monkeypatch.setattr(events, "_handlers", [("fake", seen.append)])
-        run.archive_transformed_datasets(
-            staging_dir=tmp_path / ".staging", latest=False
-        )
+        run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
         assert seen == []
 
 
@@ -249,7 +230,7 @@ class TestProcessArchivedDatasource:
         # make sure staging dir is empty after fixture is run
         run._setup_staging_dir(staging_dir)
         datasets = run.process_archived_datasource(
-            ds_id=DATASOURCE, staging_dir=staging_dir, latest=True, push=True
+            ds_id=DATASOURCE, staging_dir=staging_dir, push=True
         )
         datasource = ArchivedDataSource.from_path(
             staging_dir / run.DATASOURCE_DETAILS_FILENAME
@@ -269,7 +250,6 @@ class TestProcessArchivedDatasource:
         processed_datasets = run.process_archived_datasource(
             ds_id=DATASOURCE,
             staging_dir=staging_dir,
-            latest=True,
             datasets_filter=ds1_id,
         )
         assert len(defined_datasets) == 2
@@ -285,6 +265,5 @@ class TestProcessArchivedDatasource:
             run.process_archived_datasource(
                 ds_id=DATASOURCE,
                 staging_dir=staging_dir,
-                latest=True,
                 datasets_filter=["invalid_dataset"],
             )
