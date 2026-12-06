@@ -1,8 +1,14 @@
 name: Template - Build
+# template_db builds in the local stack (apps/stack), from the inputs in its seed: plan, load,
+# transform, export and upload in the runner, against the stack's PostGIS and blob storage, then
+# the end-to-end tests. Nothing reaches DigitalOcean, Azure storage or a real build database, and
+# the build is gone when the job ends. See apps/stack/template_build.sh.
 
 on:
   workflow_call:
     inputs:
+      # Kept so build.yml and repeat_build.yml can call this like any product's build. The stack
+      # has its own image, engine and buckets, so these don't apply.
       logging_level:
         type: string
         required: true
@@ -12,7 +18,7 @@ on:
       image_tag:
         type: string
         required: false
-      build_name: 
+      build_name:
         type: string
         required: false
       recipe_file:
@@ -21,110 +27,18 @@ on:
       version:
         type: string
         required: false
-      plan_command:
-        type: string
-        default: recipe
       dev_bucket:
         type: string
         required: false
-    outputs:
-      build_id:
-        description: The build id planning assigned ({timestamp}-{version})
-        value: ${{ jobs.build.outputs.build_id }}
-
-env:
-  TOY_SECRET_GITHUB: ${{ secrets.TOY_SECRET }}
-  BUILD_ENGINE_DB: db-template
-  BUILD_NAME: ${{ inputs.build_name }}
-  BUILD_ENV_BRANCH: ${{ inputs.build_name }}
-  LOGGING_LEVEL: ${{ inputs.logging_level }}
-  RECIPES_BUCKET: ${{ inputs.dev_bucket || 'edm-recipes' }}
-  PUBLISHING_BUCKET: ${{ inputs.dev_bucket || 'edm-publishing' }}
-  DEV_FLAG: ${{ inputs.dev_bucket && 'true' || 'false' }}
-  DCPY_LIFECYCLE_DATA_DIR: ${{ github.workspace }}/.lifecycle
-  # GitHub Actions builds run against DigitalOcean (DO_keys): its layout, not dcpy's defaults.
-  RECIPES_BUCKET_ROOT_FOLDER: ""
-  PRIVATE_BUCKET: edm-private
+      # Arguments to dcpy.lifecycle.builds.plan, run in products/template.
+      plan_command:
+        type: string
+        default: recipe
 
 jobs:
   build:
-    name: Build TemplateDB
-    runs-on: ubuntu-22.04
-    container:
-      image: nycplanning/dev:${{ inputs.image_tag || 'latest' }}
-    outputs:
-      build_id: ${{ steps.plan.outputs.build_id }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: products/template
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install dcpy workspace
-        run: uv sync --all-packages
-      - name: Load Secrets
-        uses: 1password/load-secrets-action@v5
-        with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          AWS_S3_ENDPOINT: "op://Data Engineering/DO_keys/AWS_S3_ENDPOINT"
-          AWS_SECRET_ACCESS_KEY: "op://Data Engineering/DO_keys/AWS_SECRET_ACCESS_KEY"
-          AWS_ACCESS_KEY_ID: "op://Data Engineering/DO_keys/AWS_ACCESS_KEY_ID"
-          BUILD_ENGINE_SERVER: "op://Data Engineering/EDM_DATA/server_url"
-          BUILD_ENGINE_HOST: "op://Data Engineering/EDM_DATA/server"
-          BUILD_ENGINE_USER: "op://Data Engineering/EDM_DATA/username"
-          BUILD_ENGINE_PASSWORD: "op://Data Engineering/EDM_DATA/password"
-          BUILD_ENGINE_PORT: "op://Data Engineering/EDM_DATA/port"
-          TOY_SECRET_1PASSWORD: "op://Data Engineering/TestSecretsFile/TOY_SECRET"
-
-      - name: Health check
-        run: |
-          python --version
-          echo "Hello build note: ${{ inputs.build_note }}"
-          echo "Hello logging level: ${{ inputs.logging_level }} (directly from action inputs)"
-          echo "Hello logging level: $LOGGING_LEVEL (from envar from action inputs)"
-          echo "Running python.run_logging ..."
-          python -m python.run_logging
-
-      - name: Setup build environment
-        working-directory: ./
-        run: |
-          ./bash/docker_container_setup.sh
-          ./bash/build_env_setup.sh
-
-      - name: Plan build
-        id: plan
-        run: |
-          # Set BUILD_ENGINE_SCHEMA from branch name (lowercase, replace - with _)
-          export BUILD_ENGINE_SCHEMA=$(echo "$BUILD_ENV_BRANCH" | tr '[:upper:]' '[:lower:]' | tr '-' '_')
-          echo "BUILD_ENGINE_SCHEMA=$BUILD_ENGINE_SCHEMA" >> $GITHUB_ENV
-          uv run python -m dcpy.lifecycle.builds.plan ${{ inputs.plan_command }} --output-path ${{ inputs.recipe_file }}.lock.yml
-          # Planning assigns the build id; upload reads it from the lock file
-          echo "build_id=$(yq '.build_name' ${{ inputs.recipe_file }}.lock.yml)" >> "$GITHUB_OUTPUT"
-
-      - name: Set recipe env vars
-        working-directory: ./
-        run: |
-          source ./bash/export_recipe_env.sh products/template/${{ inputs.recipe_file }}.lock.yml 
-
-      - name: Load
-        run: |
-          uv run python -m dcpy lifecycle builds load load --recipe-path ${{ inputs.recipe_file }}.lock.yml
-
-      - name: Transform
-        run: |
-          python -m build_scripts.transform
-
-      - name: Export
-        run: |
-          # build tables - capture output path
-          EXPORT_OUTPUT=$(uv run python -m dcpy lifecycle builds export export --recipe-path ${{ inputs.recipe_file }}.lock.yml | grep "Export completed:" | cut -d' ' -f3)
-          echo "BUILD_OUTPUT_PATH=$EXPORT_OUTPUT" >> $GITHUB_ENV
-          # metadata files
-          python -m build_scripts.export
-
-      - name: Upload
-        run: |
-          uv run python -m dcpy lifecycle builds build upload "$BUILD_OUTPUT_PATH" --recipe-path ${{ inputs.recipe_file }}.lock.yml
+    uses: ./.github/workflows/stack_test.yml
+    with:
+      name: Build TemplateDB in the stack
+      command: TEMPLATE_PLAN_ARGS='${{ inputs.plan_command }}' apps/stack/template_build.sh
+    secrets: inherit
