@@ -1,13 +1,22 @@
 name: Stack integration tests
 # apps/stack's tests on the last published de-apps image (ACR de-apps:latest), with the checked-out
-# repo mounted over the image's code. Called from test.yml for PRs.
+# repo mounted over the image's code. Called from test.yml for PRs, and with another command for
+# jobs that run in the stack (template_test.yml, template_build.yml).
 on:
   workflow_call:
+    inputs:
+      name:
+        type: string
+        default: Stack integration tests
+      command:
+        description: What to run once the stack's image is pulled; it brings the stack up itself.
+        type: string
+        default: apps/stack/test.sh -v
   workflow_dispatch:
 
 jobs:
   stack:
-    name: Stack integration tests
+    name: ${{ inputs.name || 'Stack integration tests' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     defaults:
@@ -37,14 +46,14 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Run stack tests
+      - name: Run in the stack
         env:
           DE_APPS_IMAGE: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
         run: |
           pip install pytest
           docker pull --quiet "$DE_APPS_IMAGE"
           docker inspect --format 'de-apps revision: {{index .Config.Labels "org.opencontainers.image.revision"}}' "$DE_APPS_IMAGE"
-          apps/stack/test.sh -v
+          ${{ inputs.command || 'apps/stack/test.sh -v' }}
 
       - name: Stack logs
         if: failure()

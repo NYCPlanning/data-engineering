@@ -65,6 +65,9 @@ jobs:
               - .github/workflows/test_helper.yml
               - .github/workflows/build.yml
               - .github/workflows/template_test.yml
+              - .github/workflows/template_build.yml
+              - .github/workflows/stack_test.yml
+              - apps/stack/**
               - products/template/**
               - python/**
               - admin/run_environment/**
