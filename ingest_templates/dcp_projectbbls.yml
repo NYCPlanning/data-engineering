@@ -1,5 +1,4 @@
 id: dcp_projectbbls
-acl: private
 
 attributes:
   name: ZAP Project BBLs

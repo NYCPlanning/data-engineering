@@ -234,8 +234,6 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     name: str
     # Also the product's folder in edm-publishing: plan looks up published versions by it.
     product: str
-    # Applies to everything this product writes to edm-publishing: builds, drafts, publishes.
-    acl: recipes.ValidAclValues = "private"
     base_recipe: str | None = None
     version_type: versions.VersionSubType | None = None
     version_strategy: versions.VersionStrategy | None = None
@@ -255,6 +253,16 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     stage_config: dict[str, StageConfig] = {}
     custom: dict[str, Any] | None = None
     duckdb_filename: str | None = None  # default: {product}_{version}.duckdb
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_archived_acl(cls, data: Any) -> Any:
+        # Lock files and build_metadata.json archived before ACLs were dropped carry
+        # `acl`. Nothing is public any more, so it's ignored. Planning rejects it in a
+        # product's own recipe (see plan.plan_recipe).
+        if isinstance(data, dict) and "acl" in data:
+            data = {k: v for k, v in data.items() if k != "acl"}
+        return data
 
     @model_validator(mode="after")
     def migrate_vars_to_env(self):
