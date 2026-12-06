@@ -32,16 +32,16 @@ id: dcp_projects
 ingestion:
   source:
     type: s3
-    bucket: edm-private
-    key: db-zap/{{ version }}/dcp_projects/dcp_projects_internal.csv
+    bucket: edm-recipes
+    key: inbox/db-zap/{{ version }}/dcp_projects/dcp_projects_internal.csv
 """,
     "dob_cofos.yml": """
 id: dob_cofos
 ingestion:
   source:
     type: s3
-    bucket: edm-private
-    key: dob_cofos/{{ version }}/dob_cofos.csv
+    bucket: edm-recipes
+    key: inbox/dob_cofos/{{ version }}/dob_cofos.csv
 """,
     # Not valid YAML before jinja renders it: read with the regex fallback.
     "dcp_projectbbls_cy.yml": """
@@ -120,7 +120,7 @@ def stores(endpoints):
 
 
 def _areas():
-    return migrate.mapping(BUCKETS, "ingest", "inbox")
+    return migrate.mapping(BUCKETS, "ingest")
 
 
 def _plan(stores, templates, **selection):
@@ -169,13 +169,13 @@ def run(templates: Path, *args: str):
     ],
 )  # fmt: skip
 def test_mapping(area, source_key, dest_bucket, dest_key):
-    row = migrate.mapping(migrate.Buckets(), "ingest", "inbox")[area]
+    row = migrate.mapping(migrate.Buckets(), "ingest")[area]
     assert row.dest_bucket == dest_bucket
     assert migrate.dest_key(row, source_key) == dest_key
 
 
 def test_mapping_source_buckets():
-    areas = migrate.mapping(migrate.Buckets(), "ingest", "inbox")
+    areas = migrate.mapping(migrate.Buckets(), "ingest")
     assert {n: a.source_bucket for n, a in areas.items()} == {
         "datasets": "edm-recipes",
         "raw": "edm-recipes",
@@ -187,11 +187,12 @@ def test_mapping_source_buckets():
 
 
 def test_mapping_root_folders_follow_arguments():
-    areas = migrate.mapping(migrate.Buckets(), "/azure/", "landing")
+    areas = migrate.mapping(migrate.Buckets(), "/azure/")
     assert (
         migrate.dest_key(areas["datasets"], "datasets/a/1/f") == "azure/datasets/a/1/f"
     )
-    assert migrate.dest_key(areas["inbox"], "db-zap/f") == "landing/db-zap/f"
+    # Templates name inbox/ directly, so it doesn't move with the root folder.
+    assert migrate.dest_key(areas["inbox"], "db-zap/f") == "inbox/db-zap/f"
 
 
 def test_dest_key_outside_area():
@@ -200,33 +201,45 @@ def test_dest_key_outside_area():
 
 
 def test_root_folders_from_env(monkeypatch):
-    for name in ("AZ_RECIPES_BUCKET_ROOT_FOLDER", "RECIPES_BUCKET_ROOT_FOLDER", "INBOX_ROOT_FOLDER"):  # fmt: skip
+    for name in ("AZ_RECIPES_BUCKET_ROOT_FOLDER", "RECIPES_BUCKET_ROOT_FOLDER"):
         monkeypatch.delenv(name, raising=False)
     assert migrate.recipes_root_folder_from_env() == "ingest"
-    assert migrate.inbox_root_folder_from_env() == "inbox"
     monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "shared")
     assert migrate.recipes_root_folder_from_env() == "shared"
     monkeypatch.setenv("AZ_RECIPES_BUCKET_ROOT_FOLDER", "az")
     assert migrate.recipes_root_folder_from_env() == "az"
-    monkeypatch.setenv("INBOX_ROOT_FOLDER", "in")
-    assert migrate.inbox_root_folder_from_env() == "in"
 
 
 def test_inbox_sources(templates):
     sources = {s.template_id: s for s in migrate.inbox_sources(templates)}
     assert set(sources) == {"dcp_projects", "dob_cofos", "dcp_projectbbls_cy"}
     zap = sources["dcp_projects"]
-    assert zap.static_prefix == "db-zap/"
-    assert zap.matches("db-zap/20250101/dcp_projects/dcp_projects_internal.csv")
-    assert not zap.matches("db-zap/20250101/dcp_projects/notes.txt")
+    assert zap.static_prefix == "inbox/db-zap/"
+    assert zap.matches("inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv")
+    assert not zap.matches("inbox/db-zap/20250101/dcp_projects/notes.txt")
     cdbg = sources["dcp_projectbbls_cy"]
     assert cdbg.bucket == "edm-recipes"
     assert cdbg.matches("inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx")
 
 
+def test_area_sources_take_off_the_template_prefix(templates):
+    area = _areas()["inbox"]
+    sources = migrate.inbox_sources(templates)
+    private = {s.template_id: s for s in migrate.area_sources(area, sources)}
+    key = "db-zap/20250101/dcp_projects/dcp_projects_internal.csv"
+    assert private["dcp_projects"].bucket == area.source_bucket
+    assert private["dcp_projects"].static_prefix == "db-zap/"
+    assert private["dcp_projects"].matches(key)
+    # The template reads the file where the migration puts it.
+    assert any(s.matches(migrate.dest_key(area, key)) for s in sources)
+
+
 def test_real_templates_parse():
     sources = migrate.inbox_sources(migrate.DEFAULT_TEMPLATES_DIR)
-    assert any(s.bucket == "edm-private" for s in sources)
+    # Azure has no edm-private: inbox templates read edm-recipes/inbox/.
+    assert not any(s.bucket == "edm-private" for s in sources)
+    private = migrate.area_sources(_areas()["inbox"], sources)
+    assert "dob_cofos" in {s.template_id for s in private}
 
 
 # --- selection -------------------------------------------------------------------------------

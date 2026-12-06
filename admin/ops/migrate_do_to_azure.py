@@ -45,7 +45,6 @@ DEFAULT_TEMPLATES_DIR = REPO_ROOT / "ingest_templates"
 SOURCE_ETAG = "source_etag"
 
 DEFAULT_RECIPES_ROOT_FOLDER = "ingest"
-DEFAULT_INBOX_ROOT_FOLDER = "inbox"
 
 AreaName = Literal["datasets", "raw", "private", "inbox", "recipes_inbox", "publishing"]
 ALL_AREAS: tuple[AreaName, ...] = (
@@ -86,9 +85,10 @@ class Area:
     kind: Literal["versioned", "inbox", "plain"]
     # Keys under these prefixes belong to another area.
     exclude_prefixes: tuple[str, ...] = ()
-    # inbox: the bucket name ingest templates give for these files (always the DigitalOcean
-    # one, whatever the source bucket is called here).
+    # inbox: the bucket ingest templates name for these files, and the folder their keys add in
+    # front of the source key (templates read the destination, edm-recipes/inbox/<key>).
     template_bucket: str = ""
+    template_prefix: str = ""
 
 
 def _folder(root: str) -> str:
@@ -96,12 +96,9 @@ def _folder(root: str) -> str:
     return f"{root}/" if root else ""
 
 
-def mapping(
-    buckets: Buckets, recipes_root_folder: str, inbox_root_folder: str
-) -> dict[AreaName, Area]:
+def mapping(buckets: Buckets, recipes_root_folder: str) -> dict[AreaName, Area]:
     """The DigitalOcean -> Azure layout. Change it here."""
     ingest = _folder(recipes_root_folder)
-    inbox = _folder(inbox_root_folder)
     rows = [
         # edm-recipes/datasets/<id>/<version>/  ->  edm-recipes/ingest/datasets/<id>/<version>/
         Area("datasets", buckets.source_recipes, "datasets/",
@@ -112,10 +109,10 @@ def mapping(
         # edm-private/datasets/<id>/<version>/  ->  edm-recipes/ingest/datasets/<id>/<version>/
         Area("private", buckets.source_private, "datasets/",
              buckets.dest_recipes, f"{ingest}datasets/", "versioned"),
-        # edm-private/<key read by a template>  ->  edm-recipes/inbox/<key>
+        # edm-private/<key>  ->  edm-recipes/inbox/<key>, for keys a template reads there
         Area("inbox", buckets.source_private, "",
-             buckets.dest_recipes, inbox, "inbox", exclude_prefixes=("datasets/",),
-             template_bucket="edm-private"),
+             buckets.dest_recipes, "inbox/", "inbox", exclude_prefixes=("datasets/",),
+             template_bucket="edm-recipes", template_prefix="inbox/"),
         # edm-recipes/inbox/<key>  ->  edm-recipes/inbox/<key> (templates name it directly)
         Area("recipes_inbox", buckets.source_recipes, "inbox/",
              buckets.dest_recipes, "inbox/", "inbox", template_bucket="edm-recipes"),
@@ -141,10 +138,6 @@ def recipes_root_folder_from_env() -> str:
         or os.environ.get("RECIPES_BUCKET_ROOT_FOLDER")
         or DEFAULT_RECIPES_ROOT_FOLDER
     )
-
-
-def inbox_root_folder_from_env() -> str:
-    return os.environ.get("INBOX_ROOT_FOLDER") or DEFAULT_INBOX_ROOT_FOLDER
 
 
 # --- inbox files: what ingest templates read -------------------------------------------------
@@ -197,6 +190,19 @@ def inbox_sources(templates_dir: Path) -> list[InboxSource]:
             ]
         sources += [InboxSource(path.stem, bucket, key) for bucket, key in found]
     return sources
+
+
+def area_sources(area: Area, sources: list[InboxSource]) -> list[InboxSource]:
+    """The templates that read an inbox area's files, with keys as the source bucket has them
+    (`template_prefix` taken off)."""
+    prefix = area.template_prefix
+    return [
+        InboxSource(s.template_id, area.source_bucket, s.key_template[len(prefix) :])
+        for s in sources
+        if s.bucket == area.template_bucket
+        and s.key_template.startswith(prefix)
+        and s.static_prefix.startswith(prefix + area.source_prefix)
+    ]
 
 
 # --- selection -------------------------------------------------------------------------------
@@ -309,12 +315,7 @@ def list_area(
         )
 
     if area.kind == "inbox":
-        templates = [
-            s
-            for s in sources
-            if s.bucket == area.template_bucket
-            and s.static_prefix.startswith(area.source_prefix)
-        ]
+        templates = area_sources(area, sources)
         everything = selection.include_unmatched_inbox and not selection.datasets
         if everything or unmatched is not None and not selection.datasets:
             prefixes = _top_level(client, area)
@@ -1403,9 +1404,6 @@ def migrate(
     recipes_root_folder: str = typer.Option(
         default_factory=recipes_root_folder_from_env, help="Destination folder for datasets/ and raw/ (env AZ_RECIPES_BUCKET_ROOT_FOLDER, RECIPES_BUCKET_ROOT_FOLDER)."
     ),
-    inbox_root_folder: str = typer.Option(
-        default_factory=inbox_root_folder_from_env, help="Destination folder for edm-private inbox files (env INBOX_ROOT_FOLDER)."
-    ),
     templates_dir: Path = typer.Option(DEFAULT_TEMPLATES_DIR),
     source_recipes_bucket: str = typer.Option("edm-recipes", rich_help_panel="Buckets"),
     source_private_bucket: str = typer.Option("edm-private", rich_help_panel="Buckets"),
@@ -1438,7 +1436,7 @@ def migrate(
         dest_recipes_bucket,
         dest_publishing_bucket,
     )
-    areas = mapping(buckets, recipes_root_folder, inbox_root_folder)
+    areas = mapping(buckets, recipes_root_folder)
     try:
         source, dest = clients(dest_endpoint, ca_bundle)
     except (MigrationConfigError, s3.S3ConfigError) as e:

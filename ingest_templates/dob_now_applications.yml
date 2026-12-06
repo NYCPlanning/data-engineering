@@ -11,8 +11,8 @@ attributes:
 ingestion:
   source:
     type: s3
-    bucket: edm-private
-    key: dob_now/dob_now_job_applications/DOB_Now_Job_Filing_Data_for_DCP_{{ version }}.csv
+    bucket: edm-recipes
+    key: inbox/dob_now/dob_now_job_applications/DOB_Now_Job_Filing_Data_for_DCP_{{ version }}.csv
   file_format:
     type: csv
     dtype: str
