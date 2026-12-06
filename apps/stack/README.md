@@ -36,7 +36,7 @@ One command: it brings the stack up, then runs template_db's build in the runner
 transform, export, upload; `template_build_in_runner.sh`) and `products/template`'s end-to-end
 tests against it. Inputs come from the seed (see [Seed data](#seed-data)), the build engine is the
 `de_build` database (schema `db_template`), and the build lands in
-`edm-publishing/builds/db-template/<build id>/`. It takes about five minutes and prints each step's
+`edm-publishing/builds/db-template/<build id>/`. It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
 log as it goes. `TEMPLATE_PLAN_ARGS` replaces the plan's arguments (default `recipe`). This is what
 CI runs for template (`template_test.yml`, `template_build.yml`, through `stack_test.yml`), so
 template never touches DigitalOcean, Azure storage or a real build database.
