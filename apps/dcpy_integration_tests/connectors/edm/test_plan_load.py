@@ -111,7 +111,7 @@ def test_get_source_data_versions_integration(pg_client: postgres.PostgresClient
     connector = get_published_default_connector()
     product = "db-pluto"  # Use a product we know exists
 
-    versions_list = connector.list_versions(product, exclude_latest=True)
+    versions_list = connector.list_versions(product)
     if not versions_list:
         pytest.skip("Need published versions for this test")
 
@@ -146,7 +146,7 @@ def test_get_file_contents_integration(pg_client: postgres.PostgresClient):
     connector = get_published_default_connector()
     product = "db-pluto"
 
-    versions_list = connector.list_versions(product, exclude_latest=True)
+    versions_list = connector.list_versions(product)
     if not versions_list:
         pytest.skip("Need published versions for this test")
 
@@ -174,7 +174,7 @@ def test_resource_exists_connector_method(pg_client: postgres.PostgresClient):
     connector = get_published_default_connector()
     product = "db-pluto"
 
-    versions_list = connector.list_versions(product, exclude_latest=True)
+    versions_list = connector.list_versions(product)
     if not versions_list:
         pytest.skip("Need published versions for this test")
 
