@@ -25,15 +25,15 @@ def _dataset_index(st, helpers) -> None:
     st.markdown(
         """
         Each of these ingest templates reads its source from
-        `edm-private/qa_app/inbox/` - a template opts in just by pointing its source key
-        there. Pick one to see its uploaded versions and ingest status.
+        `inbox/qa_app/inbox/` in the recipes bucket - a template opts in just by pointing
+        its source key there. Pick one to see its uploaded versions and ingest status.
     """
     )
 
     datasets = helpers.list_inbox_datasets()
     if not datasets:
         st.info(
-            "No ingest templates currently point at `edm-private/qa_app/inbox/`. Point a "
+            "No ingest templates currently point at `inbox/qa_app/inbox/`. Point a "
             "template's `source.key` there to make it available here."
         )
         return

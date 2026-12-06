@@ -87,6 +87,14 @@ def test_seed_loaded(stack: Stack):
     )
 
 
+def test_ingest_reads_inbox(stack: Stack):
+    """An inbox template reads its seeded source file from edm-recipes/inbox/. No --push:
+    this only checks the read, not the archive."""
+    stack.dcpy(
+        "lifecycle", "ingest", "ingest", "bpl_libraries_inbox_test", "-v", "20261201"
+    )
+
+
 def test_destinations(stack: Stack):
     """Placeholder for the distribute tests: clear the destinations, push through the stack's
     connectors, read the files back from storage."""
