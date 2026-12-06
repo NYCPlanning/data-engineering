@@ -2,7 +2,7 @@ name: COLP
 product: db-colp
 version_strategy: first_of_month
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: dcp_pluto
   - name: dcp_colp

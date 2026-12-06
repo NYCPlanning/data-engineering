@@ -4,7 +4,7 @@ product: ceqr-app-data
 version_strategy: today
 
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   dataset_defaults:
     file_type: parquet
   datasets:
