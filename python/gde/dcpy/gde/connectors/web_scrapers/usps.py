@@ -33,6 +33,7 @@ from typing import Any
 
 import requests
 
+from dcpy.connectors.checks import root_url
 from dcpy.connectors.registry import Pull
 from dcpy.utils.logging import logger
 
@@ -206,6 +207,7 @@ class USPSLocationsConnector(Pull):
     """
 
     conn_type: str = "usps_locations"
+    CHECK_URLS = (root_url(URL),)
     filename: str = "usps_locations.json"
     checkpoint_filename: str = "usps_locations.checkpoint.json"
     session_headers_env_var: str = "USPS_LOCATIONS_SESSION_HEADERS"

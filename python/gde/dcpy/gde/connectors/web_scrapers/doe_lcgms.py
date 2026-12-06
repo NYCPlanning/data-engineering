@@ -3,6 +3,7 @@ from pathlib import Path
 
 import requests
 
+from dcpy.connectors.checks import root_url
 from dcpy.connectors.registry import Pull
 from dcpy.utils.logging import logger
 
@@ -43,6 +44,7 @@ def _download() -> bytes:
 
 class DOELCGMSConnector(Pull):
     conn_type: str = "doe_lcgms"
+    CHECK_URLS = (root_url(SOURCE_URL),)
     # the "xls" is an html table, read with the html file format
     filename: str = "LCGMS_SchoolData.xls"
 

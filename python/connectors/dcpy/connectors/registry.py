@@ -7,17 +7,36 @@ import threading
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Callable, Generic, TypeVar, overload
+from typing import Any, Callable, ClassVar, Generic, TypeVar, overload
 
 import yaml
 from pydantic import BaseModel, PrivateAttr, ValidationError, field_validator
 
+from dcpy.connectors import checks
 from dcpy.utils.logging import logger
 
 
 ### Connector Base Classes
 class GenericConnector(ABC, BaseModel, extra="forbid"):
     conn_type: str
+
+    # Fixed URLs this connector reaches, first one checked by `check()`. Also how connectivity
+    # reports attribute a template or destination that names this connector to a host.
+    CHECK_URLS: ClassVar[tuple[str, ...]] = ()
+
+    def check_urls(self) -> tuple[str, ...]:
+        """The URLs this connector reaches (CHECK_URLS, unless its config names its host)."""
+        return self.CHECK_URLS
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        """A cheap, read-only call to see if this connector's backend is reachable. By default,
+        one GET to the first of `check_urls()`; not implemented when there are none."""
+        urls = self.check_urls()
+        if not urls:
+            return checks.CheckResult.not_implemented()
+        return checks.check_url(urls[0], timeout)
 
 
 class Push(GenericConnector, ABC):

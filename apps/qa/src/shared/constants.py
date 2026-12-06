@@ -24,6 +24,7 @@ PAGES = {
     "Data Distribution": "distribution",
     "Inbox Ingest": "inbox_ingest",
     "Connection Checks": "connection_checks",
+    "Connectors": "connectors",
 }
 
 DATASET_NAMES = {

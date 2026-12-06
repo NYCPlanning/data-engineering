@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel, TypeAdapter
 
 from dcpy.connectors import web
+from dcpy.connectors.checks import root_url
 from dcpy.connectors.registry import VersionedConnector
 from dcpy.utils.logging import logger
 
@@ -43,6 +44,16 @@ class _RawBytesCatalogVersion(BaseModel):
 
 class BytesConnector(VersionedConnector):
     conn_type: str = "bytes"
+    CHECK_URLS = tuple(
+        root_url(url)
+        for url in (
+            _sitemap.BYTES_PAGE_URL_PREFIX,
+            _sitemap.BYTES_CATALOG_URL_PREFIX,
+            _sitemap.BYTES_API_PREFIX,
+            _sitemap.S_MEDIA_FILES_URL_BASE,
+            _sitemap.PLANNING_ASSETS_URL_BASE,
+        )
+    )
 
     def _fetch_archived_product_versions_by_dataset(self, product, dataset):
         """Fetch the json config for the archived dataset versions.

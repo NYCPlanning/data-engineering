@@ -6,6 +6,7 @@ import requests
 import usaddress
 from bs4 import BeautifulSoup
 
+from dcpy.connectors.checks import root_url
 from dcpy.connectors.registry import Pull
 from dcpy.utils.logging import logger
 
@@ -72,6 +73,7 @@ def _scrape() -> pd.DataFrame:
 
 class NYCDOCConnector(Pull):
     conn_type: str = "nycdoc"
+    CHECK_URLS = (root_url(SOURCE_URL),)
     filename: str = "nycdoc_corrections.csv"
 
     def pull(self, key: str, destination_path: Path, **kwargs) -> dict:

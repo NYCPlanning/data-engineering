@@ -9,9 +9,9 @@ from dataclasses import dataclass
 
 import typer
 
-from dcpy.connectors import doctor
+from dcpy.connectors import checks, doctor
 from dcpy.connectors.doctor import Section
-from dcpy.lifecycle import config, versions
+from dcpy.lifecycle import config, connectivity, versions
 from dcpy.lifecycle.connector_registry import connectors
 
 
@@ -20,7 +20,7 @@ class Options:
     network: bool = False
 
 
-SectionFn = Callable[[Options], Section]
+SectionFn = Callable[[Options], Section | None]  # None: nothing to report
 
 _sections: list[SectionFn] = []
 
@@ -32,9 +32,7 @@ def register_section(fn: SectionFn) -> SectionFn:
 
 
 register_section(lambda _: doctor.config_section())
-register_section(
-    lambda options: doctor.connectors_section(connectors, network=options.network)
-)
+register_section(lambda _: doctor.connectors_section(connectors))
 
 
 def stores_section() -> Section:
@@ -90,11 +88,29 @@ def version_schemes_section() -> Section:
 register_section(lambda _: version_schemes_section())
 
 
+def connectivity_section(options: Options) -> Section | None:
+    """With --network only: every connector's check(), and every host our ingest templates and
+    distribution destinations reach (DNS, TCP, HTTPS)."""
+    if not options.network:
+        return None
+    hosts = connectivity.source_hosts()
+    host_results = connectivity.check_source_hosts(hosts)
+    return doctor.connectivity_section(
+        checks.check_connectors(connectors),
+        [(f"{h.host}:{h.port}", h.used_by, result) for h, result in host_results],
+    )
+
+
+register_section(connectivity_section)
+
+
 def run(options: Options) -> list[Section]:
     sections = []
     for fn in _sections:
         try:
-            sections.append(fn(options))
+            section = fn(options)
+            if section is not None:
+                sections.append(section)
         except Exception as e:
             # one broken section shouldn't hide the others
             failed = Section(getattr(fn, "__name__", "section"))
@@ -110,7 +126,8 @@ def cli(
     network: bool = typer.Option(
         False,
         "--network",
-        help="One cheap call per storage connector to check it's reachable",
+        help="Check connectivity: each connector's check(), and DNS/TCP/HTTPS to every host "
+        "our ingest templates and distribution destinations reach",
     ),
 ):
     """Check dcpy's config and connectors. Exits nonzero on any [✗]."""

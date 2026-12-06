@@ -12,6 +12,7 @@ from dcpy.utils.logging import logger
 
 class OpenDataConnector(VersionedConnector):
     conn_type: str = "open_data"
+    CHECK_URLS = ("https://data.cityofnewyork.us/api/catalog/v1?limit=1",)
     SOCRATA_DOMAIN: str = "data.cityofnewyork.us"
     PRE_PUBLISH_SLEEP_SECS: int = 120
 

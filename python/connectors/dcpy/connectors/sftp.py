@@ -4,6 +4,7 @@ from typing import cast
 
 from pydantic import field_validator
 
+from dcpy.connectors import checks
 from dcpy.connectors.registry import StorageConnector
 from dcpy.utils.sftp import KNOWN_HOSTS_DEFAULT_PATH, SFTPServer
 
@@ -46,6 +47,29 @@ class SFTPConnector(StorageConnector):
             password=self.password,
             known_hosts_path=cast(Path, self.known_hosts_path),
             port=self.port,
+        )
+
+    def check_urls(self) -> tuple[str, ...]:
+        return (f"sftp://{self.hostname}:{self.port}",) if self.hostname else ()
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        """DNS and TCP to the host, then log in and list the home directory."""
+        if not self.hostname:
+            return checks.CheckResult.failed("config", "no hostname set")
+        failed, addr = checks.check_tcp(self.hostname, self.port, timeout)
+        if failed:
+            return failed
+        try:
+            server = self._server.model_copy(update={"connect_timeout": timeout})
+        except Exception as e:
+            return checks.CheckResult.failed("config", checks.describe_error(e))
+        return checks.timed(
+            lambda: (
+                f"{self.hostname}:{self.port} ({addr}): listed {len(server.list_directory())} entries"
+            ),
+            stage="sftp",
         )
 
     def _push(self, key: str, filepath: Path, **kwargs) -> dict:

@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import yaml
 from pydantic import AliasChoices, AliasPath, BaseModel, Field
 
+from dcpy.connectors import checks
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector
 from dcpy.connectors.registry import VersionedConnector
 from dcpy.utils.logging import logger
@@ -120,6 +121,11 @@ def archive_timestamp_from_config(config: dict) -> datetime | None:
 class Connector(VersionedConnector, arbitrary_types_allowed=True):
     conn_type: str = "ingest_datastore"
     storage: PathedStorageConnector
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        return self.storage.check(timeout)
 
     def _push(
         self,

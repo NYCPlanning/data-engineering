@@ -4,6 +4,7 @@ from pathlib import Path
 from dcpy.configuration import (
     PUBLISHING_BUCKET,
 )
+from dcpy.connectors import checks
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
 from dcpy.connectors.registry import VersionedConnector
 from dcpy.utils.logging import logger
@@ -38,6 +39,11 @@ class GisDatasetsConnector(VersionedConnector, arbitrary_types_allowed=True):
                 _validate_root_path=False,
             )
         return self._storage
+
+    def check(
+        self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
+    ) -> checks.CheckResult:
+        return self.storage.check(timeout)
 
     @staticmethod
     def create() -> "GisDatasetsConnector":

@@ -14,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from dcpy.connectors.checks import root_url
 from dcpy.connectors.registry import Pull
 from dcpy.utils.logging import logger
 
@@ -115,6 +116,7 @@ def fetch(
 
 class CheckbookNYCConnector(Pull):
     conn_type: str = "checkbook_nyc"
+    CHECK_URLS = (root_url(API_URL),)
 
     def get_latest_version(self, key: str, **kwargs) -> str:
         # the API has no versions, so a pull is versioned by the day it runs

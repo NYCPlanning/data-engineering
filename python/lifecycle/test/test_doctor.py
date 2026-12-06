@@ -99,3 +99,31 @@ def test_version_schemes_section(tmp_path, monkeypatch):
     bad.write_text("version_schemes: ['dcpy.lifecycle.versions:Nope']")
     monkeypatch.setenv("DCPY_CONFIG", str(bad))
     assert "Can't load" in doctor.version_schemes_section().render()
+
+
+def test_connectivity_only_with_network(monkeypatch):
+    from dcpy.connectors import checks
+    from dcpy.connectors.checks import CheckResult
+    from dcpy.lifecycle import connectivity
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("no network calls without --network")
+
+    monkeypatch.setattr(connectivity, "source_hosts", no_network)
+    monkeypatch.setattr(checks, "check_connectors", no_network)
+    assert doctor.connectivity_section(doctor.Options()) is None
+    assert "Connectivity" not in [s.name for s in doctor.run(doctor.Options())]
+
+    host = connectivity.SourceHost("blocked.test", 443, "https://blocked.test/", ["t"])
+    monkeypatch.setattr(connectivity, "source_hosts", lambda: [host])
+    monkeypatch.setattr(
+        connectivity,
+        "check_source_hosts",
+        lambda hosts: [(h, CheckResult.failed("tcp", "timed out")) for h in hosts],
+    )
+    monkeypatch.setattr(checks, "check_connectors", lambda registry: [])
+    section = doctor.connectivity_section(doctor.Options(network=True))
+    assert section is not None
+    assert "✗ host blocked.test:443: failed at tcp: timed out (used by t)" in (
+        section.render()
+    )
