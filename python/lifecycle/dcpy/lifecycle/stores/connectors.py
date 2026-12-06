@@ -164,7 +164,6 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
     ) -> checks.CheckResult:
         return self.storage.check(timeout)
 
-
     def _path(self, product_key: ProductKey) -> str:
         return LAYOUT.path(product_key)
 
