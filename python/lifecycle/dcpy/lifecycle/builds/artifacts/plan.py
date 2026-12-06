@@ -20,7 +20,6 @@ def upload(
     recipe_lock_path: Path,
     product: str,
     version: str,
-    acl: str = "private",
 ) -> PlanKey:
     """
     Uploads a planned recipe (recipe.lock.yml) using the configured plan connector.
@@ -29,7 +28,6 @@ def upload(
         recipe_lock_path: Path to recipe.lock.yml file or directory containing it
         product: Name of data product (e.g., "db-template")
         version: Version identifier for this plan (can be any string)
-        acl: Access control level for uploaded files
 
     Returns:
         PlanKey: The key for the uploaded plan
@@ -58,7 +56,6 @@ def upload(
         version=version,
         source_path=str(lock_file),
         target_path="recipe.lock.yml",
-        acl=acl,
         metadata=meta,
     )
 

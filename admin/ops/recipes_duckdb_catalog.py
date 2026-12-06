@@ -83,7 +83,7 @@ conn.commit()
 conn.close()
 
 upload_start = time.monotonic()
-s3.upload_file(bucket, local_file, "datasets/catalog.duckdb", "private")
+s3.upload_file(bucket, local_file, "datasets/catalog.duckdb")
 upload_elapsed = time.monotonic() - upload_start
 
 total_elapsed = time.monotonic() - run_start

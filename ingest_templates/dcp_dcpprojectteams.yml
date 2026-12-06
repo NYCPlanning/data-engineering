@@ -1,5 +1,4 @@
 id: dcp_dcpprojectteams
-acl: private
 
 attributes:
   name: ZAP Project Teams

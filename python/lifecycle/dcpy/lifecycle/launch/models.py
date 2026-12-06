@@ -6,8 +6,6 @@ plain (str, bool, int, lists of str, literals) so any of them can mirror the mod
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from dcpy.utils.s3 import ACL
-
 
 class _Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -87,7 +85,6 @@ class PublishRequest(_Request):
     draft_revision_num: int | None = Field(
         None, ge=1, description="Draft revision to publish. Blank: the latest."
     )
-    acl: ACL = Field(description="Access level of the published files")
     latest: bool = Field(False, description="Also publish to the latest folder")
     is_patch: bool = Field(
         False, description="Publish as a patch version if the version exists"

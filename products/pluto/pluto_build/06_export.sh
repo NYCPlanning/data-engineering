@@ -76,4 +76,4 @@ mkdir -p qaqc && (
 wait 
 cd ..
 
-python3 -m dcpy.lifecycle.stores.publishing upload -p db-pluto -a "$(python3 -m dcpy lifecycle builds build acl db-pluto)"
+python3 -m dcpy.lifecycle.stores.publishing upload -p db-pluto
