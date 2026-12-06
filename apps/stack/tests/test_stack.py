@@ -7,8 +7,10 @@ DESTINATION_BUCKET = "stack-destination"
 
 
 def test_dcpy_doctor(stack: Stack):
-    # Exits nonzero on any [✗]; --network checks each storage connector's bucket answers.
-    out = stack.dcpy("doctor", "--verbose", "--network").stdout
+    # Exits nonzero on any [✗]. No --network: that checks every connector and source host on
+    # the internet, and the stack mustn't depend on outside services. Storage reachability is
+    # covered by the push tests below.
+    out = stack.dcpy("doctor", "--verbose").stdout
     assert "[✓] Config (DCPY_CONFIG: 3 files)" in out
     assert "stack.blob: dcpy.connectors.s3.S3Connector" in out
     assert "stack.sftp: dcpy.connectors.sftp.SFTPConnector" in out
