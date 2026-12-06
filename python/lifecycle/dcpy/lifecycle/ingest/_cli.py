@@ -71,9 +71,6 @@ def _cli_process_datasets(
 @app.command("archive_datasets")
 def _cli_archive_datasets(
     staging_dir: Path = typer.Option(run.INGEST_STAGING_DIR, "--staging-dir", "-s"),
-    latest: bool = typer.Option(
-        False, "-l", "--latest", help="Push to latest folder in s3"
-    ),
     overwrite: bool = typer.Option(
         False,
         "--overwrite",
@@ -82,7 +79,6 @@ def _cli_archive_datasets(
 ):
     return run.archive_transformed_datasets(
         staging_dir=staging_dir,
-        latest=latest,
         overwrite_okay=overwrite,
     )
 
@@ -97,9 +93,6 @@ def _cli_wrapper_run(
         help="Version of dataset being archived",
     ),
     mode: str = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
-    latest: bool = typer.Option(
-        False, "-l", "--latest", help="Push to latest folder in s3"
-    ),
     push: bool = typer.Option(False, "--push", "-p"),
     csv: bool = typer.Option(
         False, "-c", "--csv", help="Output csv locally as well as parquet"
@@ -133,7 +126,6 @@ def _cli_wrapper_run(
         version,
         mode=mode,
         datasets_filter=datasets_filter,
-        latest=latest,
         push=push,
         output_csv=csv,
         local_file_path=local_file_path,
@@ -149,14 +141,11 @@ def _cli_process_archived_datasource(
         None,
         "-t",
         "--timestamp",
-        help="Timestamp version of the archived datasource. Defaults to latest",
+        help="Timestamp version of the archived datasource. Defaults to the most recently archived",
     ),
     mode: str | None = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
     csv: bool = typer.Option(
         False, "-c", "--csv", help="Output csv locally as well as parquet"
-    ),
-    latest: bool = typer.Option(
-        False, "-l", "--latest", help="Push to latest folder in s3"
     ),
     push: bool = typer.Option(False, "--push", "-p"),
     overwrite: bool = typer.Option(
@@ -169,7 +158,6 @@ def _cli_process_archived_datasource(
         dataset_id,
         timestamp_str=timestamp,
         mode=mode,
-        latest=latest,
         push=push,
         output_csv=csv,
         overwrite_okay=overwrite,

@@ -27,9 +27,6 @@ class IngestRequest(_Request):
     mode: str | None = Field(
         None, description="Preprocessing mode, if the template has one"
     )
-    latest: bool = Field(
-        False, description="Also write the version to the latest folder"
-    )
     push: bool = Field(
         False, description="Archive to the recipes store (off: local only)"
     )
@@ -85,7 +82,6 @@ class PublishRequest(_Request):
     draft_revision_num: int | None = Field(
         None, ge=1, description="Draft revision to publish. Blank: the latest."
     )
-    latest: bool = Field(False, description="Also publish to the latest folder")
     is_patch: bool = Field(
         False, description="Publish as a patch version if the version exists"
     )

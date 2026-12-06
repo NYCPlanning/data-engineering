@@ -18,7 +18,9 @@ def ztl():
     col1.markdown(
         f"""[![Build]({DATASET_REPO_URL}/actions/workflows/zoningtaxlots_build.yml/badge.svg)]({DATASET_REPO_URL}/actions/workflows/zoningtaxlots_build.yml)"""
     )
-    col2.markdown(f"latest build version: `{published.get_latest_version(PRODUCT)}`")
+    col2.markdown(
+        f"freshest published version: `{published.get_freshest_version(PRODUCT)}`"
+    )
     col3.markdown(f"[github repo]({DATASET_REPO_URL})")
 
     report_type = st.sidebar.radio(

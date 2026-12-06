@@ -17,13 +17,12 @@ from .resources import LocalStorageResource
 class IngestConfig(Config):
     """Configuration for ingest operations.
 
-    Defaults are set for production use (push=True, latest=True).
+    Defaults are set for production use (push=True).
     For local testing, set push=False and output_csv=True.
     """
 
     mode: Optional[str] = None  # Preprocessing mode (optional)
     datasets_filter: Optional[List[str]] = None  # Filter specific datasets (optional)
-    latest: bool = True  # Push to latest folder in S3
     push: bool = True  # Push results to S3
     output_csv: bool = False  # Also output CSV format (in addition to parquet)
     overwrite_okay: bool = True  # Allow overwriting existing versions
@@ -146,7 +145,7 @@ def make_ingest_asset(
 
         context.log.info(f"Running ingest for {template_id} version {partition_key}")
         context.log.info(
-            f"Config: mode={config.mode}, latest={config.latest}, push={config.push}, "
+            f"Config: mode={config.mode}, push={config.push}, "
             f"output_csv={config.output_csv}, overwrite_okay={config.overwrite_okay}"
         )
 
@@ -170,7 +169,6 @@ def make_ingest_asset(
                 staging_dir=output_path,
                 mode=config.mode,
                 datasets_filter=config.datasets_filter,
-                latest=config.latest,
                 push=config.push,
                 output_csv=config.output_csv,
                 definition_dir=template_dir,
@@ -192,7 +190,6 @@ def make_ingest_asset(
                 # version from the source, so it can differ from the partition key.
                 "archived_versions": sorted({ds.version for ds in datasets}),
                 "mode": config.mode,
-                "latest": config.latest,
                 "push": config.push,
             }
         )

@@ -14,6 +14,7 @@ from datetime import date
 from enum import StrEnum
 from functools import total_ordering
 from pathlib import Path
+from typing import Iterable
 
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel
@@ -32,6 +33,10 @@ class DateVersionFormat(StrEnum):
     quarter = "Quarter"
     month = "Month"
     date = "Date"
+    # ingest's default version (the run date): 20240105
+    compact_date = "Compact Date"
+    compact_month = "Compact Month"  # 202401
+    year = "Year"  # 2024
 
 
 @dataclass
@@ -213,6 +218,24 @@ class Date(Version):
                     format=DateVersionFormat.date,
                     patch=int(m[4]),
                 )
+            case r"^(\d{4})(\d{2})(\d{2})$" as m:
+                return Date._checked(
+                    int(m[1]), int(m[2]), int(m[3]), DateVersionFormat.compact_date
+                )
+            case r"^(\d{4})(\d{2})(\d{2})\.(\d+)$" as m:
+                return Date._checked(
+                    int(m[1]),
+                    int(m[2]),
+                    int(m[3]),
+                    DateVersionFormat.compact_date,
+                    patch=int(m[4]),
+                )
+            case r"^(\d{4})(\d{2})$" as m:
+                return Date._checked(
+                    int(m[1]), int(m[2]), 1, DateVersionFormat.compact_month
+                )
+            case r"^(\d{4})$" as m:
+                return Date(date(int(m[1]), 1, 1), format=DateVersionFormat.year)
             case r"^(\d{4})-(\d{2})$" as m:
                 return Date(
                     date(int(m[1]), int(m[2]), 1),
@@ -227,13 +250,23 @@ class Date(Version):
             case _:
                 return None
 
+    @classmethod
+    def _checked(
+        cls, year: int, month: int, day: int, format: DateVersionFormat, patch: int = 0
+    ) -> Date | None:
+        """A compact date that isn't a real date (e.g. 20241399) isn't a Date version."""
+        try:
+            return Date(date(year, month, day), format=format, patch=patch)
+        except ValueError:
+            return None
+
     @property
     def calendar_year(self) -> int:
         return self.date.year
 
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> Date:
         match self.format, bump_type:
-            case DateVersionFormat.fiscal_year, None:
+            case DateVersionFormat.fiscal_year | DateVersionFormat.year, None:
                 return Date(
                     date=self.date + relativedelta(years=bump_by), format=self.format
                 )
@@ -242,14 +275,15 @@ class Date(Version):
                     date=self.date + relativedelta(months=bump_by * 3),
                     format=self.format,
                 )
-            case DateVersionFormat.month, None:
+            case DateVersionFormat.month | DateVersionFormat.compact_month, None:
                 return Date(
                     date=self.date + relativedelta(months=bump_by), format=self.format
                 )
             case (
                 DateVersionFormat.quarter
                 | DateVersionFormat.month
-                | DateVersionFormat.date,
+                | DateVersionFormat.date
+                | DateVersionFormat.compact_date,
                 VersionSubType.patch,
             ):
                 return Date(
@@ -291,6 +325,15 @@ class Date(Version):
                     return self.date.strftime("%Y-%m-%d")
                 else:
                     return f"{self.date.strftime('%Y-%m-%d')}.{self.patch}"
+            case DateVersionFormat.compact_date:
+                if self.patch == 0:
+                    return self.date.strftime("%Y%m%d")
+                else:
+                    return f"{self.date.strftime('%Y%m%d')}.{self.patch}"
+            case DateVersionFormat.compact_month:
+                return self.date.strftime("%Y%m")
+            case DateVersionFormat.year:
+                return self.date.strftime("%Y")
             case _:
                 raise ValueError(f"Unsupported DateVersionFormat '{self.format}'")
 
@@ -417,6 +460,48 @@ def parse(v: str) -> Version:
         f"Tried to parse version {v} but it did not match the expected format "
         f"of any version scheme ({', '.join(s.scheme.__name__ for s in registered)})"
     )
+
+
+# What a version can be asked for by, instead of a version string. There are no pointer folders:
+# both are computed from what's archived.
+# `freshest`: the highest version by version order (the schemes above). What builds resolve.
+FRESHEST = "freshest"
+# `latest`: the most recently archived version, from archive times. For QA and debugging only;
+# builds refuse it, since re-archiving an older version makes it latest.
+LATEST = "latest"
+
+
+def freshest(versions: Iterable[str], *, key: str = "") -> str:
+    """The highest of `versions` by version order: the input string, not a relabel.
+
+    Raises ValueError, naming the versions, when any doesn't parse under a registered scheme or
+    two can't be compared (e.g. a Date and a MajorMinor in the same year), and LookupError when
+    there are none."""
+    what = f" of {key}" if key else ""
+    strings = list(versions)
+    if not strings:
+        raise LookupError(f"No versions{what} to pick the freshest from")
+    parsed: dict[str, Version] = {}
+    unparseable = []
+    for v in strings:
+        try:
+            parsed[v] = parse(v)
+        except ValueError:
+            unparseable.append(v)
+    if unparseable:
+        names = ", ".join(s.scheme.__name__ for s in schemes())
+        raise ValueError(
+            f"Can't pick the freshest version{what}: {sorted(unparseable)} don't parse under "
+            f"any version scheme ({names}). Pin a version, or register a scheme for them "
+            "(version_schemes: in DCPY_CONFIG)."
+        )
+    try:
+        return max(strings, key=lambda v: parsed[v])
+    except (TypeError, ValueError) as e:
+        raise ValueError(
+            f"Can't pick the freshest version{what}: its versions don't share an order "
+            f"({e}). Pin a version."
+        ) from e
 
 
 def sort(versions: list[Version]) -> list[Version]:

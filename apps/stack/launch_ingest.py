@@ -1,6 +1,6 @@
 """Launch an ingest asset on the local stack through the webserver's GraphQL API and wait for it.
 
-    python apps/stack/launch_ingest.py bpl_libraries [--version 20261124] [--no-latest]
+    python apps/stack/launch_ingest.py bpl_libraries [--version 20261124]
 
 For a template with a dynamic partitions def (ingest_<template>), registers the version as a key
 there first. A template on a version schedule has static keys, so the version has to be one of
@@ -74,7 +74,6 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("template")
     parser.add_argument("--version", default=date.today().strftime("%Y%m%d"))
-    parser.add_argument("--no-latest", action="store_true")
     parser.add_argument("--url", default="http://127.0.0.1:3000")
     parser.add_argument("--timeout", type=int, default=1800)
     args = parser.parse_args()
@@ -105,9 +104,7 @@ def main() -> None:
             "pipelineName": "__ASSET_JOB",
             "assetSelection": [{"path": [asset]}],
         },
-        "runConfigData": {
-            "ops": {asset: {"config": {"push": True, "latest": not args.no_latest}}}
-        },
+        "runConfigData": {"ops": {asset: {"config": {"push": True}}}},
         "executionMetadata": {
             "tags": [{"key": "dagster/partition", "value": args.version}]
         },
