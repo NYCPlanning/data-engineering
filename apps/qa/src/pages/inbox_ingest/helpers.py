@@ -112,4 +112,4 @@ def upload(bucket: str, key: str, uploaded_file: UploadedFile) -> None:
     worth avoiding now that uploads run up to a couple GB. Nothing is written to disk here,
     so there's nothing to clean up afterward either.
     """
-    s3.upload_file_obj(uploaded_file, bucket, key, "private")
+    s3.upload_file_obj(uploaded_file, bucket, key)

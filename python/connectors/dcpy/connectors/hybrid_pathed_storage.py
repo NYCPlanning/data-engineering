@@ -179,16 +179,12 @@ class HybridPathedStorage:
             s3_bucket: str,
             s3_endpoint_url: str | None = None,
             root_folder: Path | str = "",
-            s3_public_upload_files: bool = False,
             s3_file_metadata: dict | None = None,
             s3_access_key_id: str | None = None,
             s3_secret_access_key: str | None = None,
             s3_denylist_exempt: bool = False,
         ) -> "HybridPathedStorage":
-            # Merge extra_args with ACL and Metadata if provided
             extra_args: dict[str, Any] = {}
-            if s3_public_upload_files:
-                extra_args["ACL"] = "public-read"
             if s3_file_metadata:
                 extra_args["Metadata"] = s3_metadata.for_write(s3_file_metadata)
 
@@ -311,15 +307,8 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
             raise ValueError("'filepath' must be provided to push")
         source_path = LocalPathWrapper(source)
 
-        acl = kwargs.get("acl")
-        if acl == "public-read" and (self.storage.storage_type != StorageType.S3):
-            raise ValueError(
-                f"Public ACL is only supported for S3 storage, found ACL: {acl} for {self.storage.storage_type}"
-            )
-
         # Leaky Abstraction Alert!
-        # Handle S3 public ACL. Unfortunately we have to instantiate a new client
-        # with the ACL and file metadata
+        # S3 file metadata goes on the client, so we have to instantiate a new one
         if self.storage.storage_type == StorageType.S3:
             dest_storage = HybridPathedStorage.Factory.s3(
                 root_folder=self.base_storage_kwargs.get("root_folder") or "",
@@ -332,7 +321,6 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
                 s3_denylist_exempt=self.base_storage_kwargs.get(
                     "s3_denylist_exempt", False
                 ),
-                s3_public_upload_files=(acl == "public-read"),
                 s3_file_metadata=metadata,
             )
         else:

@@ -222,7 +222,6 @@ def upload(
     output_path: Path,
     build_key: BuildKey,
     *,
-    acl: s3.ACL,
     max_files: int = s3.MAX_FILE_COUNT,
 ) -> None:
     """Upload build output(s) to build folder in edm-publishing"""
@@ -233,7 +232,6 @@ def upload(
         _bucket(),
         output_path,
         Path(build_key.path),
-        acl,
         contents_only=True,
         max_files=max_files,
         metadata=meta,
@@ -244,7 +242,6 @@ def legacy_upload(
     output: Path,
     publishing_folder: str,
     version: str,
-    acl: s3.ACL,
     *,
     s3_subpath: str | None = None,
     latest: bool = True,
@@ -267,7 +264,6 @@ def legacy_upload(
             bucket,
             output,
             key,
-            acl,
             contents_only=contents_only,
             max_files=max_files,
             metadata=meta,
@@ -278,24 +274,22 @@ def legacy_upload(
                 bucket,
                 str(key) + "/",
                 str(prefix / "latest"),
-                acl,
                 max_files=max_files,
             )
     else:
-        s3.upload_file(bucket, output, str(key), acl, metadata=meta)
+        s3.upload_file(bucket, output, str(key), metadata=meta)
         if latest:
             ## much faster than uploading again
-            s3.copy_file(bucket, str(key), str(prefix / "latest" / output.name), acl)
+            s3.copy_file(bucket, str(key), str(prefix / "latest" / output.name))
 
 
 # TODO: publishing connector refactor
-# Replace with: builds.upload(output_path, product, build, acl)
+# Replace with: builds.upload(output_path, product, build)
 # Search for: "publishing.upload_build"
 def upload_build(
     output_path: Path,
     product: str,
     *,
-    acl: s3.ACL,
     build: str | None = None,
     max_files: int = s3.MAX_FILE_COUNT,
 ) -> BuildKey:
@@ -304,8 +298,7 @@ def upload_build(
 
     This function handles uploading a local output folder to a specified
     location in an S3 bucket. The path, product, and build name must be
-    provided, along with an optional ACL (Access Control List) to control
-    file access in S3.
+    provided.
 
     Raises:
         FileNotFoundError: If the provided output_path does not exist.
@@ -319,15 +312,14 @@ def upload_build(
             f"Build name supplied via CLI or the env var 'BUILD_NAME' cannot be '{build_name}'."
         )
     build_key = BuildKey.from_build_id(product, build_name)
-    logger.info(f'Uploading {output_path} to {build_key.path} with ACL "{acl}"')
-    upload(output_path, build_key, acl=acl, max_files=max_files)
+    logger.info(f"Uploading {output_path} to {build_key.path}")
+    upload(output_path, build_key, max_files=max_files)
 
     return build_key
 
 
 def promote_to_draft(
     build_key: BuildKey,
-    acl: s3.ACL,
     keep_build: bool = True,
     max_files: int = s3.MAX_FILE_COUNT,
     draft_revision_summary: str = "",
@@ -354,7 +346,7 @@ def promote_to_draft(
     draft_key = DraftKey(build_key.product, version, draft_revision_label)
     target = draft_key.path + "/"
     whole_build = replace(build_key, stage=None).path + "/"
-    s3.copy_folder(bucket, whole_build, target, acl, max_files=max_files)
+    s3.copy_folder(bucket, whole_build, target, max_files=max_files)
 
     # upload updated metadata file. Staged in a temp dir rather than the cwd,
     # which left a build_metadata.json behind wherever promote was run from.
@@ -366,7 +358,6 @@ def promote_to_draft(
             bucket,
             build_metadata_path,
             f"{target}{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
-            acl,
         )
 
     logger.info(
@@ -420,7 +411,6 @@ def validate_or_patch_version(
 
 def publish(
     draft_key: DraftKey,
-    acl: s3.ACL,
     max_files: int = s3.MAX_FILE_COUNT,
     latest: bool = False,
     is_patch: bool = False,
@@ -432,9 +422,7 @@ def publish(
     version = get_version(draft_key)
     new_version = validate_or_patch_version(draft_key.product, version, is_patch)
 
-    logger.info(
-        f'Publishing {draft_key.path} as version {new_version} with ACL "{acl}"'
-    )
+    logger.info(f"Publishing {draft_key.path} as version {new_version}")
     # if it's patch, update version in metadata
     build_metadata = None
     if new_version != version:
@@ -453,7 +441,7 @@ def publish(
             with open(build_metadata_path, "w", encoding="utf-8") as f:
                 json.dump(build_metadata.model_dump(mode="json"), f, indent=4)
 
-        s3.copy_folder(bucket, source, target, acl, max_files=max_files)
+        s3.copy_folder(bucket, source, target, max_files=max_files)
 
         # upload metadata if version was patched
         if build_metadata:
@@ -461,7 +449,6 @@ def publish(
                 bucket,
                 build_metadata_path,
                 f"{target}{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
-                acl,
             )
         # if current version comes after 'latest' version or there are no files in 'latest' folder,
         # update 'latest' folder
@@ -481,7 +468,6 @@ def publish(
                     bucket,
                     source,
                     f"{PublishKey(draft_key.product, 'latest').path}/",
-                    acl,
                     max_files=max_files,
                 )
                 if build_metadata:
@@ -489,7 +475,6 @@ def publish(
                         bucket,
                         build_metadata_path,
                         f"{PublishKey(draft_key.product, 'latest').path}/{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
-                        acl,
                     )
             else:
                 raise ValueError(
@@ -628,7 +613,6 @@ def download_file(
 def publish_add_created_date(
     product: str,
     source: str,
-    acl: s3.ACL,
     *,
     version: str | None = None,
     file_for_creation_date: str = "version.txt",
@@ -646,7 +630,6 @@ def publish_add_created_date(
         bucket,
         source,
         target,
-        acl,
         max_files=max_files,
         metadata={s3_metadata.DATE_CREATED: old_metadata.last_modified.isoformat()},
     )
@@ -848,7 +831,6 @@ class BuildsConnector(GenericConnector):
         result = upload_build(
             output_path=kwargs["build_path"],
             product=key,
-            acl=s3.string_as_acl(connector_args["acl"]),
             build=connector_args["build_note"],
         )
         return asdict(result)
@@ -881,15 +863,11 @@ def _cli_wrapper_upload(
         help="Name of data product (publishing folder in s3)",
     ),
     build: str = typer.Option(None, "-b", "--build", help="Label of build"),
-    acl: str = typer.Option(None, "-a", "--acl", help="Access level of file in s3"),
     max_files: int = typer.Option(
         s3.MAX_FILE_COUNT, "--max_files", help="Max number of files to upload"
     ),
 ):
-    acl_literal = s3.string_as_acl(acl)
-    upload_build(
-        output_path, product, acl=acl_literal, build=build, max_files=max_files
-    )
+    upload_build(output_path, product, build=build, max_files=max_files)
 
 
 @app.command("publish")
@@ -912,7 +890,6 @@ def _cli_wrapper_publish(
         "--draft-number",
         help="Draft revision number to publish. If blank, will use latest draft",
     ),
-    acl: str = typer.Option(None, "-a", "--acl", help="Access level of file in s3"),
     latest: bool = typer.Option(
         False, "-l", "--latest", help="Publish to latest folder as well?"
     ),
@@ -934,7 +911,6 @@ def _cli_wrapper_publish(
             product=product,
             version=version,
             draft_revision_num=draft_revision_num,
-            acl=s3.string_as_acl(acl),
             latest=latest,
             is_patch=is_patch,
             download_metadata=download_metadata,
@@ -959,7 +935,6 @@ def publish_request(request: PublishRequest) -> PublishKey:
     )
     return publish(
         draft_key=draft_key,
-        acl=request.acl,
         latest=request.latest,
         is_patch=request.is_patch,
         download_metadata=request.download_metadata,
@@ -1002,7 +977,6 @@ def _cli_wrapper_promote_to_draft(
         "--draft-summary",
         help="Draft description (becomes a part of draft name in s3)",
     ),
-    acl: str = typer.Option(None, "-a", "--acl", help="Access level of file in s3"),
     download_metadata: bool = typer.Option(
         False,
         "-m",
@@ -1010,13 +984,11 @@ def _cli_wrapper_promote_to_draft(
         help="Download metadata from 'draft' folder after promoting to drafts?",
     ),
 ):
-    acl_literal = s3.string_as_acl(acl)
     build_key = BuildKey(product, build)
-    logger.info(f'Promoting {build_key.path} to draft with ACL "{acl}"')
+    logger.info(f"Promoting {build_key.path} to draft")
     promote_to_draft(
         build_key=build_key,
         draft_revision_summary=draft_summary,
-        acl=acl_literal,
         download_metadata=download_metadata,
     )
 

@@ -139,7 +139,6 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         key: str,
         *,
         version: str,
-        acl: str | None = None,
         filepath: Path,
         config: BaseModel,
         overwrite: bool = False,
@@ -156,7 +155,7 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
             )
 
         if overwrite and self.storage.exists(dest_folder_path):
-            self._set_aside_library_archive(key, version, acl=acl)
+            self._set_aside_library_archive(key, version)
 
         with TemporaryDirectory() as tmp_dir:
             config_path = Path(tmp_dir) / config_filename
@@ -172,17 +171,13 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
             version_dir.mkdir()
             shutil.copy(filepath, version_dir / filepath.name)
             shutil.copy(config_path, version_dir / config_filename)
-            self.storage.push(dest_folder_path, filepath=version_dir, acl=acl)
+            self.storage.push(dest_folder_path, filepath=version_dir)
 
             if latest:
-                self.push_latest(
-                    key, filepath=filepath, config_path=config_path, acl=acl
-                )
+                self.push_latest(key, filepath=filepath, config_path=config_path)
         return {}
 
-    def _set_aside_library_archive(
-        self, key: str, version: str, acl: str | None = None
-    ) -> None:
+    def _set_aside_library_archive(self, key: str, version: str) -> None:
         """Move a library-era archive at this version to `<version>_library/`.
 
         An ingest archive being overwritten is simply replaced. A library one is kept,
@@ -198,7 +193,7 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         with TemporaryDirectory() as tmp_dir:
             local = Path(tmp_dir) / "library"
             self.storage.pull(folder, local)
-            self.storage.push(dest, filepath=local, acl=acl, merge=True)
+            self.storage.push(dest, filepath=local, merge=True)
 
     def push_latest(
         self,
@@ -206,7 +201,6 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         *,
         filepath: Path,
         config_path: Path,
-        acl: str | None = None,
     ) -> dict:
         """Point `latest` at one archive's files.
 
@@ -221,7 +215,7 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
             latest_dir.mkdir()
             shutil.copy(filepath, latest_dir / filepath.name)
             shutil.copy(config_path, latest_dir / config_filename)
-            self.storage.push(f"{key}/latest", filepath=latest_dir, acl=acl)
+            self.storage.push(f"{key}/latest", filepath=latest_dir)
         return {}
 
     def push_versioned(self, key: str, version: str, **kwargs) -> dict:

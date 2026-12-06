@@ -24,7 +24,7 @@ def tmp_file(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def s3_object(create_buckets):
-    s3_utils.upload_file_obj(BytesIO(), TEST_BUCKET, KEY, "private")
+    s3_utils.upload_file_obj(BytesIO(), TEST_BUCKET, KEY)
 
 
 class TestConnector:
@@ -76,12 +76,8 @@ class TestInboxRemap:
     def buckets(self, create_buckets, monkeypatch):
         monkeypatch.delenv("INBOX_ROOT_FOLDER", raising=False)
         s3_utils.client().create_bucket(Bucket="edm-private")
-        s3_utils.upload_file_obj(
-            BytesIO(b"private"), "edm-private", self.key, "private"
-        )
-        s3_utils.upload_file_obj(
-            BytesIO(b"inbox"), RECIPES_BUCKET, f"inbox/{self.key}", "private"
-        )
+        s3_utils.upload_file_obj(BytesIO(b"private"), "edm-private", self.key)
+        s3_utils.upload_file_obj(BytesIO(b"inbox"), RECIPES_BUCKET, f"inbox/{self.key}")
 
     def _pull(self, tmp_path: Path, bucket: str) -> bytes:
         path = self.connector.pull(
@@ -106,7 +102,7 @@ class TestInboxRemap:
 
     def test_other_buckets_untouched(self, buckets, monkeypatch):
         monkeypatch.setenv("INBOX_ROOT_FOLDER", "inbox")
-        s3_utils.upload_file_obj(BytesIO(), RECIPES_BUCKET, self.key, "private")
+        s3_utils.upload_file_obj(BytesIO(), RECIPES_BUCKET, self.key)
         assert configuration.inbox_location(RECIPES_BUCKET, self.key) == (
             RECIPES_BUCKET,
             self.key,

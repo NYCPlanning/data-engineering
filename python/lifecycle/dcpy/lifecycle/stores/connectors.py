@@ -598,7 +598,6 @@ class _BuildsConnector(EdmConnector):
         build_dir: Path,
         product: str,
         *,
-        acl: s3.ACL | None = None,
         build_name: str | None = None,
         merge: bool = False,
         stage: str | None = None,
@@ -608,8 +607,7 @@ class _BuildsConnector(EdmConnector):
 
         This function handles uploading a local output folder to a specified
         location in an S3 bucket. The path, product, and build name must be
-        provided, along with an optional ACL (Access Control List) to control
-        file access in S3.
+        provided.
 
         Raises:
             FileNotFoundError: If the provided output_path does not exist.
@@ -627,7 +625,7 @@ class _BuildsConnector(EdmConnector):
         assert isinstance(build_key, BuildKey)
         build_path = self._path(build_key)
 
-        logger.info(f'Uploading {build_dir} to {build_path} with ACL "{acl}"')
+        logger.info(f"Uploading {build_dir} to {build_path}")
 
         # Generate metadata using the config's metadata_generator
         metadata = (
@@ -637,7 +635,6 @@ class _BuildsConnector(EdmConnector):
         self.storage.push(
             key=build_path,
             filepath=str(build_dir),
-            acl=str(acl) if acl else "private",
             metadata=metadata,
             merge=merge,
         )
@@ -647,17 +644,10 @@ class _BuildsConnector(EdmConnector):
     def push_versioned(self, key: str, version: str, **kwargs) -> dict:
         # For builds, the "version" is the build name/ID
         connector_args = kwargs["connector_args"]
-        acl = (
-            s3.string_as_acl(connector_args["acl"])
-            if connector_args.get("acl")
-            else None
-        )
-
         logger.info(f"Pushing build for product: {key}, build: {version}")
         result = self._upload_build(
             build_dir=kwargs["build_path"],
             product=key,
-            acl=acl,
             build_name=version,
             merge=bool(connector_args.get("merge", False)),
             stage=kwargs.get("stage"),
@@ -682,7 +672,6 @@ class _PlanConnector(EdmConnector):
         version: str,
         *,
         plan_note: str = "",
-        acl: s3.ACL | None = None,
         target_filename: str | None = None,
     ) -> PlanKey:
         """
@@ -696,7 +685,6 @@ class _PlanConnector(EdmConnector):
             product: Product name (e.g., 'db-eddt')
             version: Version string in any format (e.g., '2026:ar_edde:20260623T1809')
             plan_note: Unused for plans (kept for API compatibility)
-            acl: S3 ACL for uploaded files
             target_filename: Optional target filename (used when uploading a single file)
 
         Returns:
@@ -717,11 +705,11 @@ class _PlanConnector(EdmConnector):
         if target_filename:
             # Single file upload - append filename to path
             upload_key = f"{plan_path.rstrip('/')}/{target_filename}"
-            logger.info(f'Uploading plan file to {upload_key} with ACL "{acl}"')
+            logger.info(f"Uploading plan file to {upload_key}")
         else:
             # Directory upload
             upload_key = plan_path
-            logger.info(f'Uploading plan directory to {upload_key} with ACL "{acl}"')
+            logger.info(f"Uploading plan directory to {upload_key}")
 
         # Generate metadata using the config's metadata_generator
         metadata = (
@@ -731,7 +719,6 @@ class _PlanConnector(EdmConnector):
         self.storage.push(
             key=upload_key,
             filepath=str(plan_dir),
-            acl=str(acl) if acl else "private",
             metadata=metadata,
         )
 
@@ -740,7 +727,6 @@ class _PlanConnector(EdmConnector):
     def push_versioned(self, key: str, version: str, **kwargs) -> dict:
         """Push a plan with automatic revision numbering."""
         plan_note = kwargs.get("plan_note", "")
-        acl = kwargs.get("acl")
         target_path = kwargs.get("target_path")
 
         logger.info(
@@ -751,7 +737,6 @@ class _PlanConnector(EdmConnector):
             product=key,
             version=version,
             plan_note=plan_note,
-            acl=acl,
             target_filename=target_path,
         )
         return asdict(result)

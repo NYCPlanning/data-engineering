@@ -4,7 +4,6 @@ import uuid
 from pathlib import Path
 
 import pytest
-import requests
 
 from dcpy.connectors.hybrid_pathed_storage import (
     PathedStorageConnector,
@@ -121,8 +120,8 @@ def _test_connector_interface(conn: Connector, tmp_path):
     assert expected_paths == found_paths, "The pulled paths should be correct"
 
 
-def _test_connector_interface_pushing_private_files(conn: Connector, tmp_path):
-    # Test Pushing (private ACL)
+def _test_connector_interface_pushing_files(conn: Connector, tmp_path):
+    # Test Pushing
     config = recipes_config()
     file_path = tmp_path / f"{config.id}.parquet"
     file_path.touch()
@@ -166,95 +165,19 @@ def _test_connector_interface_pushing_private_files(conn: Connector, tmp_path):
     )
 
 
-def _test_connector_interface_pushing_public_files_success(conn: Connector, tmp_path):
-    public_config = recipes_config()
-    public_config.id = "test_public_push_success"
-    public_config.acl = "public-read"
-    public_config.version = "testing_acls"
-    file_path = tmp_path / f"{public_config.id}.csv"
-    file_path.touch()
-
-    conn.push(
-        key=public_config.id,
-        version=public_config.version,
-        acl="public-read",
-        filepath=file_path,
-        config=public_config,
-        overwrite=False,
-        latest=True,
-    )
-    assert conn.version_exists(key=public_config.id, version=public_config.version), (
-        "The pushed version should exist"
-    )
-    assert conn.version_exists(key=public_config.id, version="latest"), (
-        "The latest version should exist"
-    )
-    # Check that the file is actually public
-    public_url = (
-        conn.storage.storage.root_path
-        / public_config.id
-        / public_config.version
-        / f"{public_config.id}.csv"
-    ).as_url()
-    r = requests.get(public_url)
-    assert r.status_code == 200, f"The public URL should be accessible: {public_url}"
-
-    latest_public_url = (
-        conn.storage.storage.root_path
-        / public_config.id
-        / "latest"
-        / f"{public_config.id}.csv"
-    ).as_url()
-    r = requests.get(latest_public_url)
-    assert r.status_code == 200, (
-        f"The latest public URL should be accessible: {latest_public_url}"
-    )
-
-
-def _test_connector_interface_pushing_public_files_failure(conn: Connector, tmp_path):
-    public_config = recipes_config()
-    public_config.id = "test_public_push_failure"
-    public_config.acl = "public-read"
-    public_config.version = "testing_acls"
-    file_path = tmp_path / f"{public_config.id}.csv"
-    file_path.touch()
-
-    with pytest.raises(Exception) as exc_info:
-        conn.push(
-            key=public_config.id,
-            version=public_config.version,
-            filepath=file_path,
-            config=public_config,
-            overwrite=True,
-            latest=True,
-        )
-        assert exc_info.value is not None, (
-            "Expected an exception when pushing with public ACL to non-S3 storage."
-        )
-
-
 @pytest.mark.skip(
     reason="azure.core.exceptions.HttpResponseError: Operation returned an invalid status 'This request is not authorized to perform this operation.'"
 )
 def test_azure_recipes_conn(az_recipes_conn: Connector, tmp_path):
     _test_connector_interface(az_recipes_conn, tmp_path)
-    _test_connector_interface_pushing_private_files(az_recipes_conn, tmp_path)
-
-    # Public ACLs should NOT work
-    _test_connector_interface_pushing_public_files_failure(az_recipes_conn, tmp_path)
+    _test_connector_interface_pushing_files(az_recipes_conn, tmp_path)
 
 
 def test_s3_recipes_conn(s3_recipes_conn: Connector, tmp_path):
     _test_connector_interface(s3_recipes_conn, tmp_path)
-    _test_connector_interface_pushing_private_files(s3_recipes_conn, tmp_path)
-
-    # Public ACLs SHOULD work
-    _test_connector_interface_pushing_public_files_success(s3_recipes_conn, tmp_path)
+    _test_connector_interface_pushing_files(s3_recipes_conn, tmp_path)
 
 
 def test_local_recipes_conn(local_recipes_conn: Connector, tmp_path):
     _test_connector_interface(local_recipes_conn, tmp_path)
-    _test_connector_interface_pushing_private_files(local_recipes_conn, tmp_path)
-
-    # Public ACLs should NOT work
-    _test_connector_interface_pushing_public_files_failure(local_recipes_conn, tmp_path)
+    _test_connector_interface_pushing_files(local_recipes_conn, tmp_path)
