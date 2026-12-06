@@ -1,5 +1,4 @@
 id: sca_capacity_projects_tcu
-acl: private
 
 attributes:
   name: SCA Capacity Projects, TCU

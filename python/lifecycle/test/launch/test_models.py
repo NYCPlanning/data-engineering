@@ -33,13 +33,12 @@ def test_build_git_ref_not_supported():
     assert BuildRequest(product="template").recipe_file == "recipe"
 
 
-def test_publish_rejects_unknown_acl():
+def test_publish_rejects_acl_and_bad_revision():
+    # Nothing is published public any more, so acl isn't a field.
     with pytest.raises(ValidationError):
-        PublishRequest(product="db-template", version="2025", acl="everyone")
+        PublishRequest(product="db-template", version="2025", acl="private")
     with pytest.raises(ValidationError):
-        PublishRequest(
-            product="db-template", version="2025", acl="private", draft_revision_num=0
-        )
+        PublishRequest(product="db-template", version="2025", draft_revision_num=0)
 
 
 def test_requests_reject_unknown_fields():

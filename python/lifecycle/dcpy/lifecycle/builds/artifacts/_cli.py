@@ -21,15 +21,9 @@ def builds_upload(
     ),
     product: str = typer.Option(..., "-p", "--product", help="Name of data product"),
     build_note: str = typer.Option(None, "-b", "--build", help="Build note"),
-    acl: str = typer.Option(
-        "private",
-        "-a",
-        "--acl",
-        help="Access control level for uploaded files. S3 only",
-    ),
 ):
     """Upload build artifacts using the builds connector."""
-    builds.upload(build_dir, product, build_note, acl)
+    builds.upload(build_dir, product, build_note)
 
 
 @builds_app.command("promote_to_draft")
@@ -39,12 +33,6 @@ def builds_promote_to_draft(
     draft_summary: str = typer.Option(
         "", "-ds", "--draft-summary", help="Draft description"
     ),
-    acl: str = typer.Option(
-        "private",
-        "-a",
-        "--acl",
-        help="Access control level for uploaded files. S3 only.",
-    ),
     download_metadata: bool = typer.Option(
         False, "-m", "--download-metadata", help="Download metadata after promotion"
     ),
@@ -53,7 +41,6 @@ def builds_promote_to_draft(
     builds.promote_to_draft(
         product=product,
         build=build,
-        acl=acl,
         draft_revision_summary=draft_summary,
         metadata_file_dir=Path("./") if download_metadata else None,
     )
@@ -70,9 +57,6 @@ def drafts_publish(
         "-dn",
         "--draft-number",
         help="Draft revision number to publish. If blank, will use latest draft",
-    ),
-    acl: str = typer.Option(
-        "private", "-a", "--acl", help="Access control level for uploaded files"
     ),
     latest: bool = typer.Option(
         False, "-l", "--latest", help="Publish to latest folder as well"
@@ -95,7 +79,6 @@ def drafts_publish(
         product=product,
         version=version,
         draft_revision_num=draft_revision_num,
-        acl=acl,
         latest=latest,
         is_patch=is_patch,
         metadata_file_dir=metadata_file_dir,

@@ -8,7 +8,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import typer
-import yaml
 
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.lifecycle.builds import plan
@@ -28,7 +27,6 @@ def upload_build(
     build_path: Path,
     recipe_lock_path: Path | None = None,
     merge: bool = False,
-    acl: str | None = None,
 ) -> dict:
     """Upload a build to the destination configured in the recipe.
 
@@ -36,7 +34,6 @@ def upload_build(
     contents - for products (e.g. duckdb-backed builds) that call this more than once
     for the same build/version to assemble the destination folder from several local
     subfolders (e.g. dataset_files/, attachments/) without one call wiping another's.
-    acl: overrides the recipe's acl.
     """
     recipe = plan.recipe_from_yaml(
         recipe_lock_path or (Path(build_path).parent / "recipe.lock.yml")
@@ -57,7 +54,6 @@ def upload_build(
         )
 
     connector_args = stage_config.get_connector_args_dict()
-    connector_args["acl"] = acl or recipe.acl
     connector_args["merge"] = merge
     result = connectors[stage_config.destination].push(
         version=recipe.build_name,
@@ -163,8 +159,7 @@ def upload_failed_build(recipe_lock_path: Path, product_path: Path) -> dict:
             link = Path(tmp) / "failed" / name
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(source.resolve())
-        # The inputs can include private datasets, whatever the product's own acl.
-        return upload_build(Path(tmp), recipe_lock_path, acl="private")
+        return upload_build(Path(tmp), recipe_lock_path)
 
 
 def run_single_command(
@@ -733,39 +728,6 @@ def _upload_build(
     """Upload a build to the destination configured in the recipe."""
     result = upload_build(build_path, recipe_lock_path, merge=merge)
     typer.echo(result)
-
-
-def product_acl(product: str) -> str:
-    """The edm-publishing ACL a product's recipes set; private if no recipe names it."""
-    # Every recipe-shaped file, not just recipe.yml: a product can have several (pluto's
-    # minor recipe, factfinder's per-source ones), and they have to agree.
-    recipes = []
-    for path in PRODUCTS_DIR.rglob("*.yml"):
-        if {"dbt_packages", "target"} & set(path.parts):
-            continue
-        try:
-            recipe = yaml.safe_load(path.read_text())
-        except yaml.YAMLError:
-            continue
-        if isinstance(recipe, dict) and "product" in recipe and "inputs" in recipe:
-            recipes.append(recipe)
-    if not recipes:
-        # Otherwise a wrong PRODUCTS_DIR would quietly make every product private.
-        raise FileNotFoundError(f"No recipes under PRODUCTS_DIR={PRODUCTS_DIR}")
-    acls = {r.get("acl", "private") for r in recipes if r["product"] == product}
-    if len(acls) > 1:
-        raise ValueError(f"Recipes for {product} disagree on acl: {sorted(acls)}")
-    return acls.pop() if acls else "private"
-
-
-@app.command("acl")
-def _product_acl(
-    product: str = typer.Argument(
-        help="Product folder in edm-publishing, e.g. db-pluto"
-    ),
-):
-    """Print the edm-publishing ACL for a product, from its recipe."""
-    typer.echo(product_acl(product))
 
 
 @app.command("path")

@@ -142,20 +142,6 @@
         "description": "Draft revision to publish. Blank: the latest.",
         "title": "Draft Revision Num"
       },
-      "acl": {
-        "description": "Access level of the published files",
-        "enum": [
-          "authenticated-read",
-          "aws-exec-read",
-          "bucket-owner-full-control",
-          "bucket-owner-read",
-          "private",
-          "public-read",
-          "public-read-write"
-        ],
-        "title": "Acl",
-        "type": "string"
-      },
       "latest": {
         "default": false,
         "description": "Also publish to the latest folder",
@@ -177,8 +163,7 @@
     },
     "required": [
       "product",
-      "version",
-      "acl"
+      "version"
     ],
     "title": "PublishRequest",
     "type": "object"
