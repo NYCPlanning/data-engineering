@@ -126,6 +126,7 @@ def test_connectivity_only_with_network(monkeypatch):
     assert section is not None
     assert "✗ host blocked.test:443: failed at tcp: timed out (used by t)" in (
         section.render()
+    )
 
 
 def test_launch_choices_section(monkeypatch):
