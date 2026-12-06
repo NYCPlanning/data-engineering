@@ -1285,42 +1285,34 @@ def test_export_recipe_data_without_exports_uses_recipe_build_dir(
     assert write_meta.call_args.kwargs["output_folder"] == expected
 
 
-def _write_recipe(path: Path, product: str, acl: str | None = None) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    acl_line = f"acl: {acl}\n" if acl else ""
-    path.write_text(f"name: x\nproduct: {product}\n{acl_line}inputs:\n  datasets: []\n")
+def test_archived_recipe_with_acl_loads(tmp_path):
+    """Lock files and build_metadata.json archived before ACLs were dropped say `acl`."""
+    from dcpy.lifecycle.builds import plan
+    from dcpy.lifecycle.builds.models import BuildMetadata
+
+    lock = tmp_path / "recipe.lock.yml"
+    lock.write_text(
+        "name: x\nproduct: db-x\nacl: public-read\nversion: '1'\n"
+        "inputs:\n  datasets: []\n"
+    )
+    recipe = plan.recipe_from_yaml(lock)
+    assert "acl" not in recipe.model_dump()
+
+    metadata = BuildMetadata(
+        timestamp="2026-11-01T00:00:00",
+        version="1",
+        recipe={"name": "x", "product": "db-x", "acl": "private", "inputs": {}},
+    )
+    assert "acl" not in metadata.model_dump()["recipe"]
 
 
-@pytest.mark.parametrize(
-    "product, expected",
-    [("db-public", "public-read"), ("db-default", "private"), ("db-none", "private")],
-)
-def test_product_acl(tmp_path, monkeypatch, product, expected):
-    from dcpy.lifecycle.builds import build
+def test_plan_rejects_recipe_with_acl(tmp_path):
+    from dcpy.lifecycle.builds import plan
 
-    _write_recipe(tmp_path / "public" / "recipe.yml", "db-public", "public-read")
-    _write_recipe(tmp_path / "public" / "recipe-minor.yml", "db-public", "public-read")
-    _write_recipe(tmp_path / "default" / "recipe.yml", "db-default")
-    monkeypatch.setattr(build, "PRODUCTS_DIR", tmp_path)
-    assert build.product_acl(product) == expected
-
-
-def test_product_acl_recipes_disagree(tmp_path, monkeypatch):
-    from dcpy.lifecycle.builds import build
-
-    _write_recipe(tmp_path / "p" / "recipe.yml", "db-p", "public-read")
-    _write_recipe(tmp_path / "p" / "recipe-minor.yml", "db-p")
-    monkeypatch.setattr(build, "PRODUCTS_DIR", tmp_path)
-    with pytest.raises(ValueError, match="disagree"):
-        build.product_acl("db-p")
-
-
-def test_product_acl_no_recipes(tmp_path, monkeypatch):
-    from dcpy.lifecycle.builds import build
-
-    monkeypatch.setattr(build, "PRODUCTS_DIR", tmp_path)
-    with pytest.raises(FileNotFoundError):
-        build.product_acl("db-p")
+    recipe = tmp_path / "recipe.yml"
+    recipe.write_text("name: x\nproduct: db-x\nacl: private\ninputs:\n  datasets: []\n")
+    with pytest.raises(ValueError, match="acl"):
+        plan.plan_recipe(recipe, version="1")
 
 
 def test_zip_groups_zips_only_marked_groups(tmp_path):
@@ -1393,7 +1385,7 @@ def test_upload_failed_build(tmp_path):
 
     uploaded = {}
 
-    def fake_upload(build_path, recipe_lock_path, acl):
+    def fake_upload(build_path, recipe_lock_path):
         uploaded.update(
             {
                 str(f.relative_to(build_path)): f.read_text()
@@ -1401,7 +1393,6 @@ def test_upload_failed_build(tmp_path):
                 if f.is_file()
             }
         )
-        uploaded["acl"] = acl
 
     with (
         patch.object(build.plan, "recipe_from_yaml"),
@@ -1414,7 +1405,6 @@ def test_upload_failed_build(tmp_path):
         "failed/build.duckdb": "db",
         "failed/target/run_results.json": "{}",
         "failed/logs/nested/dbt.log": "log",
-        "acl": "private",
     }
 
 

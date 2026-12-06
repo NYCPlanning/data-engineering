@@ -73,7 +73,6 @@ def extract_and_archive_raw_dataset(
             datasource_details.id,
             version=datasource_details.timestamp.isoformat(),
             filepath=staging_dir / datasource_details.raw_filename,
-            acl=datasource_details.acl,
             config=datasource_details,
             latest=True,
         )
@@ -251,7 +250,6 @@ def archive_transformed_datasets(
                 dataset.id,
                 filepath=dataset_folder / dataset.filename,
                 config_path=dataset_folder / INGESTED_DATASET_FILENAME,
-                acl=dataset.source.acl,
             )
             archived.append(events.ArchivedVersion(dataset.id, dataset.version))
         else:

@@ -1,5 +1,4 @@
 id: dcp_communityboarddispositions
-acl: private
 
 attributes:
   name: ZAP Community Board Dispositions

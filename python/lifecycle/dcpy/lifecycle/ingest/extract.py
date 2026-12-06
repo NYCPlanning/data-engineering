@@ -22,7 +22,6 @@ def extract_source(
     return ArchivedDataSource(
         id=config.id,
         timestamp=run_details.timestamp,
-        acl=config.acl,
         attributes=config.attributes,
         version=config.version,
         source=config.source,

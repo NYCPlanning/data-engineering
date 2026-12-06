@@ -13,9 +13,6 @@ from pydantic import BaseModel
 
 from dcpy.connectors.ingest_datastore import DatasetType
 
-ValidAclValues = Literal["public-read", "private"]
-
-
 #### Publishing/Artifact Keys ####
 # The publishing bucket's layout:
 #   builds/{product}/{build id}/{plan|build|package|qa}/   disposable

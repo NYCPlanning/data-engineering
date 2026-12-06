@@ -223,6 +223,18 @@ def _resolve_from_index(
     return resolved
 
 
+def _reject_acl(recipe_path: Path) -> None:
+    """A product's recipe can't set `acl`: nothing written anywhere is public now.
+
+    Recipe itself ignores the key, so lock files and build metadata archived with it
+    still load. A recipe being planned is ours to fix, so it's an error here.
+    """
+    if re.search(r"^acl\s*:", recipe_path.read_text(encoding="utf-8"), re.MULTILINE):
+        raise ValueError(
+            f"{recipe_path} sets `acl`, which is no longer supported: remove it."
+        )
+
+
 def plan_recipe(
     recipe_path: Path,
     version: str | None = None,
@@ -254,6 +266,7 @@ def plan_recipe(
         version_index: Optional index of archived versions to resolve recipes inputs from
                  before reading the bucket (see dcpy.lifecycle.builds.version_index).
     """
+    _reject_acl(recipe_path)
     recipe: Recipe = recipe_from_yaml(recipe_path, vars=vars, version=version)
 
     # Determine the recipe version

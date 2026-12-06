@@ -4,7 +4,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, Literal, cast, get_args
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlparse
 
 import boto3
@@ -30,15 +30,6 @@ if TYPE_CHECKING:
 else:
     S3Client = object
 
-ACL = Literal[
-    "authenticated-read",
-    "aws-exec-read",
-    "bucket-owner-full-control",
-    "bucket-owner-read",
-    "private",
-    "public-read",
-    "public-read-write",
-]
 MAX_FILE_COUNT = 150
 
 
@@ -61,12 +52,6 @@ def generate_metadata() -> dict[str, str]:
 
 def _with_standard_metadata(metadata: dict[str, Any] | None) -> dict[str, str]:
     return {**s3_metadata.for_write(metadata), **generate_metadata()}
-
-
-def string_as_acl(s: str) -> ACL:
-    if s not in get_args(ACL):
-        raise ValueError(f"String '{s}' is not a valid literal 'ACL'")
-    return cast(ACL, s)
 
 
 def _folderize(s: str):
@@ -321,7 +306,6 @@ def upload_file(
     bucket: str,
     path: Path,
     key: str,
-    acl: ACL,
     *,
     metadata: dict[str, Any] | None = None,
 ) -> None:
@@ -334,7 +318,6 @@ def upload_file(
             f"[green]Uploading [bold]{path.name}[/bold]", total=size
         )
         extra_args: dict[Any, Any] = {
-            "ACL": acl,
             "Metadata": _with_standard_metadata(metadata),
         }
         client().upload_file(
@@ -350,7 +333,6 @@ def upload_file_obj(
     file_obj: BytesIO,
     bucket: str,
     key: str,
-    acl: ACL,
     *,
     metadata: dict[str, Any] | None = None,
 ) -> None:
@@ -359,7 +341,6 @@ def upload_file_obj(
         size = file_obj.getbuffer().nbytes
         task = progress.add_task(f"[green]Uploading [bold]{key}[/bold]", total=size)
         extra_args: dict[Any, Any] = {
-            "ACL": acl,
             "Metadata": _with_standard_metadata(metadata),
         }
         client().upload_fileobj(
@@ -375,7 +356,6 @@ def copy_file(
     bucket: str,
     source_key: str,
     target_key: str,
-    acl: ACL,
     *,
     target_bucket: str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -393,7 +373,6 @@ def copy_file(
         CopySource={"Bucket": bucket, "Key": source_key},
         Bucket=target_bucket,
         Key=target_key,
-        ACL=acl,
         Metadata=new_metadata,
         MetadataDirective="REPLACE",
     )
@@ -430,7 +409,6 @@ def upload_folder(
     bucket: str,
     local_folder_path: Path,
     upload_path: Path,
-    acl: ACL,
     *,
     max_files: int = MAX_FILE_COUNT,
     contents_only: bool = False,
@@ -460,7 +438,7 @@ def upload_folder(
             if contents_only
             else upload_path / local_folder_path.name / relative_filepath
         )
-        upload_file(bucket, file, str(key), acl=acl, metadata=metadata)
+        upload_file(bucket, file, str(key), metadata=metadata)
 
 
 def copy_folder_via_download(
@@ -468,7 +446,6 @@ def copy_folder_via_download(
     target_bucket: str,
     source_path: str,
     target_path: str,
-    acl: ACL,
     *,
     keep_existing: bool = False,
 ) -> None:
@@ -482,7 +459,6 @@ def copy_folder_via_download(
             target_bucket,
             dir / source_path,
             Path(target_path),
-            acl,
             contents_only=True,
             keep_existing=keep_existing,
         )
@@ -492,7 +468,6 @@ def copy_folder(
     bucket: str,
     source_path: str,
     target_path: str,
-    acl: ACL,
     *,
     max_files: int = MAX_FILE_COUNT,
     metadata: dict[str, Any] | None = None,
@@ -522,7 +497,6 @@ def copy_folder(
                 target_bucket,
                 source_path,
                 target_path,
-                acl,
                 keep_existing=keep_existing,
             )
             return
@@ -539,7 +513,6 @@ def copy_folder(
                     bucket,
                     obj["Key"],
                     f"{target_path}{key}",
-                    acl,
                     metadata=metadata,
                     target_bucket=target_bucket,
                 )
@@ -664,7 +637,6 @@ def _cli_wrapper_upload_folder(
         None, "--folder-path", help="Path to local output folder"
     ),
     s3_path: Path = typer.Option(None, "--s3-path", help="Path to s3 output folder"),
-    acl: str = typer.Option(None, "-a", "--acl", help="Access level of file in s3"),
     max_files: int = typer.Option(
         20, "--max-files", help="Maximum number of files to upload"
     ),
@@ -683,7 +655,6 @@ def _cli_wrapper_upload_folder(
         bucket,
         local_path,
         s3_path,
-        acl=string_as_acl(acl),
         max_files=max_files,
         contents_only=contents_only,
         keep_existing=keep_existing,
