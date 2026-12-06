@@ -228,8 +228,17 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         return {"path": local_path}
 
     def list_versions(self, key: str, *, sort_desc: bool = True, **kwargs) -> list[str]:
-        """Archived versions of `key`, sorted as strings (see list_archived_versions)."""
-        return sorted(self.list_archived_versions(key).get(key, {}), reverse=sort_desc)
+        """Version folders of `key`, sorted as strings. Library archives set aside as
+        `<version>_library`, and DigitalOcean's `latest/` pointer folders, aren't versions.
+        Library-era folders without a config.json are."""
+        return sorted(
+            (
+                v
+                for v in self.storage.get_subfolders(key)
+                if v != LEGACY_POINTER_FOLDER and not v.endswith("_library")
+            ),
+            reverse=sort_desc,
+        )
 
     def list_archived_versions(
         self, key: str | None = None

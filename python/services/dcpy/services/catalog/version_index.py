@@ -71,8 +71,8 @@ class CatalogVersionIndex:
             if r.location == _expected_location(r.key, r.version)
         }
         by_key: dict[str, list[str]] = {}
-        for key, version in by_version:
-            by_key.setdefault(key, []).append(version)
+        for key, archived in by_version:
+            by_key.setdefault(key, []).append(archived)
 
         def freshest(key: str) -> str | None:
             # Left to the bucket, whose listing raises the same error with the full story.
