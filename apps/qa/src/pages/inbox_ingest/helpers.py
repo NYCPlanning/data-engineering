@@ -3,20 +3,19 @@ from pathlib import Path
 
 from streamlit.runtime.uploaded_file_manager import UploadedFile
 
-from dcpy import configuration
 from dcpy.lifecycle.ingest import get_template_directory, list_ingest_templates
 from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
 from dcpy.lifecycle.ingest.models import DataSourceDefinition
 from dcpy.lifecycle.ingest.plan import read_definition_file
 from dcpy.utils import s3
 
-# A template opts into this upload flow just by pointing its source key under this prefix in
-# edm-private - no separate registry of "inbox-enabled" datasets to keep in sync.
-INBOX_MARKER = "qa_app/inbox/"
+# A template opts into this upload flow just by pointing its source key under this prefix
+# (in the recipes bucket) - no separate registry of "inbox-enabled" datasets to keep in sync.
+INBOX_MARKER = "inbox/qa_app/inbox/"
 
 
 def list_inbox_datasets() -> list[str]:
-    """Ingest template ids whose source lives under edm-private/qa_app/inbox/."""
+    """Ingest template ids whose source key lives under inbox/qa_app/inbox/."""
     return sorted(
         template.name
         for template in list_ingest_templates()
@@ -67,10 +66,11 @@ def list_inbox_versions(dataset_id: str) -> list[str]:
     a wildly different value than its same-letters counterpart - e.g. "26a" and "26A" should
     land next to each other, not at opposite ends of the list.
     """
-    bucket, prefix = configuration.inbox_location(
-        get_inbox_bucket(dataset_id), f"{INBOX_MARKER}{dataset_id}/"
+    return sorted(
+        s3.get_subfolders(get_inbox_bucket(dataset_id), f"{INBOX_MARKER}{dataset_id}/"),
+        key=str.lower,
+        reverse=True,
     )
-    return sorted(s3.get_subfolders(bucket, prefix), key=str.lower, reverse=True)
 
 
 def resolve_destination(dataset_id: str, version: str) -> ResolvedInboxUpload:
@@ -80,11 +80,9 @@ def resolve_destination(dataset_id: str, version: str) -> ResolvedInboxUpload:
     bucket = getattr(source, "bucket", None)
     if not bucket:
         raise ValueError(f"Ingest template '{dataset_id}' has no source.bucket set")
-    # Where ingest's s3 source will actually read it (INBOX_ROOT_FOLDER).
-    bucket, key = configuration.inbox_location(bucket, source.key)
     return ResolvedInboxUpload(
         bucket=bucket,
-        key=key,
+        key=source.key,
         processed_check_id=_processed_check_id(definition),
     )
 

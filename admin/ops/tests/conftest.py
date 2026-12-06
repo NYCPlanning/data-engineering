@@ -41,7 +41,6 @@ def endpoints(monkeypatch):
         "AZ_PUBLISHING_BUCKET",
         "AZ_RECIPES_BUCKET_ROOT_FOLDER",
         "RECIPES_BUCKET_ROOT_FOLDER",
-        "INBOX_ROOT_FOLDER",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")

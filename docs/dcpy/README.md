@@ -201,7 +201,6 @@ Where in the buckets things go:
 |---|---|---|
 | `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `edm-recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*`, `edm.private` and `dcpy.lifecycle.stores.recipes`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
 | `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`; private datasets sit under `RECIPES_BUCKET_ROOT_FOLDER` too, e.g. `edm-recipes/ingest/datasets/`. |
-| `INBOX_ROOT_FOLDER` | unset (off) | ingest templates with an `s3` source naming `bucket: edm-private` read `RECIPES_BUCKET/<INBOX_ROOT_FOLDER>/<key>` instead (`inbox` on Azure). The QA app's inbox upload follows it. Other buckets are untouched. |
 
 ### Reading DigitalOcean's recipes
 
@@ -322,8 +321,7 @@ python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
 ```
 
 The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client and
-`RECIPES_BUCKET_ROOT_FOLDER`, so they only see the `edm.*` recipes, never DigitalOcean's. The same
-goes for `INBOX_ROOT_FOLDER`, which uses `RECIPES_BUCKET`.
+`RECIPES_BUCKET_ROOT_FOLDER`, so they only see the `edm.*` recipes, never DigitalOcean's.
 
 ## Removed
 

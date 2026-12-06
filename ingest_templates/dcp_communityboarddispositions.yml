@@ -4,14 +4,14 @@ attributes:
   name: ZAP Community Board Dispositions
   description: >-
     The dcp_communityboarddispositions table from DCP's ZAP CRM, as the raw CRM table (the `_crm` export).
-    The weekly zap_export workflow pulls it from the CRM, archives it, and writes the same file to edm-private.
-    This source lets ingest_single re-archive a past week from edm-private.
+    The weekly zap_export workflow pulls it from the CRM, archives it, and writes the same file to edm-private (copied to edm-recipes/inbox/db-zap/ on Azure).
+    This source lets ingest_single re-archive a past week from that copy.
 
 ingestion:
   source:
     type: s3
-    bucket: edm-private
-    key: db-zap/{{ version }}/dcp_communityboarddispositions/dcp_communityboarddispositions_crm.csv
+    bucket: edm-recipes
+    key: inbox/db-zap/{{ version }}/dcp_communityboarddispositions/dcp_communityboarddispositions_crm.csv
   file_format:
     type: csv
     dtype: str
