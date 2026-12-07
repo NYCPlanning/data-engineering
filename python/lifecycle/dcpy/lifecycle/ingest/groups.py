@@ -38,7 +38,10 @@ class IngestGroup(BaseModel):
 
     def requests(self) -> list[IngestRequest]:
         """One request per template, archiving whatever version the source reports."""
-        return [IngestRequest(template=t, push=True) for t in self.templates]
+        return [
+            IngestRequest.model_validate({"template": t, "push": True})
+            for t in self.templates
+        ]
 
 
 def load_groups(paths: list[Path]) -> dict[str, IngestGroup]:
