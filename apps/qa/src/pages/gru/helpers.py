@@ -9,7 +9,7 @@ import streamlit as st
 
 from app_globals import ROOT_PATH
 from dcpy.configuration import INGEST_DEF_DIR
-from dcpy.lifecycle import versions
+from dcpy.lifecycle import dataset_versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.ingest import plan
 from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
@@ -71,11 +71,7 @@ def _archived(source: SourceDataset) -> tuple[str, datetime | None]:
     if source.upstream_kind is None:
         return _read_in_place(source)
     datastore = get_processed_datastore_connector()
-    version = versions.freshest(
-        datastore.list_versions(source.id),
-        key=source.id,
-        latest=lambda: datastore.get_latest_version(source.id),
-    )
+    version = dataset_versions.freshest(datastore, source.id)
     config = datastore.get_sparse_config(key=source.id, version=version)
     return config.version, config.run_timestamp
 
