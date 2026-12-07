@@ -702,6 +702,13 @@ def test_processing_empty_fails(create_temp_filesystem: Path):
         transform.process(TEST_DATASET_NAME, [], [], input, output)
     assert not output.exists()
 
+    # an empty geojson has no properties, so a step naming a column can't find it
+    rename = ProcessingStep(
+        name="rename_columns", args={"map": {"not_a_column": "renamed"}}
+    )
+    with pytest.raises(ValueError, match="Source data .* has no rows"):
+        transform.process(TEST_DATASET_NAME, [rename], [], input, output)
+
 
 class TestValidateColumns:
     df = pd.DataFrame({"a": [2, 3, 1], "b": ["b_1", "b_2", "c_3"]})
