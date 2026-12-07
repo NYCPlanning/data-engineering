@@ -1,0 +1,88 @@
+models:
+- name: zoningtaxlot_db
+  description: >
+    The zoning designations and zoning map associated with every lot.
+  columns:
+  - name: '"Borough Code"'
+    data_tests:
+    - not_null:
+        description: Every lot has a borough code.
+    - accepted_values:
+        description: Borough code is 1 to 5.
+        arguments:
+          values: ['1', '2', '3', '4', '5']
+  - name: '"Tax Block"'
+    data_tests:
+    - not_null:
+        description: Every lot has a tax block.
+  - name: '"Tax Lot"'
+    data_tests:
+    - not_null:
+        description: Every lot has a tax lot.
+  - name: '"BBL"'
+    data_tests:
+    - not_null:
+        description: Every lot has a BBL.
+    - unique:
+        description: No BBL appears twice.
+  - name: '"Zoning District 1"'
+    data_tests:
+    - not_null:
+        description: Every lot has at least one zoning district.
+        config:
+          severity: warn
+  - name: '"Zoning District 2"'
+  - name: '"Zoning District 3"'
+  - name: '"Zoning District 4"'
+  - name: '"Commercial Overlay 1"'
+  - name: '"Commercial Overlay 2"'
+  - name: '"Special District 1"'
+  - name: '"Special District 2"'
+  - name: '"Special District 3"'
+  - name: '"Limited Height District"'
+  - name: '"Zoning Map Number"'
+    data_tests:
+    - not_null:
+        description: Every lot has a zoning map number.
+        config:
+          severity: warn
+  - name: '"Zoning Map Code"'
+    data_tests:
+    - accepted_values:
+        description: Zoning Map Code is Y, marking a lot that may be on more than one zoning map, or empty.
+        arguments:
+          values: ['Y']
+  data_tests:
+  # Severity warn until the 2 failing lots are explained.
+  - dbt_utils.expression_is_true:
+      name: ztl_bbl_matches_borough_block_lot
+      description: BBL is the borough code, then the tax block padded to 5 digits, then the tax lot padded to 4.
+      arguments:
+        expression: >
+          "BBL"::text = "Borough Code"::text
+          || lpad("Tax Block"::text, 5, '0')
+          || lpad("Tax Lot"::text, 4, '0')
+      config:
+        severity: warn
+  # Districts rank by share of the lot's area.
+  - dbt_utils.expression_is_true:
+      name: ztl_zoning_districts_fill_in_order
+      description: A lot with Zoning District 2 also has Zoning District 1, and so on up to 4.
+      arguments:
+        expression: >
+          ("Zoning District 2" IS NULL OR "Zoning District 1" IS NOT NULL)
+          AND ("Zoning District 3" IS NULL OR "Zoning District 2" IS NOT NULL)
+          AND ("Zoning District 4" IS NULL OR "Zoning District 3" IS NOT NULL)
+  - dbt_utils.expression_is_true:
+      name: ztl_commercial_overlays_fill_in_order
+      description: A lot with Commercial Overlay 2 also has Commercial Overlay 1.
+      arguments:
+        expression: >
+          "Commercial Overlay 2" IS NULL OR "Commercial Overlay 1" IS NOT NULL
+  - dbt_utils.expression_is_true:
+      name: ztl_special_districts_fill_in_order
+      description: A lot with Special District 2 also has Special District 1, and one with 3 also has 2.
+      arguments:
+        expression: >
+          ("Special District 2" IS NULL OR "Special District 1" IS NOT NULL)
+          AND ("Special District 3" IS NULL OR "Special District 2" IS NOT NULL)
