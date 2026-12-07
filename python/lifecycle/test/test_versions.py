@@ -45,7 +45,7 @@ class TestVersions(TestCase):
         with self.assertRaises(Exception):
             versions.parse("FY26")
         with self.assertRaises(Exception):
-            versions.parse("20231212")
+            versions.parse("20231312")  # no 13th month
         with self.assertRaises(Exception):
             versions.parse("24prelim")  # not a lifecycle scheme; see dcpy-gde
 
@@ -290,3 +290,66 @@ def test_bad_scheme_config(tmp_path, monkeypatch, text, error):
     monkeypatch.setenv("DCPY_CONFIG", str(_config(tmp_path, "bad.yml", text)))
     with pytest.raises(ConnectorConfigError, match=error):
         versions.schemes()
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [
+        ("20231212", (date(2023, 12, 12), versions.DateVersionFormat.compact_date, 0)),
+        (
+            "20231212.2",
+            (date(2023, 12, 12), versions.DateVersionFormat.compact_date, 2),
+        ),
+        ("202312", (date(2023, 12, 1), versions.DateVersionFormat.compact_month, 0)),
+        ("2023", (date(2023, 1, 1), versions.DateVersionFormat.year, 0)),
+    ],
+)
+def test_parse_compact_dates(version, expected):
+    parsed = versions.parse(version)
+    assert isinstance(parsed, versions.Date)
+    assert (parsed.date, parsed.format, parsed.patch) == expected
+    assert parsed.label == version
+
+
+class TestFreshest:
+    def test_highest_by_version_order_not_listing_or_string_order(self):
+        assert versions.freshest(["23v9", "24v10", "24v9"]) == "24v10"
+        assert versions.freshest(["20240105", "2023", "20231231"]) == "20240105"
+
+    def test_returns_the_string_as_archived(self):
+        # Date labels differ by format; the version is the folder name, not a relabel.
+        assert versions.freshest(["2024-01-05", "20240104"]) == "2024-01-05"
+
+    def test_old_unparseable_versions_are_skipped_with_a_warning(self, caplog):
+        assert (
+            versions.freshest(["20240105", "test", "23v1_1"], latest="20240105")
+            == "20240105"
+        )
+        assert "skipping ['23v1_1', 'test']" in caplog.text
+
+    def test_latest_is_only_computed_when_needed(self):
+        def boom():
+            raise AssertionError("not needed: everything parses")
+
+        assert versions.freshest(["20240105", "20240106"], latest=boom) == "20240106"
+        assert versions.freshest(["20240105", "test"], latest=lambda: "20240105")
+
+    def test_newest_unparseable_is_an_error(self):
+        with pytest.raises(ValueError, match="most recently archived version, 'test'"):
+            versions.freshest(["20240105", "test"], key="ds", latest="test")
+
+    def test_unparseable_without_latest_is_an_error(self):
+        with pytest.raises(ValueError, match=r"of ds: \['test'\] don't parse"):
+            versions.freshest(["20240105", "test"], key="ds")
+
+    def test_nothing_parses_is_an_error(self):
+        with pytest.raises(ValueError, match="none of"):
+            versions.freshest(["test", "junk"], latest="test")
+
+    def test_incomparable_is_an_error(self):
+        with pytest.raises(ValueError, match="don't share an order"):
+            versions.freshest(["24v1", "20240105"])
+
+    def test_none_is_an_error(self):
+        with pytest.raises(LookupError):
+            versions.freshest([], key="ds")

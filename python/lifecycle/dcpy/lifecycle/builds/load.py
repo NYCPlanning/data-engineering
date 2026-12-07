@@ -48,7 +48,7 @@ def import_dataset(
     duckdb_client: duckdb_utils.DuckDBClient | None = None,
 ) -> ImportedDataset:
     """Load a downloaded dataset into its resolved destination."""
-    assert ds.version and not ds.version == "latest", ERROR_UNRESOLVED_DATASET_VERSION
+    assert ds.is_resolved, ERROR_UNRESOLVED_DATASET_VERSION
     assert ds.file_type, ERROR_UNRESOLVED_FILE_TYPE
 
     if pg_client and (not ds.destination):

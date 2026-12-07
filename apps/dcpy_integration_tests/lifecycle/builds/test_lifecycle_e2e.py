@@ -139,7 +139,6 @@ class TestLifecycleE2E:
             version=self.version,
             draft_revision_num=2,
             is_patch=True,
-            latest=True,
             metadata_file_dir=tmp_path / metadata_file_dir,
         )
 
@@ -148,11 +147,7 @@ class TestLifecycleE2E:
         assert len(published_versions_final) >= 2, (
             "Should have at least two published versions"
         )
-        # Check latest
-        versions_w_latest = published.get_versions(self.product, exclude_latest=False)
-        assert "latest" in versions_w_latest, (
-            f"Expected a 'latest' version. Instead found {versions_w_latest}"
-        )
+        assert "latest" not in published_versions_final, "No latest/ copy is written"
         assert (metadata_file_dir / "build_metadata.json").exists(), (
             "The build md should be downloaded"
         )
@@ -168,7 +163,7 @@ class TestLifecycleE2E:
 
         # Check that the actual version (from the build md) was patched correctly
         actual_patched_version = published.fetch_version_from_metadata(
-            self.product, "latest"
+            self.product, published.get_freshest_version(self.product)
         )
         assert actual_patched_version == "24v3.0.1"
 

@@ -2,6 +2,7 @@
 
 from unittest import mock
 
+import pytest
 from typer.testing import CliRunner
 
 from dcpy.lifecycle.launch import DistributeRequest, IngestRequest, PublishRequest
@@ -23,11 +24,11 @@ def _app(fn):
 def test_ingest_cli_builds_request():
     with mock.patch.object(ingest_script, "run_request") as run_request:
         result = runner.invoke(
-            _app(ingest_script.run), ["dcp_mappluto", "-v", "25v1", "--latest", "-s"]
+            _app(ingest_script.run), ["dcp_mappluto", "-v", "25v1", "-s"]
         )
     assert result.exit_code == 0, result.output
     run_request.assert_called_once_with(
-        IngestRequest(template="dcp_mappluto", version="25v1", latest=True, push=True)
+        IngestRequest(template="dcp_mappluto", version="25v1", push=True)
     )
 
 
@@ -39,15 +40,29 @@ def test_ingest_cli_overwrite_without_version_fails():
     ingest.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "app, args",
+    [
+        (_app(ingest_script.run), ["dcp_mappluto", "-v", "25v1", "--latest"]),
+        (publishing.app, ["publish", "-p", "db-template", "-v", "2025", "--latest"]),
+    ],
+)
+def test_latest_option_is_gone(app, args):
+    """No pointer folders: ingest and publish have no --latest."""
+    result = runner.invoke(app, args)
+    assert result.exit_code != 0
+    assert "No such option" in result.output
+
+
 def test_publish_cli_builds_request():
     with mock.patch.object(publishing, "publish_request") as publish_request:
         result = runner.invoke(
             publishing.app,
-            ["publish", "-p", "db-template", "-v", "2025", "-l"],
+            ["publish", "-p", "db-template", "-v", "2025"],
         )
     assert result.exit_code == 0, result.output
     publish_request.assert_called_once_with(
-        PublishRequest(product="db-template", version="2025", latest=True)
+        PublishRequest(product="db-template", version="2025")
     )
 
 

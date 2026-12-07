@@ -6,7 +6,7 @@ inputs:
   dataset_defaults:
     destination: duckdb
     file_type: csv
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     # Raw pipe-delimited Melissa vendor address file. Pushed to edm-private the
     # same way products/lift pushes dcas_lift.csv: datasets/melissa/<version>/melissa.txt

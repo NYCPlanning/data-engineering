@@ -4,7 +4,6 @@
 PRODUCTION_CONFIG = {
     "mode": None,
     "datasets_filter": None,
-    "latest": True,
     "push": True,
     "output_csv": False,
     "overwrite_okay": True,
@@ -14,7 +13,6 @@ PRODUCTION_CONFIG = {
 DEV_CONFIG = {
     "mode": None,
     "datasets_filter": None,
-    "latest": False,
     "push": False,
     "output_csv": True,
     "overwrite_okay": True,
@@ -24,7 +22,6 @@ DEV_CONFIG = {
 QUICK_TEST_CONFIG = {
     "mode": None,
     "datasets_filter": None,
-    "latest": False,
     "push": False,
     "output_csv": False,
     "overwrite_okay": True,

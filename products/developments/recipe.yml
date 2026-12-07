@@ -8,7 +8,7 @@ vars:
   CAPTURE_DATE_PREV: 01-01-2026
 
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     - name: dcp_cdboundaries
       version_env_var: GEOSUPPORT_VERSION

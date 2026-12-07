@@ -4,28 +4,28 @@ version_type: minor
 version_strategy: bump_latest_release
 product: db-pluto
 inputs:
-  missing_versions_strategy: copy_latest_release
+  missing_versions_strategy: copy_freshest_release
   datasets:
     - name: dcp_edesignation
-      version: latest
+      version: freshest
     - name: dcp_commercialoverlay
-      version: latest
+      version: freshest
     - name: dcp_limitedheight
-      version: latest
+      version: freshest
     - name: dcp_zoningdistricts
-      version: latest
+      version: freshest
     - name: dcp_specialpurpose
-      version: latest
+      version: freshest
     - name: dcp_specialpurposesubdistricts
-      version: latest
+      version: freshest
     - name: dcp_zoningmapamendments
-      version: latest
+      version: freshest
     - name: dcp_zoningmapindex
-      version: latest
+      version: freshest
     - name: dcp_pluto
       # this env var is set in dcpy/builds/plan.py in a slightly hacky way for now
       version_env_var: VERSION_PREV
       import_as: previous_pluto
 
     - name: dcp_developments # this dataset isn't actually used in PLUTO minor; this is a temp fix to address current code limitations when planning a recipe
-      version: latest
+      version: freshest

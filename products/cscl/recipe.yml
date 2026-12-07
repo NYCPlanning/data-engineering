@@ -16,7 +16,7 @@ inputs:
     file_type: gdb
     source: edm.recipes.raw_datasets
     load_engine: gdal
-  missing_versions_strategy: find_latest # TODO - they should all match
+  missing_versions_strategy: find_freshest # TODO - they should all match
   # dcp_cscl_gdb is pinned to the 26D ETL Working GDB on every entry below: the production
   # edm-recipes ingest from qa_app/inbox/dcp_cscl_gdb/26D/ (version 26D, tagged latest);
   # 26c was 2026-09-17T14:26:25.600024-04:00. Repin all of them together each release.
@@ -80,7 +80,7 @@ inputs:
       layer_name: Node
   # node -> intersecting-segment lookup and virtual-intersection flags, used together to
   # derive gdb_node's VIntersect (see the legacy Create_Node_Shape script). No 26c archive
-  # yet (last archived 26a) - missing_versions_strategy: find_latest picks that up instead.
+  # yet (last archived 26a) - missing_versions_strategy: find_freshest picks that up instead.
   - name: dcp_cscl_gdb
     version: "2026-11-06T13:03:25.754366-05:00"
     import_as: dcp_cscl_streetshaveintersections
@@ -436,7 +436,7 @@ inputs:
     import_as: production_outputs
     custom:
       filename: production_outputs.zip
-  missing_versions_strategy: find_latest # TODO - they should all match
+  missing_versions_strategy: find_freshest # TODO - they should all match
 
 
 exports:

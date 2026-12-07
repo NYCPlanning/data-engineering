@@ -2,7 +2,7 @@ name: CPDB
 product: db-cpdb
 version: 26exec
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     - name: dcp_boroboundaries_wi
     - name: dcp_stateassemblydistricts

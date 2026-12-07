@@ -58,9 +58,6 @@ def drafts_publish(
         "--draft-number",
         help="Draft revision number to publish. If blank, will use latest draft",
     ),
-    latest: bool = typer.Option(
-        False, "-l", "--latest", help="Publish to latest folder as well"
-    ),
     is_patch: bool = typer.Option(
         False,
         "-ip",
@@ -79,7 +76,6 @@ def drafts_publish(
         product=product,
         version=version,
         draft_revision_num=draft_revision_num,
-        latest=latest,
         is_patch=is_patch,
         metadata_file_dir=metadata_file_dir,
     )

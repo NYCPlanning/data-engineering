@@ -44,7 +44,7 @@ inputs:
       source: edm.publishing.published
       import_as: dec_metadata_current_latest_published
       file_type: json
-      version: latest
+      version: freshest
       custom:
         dataset: decennial_2020
         filepath: metadata.json
@@ -53,7 +53,7 @@ inputs:
       source: edm.publishing.drafts
       import_as: dec_metadata_current_latest_draft
       file_type: json
-      version: latest
+      version: freshest
       custom:
         dataset: decennial_2020
         filepath: metadata.json
@@ -65,7 +65,7 @@ inputs:
       source: edm.publishing.drafts
       import_as: acs_metadata_current_latest_draft
       file_type: json
-      version: latest
+      version: freshest
       custom:
         dataset: acs_current
         filepath: metadata.json
@@ -74,7 +74,7 @@ inputs:
       source: edm.publishing.drafts
       import_as: acs_metadata_previous_latest_draft
       file_type: json
-      version: latest
+      version: freshest
       custom:
         dataset: acs_previous
         filepath: metadata.json
@@ -83,7 +83,7 @@ inputs:
       source: edm.publishing.published
       import_as: acs_metadata_current_latest_published
       file_type: json
-      version: latest
+      version: freshest
       custom:
         dataset: acs_current
         filepath: metadata.json
@@ -91,7 +91,7 @@ inputs:
       source: edm.publishing.published
       import_as: acs_metadata_previous_latest_published
       file_type: json
-      version: latest
+      version: freshest
       custom:
         dataset: acs_previous
         filepath: metadata.json
@@ -102,7 +102,7 @@ inputs:
       source: edm.publishing.drafts
       import_as: acs_current_latest_draft
       file_type: csv
-      version: latest
+      version: freshest
       custom:
         dataset: acs_current
         filepath: acs.csv
@@ -111,7 +111,7 @@ inputs:
       source: edm.publishing.drafts
       file_type: csv
       import_as: acs_previous_latest_draft
-      version: latest
+      version: freshest
       custom:
         dataset: acs_previous
         filepath: acs.csv
@@ -120,7 +120,7 @@ inputs:
       source: edm.publishing.drafts
       import_as: decennial_2010_latest_draft
       file_type: csv
-      version: latest
+      version: freshest
       custom:
         dataset: decennial_2010
         filepath: decennial.csv
@@ -129,7 +129,7 @@ inputs:
       source: edm.publishing.drafts
       import_as: decennial_2020_latest_draft
       file_type: csv
-      version: latest
+      version: freshest
       custom:
         dataset: decennial_2020
         filepath: decennial.csv
@@ -140,7 +140,7 @@ inputs:
       source: edm.publishing.published
       import_as: acs_current_latest_published
       file_type: csv
-      version: latest
+      version: freshest
       custom:
         dataset: acs_current
         filepath: acs.csv
@@ -148,7 +148,7 @@ inputs:
       source: edm.publishing.published
       import_as: acs_previous_latest_published
       file_type: csv
-      version: latest
+      version: freshest
       custom:
         dataset: acs_previous
         filepath: acs.csv
@@ -156,7 +156,7 @@ inputs:
       source: edm.publishing.published
       import_as: decennial_2010_latest_published
       file_type: csv
-      version: latest
+      version: freshest
       custom:
         dataset: decennial_2010
         filepath: decennial.csv
@@ -164,7 +164,7 @@ inputs:
       source: edm.publishing.published
       import_as: decennial_2020_latest_published
       file_type: csv
-      version: latest
+      version: freshest
       custom:
         dataset: decennial_2020
         filepath: decennial.csv

@@ -5,7 +5,6 @@ from dcpy.lifecycle import events
 EVENT = events.DatasetsArchived(
     store="edm.recipes.datasets",
     datasets=(events.ArchivedVersion("a", "v1"),),
-    latest=False,
 )
 
 

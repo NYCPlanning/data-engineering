@@ -17,7 +17,7 @@ product: db-test
 env:
   VERSION_PREV: 22v1
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: indexed
   - name: pinned
@@ -60,7 +60,7 @@ def bucket():
     connector = mock.Mock(
         spec=ingest_datastore.Connector, conn_type="edm.recipes.datasets"
     )
-    connector.get_latest_version.side_effect = lambda key: f"{key}-latest"
+    connector.list_versions.side_effect = lambda key: ["2024", "2026", "2025"]
     connector.get_name.side_effect = lambda key, version: f"{key} from bucket"
     connector.get_preferred_file_type.return_value = DatasetType.csv
     connector.get_archive_date.return_value = None
@@ -74,16 +74,16 @@ def _by_id(recipe):
 
 
 def test_index_answers_skip_the_bucket(recipe_path, bucket):
-    index = FakeIndex({InputRequest("indexed", "latest"): INDEXED})
+    index = FakeIndex({InputRequest("indexed", "freshest"): INDEXED})
     planned = _by_id(plan.plan_recipe(recipe_path, version_index=index))
 
     assert index.calls == [
         (
             "edm.recipes.datasets",
             [
-                InputRequest("indexed", "latest"),
+                InputRequest("indexed", "freshest"),
                 InputRequest("pinned", "v1"),
-                InputRequest("unknown", "latest"),
+                InputRequest("unknown", "freshest"),
             ],
         )
     ]
@@ -95,14 +95,14 @@ def test_index_answers_skip_the_bucket(recipe_path, bucket):
         date(2026, 11, 1),
     )
     assert planned["pinned"].version == "v1"
-    assert planned["unknown"].version == "unknown-latest"
+    assert planned["unknown"].version == "2026"
     assert {c.args[0] for c in bucket.call_args_list} == {"pinned", "unknown"}
 
 
 @pytest.mark.parametrize("index", [None, FakeIndex(error=OSError("down"))])
 def test_no_index_or_failing_index_reads_the_bucket(recipe_path, bucket, index):
     planned = _by_id(plan.plan_recipe(recipe_path, version_index=index))
-    assert planned["indexed"].version == "indexed-latest"
+    assert planned["indexed"].version == "2026"
     assert planned["indexed"].name == "indexed from bucket"
     assert {c.args[0] for c in bucket.call_args_list} == {
         "indexed",

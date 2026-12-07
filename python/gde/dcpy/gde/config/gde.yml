@@ -10,6 +10,7 @@ version_schemes:
   - dcpy.lifecycle.versions:MajorMinor
   - dcpy.lifecycle.versions:Date
   - dcpy.gde.versions:CapitalBudget
+  - dcpy.gde.versions:GeosupportRelease
 
 connectors:
   # ingest's archive, in the recipes bucket under RECIPES_BUCKET_ROOT_FOLDER (default `ingest`;

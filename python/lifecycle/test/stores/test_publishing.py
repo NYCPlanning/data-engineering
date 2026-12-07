@@ -74,20 +74,17 @@ def test_get_filenames(create_buckets, create_temp_filesystem, mock_data_constan
 
 
 @pytest.mark.parametrize(
-    "latest, contents_only, expected_path, not_expected_paths",
+    "contents_only, expected_path, not_expected_paths",
     [
         (
-            False,
             False,
             "24v2/test_data/file.csv",
             ["latest/test_data/file.csv", "24v2/file.csv"],
         ),
-        (True, False, "latest/test_data/file.csv", []),
-        (False, True, "24v2/file.csv", ["24v2/test_data/file.csv"]),
+        (True, "24v2/file.csv", ["24v2/test_data/file.csv", "latest/file.csv"]),
     ],
 )
 def test_legacy_upload(
-    latest: bool,
     contents_only: bool,
     expected_path: str,
     not_expected_paths: list[str],
@@ -103,7 +100,6 @@ def test_legacy_upload(
         version=TEST_VERSION,
         s3_subpath=prefix,
         contents_only=contents_only,
-        latest=latest,
     )
     assert s3.object_exists(
         TEST_BUCKET_NAME,
@@ -183,20 +179,17 @@ def test_publish_patch(create_buckets, create_temp_filesystem, mock_data_constan
 
     publishing.publish(
         draft_key=draft_key,
-        latest=False,
         is_patch=False,
     )
     # re-publish and assert an error is thrown when is_patch = False
     with pytest.raises(ValueError):
         publishing.publish(
             draft_key=draft_key,
-            latest=False,
             is_patch=False,
         )
     # re-publish and assert a bumped version is created and metadata file is updated
     publishing.publish(
         draft_key=draft_key,
-        latest=True,
         is_patch=True,
     )
     bumped_version = versions.bump(
@@ -210,7 +203,7 @@ def test_publish_patch(create_buckets, create_temp_filesystem, mock_data_constan
     )
     # tests version in metadata was updated to patched version
     assert publishing.get_version(bumped_publish_key) == bumped_version
-    assert publishing.get_latest_version(TEST_PRODUCT_NAME) == bumped_version
+    assert publishing.get_freshest_version(TEST_PRODUCT_NAME) == bumped_version
 
 
 def test_publish_expected_data(
@@ -240,12 +233,10 @@ def test_publish_expected_data(
     assert published_data.equals(test_data)
 
 
-def test_publish_excludes_latest_when_flag_false(
+def test_publish_writes_no_latest_folder(
     create_buckets, create_temp_filesystem, mock_data_constants
 ):
-    """
-    Test to confirm files are not published to "latest" folder when input arg `latest` = False.
-    """
+    """No `latest/` copy: the freshest published version is computed from the listing."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
     publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
@@ -255,51 +246,13 @@ def test_publish_excludes_latest_when_flag_false(
         build_key.product, TEST_VERSION
     )[0]
     draft_key = publishing.DraftKey(build_key.product, TEST_VERSION, draft_revision)
-    publishing.publish(draft_key=draft_key, latest=False)
+    assert publishing.get_freshest_version(TEST_PRODUCT_NAME) is None
+    publishing.publish(draft_key=draft_key)
 
-    # assert that latest folder was not populated
-    publishing.get_latest_version(TEST_PRODUCT_NAME) is None
-
-    s3.delete(TEST_BUCKET_NAME, publish_key.path + "/")
-
-    # assert a file is published to "latest"
-    publishing.publish(
-        draft_key=draft_key,
-        latest=True,
+    assert not s3.get_filenames(
+        TEST_BUCKET_NAME, publishing.PublishKey(TEST_PRODUCT_NAME, "latest").path
     )
-    assert publishing.get_latest_version(TEST_PRODUCT_NAME) == TEST_VERSION
-
-
-# TODO: need to fix setup test code to produce different versions
-# in build_metadata.yml and test this function
-
-# @pytest.fixture(scope="function")
-# def test_publish_latest_ignores_older_versions(
-#     create_buckets, create_temp_filesystem, mock_data_constants
-# ):
-#     """
-#     Test to confirm 'latest' folder doesn't get updated with older data version.
-#     """
-#     data_path = mock_data_constants["TEST_DATA_DIR"]
-#     publishing.upload(output_path=data_path, build_key=draft_key)
-
-#     publishing.publish(draft_key=draft_key, latest=True)
-#     # sanity check
-#     assert publishing.get_latest_version(TEST_PRODUCT_NAME) == TEST_VERSION
-
-#     # republish an older version. "latest" should NOT be updated
-#     TEST_VERSION_OBJ = versions.parse(TEST_VERSION)
-#     older_version = versions.MajorMinor(
-#         year=TEST_VERSION_OBJ.year, major=TEST_VERSION_OBJ.major - 1
-#     ).label
-
-#     with pytest.raises(ValueError) as e_info:
-#         publishing.publish(
-#             draft_key=publishing.DraftKey(
-#                 draft_key.product, version=older_version, revision="1-init"
-#             ),
-#             latest=True,
-#         )
+    assert publishing.get_freshest_version(TEST_PRODUCT_NAME) == TEST_VERSION
 
 
 @pytest.fixture()

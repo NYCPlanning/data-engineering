@@ -6,7 +6,14 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pandas as pd
-from pydantic import AliasChoices, BaseModel, Field, model_serializer, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 from typing_extensions import Self
 
 from dcpy.connectors.ingest_datastore import DatasetType
@@ -15,8 +22,21 @@ from dcpy.lifecycle.stores import models as recipes
 
 
 class RecipeInputsVersionStrategy(StrEnum):
-    find_latest = "find_latest"
-    copy_latest_release = "copy_latest_release"
+    """How planning fills in an input with no version. Unset, it's find_freshest."""
+
+    find_freshest = "find_freshest"
+    copy_freshest_release = "copy_freshest_release"
+
+
+ERROR_LATEST_INPUT_VERSION = (
+    "Recipe inputs can't ask for `latest` (the most recently archived version: re-archiving an "
+    "older version makes it latest). Use `freshest` (the highest version), leave the version "
+    "out, or pin one."
+)
+_RENAMED_STRATEGIES = {
+    "find_latest": RecipeInputsVersionStrategy.find_freshest,
+    "copy_latest_release": RecipeInputsVersionStrategy.copy_freshest_release,
+}
 
 
 class DataPreprocessor(BaseModel, extra="forbid"):
@@ -46,9 +66,16 @@ class InputDataset(BaseModel, extra="forbid"):
     url: str | None = None
     custom: dict = Field(default_factory=dict)
 
+    @field_validator("version", mode="before")
+    @classmethod
+    def _no_latest(cls, version: Any) -> Any:
+        if version == versions.LATEST:
+            raise ValueError(ERROR_LATEST_INPUT_VERSION)
+        return version
+
     @property
     def is_resolved(self):
-        return self.version is not None and self.version != "latest"
+        return self.version is not None and self.version != versions.FRESHEST
 
     @property
     def dataset(self):
@@ -70,6 +97,18 @@ class InputDatasetDefaults(BaseModel):
 
 class RecipeInputs(BaseModel):
     missing_versions_strategy: RecipeInputsVersionStrategy | None = None
+
+    @field_validator("missing_versions_strategy", mode="before")
+    @classmethod
+    def _renamed_strategy(cls, strategy: Any) -> Any:
+        if strategy in _RENAMED_STRATEGIES:
+            raise ValueError(
+                f"missing_versions_strategy {strategy} is now "
+                f"{_RENAMED_STRATEGIES[strategy]}: planning picks the freshest version "
+                "(highest by version order), not the most recently archived."
+            )
+        return strategy
+
     datasets: list[InputDataset] = []
     dataset_defaults: InputDatasetDefaults | None = None
 

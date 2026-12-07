@@ -24,7 +24,7 @@ def test_ingest_overwrite_requires_version():
 def test_ingest_defaults():
     request = IngestRequest(template="dcp_mappluto")
     assert request.version is None
-    assert not (request.overwrite or request.latest or request.push)
+    assert not (request.overwrite or request.push)
 
 
 def test_build_git_ref_not_supported():
