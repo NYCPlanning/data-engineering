@@ -784,6 +784,12 @@ def process(
     """Validates and runs processing steps defined in config object"""
     logger.info(f"Processing {input_path.name} to {output_path.name}")
     df = geoparquet.read_df(input_path)
+    # Checked before processing too: an empty source has no columns to rename or cast,
+    # so a step would otherwise fail with an error that hides the cause.
+    if df.empty:
+        raise ValueError(
+            f"Source data for '{dataset_id}' has no rows. Refusing to archive it."
+        )
     processor = ProcessingFunctions(dataset_id)
 
     logger.info("Running processing steps")
