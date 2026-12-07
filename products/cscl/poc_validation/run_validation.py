@@ -24,7 +24,7 @@ from dcpy.lifecycle.stores import publishing
 from dcpy.lifecycle.stores.models import BuildKey
 from dcpy.utils import s3
 
-PRODUCT = "db-cscl"
+PRODUCT = "cscl"
 PROD_BUCKET = "edm-private"
 VALIDATION_OUTPUT_DIR = Path("output/validation_output")
 

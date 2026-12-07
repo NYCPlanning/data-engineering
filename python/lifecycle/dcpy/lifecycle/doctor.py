@@ -119,9 +119,7 @@ def launch_choices_section() -> Section:
     A warning, not a failure: runs still work, the forms lose their pickers."""
     section = Section("Launch choices")
     listers: dict[str, Callable[[], list[str]]] = {
-        "build products": choices.build_products,
-        "publishing products": choices.publishing_products,
-        "metadata products": choices.metadata_products,
+        "products": choices.products,
         "ingest templates": choices.ingest_templates,
     }
     counts = []

@@ -1,7 +1,7 @@
 name: Pluto Major
 version_strategy: bump_latest_release
 version_type: major
-product: db-pluto
+product: pluto
 inputs:
   missing_versions_strategy: find_freshest
   datasets:

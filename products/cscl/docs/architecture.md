@@ -34,7 +34,7 @@ flowchart TD
     int["intermediate: AP topology, district boundaries, segments, nodes, LION, SAF, LDF, ..."]
     prod["product: lion_dat, saf_*, thinlion, gdb_lion, gdb_ny*, ..."]
     export["Export, parquet-first: raw_exports/ plus manifest.json; arcs per curved layer"]
-    md["product-metadata/products/lion"]
+    md["product-metadata/products/cscl"]
     package["Package: fixed-width files from parquet; FGDBs re-curved on one xy grid, with Esri metadata; docs"]
     upload["Upload: edm-publishing db-cscl/build/{build name}/"]
 
@@ -211,7 +211,7 @@ re-packaged or inspected without the database.
   Every layer gets the source GDB's xy grid (`exports.gdb_layer_options`), so source
   vertices round-trip exactly and computed ones snap to the 1e-4 ft grid.
 - **Esri metadata**: layers whose recipe entry has `custom.product_metadata` get layer
-  metadata built from [`product-metadata/products/lion/`](../../../product-metadata/products/lion/)
+  metadata built from [`product-metadata/products/cscl/`](../../../product-metadata/products/cscl/)
   (`dcpy.geospatial.esri_metadata.build_layer_metadata`), passed as the OpenFileGDB
   `DOCUMENTATION` option. Today: the four LION gdb layers and `nypuma2020`.
 - **Docs**: the `builds.package` command `scripts/generate_docs.py` writes

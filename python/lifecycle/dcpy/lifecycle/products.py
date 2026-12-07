@@ -1,0 +1,114 @@
+"""Product identity: one name per product, and what it resolves to at each stage.
+
+A product's name is its folder under products/ (`pluto`, `template`). The same name is its
+product-metadata product (`product-metadata/products/<name>/`) and its prefix in the
+publishing store (`pluto/26v1/published/...`, `builds/pluto/<build id>/...`), and a recipe's
+`product:` is that name too. Products with metadata and no folder (built elsewhere, only
+distributed) go by their metadata name.
+
+The exceptions are listed here, and only here."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from dcpy.configuration import PRODUCTS_DIR
+
+RECIPE_FILE = "recipe.yml"
+
+# Publishing names that differ from the product's name.
+_PUBLISHING_NAMES = {
+    # Pending a decision: ceqr keeps its names for now. recipe.yml publishes as db-ceqr, and
+    # ceqr_app/schools_recipe.yml as ceqr-app-data (its own layout, outside lifecycle).
+    "ceqr": "db-ceqr",
+}
+
+
+@dataclass(frozen=True)
+class Product:
+    name: str
+    folder: Path | None = None
+    has_metadata: bool = False
+
+    @property
+    def path(self) -> Path:
+        """The product's folder under products/."""
+        if self.folder is None:
+            raise ValueError(f"Product '{self.name}' has no folder under products/")
+        return self.folder
+
+    @property
+    def recipe_path(self) -> Path:
+        return self.path / RECIPE_FILE
+
+    @property
+    def buildable(self) -> bool:
+        """Whether a build can take it: its folder has a recipe.yml."""
+        return self.folder is not None and (self.folder / RECIPE_FILE).is_file()
+
+    @property
+    def publishing_name(self) -> str:
+        return publishing_name(self.name)
+
+    @property
+    def metadata_name(self) -> str | None:
+        return self.name if self.has_metadata else None
+
+
+def publishing_name(product: str) -> str:
+    """A product's prefix in the publishing store. A publishing name passes through."""
+    return _PUBLISHING_NAMES.get(product, product)
+
+
+def _metadata_names() -> list[str]:
+    from dcpy.lifecycle import product_metadata
+
+    return list(product_metadata.load().metadata.products)
+
+
+def _folders(products_dir: Path) -> dict[str, Path]:
+    if not products_dir.is_dir():
+        raise FileNotFoundError(f"Products directory not found: {products_dir}")
+    return {
+        p.name: p
+        for p in sorted(products_dir.iterdir())
+        if p.is_dir() and not p.name.startswith((".", "_"))
+    }
+
+
+def list_products(
+    products_dir: Path = PRODUCTS_DIR,
+    metadata_names: Iterable[str] | None = None,
+) -> list[Product]:
+    """Every product: folders under products/ with a recipe or product metadata, and
+    metadata products without a folder. `metadata_names` defaults to the product metadata's."""
+    metadata = set(_metadata_names() if metadata_names is None else metadata_names)
+    folders = {
+        name: path
+        for name, path in _folders(products_dir).items()
+        if name in metadata or any(path.glob("recipe*.yml"))
+    }
+    return [
+        Product(name=name, folder=folders.get(name), has_metadata=name in metadata)
+        for name in sorted(set(folders) | metadata)
+    ]
+
+
+def get(
+    name: str,
+    products_dir: Path = PRODUCTS_DIR,
+    metadata_names: Iterable[str] | None = None,
+) -> Product:
+    for product in list_products(products_dir, metadata_names):
+        if product.name == name:
+            return product
+    raise ValueError(f"Unknown product '{name}'")
+
+
+def buildable(products_dir: Path = PRODUCTS_DIR) -> list[Product]:
+    """Products a build can take. Doesn't read product metadata."""
+    return [
+        Product(name=name, folder=path)
+        for name, path in _folders(products_dir).items()
+        if (path / RECIPE_FILE).is_file()
+    ]

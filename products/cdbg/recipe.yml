@@ -1,5 +1,5 @@
 name: Community Development Block Grant
-product: db-cdbg
+product: cdbg
 version_strategy: first_of_month
 
 vars:

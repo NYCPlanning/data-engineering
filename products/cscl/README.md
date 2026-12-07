@@ -145,7 +145,7 @@ The numbers go into `validation_summary.csv`, the lines themselves into `file_or
 
 `v<V>_Districts.gdb.zip` holds the 43 district polygon feature classes defined by chapter 10 / table 39 of the ETL doc. Models live in `models/product/districts/`, one per feature class, named `gdb_<feature class>`.
 
-Feature class and field names follow **appendix D**, which is stale in places but was confirmed against the shapefiles DCP publishes on BYTES — those use appendix D's names exactly (`AssemDist`, `BoroCD`, `HCentDist`, `SchoolDist`, `StSenDist`). The `name` values in `product-metadata/products/lion/*` are friendly display names, not field names; don't build from them.
+Feature class and field names follow **appendix D**, which is stale in places but was confirmed against the shapefiles DCP publishes on BYTES — those use appendix D's names exactly (`AssemDist`, `BoroCD`, `HCentDist`, `SchoolDist`, `StSenDist`). The `name` values in `product-metadata/products/cscl/*` are friendly display names, not field names; don't build from them.
 
 38 of the layers also ship as shapefiles (`dataset_files/shapefiles/<layer>.zip`, BYTES and Open Data), written by packaging from the same linear parquet layers. Each gdb entry names its shapefile file in `custom.product_metadata.shapefile`. Field names are the layer's, cut to 10 characters the way ArcGIS exports an FGDB layer (`CENSUSBLOCK_2000_SUFFIX` -> `CENSUSBL_1`, `SHAPE_Length` -> `Shape_Leng`, shape fields last). That matches every prod 26c shapefile's names and order. Field widths don't match prod: ours are GDAL's defaults (String 80, Integer 9, Real 24.15), prod's are String(gdb width), Integer(5) and Real(19.11).
 
@@ -426,7 +426,7 @@ A release has two inputs, and both have to be in place before you build:
    `edm-recipes/raw/dcp_cscl_gdb/latest/` points to. Raw versions are named by ingest
    timestamp (the latest so far is `2026-09-17T14:26:25...`). The per-layer datasets
    (`edm-recipes/datasets/dcp_cscl_centerline/<v>/` etc.) carry the clean version.
-3. **Product metadata**: bump `current_version_lion` in
+3. **Product metadata**: bump `current_version_cscl` in
    [`product-metadata/snippets/strings.yml`](../../product-metadata/snippets/strings.yml)
    (it's `26c` today). The lion datasets' `current_version` and their BYTES links and
    descriptions read it. The build itself doesn't read it.
@@ -631,7 +631,7 @@ What exists today:
   writes them.
 - **Publish/package**: `db-cscl` isn't an option in `publish.yml` or `package.yml`.
   Nothing publishes our CSCL build today.
-- **Open Data**: LION datasets (`product-metadata/products/lion/*`, `socrata` destinations)
+- **Open Data**: LION datasets (`product-metadata/products/cscl/*`, `socrata` destinations)
   are distributed from **BYTES**, i.e. GR's legacy release on the DCP website, via the
   **Distribute Datasets** workflow (`distribute_socrata_from_bytes.yml`, `source: bytes`).
   The **Bytes Quarterly Updates** ingest (`ingest_bytes_quarterly.yml`) archives the BYTES

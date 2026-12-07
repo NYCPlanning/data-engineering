@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build template_db in the stack and run its end-to-end tests: plan, load, transform, export and
+# Build template in the stack and run its end-to-end tests: plan, load, transform, export and
 # upload in the runner, against the stack's PostGIS (de_build) and blob storage, from the inputs in
 # seed/seed.zip. Nothing reaches DigitalOcean, Azure or a real build database. Extra args go to
 # pytest.

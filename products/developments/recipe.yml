@@ -1,5 +1,5 @@
 name: Developments
-product: db-developments
+product: developments
 version_strategy: 
   bump_latest_release: 2
 vars:
@@ -55,7 +55,7 @@ inputs:
     - name: dob_bis_applications
     - name: dob_jobapplications_parkingspaces
       version: 20240603
-    - id: db-developments
+    - id: developments
       source: edm.publishing.published
       file_type: csv
       import_as: qaqc_historic

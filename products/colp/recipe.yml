@@ -1,5 +1,5 @@
 name: COLP
-product: db-colp
+product: colp
 version_strategy: first_of_month
 inputs:
   missing_versions_strategy: find_freshest

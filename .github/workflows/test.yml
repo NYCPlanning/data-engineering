@@ -85,7 +85,7 @@ jobs:
               - products/cbbr/**
               - admin/run_environment/**
             zap:
-              - products/zap-opendata/**
+              - products/zap/**
               - admin/run_environment/**
             cdbg:
               - products/cdbg/**

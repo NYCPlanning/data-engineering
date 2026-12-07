@@ -6,7 +6,7 @@ import pandas as pd
 from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import get_zip_cached, read_csv_cached, unzip_csv
 
-PRODUCT = "db-pluto"
+PRODUCT = "pluto"
 
 
 def get_data(product_key: ProductKey) -> dict[str, pd.DataFrame]:

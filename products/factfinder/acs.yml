@@ -1,6 +1,6 @@
 name: PFF - ACS
 version: 2024
-product: db-factfinder
+product: factfinder
 inputs:
   dataset_defaults:
     file_type: parquet

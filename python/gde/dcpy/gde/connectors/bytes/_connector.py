@@ -113,7 +113,7 @@ class BytesConnector(VersionedConnector):
 
     def _key_to_product_dataset(self, key: str) -> tuple[str, str]:
         """e.g.
-        - lion.atomic_polygons -> (lion, atomic_polygons)
+        - cscl.atomic_polygons -> (cscl, atomic_polygons)
         - lion -> (lion, lion)
         """
         split = key.split(".")

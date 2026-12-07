@@ -1,5 +1,5 @@
 name: Template DB
-product: db-template
+product: template
 version: 24Q3
 env:
   BUILD_ENGINE_DB: db-template
@@ -90,4 +90,4 @@ exports:
 
 distribution:
   destination_ids:
-  - template_db.template_db.socrata
+  - template.template.socrata

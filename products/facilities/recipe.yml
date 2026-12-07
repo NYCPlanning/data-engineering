@@ -1,6 +1,6 @@
 name: Facilities
 version_strategy: bump_latest_release
-product: db-facilities
+product: facilities
 inputs:
   dataset_defaults:
     file_type: parquet

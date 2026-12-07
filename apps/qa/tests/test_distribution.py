@@ -245,7 +245,7 @@ def test_unreadable_open_data_version_is_not_reported_as_outdated():
                 _row("pluto", "pluto", open_data_known=True),
                 _row("cpdb", "cpdb", open_data_known=False, readable=True),
                 _row(
-                    "lion", "borough_boundaries", open_data_known=False, readable=False
+                    "cscl", "borough_boundaries", open_data_known=False, readable=False
                 ),
             ]
         )
@@ -280,7 +280,7 @@ def test_no_version_tag_rows_are_not_dispatchable():
     """They get no buttons: distributing cannot make an absent marker readable."""
     attention = helpers.needs_attention(
         _versions(
-            [_row("lion", "atomic_polygons", open_data_known=False, readable=False)]
+            [_row("cscl", "atomic_polygons", open_data_known=False, readable=False)]
         )
     )
 
@@ -324,7 +324,7 @@ def test_up_to_date_datasets_can_still_be_at_risk_of_losing_their_version():
     attention = helpers.needs_attention(
         _versions(
             [
-                _row("lion", "borough_boundaries", up_to_date=True, readable=False),
+                _row("cscl", "borough_boundaries", up_to_date=True, readable=False),
                 _row("pluto", "pluto", up_to_date=True, readable=True),
             ]
         )
@@ -341,7 +341,7 @@ def test_datasets_with_no_readable_version_anywhere_are_not_at_risk():
     """Nothing to lose if the page has no version either — those belong in no_version_tag."""
     attention = helpers.needs_attention(
         _versions(
-            [_row("lion", "atomic_polygons", open_data_known=False, readable=False)]
+            [_row("cscl", "atomic_polygons", open_data_known=False, readable=False)]
         )
     )
 

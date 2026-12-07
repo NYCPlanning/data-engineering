@@ -26,17 +26,17 @@ Runs. The asset is `ingest_bpl_libraries_inbox_test`. The result is in `edm-reci
 
 Stop it with `docker compose -f apps/stack/docker-compose.yml down -v` (`-v` drops the data).
 
-## Build template_db in the stack
+## Build template in the stack
 
 ```bash
 apps/stack/template_build.sh       # up --wait, then the build and its end-to-end tests
 ```
 
-One command: it brings the stack up, then runs template_db's build in the runner (plan, load,
+One command: it brings the stack up, then runs template's build in the runner (plan, load,
 transform, export, upload; `template_build_in_runner.sh`) and `products/template`'s end-to-end
 tests against it. Inputs come from the seed (see [Seed data](#seed-data)), the build engine is the
 `de_build` database (schema `db_template`), and the build lands in
-`edm-publishing/builds/db-template/<build id>/`. It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
+`edm-publishing/builds/template/<build id>/`. It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
 log as it goes. `TEMPLATE_PLAN_ARGS` replaces the plan's arguments (default `recipe`). This is what
 CI runs for template (`template_test.yml`, `template_build.yml`, through `stack_test.yml`), so
 template never touches DigitalOcean, Azure storage or a real build database.
@@ -48,7 +48,7 @@ docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_build -
   -c "select borough, places_count from db_template.templatedb_boroughs"
 ```
 
-and list `edm-publishing/builds/db-template/` as in [Check what landed](#archives-dagster-didnt-write).
+and list `edm-publishing/builds/template/` as in [Check what landed](#archives-dagster-didnt-write).
 
 ## Services
 
@@ -94,7 +94,7 @@ seed puts one dataset there, `stack_do_seed`, for a recipe input with
 `seed/seed.zip` is loaded into the buckets on every `up`. Each member is `<bucket>/<key>`. It's
 maintained by hand and kept small (about 70 KB): one or two rows of each file the tests read.
 
-template_db's inputs are in `edm-recipes/ingest/datasets/<id>/<version>/`, at the versions
+template's inputs are in `edm-recipes/ingest/datasets/<id>/<version>/`, at the versions
 `products/template/recipe.yml` asks for (unpinned ones resolve to their freshest, the only
 version seeded). Each is one or two
 real rows of the archive on DigitalOcean with that archive's own `config.json`: nypl_libraries and

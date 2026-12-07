@@ -36,7 +36,7 @@ def _find_csv_files(product_key) -> list[str]:
 
 def template():
     st.title("QA of Template DB")
-    product_key = sidebar.data_selection("db-template")
+    product_key = sidebar.data_selection("template")
 
     st.markdown(
         body="""

@@ -29,13 +29,13 @@ PAGES = {
 }
 
 DATASET_NAMES = {
-    "ztl": "db-zoningtaxlots",
-    "facdb": "db-facilities",
+    "ztl": "zoningtaxlots",
+    "facdb": "facilities",
 }
 
 # NOTE this is a placeholder for an un-implemented feature
 DATASET_SOURCE_VERSIONS = {
-    "db-facilities": pd.DataFrame.from_records(
+    "facilities": pd.DataFrame.from_records(
         [
             ("doitt_buildingfootprints", "XXX"),
             ("dcp_mappluto_wi", "XXX"),

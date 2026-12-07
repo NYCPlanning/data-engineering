@@ -1,5 +1,5 @@
 name: Community Board Budget Requests
-product: db-cbbr
+product: cbbr
 version: FY2027
 inputs:
   missing_versions_strategy: find_freshest

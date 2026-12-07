@@ -48,7 +48,7 @@ class IngestRequest(_Request):
 class BuildRequest(_Request):
     """Build one product: plan, load, transform, export."""
 
-    product: str = Field(description="Product directory under products/")
+    product: str = Field(description="Product, e.g. pluto")
     version: str | None = Field(
         None, description="Version to build. Blank: the version the recipe resolves."
     )
@@ -75,9 +75,7 @@ class BuildRequest(_Request):
 class PublishRequest(_Request):
     """Publish one draft: copy it to the published folder."""
 
-    product: str = Field(
-        description="Product name in the publishing store, e.g. db-pluto"
-    )
+    product: str = Field(description="Product, e.g. pluto")
     version: str = Field(description="Draft version to publish")
     draft_revision_num: int | None = Field(
         None, ge=1, description="Draft revision to publish. Blank: the latest."
@@ -93,7 +91,7 @@ class PublishRequest(_Request):
 class DistributeRequest(_Request):
     """Package a product's datasets and push them to their destinations."""
 
-    product: str = Field(description="Product name in product metadata, e.g. pluto")
+    product: str = Field(description="Product, e.g. pluto")
     source: str = Field(description="Package source id, e.g. bytes")
     destination_ids: list[str] = Field(
         default_factory=list, description="Destination ids. Empty: no filter."

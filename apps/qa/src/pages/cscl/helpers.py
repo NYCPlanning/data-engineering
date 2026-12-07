@@ -8,7 +8,7 @@ from dcpy.configuration import PUBLISHING_BUCKET
 from dcpy.lifecycle.builds import builds
 from dcpy.utils import s3
 
-PRODUCT = "db-cscl"
+PRODUCT = "cscl"
 PROD_BUCKET = "edm-private"
 
 

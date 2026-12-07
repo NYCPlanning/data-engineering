@@ -136,19 +136,14 @@ def test_launch_choices_section(monkeypatch):
     def missing():
         raise FileNotFoundError("Ingest template directory not found: nope")
 
-    monkeypatch.setattr(choices, "build_products", lambda: ["template"])
-    monkeypatch.setattr(choices, "publishing_products", lambda: [])
-    monkeypatch.setattr(choices, "metadata_products", lambda: ["template_db"])
+    monkeypatch.setattr(choices, "products", lambda: ["template"])
     monkeypatch.setattr(choices, "ingest_templates", missing)
 
     section = doctor.launch_choices_section()
     rendered = render([section], verbose=True)
-    assert "build products: 1" in rendered
-    assert "publishing products: 0" in rendered
+    assert "products: 1" in rendered
     assert "ingest templates: can't list them" in rendered
-    assert section.summary == (
-        "1 build products, 0 publishing products, 1 metadata products"
-    )
+    assert section.summary == "1 products"
 
 
 def test_storage_destinations_section():

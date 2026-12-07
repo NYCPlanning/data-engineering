@@ -1,6 +1,6 @@
 name: PFF - Decennial
 version: dummy
-product: db-factfinder
+product: factfinder
 inputs:
   dataset_defaults:
     file_type: xlsx

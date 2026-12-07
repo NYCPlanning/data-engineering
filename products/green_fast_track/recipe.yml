@@ -1,5 +1,5 @@
 name: Green Fast Track
-product: db-green-fast-track
+product: green_fast_track
 version_strategy:
   pin_to_source_dataset: dcp_mappluto_wi
 inputs:

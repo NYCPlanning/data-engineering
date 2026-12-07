@@ -69,14 +69,14 @@ inputs:
         filename: cityhall_public_sites_for_housing.csv
 
     # Capital Projects Database - specify single file from directory
-    - name: db-cpdb
+    - name: cpdb
       source: edm.publishing.published
       version: freshest
       file_type: shapefile
       import_as: cpdb_projects_poly
       custom:
         filename: cpdb_projects_poly.shp.zip
-    - name: db-cpdb
+    - name: cpdb
       source: edm.publishing.published
       version: freshest
       file_type: shapefile
