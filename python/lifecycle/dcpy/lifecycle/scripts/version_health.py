@@ -1,5 +1,7 @@
 """Datasets with versions `latest` and `freshest` skip (see versions.eligibility), recipe inputs
-first: which versions, why, and which recipes would resolve the dataset's freshest version.
+first: which versions, why, and which recipes would resolve the dataset's freshest version. And
+each product that declares a version_scheme in its product metadata: its published versions
+outside the scheme, and those off its cadence's grid.
 
 Archived versions come from one listing per store: the connector's, or one an installed package
 provides through the `dcpy.lifecycle.version_listings` entry point group (dcpy-services' catalog,
@@ -22,7 +24,13 @@ from typing import Any
 
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors import ingest_datastore
-from dcpy.lifecycle import config, connectivity, dataset_versions, versions
+from dcpy.lifecycle import (
+    config,
+    connectivity,
+    dataset_versions,
+    product_versions,
+    versions,
+)
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import RecipeInputsVersionStrategy
 from dcpy.lifecycle.connector_registry import connectors
@@ -66,12 +74,28 @@ class DatasetVersionHealth:
 
 
 @dataclass
+class ProductVersionHealth:
+    """A product that declares a version_scheme, and its published versions."""
+
+    product: str
+    scheme: str
+    cadence: str | None = None
+    published: int = 0  # published versions listed
+    outside_scheme: list[str] = field(default_factory=list)
+    off_grid: list[str] = field(
+        default_factory=list
+    )  # in the scheme, not on the cadence
+    error: str | None = None  # the listing failed, or the scheme isn't registered
+
+
+@dataclass
 class VersionHealthReport:
     datasets: list[DatasetVersionHealth]  # only those with skipped versions or an error
     checked: int  # datasets checked
     missing: list[DatasetVersionHealth]  # recipe inputs with no versions in their store
     listings: dict[str, str]  # store: where its versions were listed from
     warnings: list[str] = field(default_factory=list)
+    products: list[ProductVersionHealth] = field(default_factory=list)
 
     @property
     def recipe_inputs(self) -> list[DatasetVersionHealth]:
@@ -153,10 +177,12 @@ def check(
     products_dir: Path = PRODUCTS_DIR,
     template_dir: Path | None = None,
     use_provided_listings: bool = True,
+    check_products: bool = True,
 ) -> VersionHealthReport:
     """Check every dataset in `stores` (default: the store builds read recipe inputs from),
     plus every recipe input from any other store. Lists each ingest store once; a store that
-    isn't one (e.g. published products) is listed per recipe input."""
+    isn't one (e.g. published products) is listed per recipe input. With `check_products`,
+    also each product that declares a version_scheme (check_product_versions)."""
     default_store = config.connector_name("builds", "default_recipes_connector")
     stores = stores or [default_store]
     inputs, warnings = recipe_inputs(products_dir)
@@ -210,7 +236,11 @@ def check(
                         )
                     )
                     continue
-                results.append(_health(store, key, listed, None, None))
+                results.append(
+                    _health(
+                        store, key, listed, None, product_versions.declared_scheme(key)
+                    )
+                )
 
     for r in results:
         for i in by_dataset.get((r.source, r.key), []):
@@ -222,10 +252,45 @@ def check(
     flagged.sort(
         key=lambda r: (not r.affects_recipes, not r.is_recipe_input, r.source, r.key)
     )
+    product_health: list[ProductVersionHealth] = []
+    if check_products:
+        try:
+            product_health = check_product_versions()
+        except Exception as e:
+            warnings.append(
+                f"product versions weren't checked: {type(e).__name__}: {e}"
+            )
     return VersionHealthReport(
         datasets=flagged,
         checked=len(results),
         missing=[r for r in results if r.missing],
         listings=listings,
         warnings=warnings,
+        products=product_health,
     )
+
+
+def check_product_versions(
+    store: str | None = None, metadata_dir: Path | None = None
+) -> list[ProductVersionHealth]:
+    """Each product that declares a version_scheme: its published versions (in `store`,
+    default the store builds publish to) outside the scheme, and off its cadence's grid."""
+    store = store or config.connector_name("builds", "default_published_connector")
+    connector: Any = connectors[store]
+    checked = []
+    for name, pv in sorted(product_versions.declared(metadata_dir).items()):
+        health = ProductVersionHealth(
+            product=name,
+            scheme=pv.scheme_name or "",
+            cadence=pv.cadence.label if pv.cadence else None,
+        )
+        checked.append(health)
+        try:
+            _ = pv.scheme  # ValueError if it isn't registered
+            listed = connector.list_versions(name)
+            health.published = len(listed)
+            health.outside_scheme = pv.outside_scheme(listed)
+            health.off_grid = pv.off_grid(listed)
+        except Exception as e:
+            health.error = f"{type(e).__name__}: {e}"
+    return checked

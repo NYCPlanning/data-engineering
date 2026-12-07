@@ -5,7 +5,7 @@ from typing import ClassVar, Literal
 
 import pandas as pd
 import yaml
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, model_validator
 
 from dcpy.product_metadata.models.metadata.artifacts import Artifact, Artifacts
 from dcpy.product_metadata.models.metadata.data_dictionary import DataDictionary
@@ -50,10 +50,75 @@ class ProductAttributes(SortedSerializedBase, extra="forbid"):
     description: str | None = None
 
 
+MONTHS_PER_YEAR = 12
+
+
+class Cadence(SortedSerializedBase, extra="forbid"):
+    """How often a product releases: `per_year` releases a year (majors, for a major_minor
+    scheme), each followed by `minors` minor releases, evenly spaced over the year.
+
+    PLUTO: `{per_year: 4, minors: 2}`: 26v1, 26v1.1, 26v1.2, 26v2, ... one a month. `monthly`
+    and `quarterly` are shorthand for `{per_year: 12}` and `{per_year: 4}`. The releases have
+    to tile the year in whole months."""
+
+    SHORTHANDS: ClassVar[dict[str, dict[str, int]]] = {
+        "monthly": {"per_year": 12},
+        "quarterly": {"per_year": 4},
+    }
+
+    per_year: int = Field(ge=1)
+    minors: int = Field(default=0, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _shorthand(cls, value):
+        if isinstance(value, str):
+            if value not in cls.SHORTHANDS:
+                raise ValueError(
+                    f"cadence {value!r} isn't one of {', '.join(cls.SHORTHANDS)}, "
+                    "or {per_year: N, minors: M}"
+                )
+            return cls.SHORTHANDS[value]
+        return value
+
+    @model_validator(mode="after")
+    def _tiles_the_year(self):
+        if MONTHS_PER_YEAR % self.releases_per_year:
+            raise ValueError(
+                f"cadence {self.label}: {self.releases_per_year} releases a year don't "
+                "split the year into whole months"
+            )
+        return self
+
+    @property
+    def releases_per_year(self) -> int:
+        return self.per_year * (self.minors + 1)
+
+    @property
+    def months_per_release(self) -> int:
+        return MONTHS_PER_YEAR // self.releases_per_year
+
+    @property
+    def label(self) -> str:
+        for name, shorthand in self.SHORTHANDS.items():
+            if {"per_year": self.per_year, "minors": self.minors} == {
+                "minors": 0,
+                **shorthand,
+            }:
+                return name
+        return f"{self.per_year} a year" + (
+            f", {self.minors} minors each" if self.minors else ""
+        )
+
+
 class ProductMetadataFile(
     SortedSerializedBase, YamlWriter, TemplatedYamlReader, extra="forbid"
 ):
     id: str
+    # The scheme the product's versions are in (a registered version scheme's name, e.g.
+    # major_minor), and how often it releases. Both optional; see dcpy.lifecycle.product_versions.
+    version_scheme: str | None = None
+    cadence: Cadence | None = None
     attributes: ProductAttributes = Field(default_factory=ProductAttributes)
     dataset_defaults: DatasetOrgProductAttributesOverride = Field(
         default_factory=DatasetOrgProductAttributesOverride
