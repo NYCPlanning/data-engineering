@@ -307,9 +307,11 @@ def query(
     store: str | None = None,
     keys: Iterable[str] | None = None,
     latest_only: bool = False,
+    first_seen_after: datetime | None = None,
     conn_url: str | None = None,
 ) -> list[VersionRow]:
-    """Rows for `domain`, optionally narrowed to one store, some keys, or latest versions."""
+    """Rows for `domain`, optionally narrowed to one store, some keys, latest versions, or
+    rows first seen after a time."""
     where = ["domain = %s"]
     params: list = [domain]
     if store is not None:
@@ -320,6 +322,9 @@ def query(
         params.append(list(keys))
     if latest_only:
         where.append("is_latest")
+    if first_seen_after is not None:
+        where.append("first_seen_at > %s")
+        params.append(first_seen_after)
     with connect(conn_url) as conn:
         with conn, conn.cursor() as cur:
             cur.execute(

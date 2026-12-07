@@ -33,6 +33,10 @@ catalog = "dcpy.services.catalog.lifecycle_events:handle"
 [project.entry-points."dcpy.lifecycle.version_listings"]
 catalog = "dcpy.services.catalog.version_index:archived_versions"
 
+# dcpy.lifecycle.dataset_versions.archived_since reads newly archived versions from here when it can.
+[project.entry-points."dcpy.lifecycle.archive_feeds"]
+catalog = "dcpy.services.catalog.version_index:archived_since"
+
 [dependency-groups]
 dev = [
     "pytest",

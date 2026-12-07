@@ -1,7 +1,9 @@
+from pathlib import Path
+
 import typer
 
 from dcpy.configuration import INGEST_DEF_DIR
-from dcpy.lifecycle.ingest.run import ingest
+from dcpy.lifecycle.ingest.run import INGEST_STAGING_DIR, IngestResult, ingest
 from dcpy.lifecycle.launch import IngestRequest
 
 
@@ -12,6 +14,11 @@ def run(
         "-v",
         "--version",
         help="Version of dataset being archived",
+    ),
+    source_version: str = typer.Option(
+        None,
+        "--source-version",
+        help="Version as the source names it, for the template's {{ version }}. Default: --version",
     ),
     mode: str = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
     push_to_s3: bool = typer.Option(False, "--push-to-s3", "-s"),
@@ -31,6 +38,7 @@ def run(
         IngestRequest(
             template=dataset_id,
             version=version,
+            source_version=source_version,
             overwrite=overwrite,
             mode=mode,
             push=push_to_s3,
@@ -39,10 +47,14 @@ def run(
     )
 
 
-def run_request(request: IngestRequest):
+def run_request(
+    request: IngestRequest, *, staging_dir: Path = INGEST_STAGING_DIR
+) -> IngestResult:
     return ingest(
         request.template,
         request.version,
+        source_version=request.source_version,
+        staging_dir=staging_dir,
         mode=request.mode,
         push=request.push,
         output_csv=request.output_csv,

@@ -133,3 +133,30 @@ def archived_versions(store: str) -> dict[str, dict[str, datetime | None]] | Non
         if r.location == _expected_location(r.key, r.version):
             archived.setdefault(r.key, {})[r.version] = r.archived_at
     return archived or None
+
+
+def archived_since(
+    store: str, keys: Sequence[str], since: datetime | None
+) -> tuple[dict[str, dict[str, datetime | None]], datetime | None] | None:
+    """Versions of `keys` in `store` the catalog first saw after `since` (all of them when
+    None), and when it first saw the newest of those, for
+    dcpy.lifecycle.dataset_versions.archived_since (a `dcpy.lifecycle.archive_feeds` entry
+    point). None, leaving the store to its listing, when the catalog isn't configured or
+    reachable. Only rows for the folder the bucket path would read count."""
+    if not db.is_configured():
+        return None
+    try:
+        rows = db.query(
+            ingest_versions.DOMAIN, store=store, keys=keys, first_seen_after=since
+        )
+    except Exception as e:
+        logger.warning(f"Catalog unavailable, listing {store} instead: {e}")
+        return None
+    archived: dict[str, dict[str, datetime | None]] = {}
+    newest: datetime | None = None
+    for r in rows:
+        if r.first_seen_at and (newest is None or r.first_seen_at > newest):
+            newest = r.first_seen_at
+        if r.location == _expected_location(r.key, r.version):
+            archived.setdefault(r.key, {})[r.version] = r.archived_at
+    return archived, newest

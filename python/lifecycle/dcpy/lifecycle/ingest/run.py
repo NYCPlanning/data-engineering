@@ -1,4 +1,5 @@
 import shutil
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dcpy.configuration import INGEST_DEF_DIR
@@ -27,6 +28,20 @@ INGEST_OUTPUT_DIR = INGEST_DIR / "datasets"
 RESOLVED_DEFINITION_FILENAME = "definition.lock.json"
 DATASOURCE_DETAILS_FILENAME = "datasource.json"
 INGESTED_DATASET_FILENAME = "config.json"
+
+
+@dataclass
+class IngestResult:
+    """What one ingest did. `already_archived`: the source's version was archived already, so
+    nothing was downloaded or written."""
+
+    template: str
+    version: str | None  # the archive version, when known before extracting
+    datasets: list[IngestedDataset] = field(default_factory=list)  # processed this run
+    archived: list[events.ArchivedVersion] = field(
+        default_factory=list
+    )  # pushed this run
+    already_archived: bool = False
 
 
 def _setup_staging_dir(dir: Path):
@@ -205,7 +220,9 @@ def archive_transformed_datasets(
     staging_dir: Path,
     overwrite_okay: bool = False,
     definition_dir: Path | None = None,
-) -> None:
+) -> list[events.ArchivedVersion]:
+    """Push the staged datasets to the datasets store. Returns the versions pushed: a version
+    already archived with the same data is skipped."""
     if not datasets:
         dataset_folders = [p for p in staging_dir.rglob("*/") if p.is_dir()]
         if not dataset_folders:
@@ -255,12 +272,31 @@ def archive_transformed_datasets(
                 datasets=tuple(archived),
             )
         )
+    return archived
+
+
+def already_archived(
+    resolved_definition: ResolvedDataSource, datasets_filter: list[str] | None = None
+) -> bool:
+    """Whether every dataset the run would archive has the resolved version already."""
+    if not resolved_definition.version:
+        return False
+    ids = [
+        ds.id
+        for ds in resolved_definition.datasets
+        if ds.id and (not datasets_filter or ds.id in datasets_filter)
+    ]
+    datastore = get_processed_datastore_connector()
+    return bool(ids) and all(
+        datastore.version_exists(ds_id, resolved_definition.version) for ds_id in ids
+    )
 
 
 def ingest(
     dataset_id: str,
     version: str | None = None,
     *,
+    source_version: str | None = None,
     staging_dir: Path = INGEST_STAGING_DIR,
     mode: str | None = None,
     datasets_filter: list[str] | None = None,
@@ -269,10 +305,12 @@ def ingest(
     definition_dir: Path = INGEST_DEF_DIR,
     local_file_path: Path | None = None,
     overwrite_okay: bool = False,
-) -> list[IngestedDataset]:
+) -> IngestResult:
     """
     Main function to run the full ingest lifecycle for a given datasource.
     - resolve definition of dataset/datasource
+    - when pushing (without overwrite) a version that's already archived, stop: nothing is
+      downloaded or written
     - extract raw data from source
     - optionally archive raw data
     - transform raw data into downstream dataset(s)
@@ -290,6 +328,7 @@ def ingest(
     resolved_definition = plan.resolve_definition(
         dataset_id,
         version=version,
+        source_version=source_version,
         definition_dir=definition_dir,
         local_file_path=local_file_path,
     )
@@ -302,6 +341,18 @@ def ingest(
         for ds in resolved_definition.datasets:
             validate.validate_version_scheme(
                 ds.id, resolved_definition.version, declared.get(ds.id)
+            )
+        if not overwrite_okay and already_archived(
+            resolved_definition, datasets_filter
+        ):
+            logger.info(
+                f"{dataset_id} {resolved_definition.version} is already archived; "
+                "skipping the download"
+            )
+            return IngestResult(
+                template=dataset_id,
+                version=resolved_definition.version,
+                already_archived=True,
             )
 
     extract_and_archive_raw_dataset(
@@ -320,14 +371,20 @@ def ingest(
         datasets_filter=datasets_filter,
     )
 
+    archived: list[events.ArchivedVersion] = []
     if push:  ## TODO should probably just always push, but easily have default dev setting to be to "local" datastore
-        archive_transformed_datasets(
+        archived = archive_transformed_datasets(
             staging_dir=staging_dir,
             overwrite_okay=overwrite_okay,
             definition_dir=definition_dir,
         )
 
-    return datasets
+    return IngestResult(
+        template=dataset_id,
+        version=resolved_definition.version,
+        datasets=datasets,
+        archived=archived,
+    )
 
 
 def process_archived_datasource(

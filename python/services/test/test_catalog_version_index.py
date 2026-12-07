@@ -269,3 +269,31 @@ def test_archived_versions_for_version_health(monkeypatch):
     assert version_index.archived_versions(STORE) is None
     monkeypatch.setattr(db, "is_configured", lambda: False)
     assert version_index.archived_versions(STORE) is None
+
+
+def test_archived_since_for_the_mirror(monkeypatch):
+    monkeypatch.setattr(db, "is_configured", lambda: True)
+    first = datetime.fromisoformat("2026-12-01T00:00:00+00:00")
+    second = datetime.fromisoformat("2026-12-02T00:00:00+00:00")
+    rows = [
+        _row("ds", "20240101", "2024-01-01T00:00:00+00:00", first_seen_at=second),
+        _row("ds", "20250101", None, first_seen_at=first),
+    ]
+    elsewhere = _row("other", "1", None, first_seen_at=first)
+    elsewhere.location = "s3://another-bucket/other/1/"
+    query = mock.Mock(return_value=[*rows, elsewhere])
+    monkeypatch.setattr(db, "query", query)
+
+    archived, newest = version_index.archived_since(STORE, ["ds", "other"], first)
+    assert archived == {"ds": {"20240101": rows[0].archived_at, "20250101": None}}
+    assert newest == second
+    assert query.call_args.kwargs == {
+        "store": STORE,
+        "keys": ["ds", "other"],
+        "first_seen_after": first,
+    }
+
+    monkeypatch.setattr(db, "query", mock.Mock(side_effect=OSError("down")))
+    assert version_index.archived_since(STORE, ["ds"], None) is None
+    monkeypatch.setattr(db, "is_configured", lambda: False)
+    assert version_index.archived_since(STORE, ["ds"], None) is None

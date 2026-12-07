@@ -21,6 +21,15 @@ def test_ingest_overwrite_requires_version():
     assert IngestRequest(template="dcp_mappluto", version="25v1", overwrite=True)
 
 
+def test_ingest_source_version_requires_version():
+    with pytest.raises(ValidationError, match="source_version requires a version"):
+        IngestRequest(template="dcp_cb2020", source_version="2026d")
+    request = IngestRequest(
+        template="dcp_cb2020", version="26d", source_version="2026d"
+    )
+    assert (request.version, request.source_version) == ("26d", "2026d")
+
+
 def test_ingest_defaults():
     request = IngestRequest(template="dcp_mappluto")
     assert request.version is None

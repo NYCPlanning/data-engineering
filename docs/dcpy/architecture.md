@@ -55,7 +55,7 @@ declares a dependency on any other dcpy package.
 | Package | Role |
 |---|---|
 | **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. DCP's connector files for `DCPY_CONFIG` and the factories they name (`dcpy.gde.config`: `gde.yml`, `gde_do.yml`, `factories.py`), DCP's own connectors (`dcpy.gde.connectors`: `bytes`, `gis`, `open_data_nyc`, `checkbook_nyc`, `usfws_wetlands`, `web_scrapers`), and the capital budget version scheme (`dcpy.gde.versions`, listed under `version_schemes:` in `gde.yml`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it, it's reached through `DCPY_CONFIG`'s import paths. |
-| **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`), and events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group. |
+| **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`), events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group, and listings and feeds (`dcpy.lifecycle.version_listings`, `dcpy.lifecycle.archive_feeds`). |
 | **`dcpy-lifecycle`** | The lifecycle stages (`ingest`, `builds`, `package`, `distribute`, `validate`), their shared base (`config`, `data_loader`, `product_metadata`, `connector_registry`, and `stores`: lifecycle's own layout in the recipes and publishing buckets — product keys, the builds/drafts/published/plan connectors, `publishing`, `recipes`; and `versions`: version schemes and parsing, with the generic `MajorMinor` and `Date` schemes, more registered through `DCPY_CONFIG`), cross-stage `scripts`, and the CLI entrypoints (`dcpy.__main__`, `lifecycle._cli`, `lifecycle._connectors_cli`). May depend on every package except `dcpy-services` and `dcpy-gde`. |
 | **`dcpy-connectors`** | Atomic get/push to external systems (`registry`, `s3`, `web`, `socrata`, `esri`, `sftp`, `filesystem`, `hybrid_pathed_storage`, `ingest_datastore`, …). Nothing DCP-specific in its layout: lifecycle's stores are in `dcpy.lifecycle.stores`, DCP's own connectors in `dcpy-gde`. `socrata.publish` still reads DCP's product-metadata shape. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
 | **`dcpy-geospatial`** | Geospatial format conversion/comparison helpers. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
@@ -118,8 +118,10 @@ what consumers load, so compare the two before archiving. These came up repeated
   default, which nulls real values like `'N/A'`: set `keep_default_na: false` and `na_values: [""]`.
   It dedupes a repeated header as `name.1` where ogr2ogr wrote `name2`. Library also read numbers as
   floats, so a column with blanks came out as `25.0`. Read with `dtype: str` and cast in the product.
-- **Re-archiving a version.** Re-ingesting a version that's already archived skips if the data
-  matches and raises `FileExistsError` if it doesn't, or if the existing archive is library's.
+- **Re-archiving a version.** Re-ingesting a version that's already archived exits before
+  downloading when the version is known up front (given, or reported by the source). Otherwise
+  it skips if the data matches and raises `FileExistsError` if it doesn't, or if the existing
+  archive is library's.
   `--overwrite --version <version>` replaces it, moving a library archive to `<version>_library/`
   first. Builds pick a file type from the version's folder, and `RECIPE_FILE_TYPE_PREFERENCE` puts
   pg_dump ahead of parquet, so a library `.sql` left beside a new parquet would win.
