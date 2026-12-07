@@ -19,6 +19,8 @@ them into Dagster as partitions and materializations.
   `freshest` is the highest by version order. A version is eligible if it parses under the
   dataset's scheme (declared, or else the newest archive's). Builds resolve `freshest` into the
   lock file and refuse `latest`.
+- Blob storage is immutable: nothing overwrites or deletes an object, except under `builds/`,
+  where whole builds are deleted, never updated in place. Emergency fixes are manual.
 
 ### Open: cycles
 Much of our data is produced per month or quarter, and products and ingested datasets share
