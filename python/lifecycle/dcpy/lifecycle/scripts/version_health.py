@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from importlib.metadata import entry_points
 from pathlib import Path
+from typing import Any
 
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors import ingest_datastore
@@ -169,7 +170,7 @@ def check(
         if store not in connectors.list_registered():
             warnings.append(f"store {store} isn't a registered connector; skipped")
             continue
-        connector = connectors[store]
+        connector: Any = connectors[store]  # lists versions, whatever its type
         input_keys = sorted(k for s, k in by_dataset if s == store)
         if isinstance(connector, ingest_datastore.Connector):
             provided = _provided_listing(store) if use_provided_listings else None
