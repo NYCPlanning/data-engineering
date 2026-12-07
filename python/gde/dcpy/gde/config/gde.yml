@@ -97,3 +97,94 @@ connectors:
       username: ${AXWAY_SFTP_USER:-}
       port: ${AXWAY_SFTP_PORT:-22}
       password: ${AXWAY_SFTP_PASSWORD:-}
+
+# Templates ingested together (dcpy.lifecycle.ingest.groups). An orchestrator schedules one
+# ingest per template on `cron`; ingest exits early when the source's version is archived
+# already. From the GitHub Actions ingest workflows of the same names.
+ingest_groups:
+  open_data:
+    cron: "7 20 * * 6"  # Saturdays, 8:07pm
+    templates:
+      - dcp_edesignation_csv
+      - doitt_buildingfootprints
+      - doitt_buildingfootprints_historical
+      - dot_projects_intersections
+      - dot_projects_streets
+      - dpr_forever_wild
+      - dpr_greenthumb
+      - dpr_park_access_zone
+      - dpr_parksproperties
+      - dpr_schoolyard_to_playgrounds
+      - dsny_frequencies
+      - dsny_garages
+      - fdny_firehouses
+      - lpc_historic_districts
+      - lpc_historic_district_areas
+      - lpc_landmarks
+      - lpc_scenic_landmarks
+      - mta_rail_stations
+      - mta_subway_entrances
+      - mta_subway_service_lines
+      - mta_subway_stations
+  arcgis_feature_server:
+    cron: "37 20 * * 6"  # Saturdays, 8:37pm
+    templates:
+      - dcp_cscl_commonplace
+      - dcp_cscl_complex
+      - dcp_waterfront_access_map_wpaa
+      - dcp_waterfront_access_map_pow
+      - dcp_wrp_recognized_ecological_complexes
+      - dcp_wrp_special_natural_waterfront_areas
+      - nysdec_lands
+      - nysdec_natural_heritage_communities
+      - nysdec_priority_lakes
+      - nysdec_priority_shorelines
+      - nysdec_priority_estuaries
+      - nysdec_priority_streams
+      - nysdec_state_facility_permits
+      - nysdec_tidal_wetlands
+      - nysdec_title_v_facility_permits
+      - nysparks_historicplaces
+      - nysparks_parks
+      - nysshpo_historic_buildings_points
+      - nysshpo_historic_buildings_polygons
+      - nysshpo_archaeological_buffer_areas
+      - usnps_parks
+  # No cron: each template takes the quarter's version ({{ version }}), so it's launched by hand.
+  bytes_quarterly:
+    templates:
+      - dcp_atomicpolygons
+      - dcp_boroboundaries
+      - dcp_boroboundaries_wi
+      - dcp_cb2010
+      - dcp_cb2010_wi
+      - dcp_cb2020
+      - dcp_cb2020_wi
+      - dcp_cdboundaries
+      - dcp_cdboundaries_wi
+      - dcp_cdta2020
+      - dcp_congressionaldistricts
+      - dcp_congressionaldistricts_wi
+      - dcp_councildistricts
+      - dcp_councildistricts_wi
+      - dcp_ct2010
+      - dcp_ct2010_wi
+      - dcp_ct2020
+      - dcp_ct2020_wi
+      - dcp_electiondistricts
+      - dcp_electiondistricts_wi
+      - dcp_firecompanies
+      - dcp_healthareas
+      - dcp_healthcenters
+      - dcp_lion
+      - dcp_municipalcourtdistricts
+      - dcp_municipalcourtdistricts_wi
+      - dcp_nta2010
+      - dcp_nta2020
+      - dcp_pad
+      - dcp_policeprecincts
+      - dcp_school_districts
+      - dcp_stateassemblydistricts
+      - dcp_stateassemblydistricts_wi
+      - dcp_statesenatedistricts
+      - dcp_statesenatedistricts_wi

@@ -17,8 +17,15 @@ class IngestRequest(_Request):
     template: str = Field(description="Ingest template id (file stem in TEMPLATE_DIR)")
     version: str | None = Field(
         None,
-        description="Version to archive. Required by templates with a {{ version }} "
-        "placeholder; otherwise derived from the source when blank.",
+        description="Version to archive under, in the template's version_scheme when it "
+        "declares one. Required by templates with a {{ version }} placeholder; otherwise "
+        "derived from the source when blank.",
+    )
+    source_version: str | None = Field(
+        None,
+        description="The version as the source names it, filling the template's "
+        "{{ version }} placeholder when it differs from the archive version (e.g. 2026d for "
+        "26d). Blank: the archive version. Requires a version.",
     )
     overwrite: bool = Field(
         False,
@@ -41,6 +48,14 @@ class IngestRequest(_Request):
         if self.overwrite and not self.version:
             raise ValueError(
                 "overwrite requires an explicit version, so replacing archived data is deliberate."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _source_version_needs_version(self):
+        if self.source_version and not self.version:
+            raise ValueError(
+                "source_version requires a version: the version to archive under."
             )
         return self
 
