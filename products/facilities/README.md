@@ -1,6 +1,6 @@
 # Facilities database (FacDB)
 
-The City Planning Facilities Database aggregates more than 35,000 records from 52 different public data sources provided by City, State, and Federal agencies.
+The City Planning Facilities Database aggregates tens of thousands of records from dozens of public data sources provided by City, State, and Federal agencies.
 
 While each source agency classifies its facilities according to their own naming systems, we have grouped all facilities and program sites into the following seven categories to help planners navigate the data more easily:
 
@@ -14,9 +14,17 @@ While each source agency classifies its facilities according to their own naming
 
 Within each of these domains, each record is further categorized into a set of facility groups, subgroups, and types that are intended to make the data easy to navigate and more useful for specific planning purposes. Facility types and names appear as they do in source datasets, wherever possible. A full listing of the facility categories is provided in the data dictionary.
 
+## Charter mandate
+
+FacDB helps the city meet section 204(d) of the [New York City Charter](https://codelibrary.amlegal.com/codes/newyorkcity/latest/NYCcharter/0-0-0-899), which covers the citywide statement of needs:
+
+> The statement of needs shall be accompanied by a map together with explanatory text, indicating (1) the location and current use of all city-owned real property, (2) all final commitments relating to the disposition or future use of city-owned real property, including assignments by the department of citywide administrative services pursuant to clause b of subdivision three of section sixteen hundred two, and (3) to the extent such information is available to the city, (i) the location of health and social service facilities operated by the state of New York or the federal government or pursuant to written agreement on behalf of the state or the federal government; and (ii) the location of transportation or waste management facilities operated by public entities or by private entities pursuant to written agreements with public entities, or by other private entities that provide comparable services. Information which can be presented most effectively in text may be presented in this manner. In addition to being transmitted with the statement of needs pursuant to subdivision a of this section, such map shall be kept on file with the department of city planning and shall be available for public inspection and copying. The map shall be updated on at least an annual basis.
+
+GDE maintains two datasets to meet these requirements: City Owned and Leased Properties (COLP) and FacDB. The [Capital Projects Portal](https://capitalprojects.nycplanningdigital.com/) is the map.
+
 ## Important files
 
- ```bash
+```bash
 facilities/
 ├── facdb/
 │   ├── bash/
@@ -29,15 +37,18 @@ facilities/
 │   ├── datasets.yml
 │   ├── metadata.yml
 │   └── pipelines.py
+├── models/ # dbt models
+├── seeds/ # dbt seeds, including the facility classification
+├── tests/ # dbt generic tests
+├── data_issues.md # known problems in source data
+├── dbt_project.yml
 ├── README.md # this file
-├── facdb.sh # script to export from database and upload artifacts
-├── recipe.yml # list of input datasets, AKA "recipes"
-└── version.env # file containing previous FacDB version
- ```
+└── recipe.yml # list of input datasets, AKA "recipes"
+```
 
 Additionally:
 
-[`metadata`](https://github.com/NYCPlanning/product-metadata/blob/main/products/facilities/facilities/metadata.yml)
+[`metadata`](../../product-metadata/products/facilities/)
 
 [`Github workflow`](https://github.com/NYCPlanning/data-engineering/blob/main/.github/workflows/facilities_build.yml) - config file used to build Facilities via Github Actions
 
