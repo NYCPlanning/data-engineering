@@ -16,7 +16,7 @@ def ztl():
     st.title("Zoning Tax Lots QA")
     col1, col2 = st.columns(2)
     col1.markdown(
-        f"latest published version: `{published.get_latest_version(PRODUCT)}`"
+        f"freshest published version: `{published.get_freshest_version(PRODUCT)}`"
     )
     col2.markdown(f"[Data Engineering github repo]({DATASET_REPO_URL})")
 

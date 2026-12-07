@@ -6,7 +6,7 @@ vars:
   CENSUS_TRACTS_YEAR: 2020
 
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: dcp_mappluto_clipped
     version: 24v4

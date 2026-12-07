@@ -74,7 +74,6 @@ def extract_and_archive_raw_dataset(
             version=datasource_details.timestamp.isoformat(),
             filepath=staging_dir / datasource_details.raw_filename,
             config=datasource_details,
-            latest=True,
         )
 
     return datasource_details
@@ -204,7 +203,6 @@ def archive_transformed_datasets(
     *,
     datasets: list[IngestedDataset] | None = None,
     staging_dir: Path,
-    latest: bool,
     overwrite_okay: bool = False,
 ) -> None:
     if not datasets:
@@ -237,19 +235,6 @@ def archive_transformed_datasets(
                 filepath=dataset_folder / dataset.filename,
                 config=dataset,
                 overwrite=overwrite_okay,
-                latest=latest,
-            )
-            archived.append(events.ArchivedVersion(dataset.id, dataset.version))
-        elif latest:
-            # --latest is its own request: point latest at this archive even when the
-            # versioned copy is already there and doesn't need rewriting.
-            logger.info(
-                f"Version already archived, pointing latest at {dataset.version}"
-            )
-            datastore.push_latest(
-                dataset.id,
-                filepath=dataset_folder / dataset.filename,
-                config_path=dataset_folder / INGESTED_DATASET_FILENAME,
             )
             archived.append(events.ArchivedVersion(dataset.id, dataset.version))
         else:
@@ -260,7 +245,6 @@ def archive_transformed_datasets(
             events.DatasetsArchived(
                 store=config.connector_name("ingest", "default_datasets_connector"),
                 datasets=tuple(archived),
-                latest=latest,
             )
         )
 
@@ -272,7 +256,6 @@ def ingest(
     staging_dir: Path = INGEST_STAGING_DIR,
     mode: str | None = None,
     datasets_filter: list[str] | None = None,
-    latest: bool = False,
     push: bool = False,
     output_csv: bool = False,
     definition_dir: Path = INGEST_DEF_DIR,
@@ -324,7 +307,6 @@ def ingest(
     if push:  ## TODO should probably just always push, but easily have default dev setting to be to "local" datastore
         archive_transformed_datasets(
             staging_dir=staging_dir,
-            latest=latest,
             overwrite_okay=overwrite_okay,
         )
 
@@ -338,7 +320,6 @@ def process_archived_datasource(
     staging_dir: Path = INGEST_STAGING_DIR,
     mode: str | None = None,
     output_csv: bool = False,
-    latest: bool = False,
     datasets_filter: list[str] | str | None = None,
     push: bool = False,
     overwrite_okay: bool = False,
@@ -370,7 +351,6 @@ def process_archived_datasource(
         archive_transformed_datasets(
             datasets=datasets,
             staging_dir=staging_dir,
-            latest=latest,
             overwrite_okay=overwrite_okay,
         )
 

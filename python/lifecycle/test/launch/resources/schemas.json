@@ -40,12 +40,6 @@
         "description": "Preprocessing mode, if the template has one",
         "title": "Mode"
       },
-      "latest": {
-        "default": false,
-        "description": "Also write the version to the latest folder",
-        "title": "Latest",
-        "type": "boolean"
-      },
       "push": {
         "default": false,
         "description": "Archive to the recipes store (off: local only)",
@@ -141,12 +135,6 @@
         "default": null,
         "description": "Draft revision to publish. Blank: the latest.",
         "title": "Draft Revision Num"
-      },
-      "latest": {
-        "default": false,
-        "description": "Also publish to the latest folder",
-        "title": "Latest",
-        "type": "boolean"
       },
       "is_patch": {
         "default": false,

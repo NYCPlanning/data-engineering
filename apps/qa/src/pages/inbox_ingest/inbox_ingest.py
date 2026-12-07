@@ -67,11 +67,6 @@ def _dataset_view(st, helpers, dataset_id: str) -> None:
             index=branches.index("main") if "main" in branches else 0,
             key=f"ingest_branch_{dataset_id}_{version}",
         )
-        latest = st.checkbox(
-            "Tag as latest",
-            value=False,
-            key=f"ingest_latest_{dataset_id}_{version}",
-        )
         if st.button("Dispatch", key=f"ingest_confirm_{dataset_id}_{version}"):
             try:
                 github.dispatch_workflow(
@@ -82,7 +77,8 @@ def _dataset_view(st, helpers, dataset_id: str) -> None:
                     version=version,
                     # Sent explicitly rather than relying on the workflow defaults, so a
                     # change to those defaults can't silently change what a click here does.
-                    latest=latest,
+                    # No `latest/` pointer: builds pick the freshest version themselves.
+                    latest=False,
                     overwrite=False,
                 )
             except Exception as e:

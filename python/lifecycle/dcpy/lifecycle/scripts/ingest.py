@@ -14,9 +14,6 @@ def run(
         help="Version of dataset being archived",
     ),
     mode: str = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
-    latest: bool = typer.Option(
-        False, "-l", "--latest", help="Push to latest folder in s3"
-    ),
     push_to_s3: bool = typer.Option(False, "--push-to-s3", "-s"),
     csv: bool = typer.Option(
         False, "-c", "--csv", help="Output csv locally as well as parquet"
@@ -36,7 +33,6 @@ def run(
             version=version,
             overwrite=overwrite,
             mode=mode,
-            latest=latest,
             push=push_to_s3,
             output_csv=csv,
         )
@@ -48,7 +44,6 @@ def run_request(request: IngestRequest):
         request.template,
         request.version,
         mode=request.mode,
-        latest=request.latest,
         push=request.push,
         output_csv=request.output_csv,
         overwrite_okay=request.overwrite,

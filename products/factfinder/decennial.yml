@@ -10,4 +10,4 @@ inputs:
       version: 202502
     - name: dcp_pop_decennial_ddhca
       version: 202502
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest

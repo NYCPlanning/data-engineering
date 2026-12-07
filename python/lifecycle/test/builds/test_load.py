@@ -69,7 +69,7 @@ class TestImportDatasets(TestCase):
             load.import_dataset(ds, Path("./"), None)
 
     def test_unresolved_version_fails(self):
-        ds = InputDataset(id="test", version="latest")
+        ds = InputDataset(id="test", version="freshest")
         with pytest.raises(Exception, match=load.ERROR_UNRESOLVED_DATASET_VERSION):
             load.import_dataset(ds, Path("./"), None)
 

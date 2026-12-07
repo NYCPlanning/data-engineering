@@ -363,7 +363,8 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
 
     def get_metadata(self, key: str) -> s3_metadata.ObjectMetadata:
         """Custom metadata; lookups ignore case and "-" vs "_" (see dcpy.utils.s3_metadata)."""
-        client = self.storage.root_path.client
+        # A local path has no client, and no custom metadata.
+        client = getattr(self.storage.root_path, "client", None)
         if isinstance(client, AzureBlobClient):
             raw = client._get_metadata(self.storage.root_path / key).get("metadata", {})  # type: ignore
         elif isinstance(client, S3Client):

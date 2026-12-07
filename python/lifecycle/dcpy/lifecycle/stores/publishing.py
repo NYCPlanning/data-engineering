@@ -112,24 +112,19 @@ def get_version(product_key: ProductKey) -> str:
 
 # TODO: publishing connector refactor
 # Used in: apps/qa/src/pages/gru/helpers.py
-# Replace with: published.get_latest_version(product)
-# Search for: "publishing.get_latest_version"
-def get_latest_version(product: str) -> str | None:
-    """Given product name, gets latest version
-    Assumes existence of build_metadata.json in output folder
-    """
-    try:
-        return get_version(PublishKey(product, "latest"))
-    except FileNotFoundError:
-        return None
+# Replace with: published.get_freshest_version(product)
+def get_freshest_version(product: str) -> str | None:
+    """The highest published version of `product` by version order, or None if it has none."""
+    published = get_published_versions(product)
+    return versions.freshest(published, key=product) if published else None
 
 
-def get_published_versions(product: str, exclude_latest: bool = True) -> list[str]:
-    all_versions = LAYOUT.list_published(product, _BucketLister())
-    output = (
-        [v for v in all_versions if v != "latest"] if exclude_latest else all_versions
+def get_published_versions(product: str) -> list[str]:
+    # DigitalOcean's `publish/latest/` copy isn't a version.
+    return sorted(
+        (v for v in LAYOUT.list_published(product, _BucketLister()) if v != "latest"),
+        reverse=True,
     )
-    return sorted(output, reverse=True)
 
 
 def get_draft_versions(product: str) -> list[str]:
@@ -244,7 +239,6 @@ def legacy_upload(
     version: str,
     *,
     s3_subpath: str | None = None,
-    latest: bool = True,
     contents_only: bool = False,
     max_files: int = s3.MAX_FILE_COUNT,
 ) -> None:
@@ -268,19 +262,8 @@ def legacy_upload(
             max_files=max_files,
             metadata=meta,
         )
-        if latest:
-            ## much faster than uploading again
-            s3.copy_folder(
-                bucket,
-                str(key) + "/",
-                str(prefix / "latest"),
-                max_files=max_files,
-            )
     else:
         s3.upload_file(bucket, output, str(key), metadata=meta)
-        if latest:
-            ## much faster than uploading again
-            s3.copy_file(bucket, str(key), str(prefix / "latest" / output.name))
 
 
 # TODO: publishing connector refactor
@@ -412,7 +395,6 @@ def validate_or_patch_version(
 def publish(
     draft_key: DraftKey,
     max_files: int = s3.MAX_FILE_COUNT,
-    latest: bool = False,
     is_patch: bool = False,
     download_metadata: bool = False,
 ) -> PublishKey:
@@ -450,36 +432,6 @@ def publish(
                 build_metadata_path,
                 f"{target}{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
             )
-        # if current version comes after 'latest' version or there are no files in 'latest' folder,
-        # update 'latest' folder
-        if latest:
-            latest_version = get_latest_version(draft_key.product)
-            if latest_version:
-                # Both latest_version and version are expected to be of same version schema
-                after_latest_version = (
-                    versions.is_newer(version_1=new_version, version_2=latest_version)
-                    or new_version == latest_version
-                )
-            else:
-                after_latest_version = None
-
-            if after_latest_version or latest_version is None:
-                s3.copy_folder(
-                    bucket,
-                    source,
-                    f"{PublishKey(draft_key.product, 'latest').path}/",
-                    max_files=max_files,
-                )
-                if build_metadata:
-                    s3.upload_file(
-                        bucket,
-                        build_metadata_path,
-                        f"{PublishKey(draft_key.product, 'latest').path}/{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
-                    )
-            else:
-                raise ValueError(
-                    f"Unable to update 'latest' folder: the version {new_version} is older than 'latest' ({latest_version})"
-                )
     if download_metadata:
         publish_key = PublishKey(product=draft_key.product, version=new_version)
         download_file(
@@ -890,9 +842,6 @@ def _cli_wrapper_publish(
         "--draft-number",
         help="Draft revision number to publish. If blank, will use latest draft",
     ),
-    latest: bool = typer.Option(
-        False, "-l", "--latest", help="Publish to latest folder as well?"
-    ),
     is_patch: bool = typer.Option(
         False,
         "-ip",
@@ -911,7 +860,6 @@ def _cli_wrapper_publish(
             product=product,
             version=version,
             draft_revision_num=draft_revision_num,
-            latest=latest,
             is_patch=is_patch,
             download_metadata=download_metadata,
         )
@@ -935,7 +883,6 @@ def publish_request(request: PublishRequest) -> PublishKey:
     )
     return publish(
         draft_key=draft_key,
-        latest=request.latest,
         is_patch=request.is_patch,
         download_metadata=request.download_metadata,
     )
