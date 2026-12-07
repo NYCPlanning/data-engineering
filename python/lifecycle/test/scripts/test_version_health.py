@@ -162,8 +162,14 @@ def test_provided_listing_replaces_the_connectors(
     monkeypatch.setattr(version_health, "entry_points", lambda group: [_EntryPoint()])
     report = version_health.check(products_dir=products, template_dir=templates)
     assert report.listings == {STORE: "catalog"}
-    # recipe inputs missing from the listing are reported too
-    assert {d.key for d in report.datasets} >= {"dcp_facilities", "doe_hszones"}
+    assert [d.key for d in report.datasets] == ["dcp_facilities"]
+    # recipe inputs the listing doesn't have are missing, not version problems
+    assert {d.key for d in report.missing} == {
+        "doe_hszones",
+        "nysed_nonpublicenrollment",
+        "dcp_clean",
+        "dcp_junk_only",
+    }
 
 
 def test_doctor_section(store, products, templates):

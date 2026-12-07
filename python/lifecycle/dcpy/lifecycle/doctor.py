@@ -215,6 +215,11 @@ def version_health_section(report: version_health.VersionHealthReport) -> Sectio
             section.warn(text)
         else:
             section.info(text)
+    if report.missing:
+        section.info(
+            f"{len(report.missing)} recipe inputs have no versions in their store: "
+            + ", ".join(f"{d.source}/{d.key}" for d in report.missing)
+        )
     affected = sum(d.affects_recipes for d in report.datasets)
     listed = ", ".join(f"{s}: {how}" for s, how in report.listings.items())
     section.summary = (

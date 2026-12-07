@@ -26,6 +26,7 @@ def test_frames_split_recipe_inputs_from_the_rest():
             ),
         ],
         checked=10,
+        missing=[],
         listings={"edm.recipes.datasets": "connector listing"},
     )
     inputs, others = helpers.frames(report)

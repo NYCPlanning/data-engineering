@@ -39,3 +39,8 @@ def version_health():
     st.dataframe(inputs, hide_index=True)
     st.subheader(f"Other datasets ({len(others)})")
     st.dataframe(others, hide_index=True)
+    if report.missing:
+        with st.expander(
+            f"Recipe inputs with no versions in their store ({len(report.missing)})"
+        ):
+            st.write(", ".join(f"{d.source}/{d.key}" for d in report.missing))

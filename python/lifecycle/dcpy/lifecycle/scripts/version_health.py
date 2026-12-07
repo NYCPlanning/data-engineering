@@ -51,6 +51,7 @@ class DatasetVersionHealth:
     scheme: str | None = None
     declared: bool = False
     error: str | None = None  # no eligible version, or the scheme can't be told
+    missing: bool = False  # no versions in the store at all: not a version problem
     unpinned_in: list[str] = field(default_factory=list)  # recipes resolving freshest
     pinned_in: list[str] = field(default_factory=list)
 
@@ -68,6 +69,7 @@ class DatasetVersionHealth:
 class VersionHealthReport:
     datasets: list[DatasetVersionHealth]  # only those with skipped versions or an error
     checked: int  # datasets checked
+    missing: list[DatasetVersionHealth]  # recipe inputs with no versions in their store
     listings: dict[str, str]  # store: where its versions were listed from
     warnings: list[str] = field(default_factory=list)
 
@@ -125,6 +127,9 @@ def _health(
     scheme: str | None,
 ) -> DatasetVersionHealth:
     health = DatasetVersionHealth(source=source, key=key)
+    if not listed:
+        health.missing = True
+        return health
     try:
         e = versions.eligibility(listed, key=key, archived=archived, scheme=scheme)
     except (LookupError, ValueError) as err:
@@ -182,13 +187,7 @@ def check(
             keys = sorted({*archived, *input_keys}) if store in stores else input_keys
             for key in keys:
                 if key not in archived:
-                    results.append(
-                        DatasetVersionHealth(
-                            store,
-                            key,
-                            error=f"No archived versions of {key} in {store}",
-                        )
-                    )
+                    results.append(DatasetVersionHealth(store, key, missing=True))
                     continue
                 results.append(
                     _health(
@@ -219,10 +218,14 @@ def check(
         r.unpinned_in = sorted(set(r.unpinned_in))
         r.pinned_in = sorted(set(r.pinned_in))
 
-    flagged = [r for r in results if r.skipped or r.error]
+    flagged = [r for r in results if not r.missing and (r.skipped or r.error)]
     flagged.sort(
         key=lambda r: (not r.affects_recipes, not r.is_recipe_input, r.source, r.key)
     )
     return VersionHealthReport(
-        datasets=flagged, checked=len(results), listings=listings, warnings=warnings
+        datasets=flagged,
+        checked=len(results),
+        missing=[r for r in results if r.missing],
+        listings=listings,
+        warnings=warnings,
     )
