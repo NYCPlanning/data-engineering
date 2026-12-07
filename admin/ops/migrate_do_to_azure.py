@@ -5,9 +5,10 @@ Dry run by default: lists both ends and prints what would be copied. `--execute`
 
 Rerun it to keep Azure current. Version folders never change once written, so one whose marker
 (config.json; see Folder) is at the destination is skipped whole, and the marker is copied
-last, so an interrupted folder has none and is redone. latest/ is replaced when DigitalOcean's
-is newer. Presence comes from the version catalog when DCPY_CATALOG_PG_URL answers, otherwise
-from listing the destination; the plan is the same either way.
+last, so an interrupted folder has none and is redone. No `latest/` folder is ever copied, in
+any area: Azure has none, latest is computed from archive dates. Presence comes from the version
+catalog when DCPY_CATALOG_PG_URL answers, otherwise from listing the destination; the plan is the
+same either way.
 
 Source (DigitalOcean): AWS_S3_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY.
 Destination (gateway): AZ_S3_ENDPOINT, AZ_S3_ACCESS_KEY_ID, AZ_S3_SECRET_ACCESS_KEY,
@@ -15,7 +16,6 @@ and AZ_S3_CA_BUNDLE for a gateway certificate from a private CA.
 """
 
 import fnmatch
-import json
 import os
 import re
 import threading
@@ -72,9 +72,10 @@ class Area:
     `dest_bucket/dest_prefix` with the rest of the key unchanged.
 
     kind:
-      versioned  <id>/<version>/...; filters by id, --latest-only, --versions-since
+      versioned  <id>/<version>/...; filters by id, --versions-since
       inbox      files read by ingest templates with an `s3` source on this bucket
-      plain      <id>/...; filters by id (the product, for publishing)
+      plain      <id>/...; filters by id (the product, for publishing). Publishing's keys are
+                 remapped to the new layout, see publishing_key.
     """
 
     name: AreaName
@@ -116,7 +117,8 @@ def mapping(buckets: Buckets, recipes_root_folder: str) -> dict[AreaName, Area]:
         # edm-recipes/inbox/<key>  ->  edm-recipes/inbox/<key> (templates name it directly)
         Area("recipes_inbox", buckets.source_recipes, "inbox/",
              buckets.dest_recipes, "inbox/", "inbox", template_bucket="edm-recipes"),
-        # edm-publishing/...  ->  edm-publishing/... unchanged
+        # edm-publishing/<product>/publish|draft/...  ->  the new layout (publishing_key);
+        # build/ and plan/ aren't copied; anything else is copied unchanged.
         Area("publishing", buckets.source_publishing, "",
              buckets.dest_publishing, "", "plain"),
     ]  # fmt: skip
@@ -126,7 +128,49 @@ def mapping(buckets: Buckets, recipes_root_folder: str) -> dict[AreaName, Area]:
 def dest_key(area: Area, source_key: str) -> str:
     if not source_key.startswith(area.source_prefix):
         raise ValueError(f"{source_key} is not under {area.source_prefix!r}")
-    return area.dest_prefix + source_key[len(area.source_prefix) :]
+    rest = source_key[len(area.source_prefix) :]
+    if area.kind == "plain":
+        kind, mapped = publishing_key(rest)
+        if kind == "layout" and mapped is not None:
+            rest = mapped
+    return area.dest_prefix + rest
+
+
+PublishingKind = Literal["layout", "skip", "other"]
+
+
+def publishing_key(key: str) -> tuple[PublishingKind, str | None]:
+    """How a DigitalOcean publishing key is copied, and where it goes.
+
+      layout  `<product>/publish/<version>/...` and `<product>/draft/<version>/<revision>/...`:
+              mapped by dcpy.lifecycle.stores.models.migrate_digitalocean_key
+      skip    `<product>/build/...`, `<product>/plan/...` (disposable) and `latest/` folders
+      other   anything else: copied unchanged, listed in the dry run
+
+    Classified before mapping, so a key the mapper doesn't know is `other`, never an error.
+    Works on folder prefixes too (`pluto/publish/25v1/`)."""
+    from dcpy.lifecycle.stores.models import migrate_digitalocean_key
+
+    parts = key.split("/")
+    if LATEST in parts[:-1]:
+        return "skip", None
+    if len(parts) >= 2 and parts[0] and parts[1] in ("build", "plan"):
+        return "skip", None
+    folder_parts = {"publish": 4, "draft": 5}.get(parts[1]) if len(parts) >= 2 else None
+    if folder_parts and len(parts) >= folder_parts and all(parts[: folder_parts - 1]):
+        try:
+            mapped = migrate_digitalocean_key(key)
+        except ValueError:
+            return "other", None
+        if mapped is not None:
+            return "layout", mapped
+    return "other", None
+
+
+def outside_layout_prefix(key: str) -> str:
+    """The folder a publishing key outside the layout is reported under: its first two levels."""
+    parts = key.split("/")
+    return "/".join(parts[:2]) + ("/" if len(parts) > 2 else "")
 
 
 def recipes_root_folder_from_env() -> str:
@@ -213,7 +257,6 @@ class Selection:
     areas: tuple[AreaName, ...] = ALL_AREAS
     # Globs on the dataset id (template id for inbox areas, product for publishing).
     datasets: tuple[str, ...] = ()
-    latest_only: bool = False
     versions_since: date | None = None
     include_unmatched_inbox: bool = False
 
@@ -246,7 +289,7 @@ class SourceObject:
     version: str = ""
 
 
-ItemStatus = Literal["copy", "present", "conflict", "unverified", "kept"]
+ItemStatus = Literal["copy", "present", "conflict", "unverified"]
 
 
 def _list(client, bucket: str, prefix: str) -> Iterator[dict]:
@@ -282,6 +325,16 @@ def _id_and_version(area: Area, key: str) -> tuple[str, str]:
     return dataset_id, version
 
 
+LATEST = "latest"
+
+
+def in_latest_folder(area: Area, key: str) -> bool:
+    """A key under a `latest/` folder: DigitalOcean's pointer copies (`<id>/latest/` in
+    datasets and private, `<product>/publish/latest/` and `<product>/draft/latest/` in
+    publishing). Never copied: Azure has no pointer folders."""
+    return LATEST in key[len(area.source_prefix) :].split("/")[:-1]
+
+
 @dataclass
 class Unmatched:
     """Objects under an inbox area's prefix that no template reads."""
@@ -310,8 +363,10 @@ def list_area(
         )
 
     def excluded(key: str) -> bool:
-        return key.endswith("/") or any(
-            key.startswith(p) for p in area.exclude_prefixes
+        return (
+            key.endswith("/")
+            or any(key.startswith(p) for p in area.exclude_prefixes)
+            or in_latest_folder(area, key)
         )
 
     if area.kind == "inbox":
@@ -362,28 +417,12 @@ def list_area(
                 yield obj(o, dataset_id, version)
 
 
-def _latest_version(client, area: Area, dataset_id: str) -> str | None:
-    """The version `<id>/latest/` points at, from its config.json (ingest and library)."""
-    from dcpy.connectors.ingest_datastore import SparseConfig
-
-    key = f"{area.source_prefix}{dataset_id}/latest/config.json"
-    try:
-        body = client.get_object(Bucket=area.source_bucket, Key=key)["Body"].read()
-        return SparseConfig(**json.loads(body)).version
-    except Exception as e:
-        logger.warning(f"No version for {area.source_bucket}/{key}: {e}")
-        return None
-
-
 def filter_versions(
     client, area: Area, objects: list[SourceObject], selection: Selection, workers: int
 ) -> list[SourceObject]:
-    """--latest-only: each dataset's `latest/` plus the version it points at (raw has no
-    `latest/`: its newest timestamp folder). --versions-since: version folders with an object
-    written on or after that date (DigitalOcean's LastModified)."""
-    if area.kind != "versioned" or not (
-        selection.latest_only or selection.versions_since
-    ):
+    """--versions-since: version folders with an object written on or after that date
+    (DigitalOcean's LastModified)."""
+    if area.kind != "versioned" or not selection.versions_since:
         return objects
     by_version: dict[tuple[str, str], list[SourceObject]] = defaultdict(list)
     for o in objects:
@@ -397,23 +436,6 @@ def filter_versions(
             for k in keep
             if max(o.last_modified for o in by_version[k]).date() >= since
         }
-    if selection.latest_only:
-        ids = sorted({d for d, _ in by_version})
-        latest: dict[str, str | None]
-        if area.name == "raw":
-            latest = {
-                d: max((v for i, v in by_version if i == d and v), default="")
-                for d in ids
-            }
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                versions = pool.map(lambda d: _latest_version(client, area, d), ids)
-                latest = dict(zip(ids, versions))
-        keep = {
-            (d, v)
-            for d, v in keep
-            if v == latest.get(d) or (area.name != "raw" and v == "latest")
-        }
     return [o for k in sorted(keep) for o in by_version[k]]
 
 
@@ -423,8 +445,8 @@ CONFIG_JSON = "config.json"
 # The file copied last in a publishing folder, the first of these it has (else its last key).
 PUBLISHING_MARKERS = ("build_metadata.json", "version.txt")
 
-FolderKind = Literal["version", "latest", "publish"]
-FolderStatus = Literal["present", "copy", "conflict", "replace", "kept"]
+FolderKind = Literal["version", "publish"]
+FolderStatus = Literal["present", "copy", "conflict"]
 
 
 @dataclass(eq=False)
@@ -437,15 +459,12 @@ class Folder:
       version  <id>/<version>/ in datasets, raw, private, with a config.json (the marker).
                Never changes once written: present at the destination means skipped whole.
       publish  <product>/publish/<version>/ and <product>/draft/<version>/<revision>/. Same.
-      latest   <id>/latest/. Changes: replaced wholesale when DigitalOcean's is newer.
 
     status:
       present   at the destination, same as DigitalOcean: skipped
       copy      missing or incomplete at the destination
       conflict  at the destination but different (never overwritten), or incomplete with a
                 file that differs (marker held back)
-      replace   latest/ that DigitalOcean has newer: copied, stale files deleted
-      kept      latest/ left alone, see reason
     """
 
     area: AreaName
@@ -459,9 +478,6 @@ class Folder:
     reason: str = ""
     # The marker was found at the destination.
     complete: bool = False
-    # latest/ replace: destination keys DigitalOcean's latest/ doesn't have, deleted before the
-    # marker goes up.
-    deletions: list[str] = field(default_factory=list)
     # Set by execute: everything copied, marker last.
     done: bool = False
 
@@ -493,6 +509,10 @@ class Plan:
     folders: list[Folder] = field(default_factory=list)
     # area -> how destination folders were found: "catalog" or "listing"
     presence: dict[str, str] = field(default_factory=dict)
+    # Publishing: build/ and plan/ objects left out, and the keys outside the layout (copied
+    # unchanged) by prefix: (count, bytes).
+    publishing_skipped: int = 0
+    publishing_other: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 def _folder_of(area: Area, key: str) -> tuple[str, FolderKind] | None:
@@ -500,12 +520,9 @@ def _folder_of(area: Area, key: str) -> tuple[str, FolderKind] | None:
     if area.kind == "versioned":
         if len(parts) < 3 or not parts[0] or not parts[1]:
             return None
-        kind: FolderKind = (
-            "latest" if parts[1] == "latest" and area.name != "raw" else "version"
-        )
-        return f"{area.source_prefix}{parts[0]}/{parts[1]}/", kind
+        return f"{area.source_prefix}{parts[0]}/{parts[1]}/", "version"
     if area.kind == "plain":
-        if len(parts) >= 4 and parts[1] == "publish" and parts[2] != "latest":
+        if len(parts) >= 4 and parts[1] == "publish":
             return f"{area.source_prefix}{'/'.join(parts[:3])}/", "publish"
         if len(parts) >= 5 and parts[1] == "draft":
             return f"{area.source_prefix}{'/'.join(parts[:4])}/", "publish"
@@ -513,7 +530,7 @@ def _folder_of(area: Area, key: str) -> tuple[str, FolderKind] | None:
 
 
 def _marker(prefix: str, kind: FolderKind, keys: set[str]) -> str | None:
-    if kind in ("version", "latest"):
+    if kind == "version":
         return prefix + CONFIG_JSON if prefix + CONFIG_JSON in keys else None
     for name in PUBLISHING_MARKERS:
         if prefix + name in keys:
@@ -631,107 +648,6 @@ def load_catalog(dest_bucket: str, dest_prefixes: Iterable[str]) -> dict | None:
     return found
 
 
-def _catalog_archived_at(catalog: dict | None, location: str) -> datetime | None:
-    row = catalog.get(location) if catalog else None
-    if row is None:
-        return None
-    iso = (row.details or {}).get("archived_at_iso")
-    return datetime.fromisoformat(iso) if iso else row.archived_at
-
-
-# --- latest/ ---------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ConfigInfo:
-    version: str
-    archived_at: datetime
-
-
-def read_config(client, bucket: str, key: str) -> ConfigInfo | None:
-    """A config.json's version and archive date. None when there's no such object.
-
-    The archive date resolves as dcpy.lifecycle.stores.recipes.get_archive_date does: the run
-    timestamp in the config (ingest or library), then its date-created metadata, then its
-    LastModified."""
-    from dcpy.connectors.ingest_datastore import (
-        SparseConfig,
-        archive_timestamp_from_config,
-    )
-
-    try:
-        obj = client.get_object(Bucket=bucket, Key=key)
-    except ClientError as e:
-        if e.response["Error"]["Code"] in s3.MISSING_OBJECT_CODES:
-            return None
-        raise
-    config = json.loads(obj["Body"].read())
-    created = s3_metadata.for_read(obj.get("Metadata")).get(s3_metadata.DATE_CREATED)
-    archived = (
-        archive_timestamp_from_config(config)
-        or (datetime.fromisoformat(created) if created else None)
-        or obj["LastModified"]
-    )
-    return ConfigInfo(SparseConfig(**config).version, archived)
-
-
-def _aware(dt: datetime) -> datetime:
-    ny = pytz.timezone("America/New_York")
-    return (dt if dt.tzinfo else ny.localize(dt)).astimezone(ny)
-
-
-def _plan_latest(source, dest, area: Area, folder: Folder, catalog, workers: int):
-    """Equal versions: skipped. DigitalOcean's newer: replaced. Azure's newer (it ingested on
-    its own): kept."""
-    try:
-        do = read_config(source, area.source_bucket, folder.marker)
-        az = read_config(dest, area.dest_bucket, dest_key(area, folder.marker))
-    except Exception as e:
-        folder.status, folder.reason = "kept", f"latest/config.json unreadable: {e}"
-        folder.set_items("kept")
-        return
-    if do is None:  # gone since the listing
-        folder.status, folder.reason = "kept", "no latest/config.json at DigitalOcean"
-        folder.set_items("kept")
-        return
-    if az is not None and az.version == do.version:
-        folder.status, folder.reason = "present", f"same version {do.version}"
-        folder.complete = True
-        folder.set_items("present")
-        return
-    if az is not None:
-        location = f"s3://{area.dest_bucket}/{area.dest_prefix}{folder.dataset_id}/{az.version}/"
-        az_date = _aware(_catalog_archived_at(catalog, location) or az.archived_at)
-        do_date = _aware(do.archived_at)
-        if do_date <= az_date:
-            folder.status = "kept"
-            folder.reason = (
-                f"azure latest newer: {az.version} ({az_date:%Y-%m-%d %H:%M}) vs "
-                f"DigitalOcean {do.version} ({do_date:%Y-%m-%d %H:%M})"
-            )
-            folder.set_items("kept")
-            return
-
-    folder.status = "replace"
-    folder.reason = f"{az.version if az else 'none'} -> {do.version}"
-    listing = {
-        o["Key"]: o["Size"] for o in _list(dest, area.dest_bucket, folder.dest_prefix)
-    }
-    wanted = {i.dest_key for i in folder.items}
-    folder.deletions = sorted(k for k in listing if k not in wanted)
-    # A file already there from an interrupted replace, by its stamped source ETag.
-    same_size = [
-        i
-        for i in folder.items
-        if not i.is_marker and listing.get(i.dest_key) == i.source.size
-    ]
-    heads = _heads(dest, area.dest_bucket, [i.dest_key for i in same_size], workers)
-    for i in folder.items:
-        head = heads.get(i.dest_key)
-        done = head is not None and _stored_etag(head) == i.source.etag
-        i.status = "present" if done else "copy"
-
-
 # --- per area --------------------------------------------------------------------------------
 
 
@@ -797,7 +713,7 @@ def _plan_area(
     trust_catalog: bool,
     workers: int,
 ) -> None:
-    fixed = [f for f in folders if f.kind != "latest"]
+    fixed = folders
 
     def location(f: Folder) -> str:
         return f"s3://{area.dest_bucket}/{f.dest_prefix}"
@@ -871,14 +787,6 @@ def _plan_area(
     for f in fixed:
         if not f.complete:
             _plan_incomplete(f, index, overwrite)
-    latest = [f for f in folders if f.kind == "latest"]
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [
-            pool.submit(_plan_latest, source, dest, area, f, catalog, workers)
-            for f in latest
-        ]
-        for future in futures:
-            future.result()
     _plan_loose(dest, area, loose, index, overwrite, workers)
 
 
@@ -902,6 +810,27 @@ def _verify(dest, items: list[Item], workers: int) -> None:
             future.result()
 
 
+def _sort_publishing(
+    area: Area, objects: list[SourceObject], result: Plan
+) -> list[SourceObject]:
+    """Drops build/ and plan/, and records what's outside the layout."""
+    kept = []
+    other: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for o in objects:
+        rest = o.key[len(area.source_prefix) :]
+        kind, _ = publishing_key(rest)
+        if kind == "skip":
+            result.publishing_skipped += 1
+            continue
+        if kind == "other":
+            cell = other[outside_layout_prefix(rest)]
+            cell[0] += 1
+            cell[1] += o.size
+        kept.append(o)
+    result.publishing_other.update({p: (n, b) for p, (n, b) in sorted(other.items())})
+    return kept
+
+
 def plan(
     source,
     dest,
@@ -921,7 +850,7 @@ def plan(
     Version folders (and publishing's) are whole: present when their marker is at the
     destination, found from `catalog` (see load_catalog) where it covers the area, otherwise by
     listing; the plan is the same either way. A folder at both ends that differs is a
-    conflict, never overwritten. latest/ follows _plan_latest. Other objects are compared one by
+    conflict, never overwritten. Other objects are compared one by
     one; `overwrite` replaces those that differ. With `verify`, every present object is checked
     against the source ETag stamped on it at copy time.
     """
@@ -933,6 +862,8 @@ def plan(
             found = unmatched.setdefault(name, Unmatched())
         objects = list(list_area(source, area, selection, sources, found))
         objects = filter_versions(source, area, objects, selection, workers)
+        if area.kind == "plain":
+            objects = _sort_publishing(area, objects, result)
         logger.info(f"{name}: {len(objects)} objects selected in {area.source_bucket}")
         area_catalog = catalog if catalog_covers(area) else None
         result.presence[name] = "catalog" if area_catalog is not None else "listing"
@@ -1032,21 +963,8 @@ def copy_one(source, dest, areas, item: Item, config: TransferConfig, attempts=3
             time.sleep(2**attempt)
 
 
-def _delete(dest, bucket: str, keys: list[str]) -> None:
-    for start in range(0, len(keys), 1000):
-        batch = keys[start : start + 1000]
-        response = dest.delete_objects(
-            Bucket=bucket,
-            Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True},
-        )
-        if errors := response.get("Errors"):
-            raise RuntimeError(f"Deleting {len(errors)} object(s) failed: {errors[:3]}")
-
-
 def finish_folder(source, dest, areas, folder: Folder, config: TransferConfig):
-    """After the rest of the folder: latest/'s stale files go, then the marker goes up."""
-    if folder.deletions:
-        _delete(dest, folder.marker_item.dest_bucket, folder.deletions)
+    """After the rest of the folder: the marker goes up."""
     copy_one(source, dest, areas, folder.marker_item, config)
 
 
@@ -1161,28 +1079,13 @@ def _duration(seconds: float) -> str:
 
 
 def _folder_line(folders: list[Folder]) -> str:
-    fixed = [f for f in folders if f.kind != "latest"]
-    latest = [f for f in folders if f.kind == "latest"]
-    cells = []
-    if fixed:
-        to_copy = [f for f in fixed if f.status == "copy"]
-        size = sum(
-            i.source.size for f in to_copy for i in f.items if i.status == "copy"
-        )
-        cells.append(
-            f"folders: {sum(f.status == 'present' for f in fixed)} present (skipped), "
-            f"{len(to_copy)} to copy ({_size(size)}), "
-            f"{sum(f.status == 'conflict' for f in fixed)} conflict"
-        )
-    if latest:
-        deletions = sum(len(f.deletions) for f in latest)
-        stale = f" ({deletions} stale file(s) to delete)" if deletions else ""
-        cells.append(
-            f"latest/: {sum(f.status == 'present' for f in latest)} same, "
-            f"{sum(f.status == 'replace' for f in latest)} to replace{stale}, "
-            f"{sum(f.status == 'kept' for f in latest)} kept"
-        )
-    return "; ".join(cells)
+    to_copy = [f for f in folders if f.status == "copy"]
+    size = sum(i.source.size for f in to_copy for i in f.items if i.status == "copy")
+    return (
+        f"folders: {sum(f.status == 'present' for f in folders)} present (skipped), "
+        f"{len(to_copy)} to copy ({_size(size)}), "
+        f"{sum(f.status == 'conflict' for f in folders)} conflict"
+    )
 
 
 def summary(
@@ -1194,7 +1097,7 @@ def summary(
 ) -> str:
     items = result.items
     lines = []
-    statuses = ("copy", "present", "conflict", "unverified", "kept")
+    statuses = ("copy", "present", "conflict", "unverified")
     by_area: dict[str, list[Item]] = defaultdict(list)
     for i in items:
         by_area[i.source.area].append(i)
@@ -1250,16 +1153,17 @@ def summary(
                 f"  {a.source_bucket}/{i.source.key}  ->  {i.dest_bucket}/{i.dest_key}"
             )
 
-    latest = [f for f in result.folders if f.kind == "latest" and f.status != "present"]
-    if latest:
+    if result.publishing_skipped:
         lines.append(
-            f"latest/ changes, first {min(top, len(latest))} of {len(latest)}:"
+            f"Publishing build/ and plan/: {result.publishing_skipped} objects, not copied."
         )
-        for f in latest[:top]:
-            deletions = f", delete {len(f.deletions)}" if f.deletions else ""
-            lines.append(
-                f"  {f.area:<14} {f.dataset_id:<40} {f.status}: {f.reason}{deletions}"
-            )
+    if result.publishing_other:
+        lines.append(
+            "Publishing outside the layout, copied unchanged "
+            f"({len(result.publishing_other)} prefix(es)):"
+        )
+        for prefix, (n, size) in result.publishing_other.items():
+            lines.append(f"  {prefix:<40} {n} ({_size(size)})")
 
     version_conflicts = [
         f for f in result.folders if f.status == "conflict" and f.complete
@@ -1285,10 +1189,8 @@ def summary(
         lines += [f"  {i.dest_bucket}/{i.dest_key}" for i in conflicts[:10]]
 
     to_copy = sum(i.source.size for i in items if i.status == "copy")
-    stale = sum(len(f.deletions) for f in result.folders)
     lines.append(
-        f"Total to copy: {sum(i.status == 'copy' for i in items)} objects, {_size(to_copy)}"
-        + (f"; {stale} stale latest/ objects to delete." if stale else ".")
+        f"Total to copy: {sum(i.status == 'copy' for i in items)} objects, {_size(to_copy)}."
     )
     if to_copy:
         estimates = ", ".join(
@@ -1375,15 +1277,12 @@ def migrate(
     datasets_file: Path | None = typer.Option(
         None, help="File of dataset ids/globs, one per line; # comments allowed."
     ),
-    latest_only: bool = typer.Option(
-        False, help="Only each dataset's latest/ and the version it points at."
-    ),
     versions_since: datetime | None = typer.Option(
         None, formats=["%Y%m%d"], help="YYYYMMDD. Only version folders written on or after it."
     ),
     execute_: bool = typer.Option(False, "--execute", help="Copy. Without it, a dry run."),
     overwrite: bool = typer.Option(
-        False, help="Replace objects that differ at the destination. Never complete version folders, nor latest/."
+        False, help="Replace objects that differ at the destination. Never complete version folders."
     ),
     trust_catalog: bool = typer.Option(
         False, help="Skip the config.json HEAD for folders the version catalog lists: faster, but misses version conflicts and stale rows."
@@ -1425,7 +1324,6 @@ def migrate(
     selection = Selection(
         areas=tuple(a for a in ALL_AREAS if a in area),  # type: ignore[misc]
         datasets=tuple(patterns),
-        latest_only=latest_only,
         versions_since=versions_since.date() if versions_since else None,
         include_unmatched_inbox=include_unmatched_inbox,
     )
