@@ -150,7 +150,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROMOTE_TO_DRAFT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DRAFT_PATH: ${{ env.draft_download_url }}
+          DRAFT_PATH: ${{ env.draft_path }}
           PRODUCT: ${{ inputs.product }}
           VERSION: ${{ env.version }}
           DRAFT: ${{ env.draft_number }}
