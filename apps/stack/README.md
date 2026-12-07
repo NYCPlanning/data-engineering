@@ -95,7 +95,8 @@ seed puts one dataset there, `stack_do_seed`, for a recipe input with
 maintained by hand and kept small (about 70 KB): one or two rows of each file the tests read.
 
 template_db's inputs are in `edm-recipes/ingest/datasets/<id>/<version>/`, at the versions
-`products/template/recipe.yml` asks for, with `latest/` for the unpinned ones. Each is one or two
+`products/template/recipe.yml` asks for (unpinned ones resolve to their freshest, the only
+version seeded). Each is one or two
 real rows of the archive on DigitalOcean with that archive's own `config.json`: nypl_libraries and
 bpl_libraries 20240105 are library-era pg_dumps (`.sql`), the rest ingest parquet, and
 dcp_boroboundaries_wi is one borough, simplified. The builds -> distribute test builds from these
@@ -147,12 +148,12 @@ The webserver can come up before the runner; it shows the `data-engineering` loc
 until the runner answers, then reloads it on its own.
 
 Launch an ingest (for a template with a dynamic partitions def, registers the version in
-`ingest_<template>` first; then launches `ingest_<template>` with `push: true`, `latest: true` and
+`ingest_<template>` first; then launches `ingest_<template>` with `push: true` and
 waits for the run):
 
 ```bash
 python apps/stack/launch_ingest.py bpl_libraries                 # version defaults to today
-python apps/stack/launch_ingest.py bpl_libraries --version 20261124 --no-latest
+python apps/stack/launch_ingest.py bpl_libraries --version 20261124
 python apps/stack/launch_ingest.py dcp_ct2020 --version 26c      # a static quarterly key
 ```
 
@@ -178,8 +179,8 @@ for name in ['dcp_nta2020.parquet', 'config.json']:
 "
 ```
 
-A version counts once its `config.json` is there. `latest` and `<version>_library` aren't
-versions, and a quarterly template's archive that isn't a key (`26B`, say) is logged and skipped.
+A version counts once its `config.json` is there. `<version>_library` (and DigitalOcean's old
+`latest/`) aren't versions, and a quarterly template's archive that isn't a key (`26B`, say) is logged and skipped.
 
 A tick that only reports materializations still shows as skipped ("empty result"): it started no
 runs. Its log is written on the runner (`$DAGSTER_HOME/storage/__repository__/ingest_archive_sync/`),

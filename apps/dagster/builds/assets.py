@@ -674,7 +674,6 @@ def make_internal_publish_asset(product: lifecycle.asset_models.Product):
             product=product.name,
             version=version_str,
             draft_revision_num=revision_num,
-            latest=True,  # Also update 'latest' folder
             skip_version_validation=True,  # Skip validation (published folder may have old versions)
         )
 

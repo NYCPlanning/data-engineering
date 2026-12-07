@@ -35,12 +35,11 @@ class ArchivedVersion:
 
 @dataclass(frozen=True)
 class DatasetsArchived(Event):
-    """Ingest pushed these versions to a datasets store (or pointed latest at them)."""
+    """Ingest pushed these versions to a datasets store."""
 
     # registry name of the connector the datasets were pushed to, e.g. edm.recipes.datasets
     store: str
     datasets: tuple[ArchivedVersion, ...]
-    latest: bool
 
 
 Handler = Callable[[Event], None]

@@ -1,4 +1,5 @@
-"""DCP's capital budget version scheme: `24prelim`, `24exec`, `24adopt`, `24adopt.1`.
+"""DCP's version schemes: capital budget (`24prelim`, `24exec`, `24adopt`, `24adopt.1`) and
+Geosupport releases (`26a`).
 
 Registered in DCP's config (`version_schemes:` in dcpy.gde.config's gde.yml)."""
 
@@ -97,5 +98,55 @@ class CapitalBudget(Version):
                     other.release,
                     other.patch,
                 )
+            case _:
+                return False
+
+
+@dataclass
+class GeosupportRelease(Version):
+    """A Geosupport/LION quarterly release: `26a` .. `26d` (two-digit year, release letter).
+
+    DCP archives LION-derived datasets (address points, CSCL layers, ...) under these."""
+
+    year: int
+    release: str  # one lowercase letter
+
+    @classmethod
+    def try_parse(cls, v: str) -> GeosupportRelease | None:
+        match RegexSpmMatch(v):
+            case r"^(\d{2})([a-zA-Z])$" as m:
+                return GeosupportRelease(year=int(m[1]), release=m[2].lower())
+            case _:
+                return None
+
+    @property
+    def calendar_year(self) -> int:
+        return self.year + 2000
+
+    @property
+    def label(self) -> str:
+        return f"{self.year:02d}{self.release}"
+
+    def bump(self, bump_type: VersionSubType | None, bump_by: int) -> GeosupportRelease:
+        raise ValueError(f"Geosupport release {self.label} can't be bumped")
+
+    def __lt__(self, other) -> bool:
+        match other:
+            case GeosupportRelease():
+                return (self.year, self.release) < (other.year, other.release)
+            case Version() if (other_year := other.calendar_year) is not None:
+                if self.calendar_year != other_year:
+                    return self.calendar_year < other_year
+                raise ValueError(
+                    f"Cannot compare GeosupportRelease and {type(other).__name__} "
+                    "versions of the same year"
+                )
+            case _:
+                raise TypeError(f"Cannot compare Version with type '{type(other)}'")
+
+    def __eq__(self, other) -> bool:
+        match other:
+            case GeosupportRelease():
+                return (self.year, self.release) == (other.year, other.release)
             case _:
                 return False

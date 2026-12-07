@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from dcpy.gde.versions import CapitalBudget, CapitalBudgetRelease
+from dcpy.gde.versions import CapitalBudget, CapitalBudgetRelease, GeosupportRelease
 from dcpy.lifecycle import versions
 
 
@@ -26,12 +26,34 @@ def test_parse_invalid(version):
         versions.parse(version)
 
 
-def test_dcp_config_registers_capital_budget():
+def test_dcp_config_registers_its_schemes():
     assert [s.scheme.__name__ for s in versions.schemes()] == [
         "MajorMinor",
         "Date",
         "CapitalBudget",
+        "GeosupportRelease",
     ]
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [
+        ["26c", GeosupportRelease(year=26, release="c")],
+        ["26C", GeosupportRelease(year=26, release="c")],
+        ["05a", GeosupportRelease(year=5, release="a")],
+    ],
+)
+def test_parse_geosupport_release(version, expected):
+    assert versions.parse(version) == expected
+    assert versions.parse(version).label == expected.label
+
+
+def test_geosupport_release_order():
+    assert versions.freshest(["25d", "26a", "26c", "26b"]) == "26c"
+    # different years order against dates; the same year can't be told apart
+    assert versions.freshest(["25d", "20240105"]) == "25d"
+    with pytest.raises(ValueError, match="don't share an order"):
+        versions.freshest(["26a", "20260105"])
 
 
 def test_sort_with_dates():

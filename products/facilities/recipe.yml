@@ -4,7 +4,7 @@ product: db-facilities
 inputs:
   dataset_defaults:
     file_type: parquet
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: acs_facilities
     preprocessor:

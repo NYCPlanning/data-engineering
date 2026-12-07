@@ -354,9 +354,6 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
             if not self.storage.exists(folder_key):
                 return []
             versions = self.storage.get_subfolders(folder_key)
-            # Filter out 'latest' for published
-            if "exclude_latest" in kwargs and kwargs["exclude_latest"]:
-                versions = [v for v in versions if v != "latest"]
 
         return sorted(versions, reverse=sort_desc)
 
@@ -365,7 +362,7 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
             raise NotImplementedError(
                 "Builds don't have a meaningful 'latest' version. Use list_versions() to see available builds."
             )
-        versions = self.list_versions(key, exclude_latest=True)
+        versions = self.list_versions(key)
         if not versions:
             raise IndexError(f"No versions found for '{key}'")
         return versions[0]
@@ -464,10 +461,8 @@ def _list_build_versions(
 def _list_published_versions(
     connector: "EdmConnector", key: str, kwargs: dict
 ) -> list[str]:
-    versions = LAYOUT.list_published(key, connector.storage)
-    if kwargs.get("exclude_latest"):
-        versions = [v for v in versions if v != "latest"]
-    return versions
+    # DigitalOcean's `publish/latest/` copy isn't a version.
+    return [v for v in LAYOUT.list_published(key, connector.storage) if v != "latest"]
 
 
 # Metadata generators

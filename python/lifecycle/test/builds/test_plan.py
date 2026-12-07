@@ -33,7 +33,9 @@ BUILD_METADATA_PATH = RESOURCES_DIR / "build_metadata.json"
 SOURCE_VERSIONS_PATH = RESOURCES_DIR / "source_data_versions.csv"
 
 PRODUCT = "Tester"
-MOCKED_LATEST_VERSION = "v1"
+MOCKED_FRESHEST_VERSION = "24v2"
+# Listed in no particular order: freshest is picked by version order, not listing order.
+MOCKED_VERSIONS = ["24v1", MOCKED_FRESHEST_VERSION, "23v9"]
 MOCKED_DATASET_NAME = "Agency Dataset"
 
 
@@ -41,7 +43,7 @@ MOCKED_DATASET_NAME = "Agency Dataset"
 def set_mock_recipes_connector_defaults():
     set_mock_recipes_connector(
         method_responses={
-            "get_latest_version": MOCKED_LATEST_VERSION,
+            "list_versions": MOCKED_VERSIONS,
             "get_name": MOCKED_DATASET_NAME,
         }
     )
@@ -52,7 +54,7 @@ def set_mock_recipes_connector_defaults():
 
 
 def set_mock_recipes_connector(
-    method_responses: dict[str, str], conn_type="edm.recipes.datasets"
+    method_responses: dict[str, object], conn_type="edm.recipes.datasets"
 ):
     connector_registry.connectors.clear()
 
@@ -107,14 +109,14 @@ class TestVersionStrategies(TestCase):
         )
 
     def test_simple_bump_latest_release(self):
-        set_mock_published_connector({"get_latest_version": "24v1"})
+        set_mock_published_connector({"list_versions": ["23v4", "24v1", "23v5"]})
         self.recipe.version_strategy = (
             versions.SimpleVersionStrategy.bump_latest_release
         )
         assert plan.resolve_version(self.recipe) == "24v2"
 
     def test_bump_latest_release(self):
-        set_mock_published_connector({"get_latest_version": "24v1"})
+        set_mock_published_connector({"list_versions": ["23v4", "24v1", "23v5"]})
         self.recipe.version_strategy = versions.BumpLatestRelease(bump_latest_release=2)
         assert plan.resolve_version(self.recipe) == "24v3"
 
@@ -122,7 +124,7 @@ class TestVersionStrategies(TestCase):
         version = "20240101"
         set_mock_recipes_connector(
             conn_type="edm.recipes.datasets",
-            method_responses={"get_latest_version": version},
+            method_responses={"list_versions": ["20231201", version]},
         )
         self.recipe.version_strategy = versions.PinToSourceDataset(
             pin_to_source_dataset="has_no_version_or_type"
@@ -189,8 +191,8 @@ class TestRecipesWithDefaults(TestCase):
             ds for ds in planned.inputs.datasets if ds.id == "has_no_version_or_type"
         ][0]
 
-        assert had_no_version_or_type.version == MOCKED_LATEST_VERSION, (
-            f"The missing version strategy should be applied to find the latest version for this dataset. Found {had_no_version_or_type.version}"
+        assert had_no_version_or_type.version == MOCKED_FRESHEST_VERSION, (
+            f"The missing version strategy should be applied to find the freshest version for this dataset. Found {had_no_version_or_type.version}"
         )
         assert had_no_version_or_type.file_type == DatasetType.csv, (
             "The datatype should default to a csv, as specified in the dataset_defaults"
@@ -508,26 +510,27 @@ class TestConnectors:
             plan.plan_recipe(RECIPE_W_MULTIPLE_SOURCES)
 
     def test_plan_version_resolution(self, reset_connectors):
-        MOCK_LATEST_VERSION = "123"
+        MOCK_FRESHEST_VERSION = "2025"
         CONNECTOR_NAME = "edm.custom"
 
         # Mock the published connector to avoid S3 access during VERSION_PREV lookup
         set_mock_published_connector({"list_versions": []})
 
         edm_custom_mock = MagicMock(
-            get_latest_version=Mock(return_value=MOCK_LATEST_VERSION)
+            list_versions=Mock(return_value=[MOCK_FRESHEST_VERSION, "2024"])
         )
         edm_custom_mock.conn_type = "edm.custom"
 
         connector_registry.connectors.register(edm_custom_mock)
         recipe = plan.plan_recipe(RECIPE_W_MULTIPLE_SOURCES)
 
-        edm_custom_mock.get_latest_version.assert_called_once()
+        edm_custom_mock.list_versions.assert_called_once()
+        edm_custom_mock.get_latest_version.assert_not_called()
         resolved_custom_dataset = [
             ds for ds in recipe.inputs.datasets if ds.source == CONNECTOR_NAME
         ][0]
 
-        assert resolved_custom_dataset.version == MOCK_LATEST_VERSION, (
+        assert resolved_custom_dataset.version == MOCK_FRESHEST_VERSION, (
             "The recipe should have the mock version applied"
         )
 

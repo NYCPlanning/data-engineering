@@ -102,8 +102,8 @@ GDAL can't always read back correctly (see
 ### Archiving through ingest: what to check
 
 Library's archives are still in `edm-recipes`, and plenty of consumers read them at pinned versions.
-Moving a dataset's `latest` from a library archive to an ingest one changes what consumers load, so
-compare the two before archiving. These came up repeatedly in the library migration:
+Archiving an ingest version that becomes a dataset's freshest, over a library archive, changes
+what consumers load, so compare the two before archiving. These came up repeatedly in the library migration:
 
 - **Geometry column names.** Library's parquet named the column `geometry` and its pg_dump
   `wkb_geometry`. Ingest emits `geom` for most sources, but a parquet or GeoJSON source can keep its

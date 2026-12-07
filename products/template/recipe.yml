@@ -21,7 +21,7 @@ inputs:
     - name: dcp_boroboundaries_wi
       version: 26c
       destination: file
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
 
 stage_config:
   builds.build:
