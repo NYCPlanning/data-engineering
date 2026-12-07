@@ -15,13 +15,26 @@ WHERE
     AND condo_billing_bbl IS NOT NULL;
 
 -- create merged geometries for condo records
+-- base lots can have hairline gaps between them, which leave slivers in the
+-- union that Esri reads as self-intersections. ST_CoverageClean snaps across
+-- gaps up to 3e-8 degrees (about 0.01 ft) before merging
 DROP TABLE IF EXISTS pluto_dtm_condosmerged;
 CREATE TABLE pluto_dtm_condosmerged AS (
+    WITH cleaned AS (
+        SELECT
+            primebbl,
+            ST_SETSRID(
+                ST_COVERAGECLEAN(geom, 3e-8, 3e-8) OVER (PARTITION BY primebbl),
+                4326
+            ) AS geom
+        FROM pluto_dtm
+        WHERE primebbl IS NOT NULL
+    )
+
     SELECT
         primebbl,
         ST_UNION(geom) AS geom
-    FROM pluto_dtm
-    WHERE primebbl IS NOT NULL
+    FROM cleaned
     GROUP BY primebbl
 );
 -- create merged geometries for non-condo records
