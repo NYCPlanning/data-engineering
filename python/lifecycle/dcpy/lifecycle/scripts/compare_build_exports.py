@@ -54,9 +54,7 @@ def comparison_report(
 
 @app.command("compare")
 def _compare_cli(
-    product: str = typer.Argument(
-        help="The product name in edm-publishing, e.g. db-cpdb"
-    ),
+    product: str = typer.Argument(help="The product, e.g. cpdb"),
     build_name_dev: str = typer.Argument(help="The dev build name"),
     file_name: str = typer.Argument(
         help="The prod and (if identical) dev exported file name, e.g. "

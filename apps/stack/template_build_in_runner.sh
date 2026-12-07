@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs inside de-dagster-runner (see template_build.sh): template_db's build, the steps
+# Runs inside de-dagster-runner (see template_build.sh): template's build, the steps
 # .github/workflows/template_build.yml used to run on a GitHub runner, then its end-to-end tests.
 # Extra args go to pytest.
 set -euo pipefail

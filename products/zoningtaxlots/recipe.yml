@@ -1,5 +1,5 @@
 name: Zoning Tax Lots
-product: db-zoningtaxlots
+product: zoningtaxlots
 version_strategy: first_of_month
 inputs:
   missing_versions_strategy: find_freshest

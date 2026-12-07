@@ -368,7 +368,7 @@
       }
     }
   },
-  "lion": {
+  "cscl": {
     "2010_census_blocks": {
       "files": {
         "shapefile_water_not_included": {
@@ -1145,7 +1145,7 @@
       "file_resource_override": "georeferenced-zoning-maps"
     }
   },
-  "ztl": {
+  "zoningtaxlots": {
     "ztl": {
       "files": {
         "csv_package": {

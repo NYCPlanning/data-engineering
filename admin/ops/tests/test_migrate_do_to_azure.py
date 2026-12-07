@@ -89,6 +89,8 @@ SOURCE_OBJECTS = {
         "db-pluto/plan/my-branch/recipe.lock.yml": b"plan",
         # Outside the layout: copied unchanged, and reported.
         "gru/qaqc/report.csv": b"gru",
+        # Retired: never copied, and reported.
+        "db-checkbook/publish/test/x.csv": b"checkbook",
     },
 }
 
@@ -175,8 +177,10 @@ def run(templates: Path, *args: str):
         ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "ingest/datasets/dcp_zoning_private/1/a.parquet"),
         ("inbox", "db-zap/20250101/dcp_projects/a.csv", "edm-recipes", "inbox/db-zap/20250101/dcp_projects/a.csv"),
         ("recipes_inbox", "inbox/dcp/x/2024/a.xlsx", "edm-recipes", "inbox/dcp/x/2024/a.xlsx"),
-        ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "db-pluto/24v1/published/build/pluto.zip"),
-        ("publishing", "db-pluto/draft/24v1/2-fix/gis/a.zip", "edm-publishing", "db-pluto/24v1/draft/2-fix/build/gis/a.zip"),
+        ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "pluto/24v1/published/build/pluto.zip"),
+        ("publishing", "db-pluto/draft/24v1/2-fix/gis/a.zip", "edm-publishing", "pluto/24v1/draft/2-fix/build/gis/a.zip"),
+        ("publishing", "db-eddt/publish/2023/a.csv", "edm-publishing", "edde/2023/published/build/a.csv"),
+        ("publishing", "db-ceqr/publish/2024/a.csv", "edm-publishing", "db-ceqr/2024/published/build/a.csv"),
         ("publishing", "gru/qaqc/report.csv", "edm-publishing", "gru/qaqc/report.csv"),
         ("publishing", "db-pluto/publish/notes.txt", "edm-publishing", "db-pluto/publish/notes.txt"),
     ],
@@ -345,8 +349,12 @@ def test_select_publishing_by_product(stores, templates):
         ("pluto/publish/x.zip", "other", None),  # no version folder
         ("pluto/draft/25v1/x.zip", "other", None),  # no revision folder
         ("README.md", "other", None),
+        ("db-kpdb/publish/2026-10-01/x.zip", "layout", "knownprojects/2026-10-01/published/build/x.zip"),
+        ("db-checkbook/publish/test/x.csv", "skip", None),
+        ("db-community-profiles/output/x.csv", "skip", None),
+        ("db-gru-qaqc/24a/x.csv", "other", None),
     ],
-)
+)  # fmt: skip
 def test_publishing_key(key, kind, mapped):
     assert migrate.publishing_key(key) == (kind, mapped)
 
@@ -364,6 +372,9 @@ def test_publishing_outside_layout_reported(stores, templates):
     )
     assert "gru/qaqc/" in result.output
     assert "db-pluto/build" not in result.output
+    assert plan.publishing_retired == {"db-checkbook/": (1, 9)}
+    assert "Publishing, retired products, not copied:" in result.output
+    assert "db-checkbook/" in result.output
 
 
 def test_datasets_file(tmp_path):
@@ -456,9 +467,9 @@ def test_execute_copies_with_azure_metadata(stores, templates):
     assert "inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv" in _keys("edm-recipes")  # fmt: skip
     assert "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx" in _keys("edm-recipes")  # fmt: skip
     assert _keys("edm-publishing") == [
-        "db-facilities/25v1/draft/1-init/build/facdb.csv",
-        "db-pluto/24v1/published/build/pluto.zip",
+        "facilities/25v1/draft/1-init/build/facdb.csv",
         "gru/qaqc/report.csv",
+        "pluto/24v1/published/build/pluto.zip",
     ]
 
     # date-created renamed, value kept
@@ -666,9 +677,9 @@ def test_config_json_copied_last(stores, templates, record_copies):
     folder = [k for k in copied if k.startswith("ingest/datasets/multi/1/")]
     assert len(folder) == len(MULTI)
     assert folder[-1] == "ingest/datasets/multi/1/config.json"
-    publish = [k for k in copied if k.startswith("db-pluto/25v1/published/build/")]
+    publish = [k for k in copied if k.startswith("pluto/25v1/published/build/")]
     assert len(publish) == 3
-    assert publish[-1] == "db-pluto/25v1/published/build/build_metadata.json"
+    assert publish[-1] == "pluto/25v1/published/build/build_metadata.json"
     assert "Folders completed: 3 of 3." in result.output
     assert "materialize `version_catalog`" in result.output
 

@@ -3,7 +3,7 @@ import pandas as pd
 from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import read_csv_cached
 
-PRODUCT = "db-facilities"
+PRODUCT = "facilities"
 REPO_NAME = "data-engineering"
 
 

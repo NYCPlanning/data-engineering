@@ -44,7 +44,7 @@ from dcpy.configuration import (
     PUBLISHING_BUCKET,
 )
 from dcpy.connectors.registry import GenericConnector, VersionedConnector
-from dcpy.lifecycle import versions
+from dcpy.lifecycle import products, versions
 from dcpy.lifecycle.builds.models import BuildMetadata
 from dcpy.lifecycle.launch import PublishRequest
 from dcpy.lifecycle.stores.models import (
@@ -244,7 +244,7 @@ def legacy_upload(
 ) -> None:
     """
     Upload file or folder to publishing, with more flexibility around s3 subpath
-    Currently used only by db-factfinder
+    Currently used only by factfinder
     """
     bucket = _bucket()
     if s3_subpath is None:
@@ -868,16 +868,15 @@ def _cli_wrapper_publish(
 
 def publish_request(request: PublishRequest) -> PublishKey:
     """Publish the draft a launch request names: its revision, or the latest one."""
+    product = products.publishing_name(request.product)
     if request.draft_revision_num is not None:
         draft_revision_label = get_draft_revision_label(
-            request.product, request.version, request.draft_revision_num
+            product, request.version, request.draft_revision_num
         )
     else:
-        draft_revision_label = get_draft_version_revisions(
-            request.product, request.version
-        )[0]
+        draft_revision_label = get_draft_version_revisions(product, request.version)[0]
     draft_key = DraftKey(
-        product=request.product,
+        product=product,
         version=request.version,
         revision=draft_revision_label,
     )

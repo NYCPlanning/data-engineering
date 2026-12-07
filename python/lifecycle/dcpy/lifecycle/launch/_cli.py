@@ -25,14 +25,12 @@ def _cli_choices(
         None,
         "--product",
         "-p",
-        help="Metadata product: also list its datasets and destinations",
+        help="Product: also list its datasets and destinations",
     ),
 ):
     """Print the values launch requests' fields can take."""
     out: dict = {
-        "build_products": choices.build_products(),
-        "publishing_products": choices.publishing_products(),
-        "metadata_products": choices.metadata_products(),
+        "products": choices.products(),
         "ingest_templates": choices.ingest_templates(),
         "templates_taking_version": choices.templates_taking_version(),
     }

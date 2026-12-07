@@ -1,0 +1,7 @@
+id: zoningtaxlots
+
+dataset_defaults:
+  current_version: {{ current_version_zoningtaxlots }}
+
+datasets:
+- ztl

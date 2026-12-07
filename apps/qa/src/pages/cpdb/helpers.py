@@ -13,7 +13,7 @@ cpdb_published_versions = [
 ]
 
 
-PRODUCT = "db-cpdb"
+PRODUCT = "cpdb"
 
 VIZKEY = {
     "all categories": {

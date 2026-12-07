@@ -7,7 +7,7 @@ Module for documenting datasets: their versions, descriptions, columns, and gene
 The product metadata system uses a hierarchical structure with four main layers that define dataset documentation:
 
 ### 1. Products
-Top-level organizational unit (e.g., `lion`, `factfinder`, `db-pluto`). Each product has a `metadata.yml` file defining:
+Top-level organizational unit, named like its `products/` folder (e.g., `cscl`, `pluto`). Each product has a `metadata.yml` file defining:
 - Product attributes (display name, description)
 - Dataset defaults
 - List of datasets
@@ -72,7 +72,7 @@ from dcpy.models.product.metadata import OrgMetadata
 org_md = OrgMetadata.from_path(repo_path)
 
 # Access a product
-product_md = org_md.product("lion")
+product_md = org_md.product("cscl")
 
 # Access a dataset within the product
 dataset_md = product_md.dataset("pseudo_lots")

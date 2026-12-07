@@ -4,7 +4,7 @@ import streamlit as st
 from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import read_csv_cached
 
-PRODUCT = "db-colp"
+PRODUCT = "colp"
 
 
 def get_data(product_key: ProductKey) -> dict[str, pd.DataFrame]:
