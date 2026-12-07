@@ -1,5 +1,4 @@
 import csv
-import functools
 import os
 import re
 import time
@@ -20,7 +19,7 @@ from jinja2 import (
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
-from dcpy.lifecycle import versions
+from dcpy.lifecycle import dataset_versions, versions
 from dcpy.lifecycle.builds import config, utils
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
@@ -98,21 +97,10 @@ class PreserveUndefined(Undefined):
 
 
 def freshest_version(connector, key: str, *, source: str = "") -> str:
-    """The highest archived version of `key` by version order (versions.freshest), from the
-    connector's listing. Versions no scheme parses are skipped unless the most recently archived
-    one is among them; outside an ingest datastore, where archive times aren't known, any
-    unparseable version is an error."""
-    # Read (one archive date per version) only when some version doesn't parse.
-    latest = (
-        functools.partial(connector.get_latest_version, key)
-        if isinstance(connector, ingest_datastore.Connector)
-        else None
-    )
-    return versions.freshest(
-        connector.list_versions(key),
-        key=f"{key} in {source}" if source else key,
-        latest=latest,
-    )
+    """The highest eligible archived version of `key` by version order, from the connector's
+    listing (dataset_versions.freshest: unparseable versions and those in another scheme are
+    skipped)."""
+    return dataset_versions.freshest(connector, key, source=source)
 
 
 def resolve_version(recipe: Recipe) -> str:

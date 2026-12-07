@@ -34,11 +34,11 @@ def test_doctor_passes_on_dcp_connectors(monkeypatch):
     assert "[✓] Stores (7 of 7 registered)" in verbose.output
     assert "dcpy-gde" in verbose.output
     assert (
-        "[✓] Version schemes (MajorMinor, Date, CapitalBudget, GeosupportRelease)"
+        "[✓] Version schemes (MajorMinor, Date, SchoolYear, CapitalBudget, GeosupportRelease)"
         in verbose.output
     )
     assert (
-        "3. dcpy.gde.versions:CapitalBudget (python/gde/dcpy/gde/config/gde.yml)"
+        "4. capital_budget: dcpy.gde.versions:CapitalBudget (python/gde/dcpy/gde/config/gde.yml)"
         in verbose.output
     )
 

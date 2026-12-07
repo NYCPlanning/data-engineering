@@ -89,9 +89,9 @@ connectors:
 def test_version_schemes_section(tmp_path, monkeypatch):
     monkeypatch.setenv("DCPY_CONFIG", "")
     section = doctor.version_schemes_section()
-    assert section.summary == "MajorMinor, Date"
+    assert section.summary == "MajorMinor, Date, SchoolYear"
     assert (
-        "2. dcpy.lifecycle.versions:Date (lifecycle default: no version_schemes: in DCPY_CONFIG)"
+        "2. date: dcpy.lifecycle.versions:Date (lifecycle default: no version_schemes: in DCPY_CONFIG)"
         in section.render(verbose=True)
     )
 

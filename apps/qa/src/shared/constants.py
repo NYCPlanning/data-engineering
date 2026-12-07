@@ -25,6 +25,7 @@ PAGES = {
     "Inbox Ingest": "inbox_ingest",
     "Connection Checks": "connection_checks",
     "Connectors": "connectors",
+    "Version Health": "version_health",
 }
 
 DATASET_NAMES = {
