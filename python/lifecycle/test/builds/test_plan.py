@@ -11,7 +11,7 @@ import pytest
 from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.connectors.registry import ConnectorRegistry
-from dcpy.lifecycle import connector_registry, versions
+from dcpy.lifecycle import connector_registry, product_versions, versions
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import BuildExports, InputDataset, StageConfigValue
 from dcpy.lifecycle.stores.models import BuildKey, PublishKey
@@ -221,6 +221,27 @@ class TestRecipesWithNoVersion(TestCase):
         planned = plan.plan_recipe(RECIPE_NO_VERSION_PATH, version=version)
         assert planned.version == version
         assert planned.is_resolved, "Dataset is not resolved"
+
+
+def test_plan_refuses_a_version_outside_the_products_scheme(monkeypatch):
+    monkeypatch.setattr(
+        product_versions,
+        "versioning",
+        lambda product: product_versions.ProductVersioning(product, "major_minor"),
+    )
+    with pytest.raises(ValueError, match="isn't a major_minor version"):
+        plan.plan_recipe(RECIPE_NO_VERSION_PATH, version="20261201")
+
+
+def test_plan_checks_the_version_a_strategy_produces(monkeypatch):
+    monkeypatch.setattr(
+        product_versions,
+        "versioning",
+        lambda product: product_versions.ProductVersioning(product, "major_minor"),
+    )
+    monkeypatch.setattr(plan, "resolve_version", lambda recipe: "2026-12-01")
+    with pytest.raises(ValueError, match="'2026-12-01' isn't a major_minor version"):
+        plan.plan_recipe(RECIPE_NO_VERSION_PATH)
 
 
 def _recipes_connector() -> MagicMock:

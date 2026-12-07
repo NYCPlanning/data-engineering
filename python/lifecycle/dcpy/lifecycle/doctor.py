@@ -108,7 +108,11 @@ def version_schemes_section() -> Section:
     for name, pv in sorted(declared.items()):
         text = f"product {name}: {pv.label}"
         if pv.scheme_name not in names:
-            section.fail(f"{text}: {pv.scheme_name} isn't a registered version scheme")
+            # only that product's planning and publishing fail
+            section.warn(
+                f"{text}: {pv.scheme_name} isn't a registered version scheme; planning "
+                "and publishing it will fail"
+            )
         else:
             section.info(text)
     return section
