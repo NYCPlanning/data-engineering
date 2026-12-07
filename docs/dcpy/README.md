@@ -154,6 +154,24 @@ eligible versions (`versions.eligibility`):
 `dcpy doctor --versions` (and the QA app's Version Health page) lists the datasets that skip
 versions, recipe inputs first, with the recipes that would resolve their freshest version.
 
+### Ingest groups (`ingest_groups:`)
+
+Templates ingested together, for a scheduler (`dcpy.lifecycle.ingest.groups`). DCP's are in
+`gde.yml`, taken from the GitHub Actions ingest workflows: `open_data` and
+`arcgis_feature_server` on their crons, `bytes_quarterly` without one (its templates need the
+quarter's version). A scheduler launches one ingest per template and relies on ingest's early
+exit: with `push` and no `overwrite`, ingest resolves the source's version first and stops
+before downloading anything when every dataset has it archived already.
+
+```yaml
+ingest_groups:
+  open_data:
+    cron: "7 20 * * 6"   # optional; timezone defaults to America/New_York
+    templates: [dpr_parksproperties, lpc_landmarks]
+```
+
+`dcpy lifecycle launch choices` lists them.
+
 Other packages can own a top-level section the same way: `register_config_section` it, read it
 with `read_config_section` (both in `dcpy.connectors.registry`). The loader ignores a section no
 package registered, so a process that never imports the owner can still read the file;
@@ -364,6 +382,12 @@ it exists. Callers wire it in:
   pass `dcpy.services.catalog.version_index.CatalogVersionIndex()` to resolve
   `edm.recipes.datasets` inputs from one query. Without one, planning lists the bucket.
 - **A full refresh** of a datasets store: `catalog.ingest_versions.refresh_store`.
+- **Mirroring archives into an orchestrator**: `dcpy.lifecycle.dataset_versions.archived_since`
+  returns what's archived for some datasets, with a cursor for the next call. dcpy-services
+  registers a feed under the `dcpy.lifecycle.archive_feeds` entry point group that answers from
+  the catalog's rows first seen since the cursor, every dataset in one query. Without it (or
+  with the catalog unset or down), each call lists the store for the next 25 datasets,
+  round-robin.
 
 The catalog is a cache of the stores, keyed by `(domain, store, key, version)`, where `store` is
 the connector's registry name. A reader falls back to the bucket for anything it can't answer

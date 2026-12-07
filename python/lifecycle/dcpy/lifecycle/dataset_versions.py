@@ -2,18 +2,36 @@
 `freshest` choose from, and the ones they skip.
 
 An ingest template may name the scheme its versions are in (`version_scheme: school_year`).
-Then only that scheme's versions are eligible, for every dataset the template archives."""
+Then only that scheme's versions are eligible, for every dataset the template archives.
+
+`archived_since` feeds an orchestrator what's been archived, a batch at a time: from a feed an
+installed package provides through the `dcpy.lifecycle.archive_feeds` entry point group
+(dcpy-services' catalog, when it's configured), otherwise from the store's listing:
+
+    [project.entry-points."dcpy.lifecycle.archive_feeds"]
+    catalog = "my.package.module:archived_since"
+
+A feed takes a store's registry name, dataset ids and a time (or None), and returns
+({dataset: {version: archived at}} for the versions it first saw after that time, the time it
+last saw one or None), or None to leave the store to its listing."""
 
 from __future__ import annotations
 
 import functools
+import json
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import jinja2
 import yaml
 
 from dcpy.connectors import ingest_datastore
-from dcpy.lifecycle import connectivity, versions
+from dcpy.lifecycle import config, connectivity, versions
+from dcpy.lifecycle.connector_registry import connectors
+from dcpy.utils.logging import logger
 
 VERSION_SCHEME_FIELD = "version_scheme"
 
@@ -28,6 +46,15 @@ def template_dataset_ids(template: dict) -> list[str]:
     if "datasets" in template:
         return [d["id"] for d in template["datasets"] if "id" in d]
     return [template["id"]] if "id" in template else []
+
+
+def template_datasets(template_dir: Path | None = None) -> dict[str, list[str]]:
+    """{template id: the dataset ids it archives} for every ingest template."""
+    template_dir = template_dir or connectivity.template_directory()
+    return {
+        path.stem: template_dataset_ids(_read_template(path))
+        for path in sorted(template_dir.glob("*.yml"))
+    }
 
 
 def read_declared_schemes(template_dir: Path) -> dict[str, str]:
@@ -98,4 +125,107 @@ def latest(
         connector.get_archive_dates(key),
         key=key,
         scheme=declared_scheme(key, template_dir),
+    )
+
+
+## What's been archived, for an orchestrator to mirror
+
+ARCHIVE_FEEDS_ENTRY_POINT_GROUP = "dcpy.lifecycle.archive_feeds"
+# Datasets listed per call without a feed: one recursive listing each, so a call stays well
+# inside a sensor's time limit.
+DEFAULT_LISTING_BATCH = 25
+# A feed is asked again for this much before its cursor: a version recorded by a transaction
+# that committed late still turns up. Callers skip what they've seen.
+FEED_OVERLAP = timedelta(minutes=10)
+
+Archived = dict[str, dict[str, "datetime | None"]]
+Feed = Callable[
+    [str, Sequence[str], "datetime | None"], "tuple[Archived, datetime | None] | None"
+]
+
+
+@dataclass(frozen=True)
+class ArchivedSince:
+    archived: Archived  # {dataset: {version: archived at}}
+    datasets: list[str]  # the datasets this call covered
+    cursor: str  # pass to the next call
+    listed_from: str  # the feed's entry point name, or "connector listing"
+
+
+def _load_cursor(cursor: str | None) -> tuple[datetime | None, int]:
+    try:
+        state = json.loads(cursor) if cursor else {}
+        since = datetime.fromisoformat(state["since"]) if state.get("since") else None
+        return since, int(state.get("next") or 0)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None, 0
+
+
+def _dump_cursor(since: datetime | None, next_index: int) -> str:
+    return json.dumps(
+        {"since": since.isoformat() if since else None, "next": next_index}
+    )
+
+
+def _feed(
+    store: str, keys: Sequence[str], since: datetime | None
+) -> tuple[Archived, datetime | None, str] | None:
+    for ep in entry_points(group=ARCHIVE_FEEDS_ENTRY_POINT_GROUP):
+        try:
+            fed = ep.load()(store, keys, since)
+        except Exception as e:
+            logger.warning(f"Archive feed {ep.name} failed for {store}: {e}")
+            continue
+        if fed is not None:
+            archived, newest = fed
+            return archived, newest, ep.name
+    return None
+
+
+def archived_since(
+    dataset_ids: Sequence[str],
+    cursor: str | None = None,
+    *,
+    store: str | None = None,
+    batch_size: int = DEFAULT_LISTING_BATCH,
+) -> ArchivedSince:
+    """Archived versions of `dataset_ids` in `store` (default: ingest's datasets store), for
+    a caller polling with the cursor each call returns.
+
+    With a feed (see the module docstring), every dataset in one call: the versions first seen
+    since the cursor's time, less FEED_OVERLAP. Without one, the next `batch_size` datasets
+    from the cursor's position, round-robin, with all their versions. Either way a version can
+    come back more than once; callers skip what they've already recorded."""
+    store = store or config.connector_name("ingest", "default_datasets_connector")
+    ids = sorted(set(dataset_ids))
+    since, next_index = _load_cursor(cursor)
+
+    fed = _feed(store, ids, since - FEED_OVERLAP if since else None)
+    if fed is not None:
+        archived, newest, name = fed
+        if newest and newest.tzinfo is None:
+            newest = newest.replace(tzinfo=timezone.utc)
+        if newest and (since is None or newest > since):
+            since = newest
+        return ArchivedSince(
+            archived={k: v for k, v in archived.items() if k in set(ids)},
+            datasets=ids,
+            cursor=_dump_cursor(since, next_index),
+            listed_from=name,
+        )
+
+    if next_index >= len(ids):
+        next_index = 0
+    batch = ids[next_index : next_index + batch_size]
+    end = next_index + batch_size
+    datastore = connectors[store, ingest_datastore.Connector]
+    archived = {}
+    for ds in batch:
+        if found := datastore.list_archived_versions(ds).get(ds):
+            archived[ds] = found
+    return ArchivedSince(
+        archived=archived,
+        datasets=batch,
+        cursor=_dump_cursor(since, end if end < len(ids) else 0),
+        listed_from="connector listing",
     )
