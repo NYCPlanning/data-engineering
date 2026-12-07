@@ -18,8 +18,21 @@
           }
         ],
         "default": null,
-        "description": "Version to archive. Required by templates with a {{ version }} placeholder; otherwise derived from the source when blank.",
+        "description": "Version to archive under, in the template's version_scheme when it declares one. Required by templates with a {{ version }} placeholder; otherwise derived from the source when blank.",
         "title": "Version"
+      },
+      "source_version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The version as the source names it, filling the template's {{ version }} placeholder when it differs from the archive version (e.g. 2026d for 26d). Blank: the archive version. Requires a version.",
+        "title": "Source Version"
       },
       "overwrite": {
         "default": false,
