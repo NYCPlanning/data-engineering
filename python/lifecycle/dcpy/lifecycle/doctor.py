@@ -88,7 +88,9 @@ def version_schemes_section() -> Section:
             if scheme.source
             else f"lifecycle default: no {versions.VERSION_SCHEMES_SECTION}: in DCPY_CONFIG"
         )
-        section.info(f"{i}. {scheme.path} ({origin})")
+        # the name is what an ingest template's version_scheme: uses
+        name = versions.scheme_name(scheme.scheme)
+        section.info(f"{i}. {name}: {scheme.path} ({origin})")
     section.summary = ", ".join(s.scheme.__name__ for s in registered)
     return section
 

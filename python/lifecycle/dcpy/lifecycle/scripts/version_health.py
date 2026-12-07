@@ -178,7 +178,7 @@ def check(
             else:
                 archived = connector.list_archived_versions()
                 listings[store] = "connector listing"
-            keys = sorted(archived) if store in stores else input_keys
+            keys = sorted({*archived, *input_keys}) if store in stores else input_keys
             for key in keys:
                 if key not in archived:
                     results.append(

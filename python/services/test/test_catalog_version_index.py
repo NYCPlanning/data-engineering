@@ -4,6 +4,7 @@ The catalog's rows come from a real sweep of the (moto) bucket; only the databas
 """
 
 import json
+from datetime import datetime
 from unittest import mock
 
 import pytest
@@ -14,7 +15,7 @@ from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.version_index import InputRequest
 from dcpy.services import catalog
-from dcpy.services.catalog import db, ingest_versions
+from dcpy.services.catalog import db, ingest_versions, version_index
 from dcpy.services.catalog.version_index import CatalogVersionIndex
 from dcpy.utils import s3
 
@@ -222,3 +223,49 @@ def test_rows_for_another_root_folder_are_ignored(recipe_path, tmp_path, monkeyp
     assert CatalogVersionIndex.from_rows(
         rows, inputs, plan.RECIPE_FILE_TYPE_PREFERENCE
     ) == [None, None]
+
+
+def _row(key, version, archived_at, **kwargs):
+    return db.VersionRow(
+        domain=ingest_versions.DOMAIN,
+        store=STORE,
+        key=key,
+        version=version,
+        location=version_index._expected_location(key, version),
+        file_types=["parquet"],
+        archived_at=datetime.fromisoformat(archived_at) if archived_at else None,
+        details={ingest_versions.ARCHIVED_AT_ISO: archived_at},
+        **kwargs,
+    )
+
+
+def test_freshest_skips_versions_in_another_scheme_than_the_newest_archive():
+    """dcp_facilities moved from dates to 23v2: the catalog's archive times say so, whatever
+    is_latest says."""
+    rows = [
+        _row("dcp_facilities", "20230430", "2023-04-30T00:00:00+00:00", is_latest=True),
+        _row("dcp_facilities", "26v1", "2026-01-01T00:00:00+00:00"),
+        _row("dcp_facilities", "23v2", "2023-06-01T00:00:00+00:00"),
+        _row("dcp_facilities", "test", "2026-02-01T00:00:00+00:00"),
+    ]
+    resolved = CatalogVersionIndex.from_rows(
+        rows,
+        [InputRequest("dcp_facilities", "freshest")],
+        plan.RECIPE_FILE_TYPE_PREFERENCE,
+    )
+    assert resolved[0] is not None and resolved[0].version == "26v1"
+
+
+def test_archived_versions_for_version_health(monkeypatch):
+    monkeypatch.setattr(db, "is_configured", lambda: True)
+    rows = [_row("ds", "20240101", "2024-01-01T00:00:00+00:00")]
+    elsewhere = _row("ds", "20250101", None)
+    elsewhere.location = "s3://another-bucket/ds/20250101/"
+    monkeypatch.setattr(db, "query", lambda *a, **k: [*rows, elsewhere])
+    listed = version_index.archived_versions(STORE)
+    assert listed == {"ds": {"20240101": rows[0].archived_at}}
+
+    monkeypatch.setattr(db, "query", mock.Mock(side_effect=OSError("down")))
+    assert version_index.archived_versions(STORE) is None
+    monkeypatch.setattr(db, "is_configured", lambda: False)
+    assert version_index.archived_versions(STORE) is None

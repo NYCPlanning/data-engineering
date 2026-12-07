@@ -121,6 +121,7 @@ is an opaque string; connectors list and compare them as strings and never parse
 version_schemes:
   - dcpy.lifecycle.versions:MajorMinor  # 24v2, 24v2.1, 24v2.1.3
   - dcpy.lifecycle.versions:Date        # 2024-01-01, 20240101, 2024-01, 202401, 2024, 24Q1, FY2024 (+ .N patches)
+  - dcpy.lifecycle.versions:SchoolYear  # 2025-26, 2025-2026
   - dcpy.gde.versions:CapitalBudget     # 24prelim, 24exec, 24adopt, 24adopt.1
   - dcpy.gde.versions:GeosupportRelease # 26a .. 26d
 ```
@@ -128,11 +129,30 @@ version_schemes:
 - Each entry is a `Version` subclass, imported on first use. `parse` tries them in order and
   takes the first match.
 - Lists from several files are concatenated in file order (repeats dropped). When no file has the
-  section, lifecycle's own `MajorMinor` and `Date` are used; DCP's `gde.yml` lists all four.
+  section, lifecycle's own `MajorMinor`, `Date` and `SchoolYear` are used; DCP's `gde.yml` lists
+  all five.
+- Each scheme has a name (`major_minor`, `date`, `school_year`, `capital_budget`,
+  `geosupport_release`; `dcpy doctor -v` lists them).
 - A scheme implements `try_parse` (return `None` for a string that isn't one of its versions),
   `label`, `bump`, and ordering. A `Date` orders against another scheme's version by
   `calendar_year`, and raises for two versions in the same year.
 - Draft and plan revisions (`1-my-draft`, `2_note`) aren't schemes; they have their own parsers.
+
+`latest` (most recently archived) and `freshest` (highest) choose only among a dataset's
+eligible versions (`versions.eligibility`):
+
+- A version no scheme parses (`test`, `$VERSION`, `2024_draft_5`) is skipped, with a warning.
+  It's an error only when nothing is left.
+- An ingest template can declare its scheme by name, `version_scheme: school_year`. Ingest then
+  refuses to archive a version outside it, and only that scheme's versions are eligible.
+  `validate_definitions` checks the name is registered.
+- Without one, only versions in the scheme of the most recently archived parseable version are
+  eligible: `dcp_facilities` (dates, then `23v2` .. `26v1`) compares only its `NNvN` versions.
+  Where there are no archive times (published products), it's the scheme whose newest version
+  falls in the latest year; a tie is an error.
+
+`dcpy doctor --versions` (and the QA app's Version Health page) lists the datasets that skip
+versions, recipe inputs first, with the recipes that would resolve their freshest version.
 
 Other packages can own a top-level section the same way: `register_config_section` it, read it
 with `read_config_section` (both in `dcpy.connectors.registry`). The loader ignores a section no
@@ -160,6 +180,9 @@ $ dcpy doctor
   env var.
 - **Version schemes**: the registered schemes in the order `parse` tries them, and the
   `DCPY_CONFIG` file each came from (`-v`).
+- **Version health**: only with `--versions`, which lists the recipes store: datasets whose
+  `latest`/`freshest` skip versions, recipe inputs first. `[✗]` for an unpinned recipe input
+  with no eligible version, `[!]` for one with skipped versions.
 - **Storage destinations**: each `type: storage` destination in product metadata, with a `[✗]`
   for an invalid config or a connector that isn't registered (see
   [Storage destinations](#storage-destinations)). Only with `--products`: it loads all product
