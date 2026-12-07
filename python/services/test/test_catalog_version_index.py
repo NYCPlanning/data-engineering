@@ -29,11 +29,11 @@ product: db-test
 env:
   VERSION_PREV: 22v1
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: ingested
   - name: ingested
-    version: v1
+    version: "20261001"
     import_as: ingested_v1
   - name: library_era
     version: "2020"
@@ -75,16 +75,18 @@ def archives(create_buckets, monkeypatch):
     # datasets/ at the bucket root, as the connector below
     monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "")
     # late in the evening, New York time: the next day in UTC
-    _archive("ingested", "v1", "2026-10-01T23:30:00-04:00")
-    _archive("ingested", "v2", "2026-11-01T23:30:00-04:00", latest=True)
+    _archive("ingested", "20261001", "2026-10-01T23:30:00-04:00")
+    _archive("ingested", "20261101", "2026-11-01T23:30:00-04:00", latest=True)
+    # an older version re-archived last: latest, not freshest
+    _archive("ingested", "20260901", "2026-11-05T23:30:00-05:00")
     _archive(
         "ingested_csv",
-        "v1",
+        "20261102",
         "2026-11-02T10:00:00-05:00",
         latest=True,
         extra_files=["ingested_csv.csv"],
     )
-    _archive("not_in_catalog", "v3", "2026-11-03T10:00:00-05:00", latest=True)
+    _archive("not_in_catalog", "20261103", "2026-11-03T10:00:00-05:00", latest=True)
     # library-era: a pg_dump and a csv, no name or url in its config
     for folder in ["2020", "latest"]:
         _put(f"library_era/{folder}/library_era.sql")
@@ -175,13 +177,13 @@ def test_catalog_plan_matches_bucket_plan(recipe_path, tmp_path, monkeypatch):
     # what the lock says, to be sure the comparison means something
     planned = plan.recipe_from_yaml(tmp_path / "catalog.lock.yml")
     by_name = {(d.id, d.import_as): d for d in planned.inputs.datasets}
-    latest = by_name[("ingested", None)]
-    assert (latest.version, latest.file_type, str(latest.archive_date)) == (
-        "v2",
+    freshest = by_name[("ingested", None)]
+    assert (freshest.version, freshest.file_type, str(freshest.archive_date)) == (
+        "20261101",
         "parquet",
         "2026-11-01",
     )
-    assert latest.name == "ingested name"
+    assert freshest.name == "ingested name"
     assert by_name[("library_era", None)].file_type == "pg_dump"
     assert by_name[("ingested_csv", None)].file_type == "csv"
 
@@ -204,7 +206,7 @@ def test_catalog_error_falls_back_to_bucket(recipe_path, tmp_path, monkeypatch):
 def test_catalog_off_reads_nothing(monkeypatch):
     monkeypatch.delenv(catalog.CATALOG_PG_URL_ENV_VAR, raising=False)
     monkeypatch.setattr(db, "query", mock.Mock(side_effect=AssertionError))
-    inputs = [InputRequest("ingested", "latest")]
+    inputs = [InputRequest("ingested", "freshest")]
     assert CatalogVersionIndex().resolve(STORE, inputs, []) == [None]
 
 
@@ -213,7 +215,10 @@ def test_rows_for_another_root_folder_are_ignored(recipe_path, tmp_path, monkeyp
     """A catalog swept under a different RECIPES_BUCKET_ROOT_FOLDER doesn't answer."""
     rows = _catalog_rows()
     monkeypatch.setenv("RECIPES_BUCKET_ROOT_FOLDER", "ingest")
-    inputs = [InputRequest("ingested", "latest"), InputRequest("ingested", "v2")]
+    inputs = [
+        InputRequest("ingested", "freshest"),
+        InputRequest("ingested", "20261101"),
+    ]
     assert CatalogVersionIndex.from_rows(
         rows, inputs, plan.RECIPE_FILE_TYPE_PREFERENCE
     ) == [None, None]

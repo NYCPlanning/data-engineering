@@ -1,36 +1,36 @@
 """Catalog rows for the `ingest` domain: processed datasets in an ingest datastore.
 
 A row is a `<key>/<version>/` folder with a config.json (what ingest writes with the data, and
-what ingest_datastore.Connector.list_archived_versions counts). `latest/` and library archives
-set aside as `<version>_library/` aren't versions; `latest/config.json` says which version is
-latest.
+what ingest_datastore.Connector.list_archived_versions counts). Library archives set aside as
+`<version>_library/`, and DigitalOcean's `latest/` pointer folders, aren't versions. A key's
+`is_latest` row is its most recently archived version (by archived_at, as
+ingest_datastore.Connector.get_latest_version picks it); nothing reads a pointer folder.
 
 A refresh lists the store once, then reads config.json only for versions that are new or whose
-config.json changed since the last refresh, and latest/config.json only where it changed.
+config.json changed since the last refresh.
 """
 
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
-from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
 from dcpy.connectors.ingest_datastore import (
+    LEGACY_POINTER_FOLDER,
     DatasetType,
-    SparseConfig,
     archive_timestamp_from_config,
     config_filename,
 )
+from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
 from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 
 from .db import VersionRow, WriteCounts, query, sync_store, upsert
 
 DOMAIN = "ingest"
-LATEST = "latest"
 # Concurrent config.json reads during a refresh.
 MAX_WORKERS = 16
 
@@ -42,8 +42,6 @@ URL = "url"
 ARCHIVED_AT_ISO = "archived_at_iso"
 # config.json's LastModified when it was last read, to skip rereading an unchanged one
 CONFIG_MODIFIED = "config_modified"
-# on the latest row: latest/config.json's LastModified when it was last read
-LATEST_CONFIG_MODIFIED = "latest_config_modified"
 CONFIG_ERROR = "config_error"
 
 Files = dict[
@@ -55,7 +53,8 @@ def group_listing(
     listing: Iterable[tuple[str, datetime | None]],
 ) -> dict[str, dict[str, Files]]:
     """{key: {folder: {file: last modified}}} from (path, last modified) pairs relative to the
-    store's root, for `<key>/<folder>/<file...>`. Folders include `latest` and `_library` ones."""
+        store's root, for `<key>/<folder>/<file...>`. Folders include `_library` ones (and, on
+    DigitalOcean, `latest`)."""
     grouped: dict[str, dict[str, Files]] = {}
     for path, modified in listing:
         parts = path.split("/", 2)
@@ -68,7 +67,7 @@ def group_listing(
 
 def is_version_folder(folder: str, files: Files) -> bool:
     return (
-        folder != LATEST
+        folder != LEGACY_POINTER_FOLDER
         and not folder.endswith("_library")
         and config_filename in files
     )
@@ -117,7 +116,7 @@ def row_for_archive(
     version: str,
     config: dict,
     files: Iterable[str],
-    is_latest: bool,
+    is_latest: bool = False,
     archived: datetime | None = None,
     config_modified: datetime | None = None,
 ) -> VersionRow:
@@ -143,7 +142,6 @@ def row_for_archive(
 class SweepStats:
     versions: int = 0
     configs_read: int = 0
-    latest_read: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -160,11 +158,6 @@ def sweep(
     config.json files."""
     stats = SweepStats()
     known = {(r.key, r.version): r for r in previous}
-    known_latest = {
-        r.key: (r.version, r.details.get(LATEST_CONFIG_MODIFIED))
-        for r in known.values()
-        if r.is_latest
-    }
     storage = datastore.storage
     listing = (
         storage.list_files("")
@@ -176,9 +169,8 @@ def sweep(
     def read_config(path: str) -> dict:
         return json.loads(storage.read_bytes(path))
 
-    # What needs reading: new or changed version configs, changed latest configs.
+    # What needs reading: new or changed version configs.
     to_read: list[tuple[str, str]] = []
-    latest_to_read: list[str] = []
     for key, folders in grouped.items():
         for folder, files in folders.items():
             if not is_version_folder(folder, files):
@@ -193,12 +185,6 @@ def sweep(
                 and CONFIG_ERROR not in prior.details
             ):
                 to_read.append((key, folder))
-        latest_files = folders.get(LATEST, {})
-        if config_filename in latest_files:
-            modified = _iso(latest_files[config_filename])
-            prior_latest = known_latest.get(key)
-            if not (modified and prior_latest and prior_latest[1] == modified):
-                latest_to_read.append(key)
 
     def read_version(item: tuple[str, str]) -> tuple[tuple[str, str], dict | Exception]:
         key, version = item
@@ -207,30 +193,9 @@ def sweep(
         except Exception as e:  # recorded on the row, not fatal to the sweep
             return item, e
 
-    def read_latest(key: str) -> tuple[str, str | Exception]:
-        try:
-            config = read_config(f"{key}/{LATEST}/{config_filename}")
-            return key, SparseConfig(**config).version
-        except Exception as e:
-            return key, e
-
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         configs = dict(pool.map(read_version, to_read))
-        latest_read = dict(pool.map(read_latest, latest_to_read))
     stats.configs_read = len(configs)
-    stats.latest_read = len(latest_read)
-
-    latest: dict[str, tuple[str, str | None]] = {}
-    for key, folders in grouped.items():
-        modified = _iso(folders.get(LATEST, {}).get(config_filename))
-        if key in latest_read:
-            result = latest_read[key]
-            if isinstance(result, Exception):
-                stats.errors.append(f"{key}/{LATEST}: {result}")
-                continue
-            latest[key] = (result, modified)
-        elif key in known_latest and LATEST in folders:
-            latest[key] = (known_latest[key][0], known_latest[key][1])
 
     def date_created(key: str, version: str) -> Callable[[], str | None]:
         def lookup() -> str | None:
@@ -244,12 +209,10 @@ def sweep(
 
     rows: list[VersionRow] = []
     for key, folders in grouped.items():
-        latest_version, latest_modified = latest.get(key, (None, None))
         for version, files in folders.items():
             if not is_version_folder(version, files):
                 continue
             config_modified = files[config_filename]
-            is_latest = version == latest_version
             if (key, version) in configs:
                 config = configs[(key, version)]
                 if isinstance(config, Exception):
@@ -261,7 +224,6 @@ def sweep(
                         version=version,
                         config={},
                         files=files,
-                        is_latest=is_latest,
                         archived=config_modified,
                     )
                     row.details[CONFIG_ERROR] = str(config)
@@ -273,7 +235,6 @@ def sweep(
                         version=version,
                         config=config,
                         files=files,
-                        is_latest=is_latest,
                         archived=archived_at(
                             config, date_created(key, version), config_modified
                         ),
@@ -289,17 +250,28 @@ def sweep(
                     location=location(datastore, key, version),
                     file_types=file_types(files),
                     archived_at=prior.archived_at,
-                    is_latest=is_latest,
-                    details={
-                        k: v
-                        for k, v in prior.details.items()
-                        if k != LATEST_CONFIG_MODIFIED
-                    },
+                    details=dict(prior.details),
                 )
-            if is_latest and latest_modified:
-                row.details[LATEST_CONFIG_MODIFIED] = latest_modified
             rows.append(row)
+    mark_latest(rows)
     return rows, stats
+
+
+def mark_latest(rows: list[VersionRow]) -> None:
+    """Set is_latest on each key's most recently archived row (by archived_at), and no other.
+    A key with an undated row has no latest: which is newest can't be told."""
+    by_key: dict[str, list[VersionRow]] = {}
+    for row in rows:
+        row.is_latest = False
+        by_key.setdefault(row.key, []).append(row)
+    for key_rows in by_key.values():
+        if all(r.archived_at for r in key_rows):
+            max(key_rows, key=lambda r: _aware(r.archived_at)).is_latest = True
+
+
+def _aware(dt: datetime | None) -> datetime:
+    assert dt is not None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 @dataclass

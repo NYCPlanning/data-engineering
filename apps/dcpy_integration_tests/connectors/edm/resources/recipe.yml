@@ -11,7 +11,7 @@ inputs:
     file_type: pg_dump
   - name: test_bpl_libraries
     source: edm.recipes.datasets
-    version: latest
+    version: freshest
     preprocessor:
       module: dcpy_integration_tests.connectors.preprocessor
       function: truncate_to_single_row
@@ -19,7 +19,7 @@ inputs:
       file_type: parquet
   - name: db-factfinder
     source: edm.publishing.drafts
-    version: latest
+    version: freshest
     file_type: csv
     import_as: draft_pff_decennial_2010_csv
     destination: file
@@ -30,7 +30,7 @@ inputs:
   # TODO: this will cause clashing IDs in the load-result
   # - name: db-factfinder
   #   source: edm.publishing.published
-  #   version: latest
+  #   version: freshest
   #   file_type: csv
   #   import_as: pub_pff_decennial_2010_csv
   #   custom:

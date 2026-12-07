@@ -131,13 +131,12 @@ def _test_connector_interface_pushing_files(conn: Connector, tmp_path):
         filepath=file_path,
         config=config,
         overwrite=False,
-        latest=True,
     )
     assert conn.version_exists(key=config.id, version=config.version), (
         "The pushed version should exist"
     )
-    assert conn.version_exists(key=config.id, version="latest"), (
-        "The latest version should exist"
+    assert not conn.version_exists(key=config.id, version="latest"), (
+        "No latest/ pointer folder is written"
     )
     pulled_config = conn._get_config_obj(key=config.id, version=config.version)
     assert config.model_dump(mode="json", exclude_none=True) == pulled_config, (
@@ -152,7 +151,6 @@ def _test_connector_interface_pushing_files(conn: Connector, tmp_path):
             filepath=file_path,
             config=config,
             overwrite=False,
-            latest=True,
         )
     # Test Overwrite Succeeding
     conn.push(
@@ -161,7 +159,6 @@ def _test_connector_interface_pushing_files(conn: Connector, tmp_path):
         filepath=file_path,
         config=config,
         overwrite=True,
-        latest=True,
     )
 
 

@@ -1,6 +1,7 @@
 import json
 import shutil
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,6 +16,9 @@ from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 
 config_filename = "config.json"
+# DigitalOcean's archive (read-only now) has a `latest/` copy of one version per dataset.
+# Nothing writes or reads it any more: it's skipped wherever versions are listed.
+LEGACY_POINTER_FOLDER = "latest"
 
 
 class DatasetType(StrEnum):
@@ -99,6 +103,16 @@ _ARCHIVE_TIMESTAMP_PATHS = [
 ]
 
 
+# Concurrent archive-date lookups in get_archive_dates.
+ARCHIVE_DATE_WORKERS = 16
+
+
+def _comparable(dt: datetime | None) -> datetime:
+    """Naive and aware datetimes don't compare: read a naive one as UTC."""
+    assert dt is not None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 def archive_timestamp_from_config(config: dict) -> datetime | None:
     """When the archive was written, by the run's own clock, from its config.json.
 
@@ -142,7 +156,6 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         filepath: Path,
         config: BaseModel,
         overwrite: bool = False,
-        latest: bool = False,
         **kwargs,
     ) -> dict:
         self._check_writable()
@@ -165,16 +178,14 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
                         config.model_dump(exclude_none=True, mode="json"), indent=4
                     )
                 )
-            # Pushed as a folder so it replaces whatever was there, for the same reason
-            # as `latest` (see push_latest): builds pick a file type from this folder.
+            # Pushed as a folder so it replaces whatever was there. Writing the files
+            # individually leaves everything else in place, and builds pick a file type from
+            # this folder: a library-era .sql left beside a new parquet would win.
             version_dir = Path(tmp_dir) / version
             version_dir.mkdir()
             shutil.copy(filepath, version_dir / filepath.name)
             shutil.copy(config_path, version_dir / config_filename)
             self.storage.push(dest_folder_path, filepath=version_dir)
-
-            if latest:
-                self.push_latest(key, filepath=filepath, config_path=config_path)
         return {}
 
     def _set_aside_library_archive(self, key: str, version: str) -> None:
@@ -194,29 +205,6 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
             local = Path(tmp_dir) / "library"
             self.storage.pull(folder, local)
             self.storage.push(dest, filepath=local, merge=True)
-
-    def push_latest(
-        self,
-        key: str,
-        *,
-        filepath: Path,
-        config_path: Path,
-    ) -> dict:
-        """Point `latest` at one archive's files.
-
-        Pushed as a folder so it replaces whatever was there. Writing the files
-        individually leaves everything else in place, and a library-era .sql sitting
-        beside a new parquet wins file-type resolution, so consumers silently keep
-        reading the older archive.
-        """
-        self._check_writable()
-        with TemporaryDirectory() as tmp_dir:
-            latest_dir = Path(tmp_dir) / "latest"
-            latest_dir.mkdir()
-            shutil.copy(filepath, latest_dir / filepath.name)
-            shutil.copy(config_path, latest_dir / config_filename)
-            self.storage.push(f"{key}/latest", filepath=latest_dir)
-        return {}
 
     def push_versioned(self, key: str, version: str, **kwargs) -> dict:
         return self._push(key, version=version, **kwargs)
@@ -240,8 +228,17 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         return {"path": local_path}
 
     def list_versions(self, key: str, *, sort_desc: bool = True, **kwargs) -> list[str]:
-        """This is maybe a problem in my plan"""
-        return sorted(self.storage.get_subfolders(key), reverse=sort_desc)
+        """Version folders of `key`, sorted as strings. Library archives set aside as
+        `<version>_library`, and DigitalOcean's `latest/` pointer folders, aren't versions.
+        Library-era folders without a config.json are."""
+        return sorted(
+            (
+                v
+                for v in self.storage.get_subfolders(key)
+                if v != LEGACY_POINTER_FOLDER and not v.endswith("_library")
+            ),
+            reverse=sort_desc,
+        )
 
     def list_archived_versions(
         self, key: str | None = None
@@ -250,7 +247,8 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         recursive listing: {dataset id: {version: when its config.json was written}}.
 
         A version counts once its config.json is there; ingest writes it with the data.
-        `latest` and library archives set aside as `<version>_library` aren't versions.
+        Library archives set aside as `<version>_library`, and DigitalOcean's `latest/` pointer
+        folders, aren't versions.
         """
         archived: dict[str, dict[str, datetime | None]] = {}
         for path, modified in self.storage.list_files(key or ""):
@@ -258,7 +256,7 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
             if len(parts) != 3 or parts[2] != config_filename:
                 continue
             dataset_id, version, _ = parts
-            if version == "latest" or version.endswith("_library"):
+            if version == LEGACY_POINTER_FOLDER or version.endswith("_library"):
                 continue
             archived.setdefault(dataset_id, {})[version] = modified
         return archived
@@ -285,7 +283,32 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         return "dataset" in config_dict
 
     def get_latest_version(self, key: str, **kwargs) -> str:
-        return self.get_sparse_config(key, "latest").version
+        """The most recently archived version of `key`, by get_archive_date.
+
+        For QA and debugging: builds resolve `freshest` (highest by version order) instead,
+        which lifecycle computes, since below lifecycle a version is an opaque string.
+        """
+        dates = self.get_archive_dates(key)
+        if not dates:
+            raise LookupError(f"No archived versions of '{key}' in {self}")
+        undated = sorted(v for v, d in dates.items() if d is None)
+        if undated:
+            raise ValueError(
+                f"Can't tell when {key} {undated} was archived, so can't say which "
+                "version is latest"
+            )
+        return max(dates, key=lambda v: _comparable(dates[v]))
+
+    def get_archive_dates(self, key: str) -> dict[str, datetime | None]:
+        """{version: get_archive_date} for every archived version of `key`."""
+        versions = self.list_versions(key)
+        with ThreadPoolExecutor(max_workers=ARCHIVE_DATE_WORKERS) as pool:
+            return dict(
+                zip(
+                    versions,
+                    pool.map(lambda v: self.get_archive_date(key, v), versions),
+                )
+            )
 
     def version_exists(self, key: str, version: str, **kwargs) -> bool:
         return self.storage.exists(f"{key}/{version}")

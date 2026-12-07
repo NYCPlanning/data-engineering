@@ -4,7 +4,7 @@ version_strategy: first_of_month
 vars:
   ZAP_VERSION: "20250303"
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: dcp_projects
     version_env_var: ZAP_VERSION

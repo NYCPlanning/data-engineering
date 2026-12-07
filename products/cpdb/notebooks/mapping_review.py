@@ -69,7 +69,7 @@ def _(stage):
     versions = {
         "build": publishing.get_builds(PRODUCT),
         "draft": publishing.get_draft_versions(PRODUCT),
-        "publish": publishing.get_published_versions(PRODUCT, exclude_latest=False),
+        "publish": publishing.get_published_versions(PRODUCT),
     }[stage.value]
     version = mo.ui.dropdown(
         versions,

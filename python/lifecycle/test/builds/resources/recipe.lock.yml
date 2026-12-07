@@ -34,7 +34,7 @@ inputs:
       module: facdb.pipelines
     version: v1
     version_env_var: null
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
 name: Tester
 product: db-test
 vars: null

@@ -120,14 +120,15 @@ is an opaque string; connectors list and compare them as strings and never parse
 ```yaml
 version_schemes:
   - dcpy.lifecycle.versions:MajorMinor  # 24v2, 24v2.1, 24v2.1.3
-  - dcpy.lifecycle.versions:Date        # 2024-01-01, 2024-01, 24Q1, FY2024 (+ .N patches)
+  - dcpy.lifecycle.versions:Date        # 2024-01-01, 20240101, 2024-01, 202401, 2024, 24Q1, FY2024 (+ .N patches)
   - dcpy.gde.versions:CapitalBudget     # 24prelim, 24exec, 24adopt, 24adopt.1
+  - dcpy.gde.versions:GeosupportRelease # 26a .. 26d
 ```
 
 - Each entry is a `Version` subclass, imported on first use. `parse` tries them in order and
   takes the first match.
 - Lists from several files are concatenated in file order (repeats dropped). When no file has the
-  section, lifecycle's own `MajorMinor` and `Date` are used; DCP's `gde.yml` lists all three.
+  section, lifecycle's own `MajorMinor` and `Date` are used; DCP's `gde.yml` lists all four.
 - A scheme implements `try_parse` (return `None` for a string that isn't one of its versions),
   `label`, `bump`, and ordering. A `Date` orders against another scheme's version by
   `calendar_year`, and raises for two versions in the same year.
@@ -185,7 +186,7 @@ overridden by env var:
 |---|---|---|
 | `DCPY_INGEST_RAW_CONNECTOR` | `edm.recipes.raw_datasets` | ingest: raw archive |
 | `DCPY_INGEST_DATASETS_CONNECTOR` | `edm.recipes.datasets` | ingest: processed archive |
-| `DCPY_RECIPES_CONNECTOR` | `edm.recipes.datasets` | builds: latest recipe versions |
+| `DCPY_RECIPES_CONNECTOR` | `edm.recipes.datasets` | builds: freshest recipe versions |
 | `DCPY_BUILDS_CONNECTOR` | `edm.publishing.builds` | builds |
 | `DCPY_DRAFTS_CONNECTOR` | `edm.publishing.drafts` | drafts |
 | `DCPY_PUBLISHED_CONNECTOR` | `edm.publishing.published` | published |
@@ -286,6 +287,30 @@ DigitalOcean's layout (`{product}/{publish|draft|build|plan}/{version}/...`) app
 build's output, so it lands in `build/`: `pluto/publish/25v1/x` to `pluto/25v1/published/build/x`,
 `pluto/draft/25v1/2/x` to `pluto/25v1/draft/2/build/x`. Builds, plans and `latest/` folders map
 to `None` and aren't copied.
+
+### Latest and freshest
+
+There are no pointer folders: nothing writes `latest/` (or `freshest/`), in the recipes store or
+in publishing, and listings skip the `latest/` folders still on DigitalOcean. Both are computed
+from what's archived:
+
+- **freshest**: the highest version by version order (`versions.freshest`, using the
+  [version schemes](#version-schemes-version_schemes)). Planning resolves a recipe input with no
+  version, or `version: freshest`, to it and pins it in the lock file. Versions no scheme parses
+  are skipped with a warning naming them, unless the most recently archived version (latest) is
+  one of them: then it's an error, since where the newest data sorts is unknown. Also an error:
+  nothing parses, or two versions can't be ordered (a `Date` and a `MajorMinor` in the same
+  year). Pin the input, or register a scheme. In publishing, which has no archive times, any
+  unparseable version is an error.
+- **latest**: the most recently archived version, by archive date (config.json's run timestamp,
+  then date-created, then last-modified): `ingest_datastore.Connector.get_latest_version`, and
+  the catalog's `is_latest`. For QA and debugging. A recipe input that asks for `latest` fails
+  validation.
+
+Both work on any ingest datastore connector, `do.edm.recipes.datasets` included, by listing, or
+through the catalog's `version_index` when planning is given one. A product's freshest release
+(`copy_freshest_release`, `bump_latest_release`) is computed from the published listing the same
+way.
 
 ### Version catalog
 

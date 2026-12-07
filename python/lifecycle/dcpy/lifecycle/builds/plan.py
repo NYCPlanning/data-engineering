@@ -1,4 +1,5 @@
 import csv
+import functools
 import os
 import re
 import time
@@ -96,6 +97,24 @@ class PreserveUndefined(Undefined):
         return f"'{{{{ {self._undefined_name} }}}}'"
 
 
+def freshest_version(connector, key: str, *, source: str = "") -> str:
+    """The highest archived version of `key` by version order (versions.freshest), from the
+    connector's listing. Versions no scheme parses are skipped unless the most recently archived
+    one is among them; outside an ingest datastore, where archive times aren't known, any
+    unparseable version is an error."""
+    # Read (one archive date per version) only when some version doesn't parse.
+    latest = (
+        functools.partial(connector.get_latest_version, key)
+        if isinstance(connector, ingest_datastore.Connector)
+        else None
+    )
+    return versions.freshest(
+        connector.list_versions(key),
+        key=f"{key} in {source}" if source else key,
+        latest=latest,
+    )
+
+
 def resolve_version(recipe: Recipe) -> str:
     match recipe.version_strategy:
         case None:
@@ -105,19 +124,17 @@ def resolve_version(recipe: Recipe) -> str:
         case versions.SimpleVersionStrategy.first_of_month:
             return versions.generate_first_of_month().label
         case versions.SimpleVersionStrategy.bump_latest_release:
-            previous_version = get_published_default_connector().get_latest_version(
-                recipe.product
+            previous_version = freshest_version(
+                get_published_default_connector(), recipe.product
             )
-            assert previous_version is not None
             return versions.bump(
                 previous_version=previous_version,
                 bump_type=recipe.version_type,
             ).label
         case versions.BumpLatestRelease() as bump:
-            previous_version = get_published_default_connector().get_latest_version(
-                recipe.product
+            previous_version = freshest_version(
+                get_published_default_connector(), recipe.product
             )
-            assert previous_version is not None
             return versions.bump(
                 previous_version=previous_version,
                 bump_type=recipe.version_type,
@@ -135,15 +152,15 @@ def resolve_version(recipe: Recipe) -> str:
                 input.version_env_var
                 or (
                     recipe.inputs.missing_versions_strategy
-                    != RecipeInputsVersionStrategy.find_latest
+                    == RecipeInputsVersionStrategy.copy_freshest_release
                 )
             ):
                 raise ValueError(
-                    "To use 'pin to source dataset' version strategy, source input dataset must either be latest or explicit version"
+                    "To use 'pin to source dataset' version strategy, source input dataset must either be freshest or explicit version"
                 )
-            return input.version or get_recipes_default_connector().get_latest_version(
-                dataset
-            )
+            if input.version and input.version != versions.FRESHEST:
+                return input.version
+            return freshest_version(get_recipes_default_connector(), dataset)
 
 
 def _merge_base_recipe_inputs(
@@ -323,13 +340,16 @@ def plan_recipe(
     previous_versions = {}
     if (
         recipe.inputs.missing_versions_strategy
-        == RecipeInputsVersionStrategy.copy_latest_release
+        == RecipeInputsVersionStrategy.copy_freshest_release
     ):
         previous_versions = utils.get_source_data_versions(
-            PublishKey(recipe.product, "latest")
+            PublishKey(
+                recipe.product,
+                freshest_version(get_published_default_connector(), recipe.product),
+            )
         ).to_dict()["version"]
 
-    # The version each input asks for: pinned, from a var, the last release's, or latest.
+    # The version each input asks for: pinned, from a var, the last release's, or freshest.
     for ds in recipe.inputs.datasets:
         assert ds.source, f"Cannot import a dataset without a resolved source: {ds}"
         if ds.version is None:
@@ -350,11 +370,11 @@ def plan_recipe(
                 ds.version = version
             elif (
                 recipe.inputs.missing_versions_strategy
-                == RecipeInputsVersionStrategy.copy_latest_release
+                == RecipeInputsVersionStrategy.copy_freshest_release
             ):
                 ds.version = previous_versions[ds.id]
             else:
-                ds.version = "latest"
+                ds.version = versions.FRESHEST
 
     indexed = _resolve_from_index(version_index, recipe.inputs.datasets)
 
@@ -370,9 +390,9 @@ def plan_recipe(
             ds.url = resolved.url
             continue
 
-        if ds.version == "latest":
+        if ds.version == versions.FRESHEST:
             logger.info(f"Querying versions for {connector.conn_type}")
-            ds.version = connector.get_latest_version(ds.id)
+            ds.version = freshest_version(connector, ds.id, source=ds.source)
         assert ds.version, f"No version resolved for {ds.id}"
 
         # Ingest archive details, from whichever archive the source names
@@ -660,7 +680,7 @@ def write_source_data_versions(recipe_file: Path):
     recipe = recipe_from_yaml(recipe_file)
     datasets = recipe.inputs.datasets
 
-    unresolved_versions = [x for x in datasets if x.version == "latest"]
+    unresolved_versions = [x for x in datasets if not x.is_resolved]
     if unresolved_versions:
         exception = (
             "Recipe has unresolved versions! Can't write source "

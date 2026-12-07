@@ -10,14 +10,13 @@ from datetime import datetime
 
 from dcpy import configuration
 from dcpy.connectors.ingest_datastore import DatasetType
+from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds.version_index import InputRequest, ResolvedInput
 from dcpy.lifecycle.stores import recipes
 from dcpy.utils.logging import logger
 
 from . import db, ingest_versions
 from .db import VersionRow
-
-LATEST = "latest"
 
 
 def _expected_location(key: str, version: str) -> str:
@@ -71,10 +70,23 @@ class CatalogVersionIndex:
             for r in rows
             if r.location == _expected_location(r.key, r.version)
         }
+        by_key: dict[str, list[str]] = {}
+        for key, archived in by_version:
+            by_key.setdefault(key, []).append(archived)
         latest = {r.key: r.version for r in by_version.values() if r.is_latest}
+
+        def freshest(key: str) -> str | None:
+            # Left to the bucket, whose listing raises the same error with the full story.
+            try:
+                return versions.freshest(
+                    by_key.get(key, []), key=key, latest=latest.get(key)
+                )
+            except (LookupError, ValueError):
+                return None
+
         results: list[ResolvedInput | None] = []
         for i in inputs:
-            version = latest.get(i.key) if i.version == LATEST else i.version
+            version = freshest(i.key) if i.version == versions.FRESHEST else i.version
             row = by_version.get((i.key, version)) if version else None
             results.append(_resolved(row, preferences) if row else None)
         return results

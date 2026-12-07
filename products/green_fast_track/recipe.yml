@@ -67,7 +67,7 @@ inputs:
   - name: usnps_parks
   # Other
   - name: dcp_edesignation_csv
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
 
 exports:
   zip_name: output

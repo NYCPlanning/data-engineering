@@ -25,7 +25,7 @@ product: db-stack
 env:
   VERSION_PREV: "0"
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: stack_do_seed
     source: do.edm.recipes.datasets
@@ -34,7 +34,8 @@ inputs:
 
 def test_plan_do_sourced_input(stack: Stack):
     """A recipe input from do.edm.recipes.datasets (in the stack, a stand-in on the gateway at
-    edm-recipes/datasets/) resolves version and file type through that connector."""
+    edm-recipes/datasets/) resolves its freshest version and file type through that connector,
+    by listing: the seed has no latest/ folder."""
     folder = "/tmp/stack_do"
     stack.exec(
         RUNNER,
@@ -49,7 +50,8 @@ def test_plan_do_sourced_input(stack: Stack):
     )  # fmt: skip
     lock = stack.exec(RUNNER, "cat", f"{folder}/recipe.lock.yml").stdout
     assert "source: do.edm.recipes.datasets" in lock
-    assert "version: v1" in lock
+    assert "version: '20250601'" in lock or "version: 20250601" in lock
+    assert "latest" not in lock
     assert "file_type: csv" in lock
     assert "archive_date: '2025-06-01'" in lock or "archive_date: 2025-06-01" in lock
 

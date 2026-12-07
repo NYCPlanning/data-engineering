@@ -14,7 +14,7 @@
             "VERSION": "22v1"
         },
         "inputs": {
-            "missing_versions_strategy": "find_latest",
+            "missing_versions_strategy": "find_freshest",
             "datasets": [
                 {
                     "name": "has_no_version_or_type",

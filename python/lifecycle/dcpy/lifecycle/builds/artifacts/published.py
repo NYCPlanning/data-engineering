@@ -44,7 +44,7 @@ def download(product: str, version: str) -> Path:
 
     Args:
         product: Product name
-        version: Version string (can be "latest" or specific version)
+        version: Version string
 
     Returns:
         Path to the downloaded build directory
@@ -63,15 +63,14 @@ def download(product: str, version: str) -> Path:
     return temp_dir
 
 
-def get_latest_version(product: str) -> str | None:
-    return get_published_default_connector().get_latest_version(product)
+def get_freshest_version(product: str) -> str:
+    """The highest published version of `product`, by version order."""
+    return versions.freshest(get_versions(product), key=product)
 
 
-def get_versions(product: str, exclude_latest: bool = True) -> list[str]:
+def get_versions(product: str) -> list[str]:
     """Get published versions using published connector."""
-    return get_published_default_connector().list_versions(
-        product, sort_desc=True, exclude_latest=exclude_latest
-    )
+    return get_published_default_connector().list_versions(product, sort_desc=True)
 
 
 def get_previous_version(
@@ -114,10 +113,7 @@ def get_previous_version(
 
 
 def fetch_metadata_file(product: str, folder_version: str, out_path: Path):
-    """Pulls the metadata file for a product.
-
-    Note: we pass the 'folder_version', which might be a normal version, or 'latest'
-    """
+    """Pulls the metadata file for a product."""
     meta_path = build_conns.get_published_default_connector().pull_versioned(
         key=product,
         version=folder_version,
@@ -199,7 +195,6 @@ def _copy_draft_to_published(
     draft_version_revision: str,
     publish_version: str,
     is_patch: bool = False,
-    copy_to_latest: bool = False,
 ) -> None:
     """Copy all files from draft to published using connectors."""
     drafts_conn = build_conns.get_drafts_default_connector()
@@ -232,35 +227,11 @@ def _copy_draft_to_published(
                 published_conn=published_conn,
             )
 
-        # TODO: TEMPORARY HACK - copy_to_latest is a workaround until we iron out
-        # proper s3/blob storage copying mechanisms. This should be refactored
-        # to use proper connector optimization when available.
-        if copy_to_latest:
-            published_conn.push_versioned(
-                key=product,
-                version="latest",
-                source_path=str(tmp_dir),
-            )
-            logger.info(
-                f"Copied {product}/{publish_version} to latest folder (temporary hack)"
-            )
-            if is_patch:
-                logger.info(f"Also patching latest metadata to new version {is_patch}")
-                patch_metadata(
-                    product=product,
-                    draft_version_revision=draft_version_revision,
-                    patch_version=publish_version,
-                    publish_version="latest",  # Updated for latest
-                    tmp_dir=tmp_dir,
-                    published_conn=published_conn,
-                )
-
 
 def publish(
     product: str,
     version: str,
     draft_revision_num: int = 0,
-    latest: bool = False,
     is_patch: bool = False,
     metadata_file_dir: Path | None = None,
     skip_version_validation: bool = False,
@@ -272,7 +243,6 @@ def publish(
         product: Data product name
         version: Data product release version
         draft_revision_num: Draft revision number to publish (if 0, uses latest)
-        latest: Whether to publish to latest folder as well
         is_patch: Whether to create a patched version if version already exists
         metadata_file_dir: dir to download metadata after publishing
         skip_version_validation: Skip validation against existing versions (useful when published folder has old/invalid versions)
@@ -310,33 +280,10 @@ def publish(
         )
     logger.info(f"Publishing {draft_key} as version {publish_version}")
 
-    # When "latest" is requested, determine if that's possible
-    if latest:
-        latest_published_version = (
-            build_conns.get_published_default_connector().get_latest_version(product)
-        )
-        if latest_published_version:
-            after_or_equals_latest_version = (
-                versions.is_newer(
-                    version_1=publish_version, version_2=latest_published_version
-                )
-                or publish_version == latest_published_version
-            )
-        else:
-            after_or_equals_latest_version = None
-
-        if after_or_equals_latest_version or latest_published_version is None:
-            logger.info(f"Updated 'latest' folder with version {publish_version}")
-        else:
-            raise ValueError(
-                f"Unable to update 'latest' folder: the version {publish_version} is older than 'latest' ({latest_published_version})"
-            )
-
     _copy_draft_to_published(
         product,
         draft_version_revision=f"{draft_key.dataset_version}.{draft_key.revision}",
         publish_version=publish_version,
-        copy_to_latest=latest,
         is_patch=(version != publish_version),
     )
 
