@@ -74,7 +74,8 @@ class Area:
     kind:
       versioned  <id>/<version>/...; filters by id, --versions-since
       inbox      files read by ingest templates with an `s3` source on this bucket
-      plain      <id>/...; filters by id (the product, for publishing)
+      plain      <id>/...; filters by id (the product, for publishing). Publishing's keys are
+                 remapped to the new layout, see publishing_key.
     """
 
     name: AreaName
@@ -116,7 +117,8 @@ def mapping(buckets: Buckets, recipes_root_folder: str) -> dict[AreaName, Area]:
         # edm-recipes/inbox/<key>  ->  edm-recipes/inbox/<key> (templates name it directly)
         Area("recipes_inbox", buckets.source_recipes, "inbox/",
              buckets.dest_recipes, "inbox/", "inbox", template_bucket="edm-recipes"),
-        # edm-publishing/...  ->  edm-publishing/... unchanged
+        # edm-publishing/<product>/publish|draft/...  ->  the new layout (publishing_key);
+        # build/ and plan/ aren't copied; anything else is copied unchanged.
         Area("publishing", buckets.source_publishing, "",
              buckets.dest_publishing, "", "plain"),
     ]  # fmt: skip
@@ -126,7 +128,49 @@ def mapping(buckets: Buckets, recipes_root_folder: str) -> dict[AreaName, Area]:
 def dest_key(area: Area, source_key: str) -> str:
     if not source_key.startswith(area.source_prefix):
         raise ValueError(f"{source_key} is not under {area.source_prefix!r}")
-    return area.dest_prefix + source_key[len(area.source_prefix) :]
+    rest = source_key[len(area.source_prefix) :]
+    if area.kind == "plain":
+        kind, mapped = publishing_key(rest)
+        if kind == "layout" and mapped is not None:
+            rest = mapped
+    return area.dest_prefix + rest
+
+
+PublishingKind = Literal["layout", "skip", "other"]
+
+
+def publishing_key(key: str) -> tuple[PublishingKind, str | None]:
+    """How a DigitalOcean publishing key is copied, and where it goes.
+
+      layout  `<product>/publish/<version>/...` and `<product>/draft/<version>/<revision>/...`:
+              mapped by dcpy.lifecycle.stores.models.migrate_digitalocean_key
+      skip    `<product>/build/...`, `<product>/plan/...` (disposable) and `latest/` folders
+      other   anything else: copied unchanged, listed in the dry run
+
+    Classified before mapping, so a key the mapper doesn't know is `other`, never an error.
+    Works on folder prefixes too (`pluto/publish/25v1/`)."""
+    from dcpy.lifecycle.stores.models import migrate_digitalocean_key
+
+    parts = key.split("/")
+    if LATEST in parts[:-1]:
+        return "skip", None
+    if len(parts) >= 2 and parts[0] and parts[1] in ("build", "plan"):
+        return "skip", None
+    folder_parts = {"publish": 4, "draft": 5}.get(parts[1]) if len(parts) >= 2 else None
+    if folder_parts and len(parts) >= folder_parts and all(parts[: folder_parts - 1]):
+        try:
+            mapped = migrate_digitalocean_key(key)
+        except ValueError:
+            return "other", None
+        if mapped is not None:
+            return "layout", mapped
+    return "other", None
+
+
+def outside_layout_prefix(key: str) -> str:
+    """The folder a publishing key outside the layout is reported under: its first two levels."""
+    parts = key.split("/")
+    return "/".join(parts[:2]) + ("/" if len(parts) > 2 else "")
 
 
 def recipes_root_folder_from_env() -> str:
@@ -465,6 +509,10 @@ class Plan:
     folders: list[Folder] = field(default_factory=list)
     # area -> how destination folders were found: "catalog" or "listing"
     presence: dict[str, str] = field(default_factory=dict)
+    # Publishing: build/ and plan/ objects left out, and the keys outside the layout (copied
+    # unchanged) by prefix: (count, bytes).
+    publishing_skipped: int = 0
+    publishing_other: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 def _folder_of(area: Area, key: str) -> tuple[str, FolderKind] | None:
@@ -762,6 +810,27 @@ def _verify(dest, items: list[Item], workers: int) -> None:
             future.result()
 
 
+def _sort_publishing(
+    area: Area, objects: list[SourceObject], result: Plan
+) -> list[SourceObject]:
+    """Drops build/ and plan/, and records what's outside the layout."""
+    kept = []
+    other: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for o in objects:
+        rest = o.key[len(area.source_prefix) :]
+        kind, _ = publishing_key(rest)
+        if kind == "skip":
+            result.publishing_skipped += 1
+            continue
+        if kind == "other":
+            cell = other[outside_layout_prefix(rest)]
+            cell[0] += 1
+            cell[1] += o.size
+        kept.append(o)
+    result.publishing_other.update({p: (n, b) for p, (n, b) in sorted(other.items())})
+    return kept
+
+
 def plan(
     source,
     dest,
@@ -793,6 +862,8 @@ def plan(
             found = unmatched.setdefault(name, Unmatched())
         objects = list(list_area(source, area, selection, sources, found))
         objects = filter_versions(source, area, objects, selection, workers)
+        if area.kind == "plain":
+            objects = _sort_publishing(area, objects, result)
         logger.info(f"{name}: {len(objects)} objects selected in {area.source_bucket}")
         area_catalog = catalog if catalog_covers(area) else None
         result.presence[name] = "catalog" if area_catalog is not None else "listing"
@@ -1081,6 +1152,18 @@ def summary(
             lines.append(
                 f"  {a.source_bucket}/{i.source.key}  ->  {i.dest_bucket}/{i.dest_key}"
             )
+
+    if result.publishing_skipped:
+        lines.append(
+            f"Publishing build/ and plan/: {result.publishing_skipped} objects, not copied."
+        )
+    if result.publishing_other:
+        lines.append(
+            "Publishing outside the layout, copied unchanged "
+            f"({len(result.publishing_other)} prefix(es)):"
+        )
+        for prefix, (n, size) in result.publishing_other.items():
+            lines.append(f"  {prefix:<40} {n} ({_size(size)})")
 
     version_conflicts = [
         f for f in result.folders if f.status == "conflict" and f.complete

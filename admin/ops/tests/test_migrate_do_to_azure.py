@@ -82,8 +82,13 @@ SOURCE_OBJECTS = {
     BUCKETS.source_publishing: {
         "db-pluto/publish/24v1/pluto.zip": b"pluto zip",
         "db-pluto/publish/latest/pluto.zip": b"pluto zip",
-        "db-facilities/draft/25v1/facdb.csv": b"facdb",
+        "db-facilities/draft/25v1/1-init/facdb.csv": b"facdb",
         "db-facilities/draft/latest/facdb.csv": b"facdb",
+        # Disposable: never copied.
+        "db-pluto/build/my-branch/pluto.zip": b"build",
+        "db-pluto/plan/my-branch/recipe.lock.yml": b"plan",
+        # Outside the layout: copied unchanged, and reported.
+        "gru/qaqc/report.csv": b"gru",
     },
 }
 
@@ -170,7 +175,10 @@ def run(templates: Path, *args: str):
         ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "ingest/datasets/dcp_zoning_private/1/a.parquet"),
         ("inbox", "db-zap/20250101/dcp_projects/a.csv", "edm-recipes", "inbox/db-zap/20250101/dcp_projects/a.csv"),
         ("recipes_inbox", "inbox/dcp/x/2024/a.xlsx", "edm-recipes", "inbox/dcp/x/2024/a.xlsx"),
-        ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "db-pluto/publish/24v1/pluto.zip"),
+        ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "db-pluto/24v1/published/build/pluto.zip"),
+        ("publishing", "db-pluto/draft/24v1/2-fix/gis/a.zip", "edm-publishing", "db-pluto/24v1/draft/2-fix/build/gis/a.zip"),
+        ("publishing", "gru/qaqc/report.csv", "edm-publishing", "gru/qaqc/report.csv"),
+        ("publishing", "db-pluto/publish/notes.txt", "edm-publishing", "db-pluto/publish/notes.txt"),
     ],
 )  # fmt: skip
 def test_mapping(area, source_key, dest_bucket, dest_key):
@@ -272,7 +280,11 @@ def test_select_everything(stores, templates):
     assert _selected(items, "recipes_inbox") == [
         "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx"
     ]
-    assert len(_selected(items, "publishing")) == 2
+    assert _selected(items, "publishing") == [
+        "db-facilities/draft/25v1/1-init/facdb.csv",
+        "db-pluto/publish/24v1/pluto.zip",
+        "gru/qaqc/report.csv",
+    ]
     assert "library/old_stuff.txt" not in _selected(items)
     assert {i.status for i in items} == {"copy"}
 
@@ -313,6 +325,45 @@ def test_select_inbox_by_template_id(stores, templates):
 def test_select_publishing_by_product(stores, templates):
     items = _plan(stores, templates, areas=("publishing",), datasets=("db-pluto",))
     assert _selected(items) == ["db-pluto/publish/24v1/pluto.zip"]
+
+
+@pytest.mark.parametrize(
+    "key, kind, mapped",
+    [
+        ("pluto/publish/25v1/x.zip", "layout", "pluto/25v1/published/build/x.zip"),
+        (
+            "pluto/draft/25v1/2-fix/x.zip",
+            "layout",
+            "pluto/25v1/draft/2-fix/build/x.zip",
+        ),
+        ("pluto/publish/25v1/", "layout", "pluto/25v1/published/build/"),
+        ("pluto/build/my-branch/x.zip", "skip", None),
+        ("pluto/plan/my-branch/recipe.lock.yml", "skip", None),
+        ("pluto/publish/latest/x.zip", "skip", None),
+        ("pluto/draft/latest/1/x.zip", "skip", None),
+        ("gru/qaqc/report.csv", "other", None),
+        ("pluto/publish/x.zip", "other", None),  # no version folder
+        ("pluto/draft/25v1/x.zip", "other", None),  # no revision folder
+        ("README.md", "other", None),
+    ],
+)
+def test_publishing_key(key, kind, mapped):
+    assert migrate.publishing_key(key) == (kind, mapped)
+
+
+def test_publishing_outside_layout_reported(stores, templates):
+    plan = _full_plan(stores, templates, areas=("publishing",))
+    assert plan.publishing_skipped == 2
+    assert plan.publishing_other == {"gru/qaqc/": (1, 3)}
+    result = run(templates, "-a", "publishing")
+    assert result.exit_code == 0, result.output
+    assert "Publishing build/ and plan/: 2 objects, not copied." in result.output
+    assert (
+        "Publishing outside the layout, copied unchanged (1 prefix(es)):"
+        in result.output
+    )
+    assert "gru/qaqc/" in result.output
+    assert "db-pluto/build" not in result.output
 
 
 def test_datasets_file(tmp_path):
@@ -404,9 +455,11 @@ def test_execute_copies_with_azure_metadata(stores, templates):
     assert "ingest/raw/dpr_parks/20240101T000000/parks.zip" in _keys("edm-recipes")
     assert "inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv" in _keys("edm-recipes")  # fmt: skip
     assert "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx" in _keys("edm-recipes")  # fmt: skip
-    assert _keys("edm-publishing") == sorted(
-        k for k in SOURCE_OBJECTS["do-publishing"] if "/latest/" not in k
-    )
+    assert _keys("edm-publishing") == [
+        "db-facilities/25v1/draft/1-init/build/facdb.csv",
+        "db-pluto/24v1/published/build/pluto.zip",
+        "gru/qaqc/report.csv",
+    ]
 
     # date-created renamed, value kept
     old = dest.get_object(
@@ -613,8 +666,9 @@ def test_config_json_copied_last(stores, templates, record_copies):
     folder = [k for k in copied if k.startswith("ingest/datasets/multi/1/")]
     assert len(folder) == len(MULTI)
     assert folder[-1] == "ingest/datasets/multi/1/config.json"
-    publish = [k for k in copied if k.startswith("db-pluto/publish/25v1/")]
-    assert publish[-1] == "db-pluto/publish/25v1/build_metadata.json"
+    publish = [k for k in copied if k.startswith("db-pluto/25v1/published/build/")]
+    assert len(publish) == 3
+    assert publish[-1] == "db-pluto/25v1/published/build/build_metadata.json"
     assert "Folders completed: 3 of 3." in result.output
     assert "materialize `version_catalog`" in result.output
 
