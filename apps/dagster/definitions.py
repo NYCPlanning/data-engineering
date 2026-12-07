@@ -1,12 +1,14 @@
-"""Single code location for every Dagster workflow (ingest + builds).
+"""The data-engineering code location: ingest and the version catalog's refresh; builds come
+later.
 
-Merges each package's own Definitions, so jobs, schedules, sensors and resources added there show
-up here too. workspace.yaml still loads ingest and builds as separate locations for local use; the
-runner (apps/docker/entrypoints/dagster-runner.sh) serves this one.
-"""
+Served by the runner (apps/docker/entrypoints/dagster-runner.sh); workspace.yaml loads it for
+local use."""
 
-from builds.definitions import defs as builds_defs
+from catalog import version_catalog, version_catalog_daily
 from dagster import Definitions
 from ingest.definitions import defs as ingest_defs
 
-defs = Definitions.merge(ingest_defs, builds_defs)
+defs = Definitions.merge(
+    ingest_defs,
+    Definitions(assets=[version_catalog], schedules=[version_catalog_daily]),
+)

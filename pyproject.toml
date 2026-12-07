@@ -133,7 +133,7 @@ known-first-party = [
     "pages",          # apps/qa
     "dagster_utils",  # apps/dagster
     "ingest",         # apps/dagster
-    "builds",         # apps/dagster
+    "catalog",        # apps/dagster
 ]
 
 [tool.mypy]
