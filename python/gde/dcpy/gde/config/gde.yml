@@ -9,6 +9,7 @@ x-factories: &ingest_datastore dcpy.gde.config.factories:ingest_datastore
 version_schemes:
   - dcpy.lifecycle.versions:MajorMinor
   - dcpy.lifecycle.versions:Date
+  - dcpy.lifecycle.versions:SchoolYear
   - dcpy.gde.versions:CapitalBudget
   - dcpy.gde.versions:GeosupportRelease
 
