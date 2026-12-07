@@ -1,5 +1,5 @@
 name: CPDB
-product: db-cpdb
+product: cpdb
 version: 26exec
 inputs:
   missing_versions_strategy: find_freshest

@@ -156,7 +156,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
         destination_filter: dict | None = None,
     ) -> list[str]:
         """Retrieve a list of destination paths for given filters.
-        .e.g. [lion.atomic_polygons.socrata, ...]
+        .e.g. [cscl.atomic_polygons.socrata, ...]
         """
         dataset_ids = (
             dataset_ids & set(self.metadata.datasets)

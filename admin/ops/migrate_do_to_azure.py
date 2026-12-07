@@ -138,13 +138,17 @@ def dest_key(area: Area, source_key: str) -> str:
 
 PublishingKind = Literal["layout", "skip", "other"]
 
+# Retired products' publishing folders, not copied.
+SKIPPED_PUBLISHING_PREFIXES = ("db-checkbook", "db-community-profiles")
+
 
 def publishing_key(key: str) -> tuple[PublishingKind, str | None]:
     """How a DigitalOcean publishing key is copied, and where it goes.
 
       layout  `<product>/publish/<version>/...` and `<product>/draft/<version>/<revision>/...`:
               mapped by dcpy.lifecycle.stores.models.migrate_digitalocean_key
-      skip    `<product>/build/...`, `<product>/plan/...` (disposable) and `latest/` folders
+      skip    `<product>/build/...`, `<product>/plan/...` (disposable), `latest/` folders and
+              SKIPPED_PUBLISHING_PREFIXES
       other   anything else: copied unchanged, listed in the dry run
 
     Classified before mapping, so a key the mapper doesn't know is `other`, never an error.
@@ -152,6 +156,8 @@ def publishing_key(key: str) -> tuple[PublishingKind, str | None]:
     from dcpy.lifecycle.stores.models import migrate_digitalocean_key
 
     parts = key.split("/")
+    if parts[0] in SKIPPED_PUBLISHING_PREFIXES and len(parts) > 1:
+        return "skip", None
     if LATEST in parts[:-1]:
         return "skip", None
     if len(parts) >= 2 and parts[0] and parts[1] in ("build", "plan"):
@@ -512,6 +518,8 @@ class Plan:
     # Publishing: build/ and plan/ objects left out, and the keys outside the layout (copied
     # unchanged) by prefix: (count, bytes).
     publishing_skipped: int = 0
+    # SKIPPED_PUBLISHING_PREFIXES left out, by prefix: (count, bytes).
+    publishing_retired: dict[str, tuple[int, int]] = field(default_factory=dict)
     publishing_other: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
@@ -813,11 +821,18 @@ def _verify(dest, items: list[Item], workers: int) -> None:
 def _sort_publishing(
     area: Area, objects: list[SourceObject], result: Plan
 ) -> list[SourceObject]:
-    """Drops build/ and plan/, and records what's outside the layout."""
+    """Drops build/, plan/ and retired products, and records what's outside the layout."""
     kept = []
     other: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    retired: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     for o in objects:
         rest = o.key[len(area.source_prefix) :]
+        prefix = rest.split("/")[0]
+        if prefix in SKIPPED_PUBLISHING_PREFIXES:
+            cell = retired[f"{prefix}/"]
+            cell[0] += 1
+            cell[1] += o.size
+            continue
         kind, _ = publishing_key(rest)
         if kind == "skip":
             result.publishing_skipped += 1
@@ -828,6 +843,9 @@ def _sort_publishing(
             cell[1] += o.size
         kept.append(o)
     result.publishing_other.update({p: (n, b) for p, (n, b) in sorted(other.items())})
+    result.publishing_retired.update(
+        {p: (n, b) for p, (n, b) in sorted(retired.items())}
+    )
     return kept
 
 
@@ -1157,6 +1175,10 @@ def summary(
         lines.append(
             f"Publishing build/ and plan/: {result.publishing_skipped} objects, not copied."
         )
+    if result.publishing_retired:
+        lines.append("Publishing, retired products, not copied:")
+        for prefix, (n, size) in result.publishing_retired.items():
+            lines.append(f"  {prefix:<40} {n} ({_size(size)})")
     if result.publishing_other:
         lines.append(
             "Publishing outside the layout, copied unchanged "

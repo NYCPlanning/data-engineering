@@ -26,7 +26,7 @@ def upload(
 
     Args:
         recipe_lock_path: Path to recipe.lock.yml file or directory containing it
-        product: Name of data product (e.g., "db-template")
+        product: Name of data product (e.g., "template")
         version: Version identifier for this plan (can be any string)
 
     Returns:
@@ -74,7 +74,7 @@ def download(
     Downloads a planned recipe (recipe.lock.yml) from blob storage.
 
     Args:
-        product: Name of data product (e.g., "db-template")
+        product: Name of data product (e.g., "template")
         version: Version identifier for this plan (can be any string)
         destination_path: Local path to download to (can be file or directory)
 
@@ -121,7 +121,7 @@ def get_recipe_lockfile(product: str, version: str):
     This is a convenience method that combines download() + recipe_from_yaml().
 
     Args:
-        product: Name of data product (e.g., "db-template")
+        product: Name of data product (e.g., "template")
         version: Version identifier for this plan (can be any string)
 
     Returns:

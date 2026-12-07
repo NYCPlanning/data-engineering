@@ -1,6 +1,6 @@
 name: PFF - Geolookup 2020
 version: dummy
-product: db-factfinder
+product: factfinder
 inputs:
   datasets:
     - name: dcp_censusblocks

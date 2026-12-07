@@ -15,7 +15,7 @@ from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.stores import publishing
 from dcpy.utils.logging import logger
 
-PRODUCT = "db-pluto"
+PRODUCT = "pluto"
 FILENAME = "pluto.csv"
 PUBLISHED_PATH = f"dof/{FILENAME}"
 DEFAULT_FOLDER = "ToDOF (ptsaxway@finance.nyc.gov)"

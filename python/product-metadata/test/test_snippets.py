@@ -73,7 +73,7 @@ def test_column_defaults_applied(org_md: md.OrgMetadata):
     """Test that column defaults from snippets/column_defaults.yml are applied."""
     # Use a real product that we know has columns with defaults
     # LION products typically have uid and bbl columns with defaults
-    lion_md = org_md.product("lion")
+    lion_md = org_md.product("cscl")
 
     # Find a dataset with uid or bbl columns
     try:

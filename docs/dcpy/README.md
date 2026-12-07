@@ -335,6 +335,16 @@ through the catalog's `version_index` when planning is given one. A product's fr
 (`copy_freshest_release`, `bump_latest_release`) is computed from the published listing the same
 way.
 
+### Product names
+
+A product has one name: its `products/<name>` folder, which is also its product-metadata
+product (`product-metadata/products/<name>`), its recipe's `product:` and its prefix in the
+publishing store (`pluto/26v1/published/...`, `builds/pluto/<build id>/...`). Products with
+metadata and no folder go by their metadata name. `dcpy.lifecycle.products` lists them and
+holds the one exception (ceqr publishes as `db-ceqr`, pending a decision). DigitalOcean's
+`db-*` prefixes appear only in the copy's map, `DIGITALOCEAN_PRODUCT_PREFIXES` in
+`dcpy.lifecycle.stores.models`.
+
 ### Version catalog
 
 | Env var | Default | Effect |
