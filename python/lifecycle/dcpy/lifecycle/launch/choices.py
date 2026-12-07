@@ -8,6 +8,7 @@ from pathlib import Path
 from dcpy.configuration import INGEST_DEF_DIR, PRODUCTS_DIR
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle import products as _products
+from dcpy.lifecycle.ingest import groups
 from dcpy.lifecycle.ingest.plan import get_jinja_vars
 from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
@@ -67,3 +68,8 @@ def templates_taking_version(template_dir: Path = INGEST_DEF_DIR) -> list[str]:
         for t in ingest_templates(template_dir)
         if template_takes_version(t, template_dir)
     ]
+
+
+def ingest_groups() -> dict[str, list[str]]:
+    """{group: its templates} for the ingest groups in DCPY_CONFIG."""
+    return {name: g.templates for name, g in sorted(groups.groups().items())}

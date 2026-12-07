@@ -33,6 +33,7 @@ def _cli_choices(
         "products": choices.products(),
         "ingest_templates": choices.ingest_templates(),
         "templates_taking_version": choices.templates_taking_version(),
+        "ingest_groups": choices.ingest_groups(),
     }
     if product:
         out["datasets"] = choices.datasets(product)

@@ -92,6 +92,11 @@ def _cli_wrapper_run(
         "--version",
         help="Version of dataset being archived",
     ),
+    source_version: str = typer.Option(
+        None,
+        "--source-version",
+        help="Version as the source names it, for the template's {{ version }}. Default: --version",
+    ),
     mode: str = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
     push: bool = typer.Option(False, "--push", "-p"),
     csv: bool = typer.Option(
@@ -124,6 +129,7 @@ def _cli_wrapper_run(
     run.ingest(
         dataset_id,
         version,
+        source_version=source_version,
         mode=mode,
         datasets_filter=datasets_filter,
         push=push,

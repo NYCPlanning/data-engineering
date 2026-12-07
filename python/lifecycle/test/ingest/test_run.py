@@ -7,7 +7,7 @@ import pytest
 from dcpy.connectors.ingest_datastore import Connector as IngestDatastoreConnector
 from dcpy.lifecycle import events
 from dcpy.lifecycle.ingest import connectors, run
-from dcpy.lifecycle.ingest.models import ArchivedDataSource, IngestedDataset
+from dcpy.lifecycle.ingest.models import ArchivedDataSource
 from dcpy.utils import metadata
 
 from .shared import FAKE_VERSION, INGEST_DEF_DIR, RESOLVED, TEST_DATASET_NAME
@@ -193,20 +193,63 @@ class TestArchiveTransformedDatasets:
 
 
 class TestIngest:
-    def test_run(self, run_ingest):
-        assert True
+    def test_run(self, run_ingest: run.IngestResult):
+        assert not run_ingest.already_archived
 
-    def test_run_all_downstream_datasets_generated(
-        self, run_ingest: list[IngestedDataset]
-    ):
-        assert len(run_ingest) == 2
+    def test_run_all_downstream_datasets_generated(self, run_ingest: run.IngestResult):
+        assert len(run_ingest.datasets) == 2
 
-    def test_run_raw_output_exists(self, run_ingest: list[IngestedDataset]):
-        assert (raw_storage() / run_ingest[0].raw_dataset_path).exists()
+    def test_run_reports_what_it_archived(self, run_ingest: run.IngestResult):
+        assert {(a.key, a.version) for a in run_ingest.archived} == {
+            (DATASET, FAKE_VERSION),
+            ("downstream_dataset_2", FAKE_VERSION),
+        }
 
-    def test_run_output_exists(self, run_ingest: list[IngestedDataset]):
-        assert (storage() / run_ingest[0].dataset_path).exists()
-        assert (storage() / run_ingest[1].dataset_path).exists()
+    def test_run_raw_output_exists(self, run_ingest: run.IngestResult):
+        assert (raw_storage() / run_ingest.datasets[0].raw_dataset_path).exists()
+
+    def test_run_output_exists(self, run_ingest: run.IngestResult):
+        assert (storage() / run_ingest.datasets[0].dataset_path).exists()
+        assert (storage() / run_ingest.datasets[1].dataset_path).exists()
+
+    def test_archived_version_exits_before_extracting(self, run_ingest, tmp_path):
+        with mock.patch.object(run, "extract_and_archive_raw_dataset") as extract:
+            again = run.ingest(
+                dataset_id=DATASOURCE,
+                version=FAKE_VERSION,
+                push=True,
+                staging_dir=tmp_path / ".staging",
+                definition_dir=INGEST_DEF_DIR,
+            )
+        extract.assert_not_called()
+        assert again.already_archived
+        assert (again.version, again.datasets, again.archived) == (FAKE_VERSION, [], [])
+
+    def test_overwrite_doesnt_exit_early(self, run_ingest, tmp_path):
+        again = run.ingest(
+            dataset_id=DATASOURCE,
+            version=FAKE_VERSION,
+            push=True,
+            overwrite_okay=True,
+            staging_dir=tmp_path / ".staging",
+            definition_dir=INGEST_DEF_DIR,
+        )
+        assert not again.already_archived
+        assert len(again.archived) == 2
+
+    def test_partly_archived_runs(self, run_ingest, tmp_path):
+        """A version only some datasets have isn't an early exit."""
+        datastore = connectors.get_processed_datastore_connector()
+        with mock.patch.object(
+            type(datastore),
+            "version_exists",
+            lambda self, key, version, **_: key == DATASET,
+        ):
+            assert not run.already_archived(
+                run.plan.resolve_definition(
+                    DATASOURCE, version=FAKE_VERSION, definition_dir=INGEST_DEF_DIR
+                )
+            )
 
     def test_skip_archival(self, tmp_path):
         run_ingest = run.ingest(
@@ -215,7 +258,7 @@ class TestIngest:
             staging_dir=tmp_path / ".staging",
             push=False,
             definition_dir=INGEST_DEF_DIR,
-        )
+        ).datasets
         assert not (
             (raw_storage() / run_ingest[0].raw_dataset_path).exists()
             or (storage() / run_ingest[0].dataset_path).exists()
