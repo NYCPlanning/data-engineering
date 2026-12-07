@@ -17,7 +17,7 @@ from dcpy.utils import s3
 
 from .pipelines import OUTPUT_FOLDER
 
-PRODUCT = "db-factfinder"
+PRODUCT = "factfinder"
 DATASOURCES = ("acs", "decennial")
 DRAFT_VERSION = re.compile(r"^(?P<version>\d{4})_(?P<revision>\d+)$")
 

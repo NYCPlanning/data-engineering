@@ -1,0 +1,7 @@
+id: template
+
+dataset_defaults:
+  current_version: {{ current_version_template }}
+
+datasets:
+- template

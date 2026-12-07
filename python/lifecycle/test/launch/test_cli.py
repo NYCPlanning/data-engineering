@@ -44,7 +44,7 @@ def test_ingest_cli_overwrite_without_version_fails():
     "app, args",
     [
         (_app(ingest_script.run), ["dcp_mappluto", "-v", "25v1", "--latest"]),
-        (publishing.app, ["publish", "-p", "db-template", "-v", "2025", "--latest"]),
+        (publishing.app, ["publish", "-p", "template", "-v", "2025", "--latest"]),
     ],
 )
 def test_latest_option_is_gone(app, args):
@@ -58,11 +58,11 @@ def test_publish_cli_builds_request():
     with mock.patch.object(publishing, "publish_request") as publish_request:
         result = runner.invoke(
             publishing.app,
-            ["publish", "-p", "db-template", "-v", "2025"],
+            ["publish", "-p", "template", "-v", "2025"],
         )
     assert result.exit_code == 0, result.output
     publish_request.assert_called_once_with(
-        PublishRequest(product="db-template", version="2025")
+        PublishRequest(product="template", version="2025")
     )
 
 

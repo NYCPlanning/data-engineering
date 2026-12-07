@@ -56,10 +56,10 @@ bytes_url__waterfront_revitalization_program: https://www.nyc.gov/content/planni
 bytes_url__zap: https://www.nyc.gov/content/planning/pages/resources/datasets/zoning-application-portal
 bytes_url__zoning_features: https://www.nyc.gov/content/planning/pages/resources/datasets/gis-zoning-features
 bytes_url__zoning_map_index: https://www.nyc.gov/content/planning/pages/resources/datasets/zoning-map-index
-bytes_url__ztl: https://www.nyc.gov/content/planning/pages/resources/datasets/zoning-map-index
+bytes_url__zoningtaxlots: https://www.nyc.gov/content/planning/pages/resources/datasets/zoning-map-index
 
 # Versions
-current_version_lion: 26c
+current_version_cscl: 26c
 current_version_pluto: 26v3
 current_version_facilities: 26v1
 current_version_building_elevation_and_subgrade: 202510
@@ -79,14 +79,14 @@ current_version_mandatory_inclusionary_housing: 20260930
 current_version_new_york_city_neighborhood_name_centroid: 2014.8
 current_version_pops: 26v1
 current_version_projected_sea_level_rise: 201705
-current_version_template_db: latest
+current_version_template: latest
 current_version_transit_zones: 202410
 current_version_waterfront_public_access_areas: 202309
 current_version_waterfront_revitalization_program: 2016.1
 current_version_zap: 20261012
 current_version_zoning: 202609
 current_version_zoning_map_index:
-current_version_ztl: 20260930
+current_version_zoningtaxlots: 20260930
 
 # Test variables for dcpy test suite
 test_product_freq: Test Product Frequency

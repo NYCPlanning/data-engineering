@@ -207,7 +207,7 @@ def assemble(
     ),
 ):
     product, *rest = dataset_key.split(".")
-    dataset = rest[0] if rest else product  # e.g. lion.lion
+    dataset = rest[0] if rest else product  # e.g. cscl.lion
     result = assemble_dataset_package(
         product=product,
         dataset=dataset,

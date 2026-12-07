@@ -4,9 +4,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.lifecycle import products
 from dcpy.lifecycle.builds.artifacts import builds
 from dcpy.lifecycle.stores import connectors, publishing
 from dcpy.lifecycle.stores.models import (
+    DIGITALOCEAN_PRODUCT_PREFIXES,
     LAYOUT,
     BuildKey,
     DraftKey,
@@ -24,22 +26,22 @@ BUILD_ID = "20261205T1432-26v1"
 @pytest.mark.parametrize(
     "key, expected",
     [
-        (PublishKey("db-pluto", "25v1"), "db-pluto/25v1/published"),
-        (PublishKey("db-pluto", "latest"), "db-pluto/latest/published"),
-        (DraftKey("db-pluto", "25v1", "2-fix"), "db-pluto/25v1/draft/2-fix"),
-        (BuildKey("db-pluto", BUILD_ID), f"builds/db-pluto/{BUILD_ID}/build"),
+        (PublishKey("pluto", "25v1"), "pluto/25v1/published"),
+        (PublishKey("pluto", "latest"), "pluto/latest/published"),
+        (DraftKey("pluto", "25v1", "2-fix"), "pluto/25v1/draft/2-fix"),
+        (BuildKey("pluto", BUILD_ID), f"builds/pluto/{BUILD_ID}/build"),
         (
-            BuildKey("db-pluto", "20261205T1432", version="26v1", stage="package"),
-            f"builds/db-pluto/{BUILD_ID}/package",
+            BuildKey("pluto", "20261205T1432", version="26v1", stage="package"),
+            f"builds/pluto/{BUILD_ID}/package",
         ),
         (
-            BuildKey.from_build_id("db-pluto", BUILD_ID, "qa"),
-            f"builds/db-pluto/{BUILD_ID}/qa",
+            BuildKey.from_build_id("pluto", BUILD_ID, "qa"),
+            f"builds/pluto/{BUILD_ID}/qa",
         ),
-        (PlanKey("db-pluto", BUILD_ID), f"builds/db-pluto/{BUILD_ID}/plan"),
+        (PlanKey("pluto", BUILD_ID), f"builds/pluto/{BUILD_ID}/plan"),
         (
-            BuildKey.from_build_id("db-pluto", BUILD_ID, None),
-            f"builds/db-pluto/{BUILD_ID}",
+            BuildKey.from_build_id("pluto", BUILD_ID, None),
+            f"builds/pluto/{BUILD_ID}",
         ),
         (PrivateKey("dob_jobs", "20250101"), "dob_jobs/20250101"),
     ],
@@ -52,9 +54,9 @@ def test_paths(key, expected):
 @pytest.mark.parametrize(
     "key",
     [
-        BuildKey("db-pluto", "my-branch"),
-        BuildKey("db-pluto", "my-branch", version="26v1"),
-        PlanKey("db-pluto", "26v1:main:20260622T1325"),
+        BuildKey("pluto", "my-branch"),
+        BuildKey("pluto", "my-branch", version="26v1"),
+        PlanKey("pluto", "26v1:main:20260622T1325"),
     ],
 )
 def test_build_ids_are_strict(key):
@@ -63,14 +65,13 @@ def test_build_ids_are_strict(key):
 
 
 def test_files_path():
-    draft = DraftKey("db-pluto", "26v1", "1-first")
-    assert LAYOUT.files_path(draft) == "db-pluto/26v1/draft/1-first/build"
-    assert LAYOUT.files_path(draft, "qa") == "db-pluto/26v1/draft/1-first/qa"
+    draft = DraftKey("pluto", "26v1", "1-first")
+    assert LAYOUT.files_path(draft) == "pluto/26v1/draft/1-first/build"
+    assert LAYOUT.files_path(draft, "qa") == "pluto/26v1/draft/1-first/qa"
     assert (
-        LAYOUT.files_path(PublishKey("db-pluto", "26v1"))
-        == "db-pluto/26v1/published/build"
+        LAYOUT.files_path(PublishKey("pluto", "26v1")) == "pluto/26v1/published/build"
     )
-    build = BuildKey.from_build_id("db-pluto", BUILD_ID, "package")
+    build = BuildKey.from_build_id("pluto", BUILD_ID, "package")
     assert LAYOUT.files_path(build) == build.path
 
 
@@ -99,6 +100,12 @@ def test_build_ids():
         ("pluto/draft/25v1/2-fix/a/b.zip", "pluto/25v1/draft/2-fix/build/a/b.zip"),
         ("pluto/build/my-branch/x", None),
         ("pluto/plan/25v1/recipe.lock.yml", None),
+        ("db-pluto/publish/25v1/x", "pluto/25v1/published/build/x"),
+        ("db-eddt/draft/26v1/1/x", "edde/26v1/draft/1/build/x"),
+        ("db-kpdb/publish/2026-10-01/x", "knownprojects/2026-10-01/published/build/x"),
+        ("db-green-fast-track/publish/v1/x", "green_fast_track/v1/published/build/x"),
+        ("db-factfinder-qa/publish/v1/x", "factfinder/v1/published/build/x"),
+        ("db-ceqr/publish/2024/x", "db-ceqr/2024/published/build/x"),
     ],
 )
 def test_migrate_digitalocean_key(old, new):
@@ -161,11 +168,11 @@ def test_connectors(tmp_path):
     published_conn.push_versioned("pluto", "25v1", source_path=src)
 
     assert _files(store) == {
-        f"builds/db-pluto/{BUILD_ID}/plan/recipe.lock.yml",
-        f"builds/db-pluto/{BUILD_ID}/build/a.csv",
-        f"builds/db-pluto/{BUILD_ID}/package/a.csv",
-        "db-pluto/26v1/draft/1-first/a.csv",
-        "db-pluto/25v1/published/a.csv",
+        f"builds/pluto/{BUILD_ID}/plan/recipe.lock.yml",
+        f"builds/pluto/{BUILD_ID}/build/a.csv",
+        f"builds/pluto/{BUILD_ID}/package/a.csv",
+        "pluto/26v1/draft/1-first/a.csv",
+        "pluto/25v1/published/a.csv",
     }
     assert builds_conn.list_versions("pluto") == [BUILD_ID]
     assert plan_conn.list_versions("pluto") == [BUILD_ID]
@@ -174,8 +181,7 @@ def test_connectors(tmp_path):
     assert builds_conn.resource_exists("pluto", BUILD_ID, "a.csv", stage="package")
     assert not builds_conn.resource_exists("pluto", BUILD_ID, "", stage="qa")
     assert (
-        builds_conn.version_path("pluto", BUILD_ID)
-        == f"builds/db-pluto/{BUILD_ID}/build"
+        builds_conn.version_path("pluto", BUILD_ID) == f"builds/pluto/{BUILD_ID}/build"
     )
 
 
@@ -212,7 +218,7 @@ def test_promote_copies_the_whole_build(tmp_path):
             "qa": {"report.csv": "r"},
         },
     )
-    draft = "db-pluto/26v1/draft/1-first"
+    draft = "pluto/26v1/draft/1-first"
     assert files == {
         f"{draft}/build/pluto.zip",
         f"{draft}/build/build_metadata.json",
@@ -259,3 +265,10 @@ def test_legacy_publishing_lists_the_layout():
         assert publishing.get_draft_versions("p") == ["25v1"]
         assert publishing.get_draft_version_revisions("p", "25v1") == ["2-b", "1-a"]
         assert publishing.get_builds("p") == [BUILD_ID]
+
+
+def test_digitalocean_prefixes_map_to_products():
+    """Every old prefix maps to a product's publishing name."""
+    for prefix, product in DIGITALOCEAN_PRODUCT_PREFIXES.items():
+        assert prefix.startswith("db-")
+        assert products.publishing_name(product) == product

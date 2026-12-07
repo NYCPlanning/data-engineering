@@ -74,7 +74,7 @@ class DistributeConfig(Config):
     metadata_only: bool = False  # Only push metadata (including attachments)
 
 
-def make_plan_asset(product: lifecycle.asset_models.Product):
+def make_plan_asset(product: lifecycle.products.Product):
     """Create a plan asset for a specific product.
 
     Args:
@@ -158,7 +158,7 @@ def make_plan_asset(product: lifecycle.asset_models.Product):
         # Upload recipe lock file to blob storage
         plan_key = plan_artifacts.upload(
             recipe_lock_path=lock_file_path,
-            product=product.name,  # Connector handles db- prefix mapping
+            product=product.name,  # publishing name: dcpy.lifecycle.products
             version=partition_key,  # Use the full partition key as the version
         )
 
@@ -185,7 +185,7 @@ def make_plan_asset(product: lifecycle.asset_models.Product):
     return _plan_asset
 
 
-def make_build_asset(product: lifecycle.asset_models.Product):
+def make_build_asset(product: lifecycle.products.Product):
     """Create a build asset for a specific product.
 
     This creates a graph asset with dynamic ops for each build command.
@@ -436,7 +436,7 @@ def make_build_asset(product: lifecycle.asset_models.Product):
     return _build_graph_asset
 
 
-def make_draft_asset(product: lifecycle.asset_models.Product):
+def make_draft_asset(product: lifecycle.products.Product):
     """Create a draft asset for a specific product.
 
     Args:
@@ -506,7 +506,7 @@ def make_draft_asset(product: lifecycle.asset_models.Product):
     return _draft_asset
 
 
-def make_review_asset(product: lifecycle.asset_models.Product):
+def make_review_asset(product: lifecycle.products.Product):
     """Create a review asset for a specific product.
 
     Args:
@@ -588,7 +588,7 @@ def make_review_asset(product: lifecycle.asset_models.Product):
     return _review_asset
 
 
-def make_internal_publish_asset(product: lifecycle.asset_models.Product):
+def make_internal_publish_asset(product: lifecycle.products.Product):
     """Create an internal_publish asset for a specific product.
 
     Args:
@@ -713,7 +713,7 @@ def _destination_key_to_asset_name(destination_key: str) -> str:
         return destination_key.replace(".", "__")
 
 
-def make_distribute_asset(product: lifecycle.asset_models.Product, destination: str):
+def make_distribute_asset(product: lifecycle.products.Product, destination: str):
     """Create a distribute asset for a specific product and destination.
 
     Args:
@@ -787,7 +787,7 @@ def make_distribute_asset(product: lifecycle.asset_models.Product, destination: 
 
         # Download from published location
         published_path = published.download(
-            product=product.name,  # Connector handles db- prefix mapping
+            product=product.name,  # publishing name: dcpy.lifecycle.products
             version=published_version,
         )
 
@@ -826,7 +826,7 @@ def make_distribute_asset(product: lifecycle.asset_models.Product, destination: 
 
 
 # TODO: why not just use the recipe model for this?
-def get_destinations_from_recipe(product: lifecycle.asset_models.Product) -> list[str]:
+def get_destinations_from_recipe(product: lifecycle.products.Product) -> list[str]:
     """Read destinations from product's recipe.yml.
 
     Args:

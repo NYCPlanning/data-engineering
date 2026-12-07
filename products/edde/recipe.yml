@@ -1,5 +1,5 @@
 name: EDDE
-product: db-eddt
+product: edde
 version: 26v1
 inputs:
   dataset_defaults:

@@ -1,5 +1,5 @@
 name: Known Projects Database
-product: db-kpdb
+product: knownprojects
 version_strategy: first_of_month
 vars:
   ZAP_VERSION: "20250303"

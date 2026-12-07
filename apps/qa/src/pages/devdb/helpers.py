@@ -5,7 +5,7 @@ import pandas as pd
 from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import read_csv_cached
 
-PRODUCT = "db-developments"
+PRODUCT = "developments"
 
 QAQC_CHECK_SECTIONS = {
     "Class B": "These checks are related to class A and class B unit distinctions.",

@@ -222,23 +222,47 @@ class PublishingLayout:
 LAYOUT = PublishingLayout()
 
 
+# DigitalOcean publishing prefixes -> product names (dcpy.lifecycle.products). Prefixes not
+# listed keep their name: db-ceqr (pending a decision), lift, and anything outside the layout.
+DIGITALOCEAN_PRODUCT_PREFIXES = {
+    "db-cbbr": "cbbr",
+    "db-cdbg": "cdbg",
+    "db-colp": "colp",
+    "db-cpdb": "cpdb",
+    "db-cscl": "cscl",
+    "db-developments": "developments",
+    "db-eddt": "edde",
+    "db-facilities": "facilities",
+    "db-factfinder": "factfinder",
+    "db-factfinder-qa": "factfinder",
+    "db-green-fast-track": "green_fast_track",
+    "db-kpdb": "knownprojects",
+    "db-pluto": "pluto",
+    "db-template": "template",
+    "db-zoningtaxlots": "zoningtaxlots",
+}
+
+
 def migrate_digitalocean_key(key: str) -> str | None:
     """Maps a key in DigitalOcean's publishing bucket to its key here, for the copy. Builds
     and plans aren't copied, nor are `latest/` folders: None. The only place DigitalOcean's
     layout appears.
 
-    A DigitalOcean version is one build's output, so it lands in the `build/` folder:
-    `pluto/publish/25v1/x` -> `pluto/25v1/published/build/x`
-    `pluto/draft/25v1/2-fix/x` -> `pluto/25v1/draft/2-fix/build/x`
+    A DigitalOcean version is one build's output, so it lands in the `build/` folder, under
+    the product's name (DIGITALOCEAN_PRODUCT_PREFIXES):
+    `db-pluto/publish/25v1/x` -> `pluto/25v1/published/build/x`
+    `db-pluto/draft/25v1/2-fix/x` -> `pluto/25v1/draft/2-fix/build/x`
     """
     match key.split("/"):
         case [_, "publish" | "draft", "latest", *_]:
             return None
-        case [product, "publish", version, *rest] if product and version:
+        case [prefix, "publish", version, *rest] if prefix and version:
+            product = DIGITALOCEAN_PRODUCT_PREFIXES.get(prefix, prefix)
             return "/".join([LAYOUT.files_path(PublishKey(product, version)), *rest])
-        case [product, "draft", version, revision, *rest] if (
-            product and version and revision
+        case [prefix, "draft", version, revision, *rest] if (
+            prefix and version and revision
         ):
+            product = DIGITALOCEAN_PRODUCT_PREFIXES.get(prefix, prefix)
             return "/".join(
                 [LAYOUT.files_path(DraftKey(product, version, revision)), *rest]
             )

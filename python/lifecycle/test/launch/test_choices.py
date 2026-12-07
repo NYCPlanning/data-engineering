@@ -8,11 +8,12 @@ from test.resources.package_and_distribute import org_md
 
 @pytest.fixture
 def products_dir(tmp_path: Path) -> Path:
-    for name, product in [("template", "db-template"), ("pluto", "db-pluto")]:
+    for name in ["template", "pluto"]:
         (tmp_path / name).mkdir()
-        (tmp_path / name / "recipe.yml").write_text(f"product: {product}\n")
-    (tmp_path / "pluto" / "recipe-minor.yml").write_text("product: db-pluto\n")
-    (tmp_path / "pluto" / "recipe.lock.yml").write_text("product: db-pluto\n")
+        (tmp_path / name / "recipe.yml").write_text(f"product: {name}\n")
+    (tmp_path / "pluto" / "recipe-minor.yml").write_text("product: pluto\n")
+    (tmp_path / "pluto" / "recipe.lock.yml").write_text("product: pluto\n")
+    (tmp_path / "colp").mkdir()  # metadata, no recipe
     (tmp_path / "not_a_product").mkdir()
     return tmp_path
 
@@ -29,14 +30,13 @@ def template_dir(tmp_path: Path) -> Path:
 
 
 def test_products(products_dir):
-    assert choices.build_products(products_dir) == ["pluto", "template"]
-    assert choices.publishing_products(products_dir) == ["db-pluto", "db-template"]
+    assert choices.products(products_dir, org_md) == ["colp", "pluto", "template"]
     assert choices.recipe_files("pluto", products_dir) == ["recipe", "recipe-minor"]
 
 
 def test_products_dir_missing(tmp_path):
     with pytest.raises(FileNotFoundError, match="Products directory not found"):
-        choices.build_products(tmp_path / "nope")
+        choices.products(tmp_path / "nope", org_md)
 
 
 def test_templates(template_dir):
@@ -46,7 +46,6 @@ def test_templates(template_dir):
     assert choices.templates_taking_version(template_dir) == ["versioned"]
 
 
-def test_metadata_products_and_destinations():
-    assert choices.metadata_products(org_md) == ["colp"]
+def test_datasets_and_destinations():
     assert choices.datasets("colp", org_md)
     assert choices.destinations("colp", org_md)
