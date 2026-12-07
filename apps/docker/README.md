@@ -93,22 +93,22 @@ Dagster runs as two apps from the same image:
   `grpc_server` entry whose host and port come from `DAGSTER_CODE_SERVER_HOST` and
   `DAGSTER_CODE_SERVER_PORT` (default 4000).
 - **`de-dagster-runner`** runs `dagster code-server start` for one code location,
-  `data-engineering` (`apps/dagster/definitions.py`, ingest and builds merged), on port 4000. With
+  `data-engineering` (`apps/dagster/definitions.py`), on port 4000. With
   the default run launcher, each run is a subprocess of this code server, so runs use this app's
   CPU, memory and disk, not the webserver's.
 
-Without `DAGSTER_CODE_SERVER_HOST`, `dagster.sh` keeps loading `workspace.yaml` (ingest and builds
-as two locations, code servers and runs in the same container), for running the image on its own.
+Without `DAGSTER_CODE_SERVER_HOST`, `dagster.sh` keeps loading `workspace.yaml` (the same location,
+code server and runs in the same container), for running the image on its own.
 
-Ingest partitions: templates with `version_schedule: geosupport_quarterly` share static keys
-(`15a` through next year's `d`); every other template has its own dynamic partitions def,
-`ingest_<template>`. The `ingest_archive_sync` sensor (stopped by default) reports archives already
-in `edm-recipes/ingest/datasets/` as materialized partitions, for archives Dagster didn't write,
-such as the bulk copy from DigitalOcean. Turn it on under Automation to catch up, and off after a
-full pass. With the version catalog (below) a tick reads every template from one query; without
-it, about 11 ticks list the store for 275 templates at the defaults. Materialize
-`version_catalog` first after a bulk copy, so the catalog has the copied archives. It runs in the
-runner's code server, so it uses the runner's env.
+Ingest (see `apps/dagster/SPEC.md`): one unpartitioned `ingest` job whose config is a single
+field, `request` (dcpy's `IngestRequest` as JSON). Every dataset a template archives is an asset,
+`ingest/<dataset>`, whose dynamic partitions are its archived versions. The `ingest_mirror`
+sensor (running by default) reports archives Dagster didn't write, such as the bulk copy from
+DigitalOcean, from the version catalog's rows first seen since its last tick (without the
+catalog, a listing of 25 datasets per tick). Materialize `version_catalog` after a bulk copy, so
+the catalog, then the sensor, see it. Schedules per ingest group (`ingest_groups:` in `gde.yml`)
+are stopped by default, until the ingest cutover. Everything runs in the runner's code server, so
+it uses the runner's env.
 
 Instance storage (runs, event logs, schedules) goes to Postgres when `DAGSTER_PG_URL` is set: both
 entrypoints copy `apps/dagster/dagster.yaml` into `DAGSTER_HOME`. Without it, Dagster falls back to
@@ -119,7 +119,7 @@ daemon queues the rest), and the cap only applies with Postgres storage.
 #### Version catalog
 
 `catalog.versions` lists which versions of each asset exist, per store (`ingest` rows for now:
-processed datasets in `edm-recipes/ingest/datasets/`). Build planning and `ingest_archive_sync`
+processed datasets in `edm-recipes/ingest/datasets/`). Build planning and `ingest_mirror`
 read it instead of listing the bucket, ingests write their archives through to it, and the
 `version_catalog` asset (group `catalog`) sweeps the store into it daily at 06:00 New York
 (`version_catalog_daily`, on by default). It's a cache: a missing row or an unreachable database
@@ -184,8 +184,8 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/gde/dcpy/gde/config/gde.yml`. On the runner, append `python/gde/dcpy/gde/config/gde_do.yml` so builds can read recipes still on DigitalOcean (`do.edm.recipes.datasets`); see `docs/dcpy/README.md` |
 | `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | secret, with `gde_do.yml` | DigitalOcean read keys for `do.edm.recipes.datasets`; `DO_S3_ENDPOINT` defaults to `https://nyc3.digitaloceanspaces.com` |
 | `DCPY_LIFECYCLE_DATA_DIR` | plain, optional | local scratch for runs; defaults to `.lifecycle/` in the working directory |
-| `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/<template>/<partition>/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |
-| `DAGSTER_INGEST_ARCHIVE_SYNC_INTERVAL_SECONDS`, `DAGSTER_INGEST_ARCHIVE_SYNC_BATCH_SIZE` | plain, optional | tick interval (default 60) and templates per tick (default 25, or all of them when reading the catalog) for the `ingest_archive_sync` sensor |
+| `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/staging/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |
+| `DAGSTER_SENSOR_INTERVAL_SECONDS` | plain, optional | every sensor's tick interval (default 60) |
 | `SOCRATA_USER`, `SOCRATA_PASSWORD` | secret, optional | Socrata sources work anonymously, rate-limited |
 | `AXWAY_SFTP_USER`, `AXWAY_SFTP_PASSWORD` | secret | `axway` sources (DOF PLUTO inputs) |
 | `SFTP_HOST`, `SFTP_USER`, `SFTP_PRIVATE_KEY_PATH` | secret | `ginger` SFTP sources; the key is a file path, so mount it |
@@ -360,7 +360,7 @@ python admin/ops/migrate_do_to_azure.py ... --execute 2>&1 | tee -a migrate.log
 ```
 
 Then materialize `version_catalog` in Dagster (group `catalog`), so the catalog, and then
-`ingest_archive_sync`, see the new data. The script never writes to the catalog.
+the `ingest_mirror` sensor, see the new data. The script never writes to the catalog.
 `--versions-since YYYYMMDD` (the last run's date, minus a day) still lists DigitalOcean in full
 but leaves older folders out of the plan, which saves their HEADs.
 

@@ -1234,7 +1234,7 @@ def execute_summary(result: Plan) -> str:
 
 REFRESH_HINT = (
     "Next: materialize `version_catalog` in Dagster (group `catalog`) so the catalog, and "
-    "then ingest_archive_sync, see what was copied."
+    "then the ingest_mirror sensor, see what was copied."
 )
 
 

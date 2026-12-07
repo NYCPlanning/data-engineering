@@ -209,7 +209,7 @@ services:
       # Set by the entrypoint too; here so `docker compose exec ... dagster` finds the templates.
       TEMPLATE_DIR: /app/data-engineering/ingest_templates
       # Sensors tick every few seconds, so tests don't wait on them.
-      DAGSTER_INGEST_ARCHIVE_SYNC_INTERVAL_SECONDS: "5"
+      DAGSTER_SENSOR_INTERVAL_SECONDS: "5"
     volumes:
       - ../..:/app/data-engineering
       - ../../.devcontainer/sftp:/stack/sftp:ro
