@@ -95,7 +95,7 @@ source_datasets = {
         SourceDataset(
             id="dcp_atomicpolygons",
             upstream_kind="bytes",
-            upstream_key="lion.atomic_polygons",
+            upstream_key="cscl.atomic_polygons",
             refresh=BYTES_QUARTERLY,
         ),
         SourceDataset(
@@ -106,7 +106,7 @@ source_datasets = {
         SourceDataset(
             id="dcp_developments",
             upstream_kind="publishing",
-            upstream_key="db-developments",
+            upstream_key="developments",
             refresh=(
                 "Published by a DevDB build. Archiving it is manual: the workflow that used "
                 "to do it, developments_publish.yml, is in .github/workflows/archive."
@@ -115,7 +115,7 @@ source_datasets = {
         SourceDataset(
             id="dcp_pad",
             upstream_kind="bytes",
-            upstream_key="lion.property_address_directory",
+            upstream_key="cscl.property_address_directory",
             refresh=BYTES_QUARTERLY,
         ),
         SourceDataset(

@@ -35,6 +35,6 @@ cd ..
 
 echo "Upload Output to DigitalOcean" 
 
-python3 -m dcpy.lifecycle.stores.publishing upload -p db-cbbr
+python3 -m dcpy.lifecycle.stores.publishing upload -p cbbr
 
 echo "Done!"

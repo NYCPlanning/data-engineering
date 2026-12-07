@@ -39,19 +39,19 @@ def test_lion_differences_file():
 
     EXPECTED_CATALOG_URL = "https://www.nyc.gov/assets/planning/json/content/resources/dataset-archives/lion-difference-files.json"
     assert EXPECTED_CATALOG_URL == _sitemap.get_dataset_catalog_json_url(
-        "lion", "lion_differences_file"
+        "cscl", "lion_differences_file"
     ), "The catalogue url should be correct"
 
     EXPECTED_PAGE_URL = "https://apps.nyc.gov/content-api/v1/content/planning/resources/datasets/lion-difference-files"
     assert EXPECTED_PAGE_URL == _sitemap.get_most_recent_version_url(
-        "lion", "lion_differences_file"
+        "cscl", "lion_differences_file"
     ), "The page url should be correct"
 
     VERSION = "25b"
     EXPECTED_FILE_URL = f"https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/lion-differences-file/ldf_{VERSION}.zip"
 
     assert EXPECTED_FILE_URL == _sitemap.get_file_url(
-        "lion", "lion_differences_file", "shapefile", version=VERSION
+        "cscl", "lion_differences_file", "shapefile", version=VERSION
     )
 
 

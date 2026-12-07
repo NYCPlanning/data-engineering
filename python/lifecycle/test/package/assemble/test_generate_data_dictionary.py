@@ -50,7 +50,7 @@ class TestDataDictionary(object):
 
 @pytest.mark.usefixtures("file_setup_teardown")
 class TestDataDictionaryDataset(object):
-    product = "lion"
+    product = "cscl"
     dataset = "school_districts"
 
     output_yml_path = TEMP_DATA_PATH / "my_data_dictionary.yml"

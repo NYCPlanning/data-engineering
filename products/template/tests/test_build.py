@@ -8,7 +8,7 @@ from build_scripts import PG_CLIENT
 from dcpy.lifecycle.stores import publishing
 from dcpy.lifecycle.stores.models import BuildKey
 
-PRODUCT_S3_NAME = "db-template"
+PRODUCT_S3_NAME = "template"
 
 
 def _build_key() -> BuildKey:

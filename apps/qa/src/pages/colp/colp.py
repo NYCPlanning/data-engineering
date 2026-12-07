@@ -17,7 +17,7 @@ def colp():
     from .helpers import get_data
 
     st.title("City Owned and Leased Properties QAQC")
-    product_key = sidebar.data_selection("db-colp")
+    product_key = sidebar.data_selection("colp")
 
     build_outputs.data_directory_link(product_key)
 
