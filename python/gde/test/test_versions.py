@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -30,6 +30,7 @@ def test_dcp_config_registers_its_schemes():
     assert [s.scheme.__name__ for s in versions.schemes()] == [
         "MajorMinor",
         "Date",
+        "SchoolYear",
         "CapitalBudget",
         "GeosupportRelease",
     ]
@@ -50,10 +51,39 @@ def test_parse_geosupport_release(version, expected):
 
 def test_geosupport_release_order():
     assert versions.freshest(["25d", "26a", "26c", "26b"]) == "26c"
-    # different years order against dates; the same year can't be told apart
+    # Without archive times, the scheme whose newest version falls in the later year wins;
+    # the same year can't be told apart.
     assert versions.freshest(["25d", "20240105"]) == "25d"
-    with pytest.raises(ValueError, match="don't share an order"):
+    with pytest.raises(ValueError, match="several schemes"):
         versions.freshest(["26a", "20260105"])
+
+
+def _times(*versions_in_archive_order: str) -> dict[str, datetime]:
+    return {
+        v: datetime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(days=i)
+        for i, v in enumerate(versions_in_archive_order)
+    }
+
+
+def test_cscl_complex_weekly_dates_then_one_release():
+    weekly = ["20260105", "20260112", "20260119"]
+    # 26a archived last: only Geosupport releases are eligible.
+    assert versions.freshest(weekly + ["26a"], archived=_times(*weekly, "26a")) == "26a"
+    # a date archived after it: back to dates
+    assert (
+        versions.freshest(
+            weekly + ["26a"], archived=_times("20260105", "26a", "20260112", "20260119")
+        )
+        == "20260119"
+    )
+
+
+def test_cpdb_published_dates_then_budget_cycles():
+    # Published products have no archive times: the budget cycles run to a later year.
+    published = ["20210601", "20221115", "23adopt", "24exec", "25adopt", "26exec"]
+    e = versions.eligibility(published, key="db-cpdb")
+    assert e.freshest == "26exec"
+    assert sorted(e.skipped) == ["20210601", "20221115"]
 
 
 def test_sort_with_dates():

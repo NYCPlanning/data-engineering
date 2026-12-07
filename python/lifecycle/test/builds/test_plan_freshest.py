@@ -111,7 +111,14 @@ def test_old_unparseable_version_is_skipped(recipes, tmp_path):
     assert planned.inputs.datasets[0].version == "20260301"
 
 
-def test_newest_unparseable_version_is_an_error(recipes, tmp_path):
+def test_newest_unparseable_version_is_skipped_too(recipes, tmp_path):
     _archive(tmp_path / "recipes", "ds", "test", "2026-05-01T09:00:00-04:00")
-    with pytest.raises(ValueError, match="most recently archived version, 'test'"):
-        plan.plan_recipe(_write(tmp_path, RECIPE))
+    planned = plan.plan_recipe(_write(tmp_path, RECIPE))
+    assert planned.inputs.datasets[0].version == "20260301"
+
+
+def test_other_scheme_than_the_newest_archive_is_skipped(recipes, tmp_path):
+    # ds moved from dates to 26v1: the dates, though later by calendar year, are skipped.
+    _archive(tmp_path / "recipes", "ds", "26v1", "2026-06-01T09:00:00-04:00")
+    planned = plan.plan_recipe(_write(tmp_path, RECIPE))
+    assert planned.inputs.datasets[0].version == "26v1"

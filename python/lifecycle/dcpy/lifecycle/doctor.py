@@ -17,6 +17,7 @@ from dcpy.connectors.registry import ConnectorRegistry
 from dcpy.lifecycle import config, connectivity, product_metadata, versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.launch import choices
+from dcpy.lifecycle.scripts import version_health
 from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
 
@@ -24,6 +25,7 @@ from dcpy.product_metadata.models.metadata.org import OrgMetadata
 class Options:
     network: bool = False
     products: bool = False
+    versions: bool = False
 
 
 SectionFn = Callable[[Options], Section | None]  # None: nothing to report
@@ -86,7 +88,9 @@ def version_schemes_section() -> Section:
             if scheme.source
             else f"lifecycle default: no {versions.VERSION_SCHEMES_SECTION}: in DCPY_CONFIG"
         )
-        section.info(f"{i}. {scheme.path} ({origin})")
+        # the name is what an ingest template's version_scheme: uses
+        name = versions.scheme_name(scheme.scheme)
+        section.info(f"{i}. {name}: {scheme.path} ({origin})")
     section.summary = ", ".join(s.scheme.__name__ for s in registered)
     return section
 
@@ -187,6 +191,54 @@ def _storage_destinations(options: Options) -> Section:
 register_section(_storage_destinations)
 
 
+def version_health_section(report: version_health.VersionHealthReport) -> Section:
+    """Datasets whose latest/freshest skip versions (unparseable, or in another scheme), recipe
+    inputs first. A recipe input planning resolves (unpinned) with no eligible version fails;
+    one with skipped versions warns; the rest are info."""
+    section = Section("Version health")
+    for warning in report.warnings:
+        section.warn(warning)
+    for d in report.datasets:
+        skipped = "; ".join(f"{v} ({why})" for v, why in sorted(d.skipped.items()))
+        scheme = f"{d.scheme}{', declared' if d.declared else ''}" if d.scheme else ""
+        text = f"{d.source}/{d.key}" + (f" [{scheme}]" if scheme else "")
+        text += f": freshest {d.freshest}" if d.freshest else ""
+        text += f"; skips {skipped}" if skipped else ""
+        text += f"; {d.error}" if d.error else ""
+        if d.unpinned_in:
+            text += f"; unpinned in {', '.join(d.unpinned_in)}"
+        if d.pinned_in:
+            text += f"; pinned in {', '.join(d.pinned_in)}"
+        if d.affects_recipes and d.error:
+            section.fail(text)
+        elif d.affects_recipes:
+            section.warn(text)
+        else:
+            section.info(text)
+    if report.missing:
+        section.info(
+            f"{len(report.missing)} recipe inputs have no versions in their store: "
+            + ", ".join(f"{d.source}/{d.key}" for d in report.missing)
+        )
+    affected = sum(d.affects_recipes for d in report.datasets)
+    listed = ", ".join(f"{s}: {how}" for s, how in report.listings.items())
+    section.summary = (
+        f"{len(report.datasets)} of {report.checked} datasets skip versions or have none "
+        f"eligible, {affected} unpinned recipe inputs among them ({listed})"
+    )
+    return section
+
+
+def _version_health(options: Options) -> Section:
+    if not options.versions:
+        # lists every dataset's versions in the recipes store
+        return Section("Version health", summary="skipped: use --versions")
+    return version_health_section(version_health.check())
+
+
+register_section(_version_health)
+
+
 def run(options: Options) -> list[Section]:
     sections = []
     for fn in _sections:
@@ -217,8 +269,14 @@ def cli(
         "--products",
         help="Load product metadata and check its storage destinations (a few seconds)",
     ),
+    versions: bool = typer.Option(
+        False,
+        "--versions",
+        help="List the recipes store's versions and report datasets whose latest/freshest "
+        "skip some (unparseable, or in another scheme), recipe inputs first",
+    ),
 ):
     """Check dcpy's config and connectors. Exits nonzero on any [✗]."""
-    sections = run(Options(network=network, products=products))
+    sections = run(Options(network=network, products=products, versions=versions))
     typer.echo(doctor.render(sections, verbose=verbose))
     raise typer.Exit(doctor.exit_code(sections))

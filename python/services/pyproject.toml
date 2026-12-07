@@ -29,6 +29,10 @@ dcpy-services = "dcpy.services._cli:app"
 [project.entry-points."dcpy.lifecycle.event_handlers"]
 catalog = "dcpy.services.catalog.lifecycle_events:handle"
 
+# dcpy.lifecycle.scripts.version_health lists a store's versions from here when it can.
+[project.entry-points."dcpy.lifecycle.version_listings"]
+catalog = "dcpy.services.catalog.version_index:archived_versions"
+
 [dependency-groups]
 dev = [
     "pytest",

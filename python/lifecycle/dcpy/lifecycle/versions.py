@@ -10,11 +10,11 @@ import re
 import threading
 from abc import abstractmethod
 from dataclasses import dataclass, field, fields, is_dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from enum import StrEnum
 from functools import total_ordering
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, ClassVar, Iterable, Mapping
 
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel
@@ -70,7 +70,12 @@ class VersionSubType(StrEnum):
 
 @total_ordering
 class Version:
-    """A version scheme. Subclasses parse their own strings (`try_parse`) and bump themselves."""
+    """A version scheme. Subclasses parse their own strings (`try_parse`) and bump themselves.
+
+    `name` is what an ingest template's `version_scheme:` calls it (defaults to the class name
+    in snake case)."""
+
+    name: ClassVar[str] = ""
 
     @classmethod
     def try_parse(cls, v: str) -> Version | None:
@@ -100,6 +105,7 @@ class Version:
 
 @dataclass
 class MajorMinor(Version):
+    name: ClassVar[str] = "major_minor"
     year: int
     major: int
     minor: int = 0
@@ -185,6 +191,7 @@ class MajorMinor(Version):
 
 @dataclass
 class Date(Version):
+    name: ClassVar[str] = "date"
     date: date
     format: DateVersionFormat
     patch: int = 0
@@ -209,14 +216,15 @@ class Date(Version):
                     patch=int(m[3]),
                 )
             case r"^(\d{4})-(\d{2})-(\d{2})$" as m:
-                return Date(
-                    date(int(m[1]), int(m[2]), int(m[3])),
-                    format=DateVersionFormat.date,
+                return Date._checked(
+                    int(m[1]), int(m[2]), int(m[3]), DateVersionFormat.date
                 )
             case r"^(\d{4})-(\d{2})-(\d{2})\.(\d+)$" as m:
-                return Date(
-                    date(int(m[1]), int(m[2]), int(m[3])),
-                    format=DateVersionFormat.date,
+                return Date._checked(
+                    int(m[1]),
+                    int(m[2]),
+                    int(m[3]),
+                    DateVersionFormat.date,
                     patch=int(m[4]),
                 )
             case r"^(\d{4})(\d{2})(\d{2})$" as m:
@@ -237,16 +245,12 @@ class Date(Version):
                 )
             case r"^(\d{4})$" as m:
                 return Date(date(int(m[1]), 1, 1), format=DateVersionFormat.year)
+            # A month that isn't one (2019-20) isn't a Date: it may be a SchoolYear.
             case r"^(\d{4})-(\d{2})$" as m:
-                return Date(
-                    date(int(m[1]), int(m[2]), 1),
-                    format=DateVersionFormat.month,
-                )
-            case r"^(\d{4})-(\d{2}).(\d+)$" as m:
-                return Date(
-                    date(int(m[1]), int(m[2]), 1),
-                    format=DateVersionFormat.month,
-                    patch=int(m[3]),
+                return Date._checked(int(m[1]), int(m[2]), 1, DateVersionFormat.month)
+            case r"^(\d{4})-(\d{2})\.(\d+)$" as m:
+                return Date._checked(
+                    int(m[1]), int(m[2]), 1, DateVersionFormat.month, patch=int(m[3])
                 )
             case _:
                 return None
@@ -255,7 +259,7 @@ class Date(Version):
     def _checked(
         cls, year: int, month: int, day: int, format: DateVersionFormat, patch: int = 0
     ) -> Date | None:
-        """A compact date that isn't a real date (e.g. 20241399) isn't a Date version."""
+        """A date that isn't a real one (e.g. 20241399, 2019-20) isn't a Date version."""
         try:
             return Date(date(year, month, day), format=format, patch=patch)
         except ValueError:
@@ -368,6 +372,63 @@ class Date(Version):
                 return False
 
 
+@dataclass
+class SchoolYear(Version):
+    """A school (academic) year: `2025-26` or `2025-2026`, ordered by the year it starts in.
+
+    `2011-12` also reads as a month; Date is tried first, so a dataset whose early versions look
+    like that declares `version_scheme: school_year` in its template."""
+
+    name: ClassVar[str] = "school_year"
+    start_year: int
+    long: bool = False  # 2025-2026, not 2025-26
+
+    @classmethod
+    def try_parse(cls, v: str) -> SchoolYear | None:
+        match RegexSpmMatch(v):
+            case r"^(\d{4})-(\d{2})$" as m if int(m[2]) == (int(m[1]) + 1) % 100:
+                return SchoolYear(start_year=int(m[1]))
+            case r"^(\d{4})-(\d{4})$" as m if int(m[2]) == int(m[1]) + 1:
+                return SchoolYear(start_year=int(m[1]), long=True)
+            case _:
+                return None
+
+    @property
+    def calendar_year(self) -> int:
+        return self.start_year
+
+    @property
+    def label(self) -> str:
+        end = self.start_year + 1
+        return f"{self.start_year}-{end if self.long else f'{end % 100:02d}'}"
+
+    def bump(self, bump_type: VersionSubType | None, bump_by: int) -> SchoolYear:
+        if bump_type not in (None, VersionSubType.major):
+            raise ValueError(f"School year {self.label} can't take a {bump_type} bump")
+        return SchoolYear(start_year=self.start_year + bump_by, long=self.long)
+
+    def __lt__(self, other) -> bool:
+        match other:
+            case SchoolYear():
+                return self.start_year < other.start_year
+            case Version() if (other_year := other.calendar_year) is not None:
+                if self.start_year != other_year:
+                    return self.start_year < other_year
+                raise ValueError(
+                    f"Cannot compare SchoolYear and {type(other).__name__} versions of the "
+                    "same year"
+                )
+            case _:
+                raise TypeError(f"Cannot compare Version with type '{type(other)}'")
+
+    def __eq__(self, other) -> bool:
+        match other:
+            case SchoolYear():
+                return self.start_year == other.start_year
+            case _:
+                return False
+
+
 def generate_today() -> Date:
     return Date(date=date.today(), format=DateVersionFormat.date)
 
@@ -399,6 +460,7 @@ register_config_section(VERSION_SCHEMES_SECTION)
 DEFAULT_SCHEMES = (
     "dcpy.lifecycle.versions:MajorMinor",
     "dcpy.lifecycle.versions:Date",
+    "dcpy.lifecycle.versions:SchoolYear",
 )
 
 
@@ -465,6 +527,7 @@ def parse(v: str) -> Version:
 
 # What a version can be asked for by, instead of a version string. There are no pointer folders:
 # both are computed from what's archived.
+# Both choose only among a dataset's eligible versions (see `eligibility`).
 # `freshest`: the highest version by version order (the schemes above). What builds resolve.
 FRESHEST = "freshest"
 # `latest`: the most recently archived version, from archive times. For QA and debugging only;
@@ -472,65 +535,220 @@ FRESHEST = "freshest"
 LATEST = "latest"
 
 
+def scheme_name(scheme: type[Version]) -> str:
+    """What a template's `version_scheme:` calls `scheme`."""
+    return scheme.name or re.sub(r"(?<!^)(?=[A-Z])", "_", scheme.__name__).lower()
+
+
+def registered_scheme(name: str) -> type[Version]:
+    """The registered scheme called `name` (see scheme_name). ValueError if none is."""
+    registered = schemes()
+    for s in registered:
+        if name in (scheme_name(s.scheme), s.path):
+            return s.scheme
+    raise ValueError(
+        f"version_scheme {name!r} isn't a registered version scheme "
+        f"({', '.join(scheme_name(s.scheme) for s in registered)})"
+    )
+
+
+ArchiveTimes = Mapping[str, datetime | None]
+
+
+def _utc(t: datetime) -> datetime:
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+@dataclass
+class Eligibility:
+    """Which of a dataset's versions `latest` and `freshest` choose from, and why the others
+    are skipped. See `eligibility`."""
+
+    key: str
+    scheme: type[Version]  # the one scheme every eligible version is in
+    declared: bool  # the template named `scheme`, rather than it being inferred
+    eligible: dict[str, Version]
+    skipped: dict[str, str]  # version: why it's ineligible
+    archived: ArchiveTimes | None  # archive times, when they were known or needed
+
+    @property
+    def freshest(self) -> str:
+        """The highest eligible version, by version order: the string as archived."""
+        try:
+            return max(self.eligible, key=lambda v: self.eligible[v])
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                f"Can't pick the freshest version{_of(self.key)}: its versions don't share "
+                f"an order ({e}). Pin a version."
+            ) from e
+
+    @property
+    def latest(self) -> str | None:
+        """The most recently archived eligible version, or None if no archive times are
+        known. Versions without an archive time (library-era) never are."""
+        dated = {
+            v: _utc(t)
+            for v in self.eligible
+            if (t := (self.archived or {}).get(v)) is not None
+        }
+        return max(dated, key=lambda v: dated[v]) if dated else None
+
+    def log_skipped(self, what: str = "Versions") -> None:
+        if self.skipped:
+            logger.warning(
+                f"{what}{_of(self.key)}: skipping "
+                + "; ".join(f"{v} ({why})" for v, why in sorted(self.skipped.items()))
+            )
+
+
+def _of(key: str) -> str:
+    return f" of {key}" if key else ""
+
+
+def eligibility(
+    versions: Iterable[str],
+    *,
+    key: str = "",
+    archived: ArchiveTimes | Callable[[], ArchiveTimes] | None = None,
+    scheme: str | None = None,
+) -> Eligibility:
+    """Sort a dataset's versions into those `latest` and `freshest` choose from and those they
+    skip:
+
+    - A version that doesn't parse is skipped.
+    - With a declared `scheme` (an ingest template's `version_scheme:`), only versions that
+      scheme parses are eligible.
+    - Otherwise only versions in the same scheme as the most recently archived parseable
+      version are, so a dataset that moved from dates to `23v2` compares only the latter. That
+      needs archive times (`archived`: {version: when}, or a function returning them, called
+      only when the versions are in more than one scheme). Without them, the scheme whose
+      newest version has the latest calendar year is used; a tie is an error.
+
+    LookupError when there are no versions; ValueError when none is eligible, or the scheme to
+    compare in can't be told."""
+    strings = list(versions)
+    if not strings:
+        raise LookupError(f"No versions{_of(key)}")
+    declared = registered_scheme(scheme) if scheme else None
+    names = (
+        scheme_name(declared)
+        if declared
+        else ", ".join(scheme_name(s.scheme) for s in schemes())
+    )
+
+    parsed: dict[str, Version] = {}
+    skipped: dict[str, str] = {}
+    for v in strings:
+        try:
+            p = declared.try_parse(v) if declared else parse(v)
+        except ValueError:
+            p = None
+        if p is None:
+            skipped[v] = (
+                f"not a {names} version (declared)"
+                if declared
+                else f"doesn't parse under any version scheme ({names})"
+            )
+        else:
+            parsed[v] = p
+    if not parsed:
+        raise ValueError(
+            f"No eligible versions{_of(key)}: none of {sorted(strings)} "
+            + (
+                f"is a {names} version, its declared scheme."
+                if declared
+                else f"parse ({names})."
+            )
+            + " Register a scheme for them (version_schemes: in DCPY_CONFIG), or pin a version."
+        )
+
+    times: ArchiveTimes | None = archived if isinstance(archived, Mapping) else None
+    by_scheme: dict[type[Version], list[str]] = {}
+    for v, p in parsed.items():
+        by_scheme.setdefault(type(p), []).append(v)
+    if declared:
+        chosen = declared
+    elif len(by_scheme) == 1:
+        chosen = next(iter(by_scheme))
+    else:
+        if times is None and callable(archived):
+            times = archived()
+        chosen, reason = _reference_scheme(parsed, by_scheme, times, key)
+        for other, vs in by_scheme.items():
+            if other is not chosen:
+                for v in vs:
+                    skipped[v] = f"a {scheme_name(other)} version; {reason}"
+                    del parsed[v]
+    return Eligibility(
+        key=key,
+        scheme=chosen,
+        declared=declared is not None,
+        eligible=parsed,
+        skipped=skipped,
+        archived=times,
+    )
+
+
+def _reference_scheme(
+    parsed: dict[str, Version],
+    by_scheme: dict[type[Version], list[str]],
+    times: ArchiveTimes | None,
+    key: str,
+) -> tuple[type[Version], str]:
+    """The scheme to compare in when versions are in several: that of the most recently
+    archived parseable version, or, without archive times, the one whose newest version has the
+    latest calendar year. With the reason, for the versions it rules out."""
+    dated = {v: _utc(t) for v in parsed if (t := (times or {}).get(v)) is not None}
+    if dated:
+        newest = max(dated, key=lambda v: dated[v])
+        chosen = type(parsed[newest])
+        return chosen, f"{newest}, archived most recently, is {scheme_name(chosen)}"
+
+    years: dict[type[Version], int | None] = {}
+    for s, vs in by_scheme.items():
+        try:
+            years[s] = max(parsed[v] for v in vs).calendar_year
+        except (TypeError, ValueError):
+            years[s] = None
+    known = {s: y for s, y in years.items() if y is not None}
+    top = max(known.values(), default=None)
+    leaders = [s for s, y in known.items() if y == top]
+    if len(leaders) != 1 or len(known) != len(years):
+        raise ValueError(
+            f"Versions{_of(key)} are in several schemes "
+            f"({', '.join(scheme_name(s) for s in by_scheme)}), and which was archived last "
+            "isn't known here, nor does one scheme's newest version fall in a later year. "
+            "Declare a version_scheme in the ingest template, or pin a version."
+        )
+    chosen = leaders[0]
+    return chosen, f"{scheme_name(chosen)} versions run to a later year ({top})"
+
+
 def freshest(
     versions: Iterable[str],
     *,
     key: str = "",
-    latest: str | Callable[[], str | None] | None = None,
+    archived: ArchiveTimes | Callable[[], ArchiveTimes] | None = None,
+    scheme: str | None = None,
 ) -> str:
-    """The highest of `versions` by version order: the input string, not a relabel.
+    """The highest eligible version by version order (see `eligibility`): the input string, not
+    a relabel. Skipped versions are logged."""
+    e = eligibility(versions, key=key, archived=archived, scheme=scheme)
+    e.log_skipped("Freshest version")
+    return e.freshest
 
-    Versions no registered scheme parses are skipped, with a warning naming them, unless one of
-    them is `latest` (the most recently archived version; pass it, or a function computing it,
-    which is called only when something doesn't parse): then where the newest data sorts is
-    unknown, and it's an error. Without `latest`, any unparseable version is an error.
-    Also ValueError when nothing parses, or two versions can't be compared (e.g. a Date and a
-    MajorMinor in the same year), and LookupError when there are none."""
-    what = f" of {key}" if key else ""
-    strings = list(versions)
-    if not strings:
-        raise LookupError(f"No versions{what} to pick the freshest from")
-    parsed: dict[str, Version] = {}
-    unparseable = []
-    for v in strings:
-        try:
-            parsed[v] = parse(v)
-        except ValueError:
-            unparseable.append(v)
-    names = ", ".join(s.scheme.__name__ for s in schemes())
-    fix = (
-        "Pin a version, or register a scheme for it (version_schemes: in DCPY_CONFIG)."
-    )
-    if not parsed:
-        raise ValueError(
-            f"Can't pick the freshest version{what}: none of {sorted(unparseable)} parse "
-            f"under any version scheme ({names}). {fix}"
+
+def latest(archived: ArchiveTimes, *, key: str = "", scheme: str | None = None) -> str:
+    """The most recently archived eligible version (see `eligibility`), from
+    {version: archive time}. LookupError when no eligible version has an archive time."""
+    e = eligibility(archived, key=key, archived=archived, scheme=scheme)
+    e.log_skipped("Latest version")
+    if (found := e.latest) is None:
+        raise LookupError(
+            f"Can't tell which version{_of(key)} was archived last: none of "
+            f"{sorted(e.eligible)} has an archive time"
         )
-    if unparseable:
-        newest = latest() if callable(latest) else latest
-        if newest is None:
-            raise ValueError(
-                f"Can't pick the freshest version{what}: {sorted(unparseable)} don't parse "
-                f"under any version scheme ({names}), and which version was archived last "
-                f"isn't known here. {fix}"
-            )
-        if newest in unparseable:
-            raise ValueError(
-                f"Can't pick the freshest version{what}: the most recently archived version, "
-                f"{newest!r}, doesn't parse under any version scheme ({names}), so where the "
-                f"newest data sorts is unknown. {fix}"
-            )
-        logger.warning(
-            f"Freshest version{what}: skipping {sorted(unparseable)}, which don't parse under "
-            f"any version scheme ({names})"
-        )
-    try:
-        return max(parsed, key=lambda v: parsed[v])
-    except (TypeError, ValueError) as e:
-        raise ValueError(
-            f"Can't pick the freshest version{what}: its versions don't share an order "
-            f"({e}). Pin a version."
-        ) from e
+    return found
 
 
 def sort(versions: list[Version]) -> list[Version]:

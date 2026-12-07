@@ -73,6 +73,9 @@ class DatasetDefinition(TemplatedYamlReader, extra="forbid"):
     depends_on: list[str] = []
     # Versions follow a calendar shared with other templates (see version_schedules).
     version_schedule: VersionSchedule | None = None
+    # A registered version scheme (dcpy.lifecycle.versions, e.g. school_year). Ingest refuses
+    # to archive a version outside it, and latest/freshest consider only its versions.
+    version_scheme: str | None = None
 
     attributes: DatasetAttributes
     ingestion: Ingestion
@@ -124,6 +127,7 @@ class DataSourceDefinition(TemplatedYamlReader, extra="forbid"):
     id: str
     depends_on: list[str] = []
     version_schedule: VersionSchedule | None = None
+    version_scheme: str | None = None  # see DatasetDefinition; applies to every dataset
     attributes: DatasetAttributes
     source: Source
     dataset_defaults: DatasetDefaults = DatasetDefaults()

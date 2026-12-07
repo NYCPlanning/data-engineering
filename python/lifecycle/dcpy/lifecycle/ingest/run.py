@@ -2,7 +2,7 @@ import shutil
 from pathlib import Path
 
 from dcpy.configuration import INGEST_DEF_DIR
-from dcpy.lifecycle import config, events
+from dcpy.lifecycle import config, connectivity, dataset_versions, events
 from dcpy.lifecycle.ingest.connectors import (
     get_processed_datastore_connector,
     get_raw_datastore_connector,
@@ -204,6 +204,7 @@ def archive_transformed_datasets(
     datasets: list[IngestedDataset] | None = None,
     staging_dir: Path,
     overwrite_okay: bool = False,
+    definition_dir: Path | None = None,
 ) -> None:
     if not datasets:
         dataset_folders = [p for p in staging_dir.rglob("*/") if p.is_dir()]
@@ -215,6 +216,13 @@ def archive_transformed_datasets(
             IngestedDataset.from_path(dataset_folder / INGESTED_DATASET_FILENAME)
             for dataset_folder in dataset_folders
         ]
+    declared = dataset_versions.read_declared_schemes(
+        definition_dir or connectivity.template_directory()
+    )
+    for dataset in datasets:
+        validate.validate_version_scheme(
+            dataset.id, dataset.version, declared.get(dataset.id)
+        )
     datastore = get_processed_datastore_connector()
     archived: list[events.ArchivedVersion] = []
     for dataset in datasets:
@@ -288,6 +296,14 @@ def ingest(
 
     resolved_definition.dump_json(staging_dir / RESOLVED_DEFINITION_FILENAME)
 
+    if push and resolved_definition.version:
+        # Before extracting: a version outside the template's declared scheme won't archive.
+        declared = dataset_versions.read_declared_schemes(definition_dir)
+        for ds in resolved_definition.datasets:
+            validate.validate_version_scheme(
+                ds.id, resolved_definition.version, declared.get(ds.id)
+            )
+
     extract_and_archive_raw_dataset(
         resolved_definition=resolved_definition,
         staging_dir=staging_dir,
@@ -308,6 +324,7 @@ def ingest(
         archive_transformed_datasets(
             staging_dir=staging_dir,
             overwrite_okay=overwrite_okay,
+            definition_dir=definition_dir,
         )
 
     return datasets

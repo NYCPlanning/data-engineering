@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from unittest import TestCase
 
 import pytest
@@ -311,6 +311,14 @@ def test_parse_compact_dates(version, expected):
     assert parsed.label == version
 
 
+def _times(*versions_in_archive_order: str) -> dict[str, datetime]:
+    """Archive times, one day apart, in the order given."""
+    return {
+        v: datetime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(days=i)
+        for i, v in enumerate(versions_in_archive_order)
+    }
+
+
 class TestFreshest:
     def test_highest_by_version_order_not_listing_or_string_order(self):
         assert versions.freshest(["23v9", "24v10", "24v9"]) == "24v10"
@@ -320,36 +328,165 @@ class TestFreshest:
         # Date labels differ by format; the version is the folder name, not a relabel.
         assert versions.freshest(["2024-01-05", "20240104"]) == "2024-01-05"
 
-    def test_old_unparseable_versions_are_skipped_with_a_warning(self, caplog):
+    def test_unparseable_versions_are_skipped_with_a_warning(self, caplog):
+        junk = ["test", "$VERSION", "dcp_thing_internal", "2024_draft_5", "23v1_1"]
+        assert versions.freshest(["20240105", *junk], key="ds") == "20240105"
+        assert "Freshest version of ds: skipping" in caplog.text
+        assert "test (doesn't parse" in caplog.text
+
+    def test_most_recently_archived_unparseable_is_skipped_too(self):
+        # Replaces the error #3082 raised: an unparseable version is never eligible.
         assert (
-            versions.freshest(["20240105", "test", "23v1_1"], latest="20240105")
+            versions.freshest(["20240105", "test"], archived=_times("20240105", "test"))
             == "20240105"
         )
-        assert "skipping ['23v1_1', 'test']" in caplog.text
 
-    def test_latest_is_only_computed_when_needed(self):
+    def test_archive_times_are_only_read_when_schemes_mix(self):
         def boom():
-            raise AssertionError("not needed: everything parses")
+            raise AssertionError("not needed: one scheme")
 
-        assert versions.freshest(["20240105", "20240106"], latest=boom) == "20240106"
-        assert versions.freshest(["20240105", "test"], latest=lambda: "20240105")
-
-    def test_newest_unparseable_is_an_error(self):
-        with pytest.raises(ValueError, match="most recently archived version, 'test'"):
-            versions.freshest(["20240105", "test"], key="ds", latest="test")
-
-    def test_unparseable_without_latest_is_an_error(self):
-        with pytest.raises(ValueError, match=r"of ds: \['test'\] don't parse"):
-            versions.freshest(["20240105", "test"], key="ds")
+        assert versions.freshest(["20240105", "20240106", "x"], archived=boom) == (
+            "20240106"
+        )
 
     def test_nothing_parses_is_an_error(self):
-        with pytest.raises(ValueError, match="none of"):
-            versions.freshest(["test", "junk"], latest="test")
-
-    def test_incomparable_is_an_error(self):
-        with pytest.raises(ValueError, match="don't share an order"):
-            versions.freshest(["24v1", "20240105"])
+        with pytest.raises(ValueError, match="No eligible versions of ds"):
+            versions.freshest(["test", "junk"], key="ds")
 
     def test_none_is_an_error(self):
         with pytest.raises(LookupError):
             versions.freshest([], key="ds")
+
+
+class TestSameScheme:
+    """Without a declared scheme, only versions in the scheme of the most recently archived
+    parseable version are eligible."""
+
+    def test_facilities_dates_then_major_minor(self):
+        fac = ["20210315", "20220901", "20230430", "23v2", "24v1", "25v3", "26v1"]
+        e = versions.eligibility(fac, key="dcp_facilities", archived=_times(*fac))
+        assert e.freshest == "26v1"
+        assert e.latest == "26v1"
+        assert sorted(e.skipped) == ["20210315", "20220901", "20230430"]
+        assert "26v1, archived most recently, is major_minor" in e.skipped["20210315"]
+
+    def test_hszones_school_year_then_date(self):
+        archived = _times("2019-2020", "20240313")
+        assert versions.freshest(archived, archived=archived) == "20240313"
+
+    def test_reference_is_the_newest_parseable_not_the_newest(self):
+        archived = _times("20240101", "24v1", "test")
+        e = versions.eligibility(archived, archived=archived)
+        assert e.freshest == "24v1"
+        assert set(e.skipped) == {"20240101", "test"}
+
+    def test_reference_follows_what_was_archived_last(self):
+        archived = _times("23v2", "24v1", "20250101")
+        assert versions.freshest(archived, archived=archived) == "20250101"
+
+    def test_without_times_the_later_years_scheme_wins(self):
+        assert versions.freshest(["20210315", "23v2", "26v1"]) == "26v1"
+
+    def test_without_times_the_same_year_is_an_error(self):
+        with pytest.raises(ValueError, match="several schemes"):
+            versions.freshest(["24v1", "20240105"])
+
+    def test_library_era_versions_without_times_dont_decide(self):
+        archived = {**_times("24v1"), "20250101": None}
+        assert versions.freshest(archived, archived=archived) == "24v1"
+
+
+class TestDeclaredScheme:
+    def test_only_the_declared_schemes_versions(self):
+        listed = ["2019-20", "2024-25", "2025-26", "20240101", "test"]
+        e = versions.eligibility(listed, scheme="school_year", archived=_times(*listed))
+        assert e.declared
+        assert e.freshest == "2025-26"
+        assert e.latest == "2025-26"  # the most recently archived *eligible* version
+        assert set(e.skipped) == {"20240101", "test"}
+        assert "not a school_year version (declared)" in e.skipped["20240101"]
+
+    def test_declared_parses_what_another_scheme_would_take_first(self):
+        # 2011-12 is a month to Date, which is tried first; declared, it's a school year.
+        assert (
+            versions.freshest(["2010-11", "2011-12"], scheme="school_year") == "2011-12"
+        )
+        assert isinstance(versions.parse("2011-12"), versions.Date)
+
+    def test_nothing_in_the_declared_scheme_is_an_error(self):
+        with pytest.raises(ValueError, match="is a school_year version, its declared"):
+            versions.freshest(["20240101"], key="ds", scheme="school_year")
+
+    def test_unregistered_scheme_is_an_error(self):
+        with pytest.raises(ValueError, match="isn't a registered version scheme"):
+            versions.freshest(["20240101"], scheme="lunar")
+
+    @pytest.mark.parametrize(
+        "name, scheme",
+        [
+            ("date", versions.Date),
+            ("major_minor", versions.MajorMinor),
+            ("school_year", versions.SchoolYear),
+            ("dcpy.lifecycle.versions:Date", versions.Date),
+        ],
+    )
+    def test_scheme_names(self, name, scheme):
+        assert versions.registered_scheme(name) is scheme
+
+
+class TestLatest:
+    def test_most_recently_archived_parseable(self):
+        archived = _times("20240101", "20230101", "test")
+        assert versions.latest(archived) == "20230101"
+
+    def test_same_scheme(self):
+        archived = _times("23v2", "20240101", "24v1")
+        assert versions.latest(archived) == "24v1"
+
+    def test_no_times_is_an_error(self):
+        with pytest.raises(LookupError, match="archived last"):
+            versions.latest({"20240101": None})
+
+
+class TestSchoolYear:
+    @pytest.mark.parametrize(
+        "version, start, long",
+        [("2025-26", 2025, False), ("2019-2020", 2019, True), ("1999-00", 1999, False)],
+    )
+    def test_parse(self, version, start, long):
+        parsed = versions.parse(version)
+        assert parsed == versions.SchoolYear(start_year=start, long=long)
+        assert (parsed.calendar_year, parsed.label) == (start, version)
+
+    @pytest.mark.parametrize("version", ["2025-27", "2019-2021", "2025-2026-27"])
+    def test_not_school_years(self, version):
+        assert versions.SchoolYear.try_parse(version) is None
+
+    def test_order_by_start_year(self):
+        listed = ["2019-20", "2025-26", "2023-2024", "2024-25"]
+        assert versions.freshest(listed) == "2025-26"
+        assert [v.label for v in sorted(versions.parse(v) for v in listed)] == [
+            "2019-20",
+            "2023-2024",
+            "2024-25",
+            "2025-26",
+        ]
+
+    def test_nonpublic_enrollment(self):
+        # nysed_nonpublicenrollment's versions on DigitalOcean
+        listed = [f"{y}-{(y + 1) % 100:02d}" for y in range(2019, 2026)]
+        assert versions.freshest(listed, scheme="school_year") == "2025-26"
+        assert versions.freshest(listed) == "2025-26"
+
+    def test_against_other_schemes_by_calendar_year(self):
+        assert versions.parse("2025-26") > versions.parse("20240101")
+        with pytest.raises(ValueError, match="same year"):
+            versions.parse("2025-26") < versions.parse("20250101")
+
+    def test_bump(self):
+        assert versions.bump("2024-25").label == "2025-26"
+        assert versions.bump("2024-2025").label == "2025-2026"
+
+    def test_invalid_month_isnt_a_date(self):
+        assert versions.Date.try_parse("2019-20") is None
+        assert versions.Date.try_parse("2024-13-01") is None
