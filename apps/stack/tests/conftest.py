@@ -32,6 +32,15 @@ for page in s3.client().get_paginator("list_objects_v2").paginate(Bucket=bucket,
     keys += [o["Key"] for o in page.get("Contents", [])]
 print(json.dumps(sorted(keys)))
 """
+_LIST_BLOB_TIMES = """
+import json, sys
+from dcpy.utils import s3
+bucket, prefix = sys.argv[1], sys.argv[2]
+found = {}
+for page in s3.client().get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+    found.update({o["Key"]: o["LastModified"].isoformat() for o in page.get("Contents", [])})
+print(json.dumps(found))
+"""
 _READ_BLOB = """
 import sys
 from dcpy.utils import s3
@@ -101,6 +110,11 @@ class Stack:
     # Files in a bucket, through the gateway
     def list_blob(self, bucket: str, prefix: str = "") -> list[str]:
         out = self.exec(RUNNER, "python", "-c", _LIST_BLOB, bucket, prefix).stdout
+        return json.loads(out)
+
+    def list_blob_times(self, bucket: str, prefix: str = "") -> dict[str, str]:
+        """{key: last modified} under a prefix."""
+        out = self.exec(RUNNER, "python", "-c", _LIST_BLOB_TIMES, bucket, prefix).stdout
         return json.loads(out)
 
     def read_blob(self, bucket: str, key: str) -> str:
