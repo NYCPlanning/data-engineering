@@ -7,4 +7,4 @@ labels: 'QA'
 
 This issue was created as a part of [this]({{ env.PROMOTE_TO_DRAFT_URL }}) action.
 
-draft build path in Digital Ocean: `({{ env.DRAFT_PATH }})`
+draft build path in Digital Ocean: `{{ env.DRAFT_PATH }}`
