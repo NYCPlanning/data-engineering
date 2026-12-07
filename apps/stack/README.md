@@ -14,15 +14,30 @@ docker compose -f apps/stack/docker-compose.yml up -d --wait     # about a minut
 ```
 
 Open http://127.0.0.1:3000. Then launch an ingest that runs entirely inside the stack: its source
-file is in the seed (`edm-recipes/inbox/qa_app/inbox/bpl_libraries_inbox_test/20261201/`).
+files are in the seed (`edm-recipes/inbox/qa_app/inbox/bpl_libraries_inbox_test/<version>/`, for
+20261201, 20261202 and 20261203).
 
 ```bash
 python apps/stack/launch_ingest.py bpl_libraries_inbox_test --version 20261201
 ```
 
-It prints the run's URL; open it to watch the steps and logs (about 30 seconds), or find it under
-Runs. The asset is `ingest_bpl_libraries_inbox_test`. The result is in `edm-recipes/ingest/datasets/bpl_libraries_inbox_test/20261201/` (see
-[Check what landed](#archives-dagster-didnt-write)) and in the catalog.
+It launches the `ingest` job with the request `{"template": ..., "version": ..., "push": true}`
+(the job's config is that one field, `request`: `dcpy lifecycle launch schema ingest`), prints the
+run's URL and waits (about 30 seconds). The archive lands in
+`edm-recipes/ingest/datasets/bpl_libraries_inbox_test/20261201/` (see
+[Check what landed](#archives-dagster-didnt-write)) and in the catalog, and the run reports it as
+partition `20261201` of the asset `ingest/bpl_libraries_inbox_test` (Assets, group `ingest`).
+Launch the same version again and dcpy exits before downloading: the run succeeds and reports
+nothing. `--source-version` sets the template's `{{ version }}` when the source names the version
+differently from ours (`--version 26d --source-version 2026d`); `--overwrite`, `--no-push` as in
+dcpy's CLI. In the UI, Launchpad on the `ingest` job takes the same config:
+
+```yaml
+ops:
+  run_ingest:
+    config:
+      request: {template: bpl_libraries_inbox_test, version: "20261202", push: true}
+```
 
 Stop it with `docker compose -f apps/stack/docker-compose.yml down -v` (`-v` drops the data).
 
@@ -122,8 +137,9 @@ The tests run on the host with nothing but pytest, and drive the stack through
 through the gateway, the SFTP server's disk) or tables (Postgres), never dcpy's Python API. Each
 test clears the destinations it writes to first (`clear_blob`, `clear_sftp` in
 `tests/conftest.py`), so tests don't depend on each other. The daemon runs, and sensors tick every
-few seconds (`DAGSTER_INGEST_ARCHIVE_SYNC_INTERVAL_SECONDS=5`). `test_stack.py` checks the stack
-itself; module tests (ingest, builds -> distribute) go in their own files.
+few seconds (`DAGSTER_SENSOR_INTERVAL_SECONDS=5`). `test_stack.py` checks the stack
+itself; module tests go in their own files: `test_ingest.py` (ingest v2 then v1, the early
+exit, the mirror sensor).
 
 To test an image as built, without the repo mounted (what CI does on main):
 
@@ -147,44 +163,28 @@ takes around 10 minutes.
 The webserver can come up before the runner; it shows the `data-engineering` location as failed
 until the runner answers, then reloads it on its own.
 
-Launch an ingest (for a template with a dynamic partitions def, registers the version in
-`ingest_<template>` first; then launches `ingest_<template>` with `push: true` and
-waits for the run):
-
-```bash
-python apps/stack/launch_ingest.py bpl_libraries                 # version defaults to today
-python apps/stack/launch_ingest.py bpl_libraries --version 20261124
-python apps/stack/launch_ingest.py dcp_ct2020 --version 26c      # a static quarterly key
-```
-
-Templates with `version_schedule: geosupport_quarterly` share static keys (`15a` through next
-year's `d`, lowercase, as Bytes names its files), so their version must be one of them.
+Every dataset an ingest template archives is an asset, `ingest/<dataset>`; its partitions are
+its archived versions, added as they're archived. Schedules `ingest_open_data` and
+`ingest_arcgis_feature_server` (from `ingest_groups:` in `gde.yml`) launch one `ingest` run per
+template; they're stopped by default.
 
 ### Archives Dagster didn't write
 
-The `ingest_archive_sync` sensor (stopped by default; start it under Automation) reports archives
-in `edm-recipes/ingest/datasets/` that an ingest asset has no materialization for, with
-`source: archive_sync` in the metadata. The runner has the version catalog, so each tick checks
-every template from one catalog query: materialize `version_catalog` after uploading an archive by
-hand. (Without `DCPY_CATALOG_PG_URL`, each tick lists the store for the next 25, round-robin.) To
-try it, upload a fake archive for a template Dagster never ran:
+The `ingest_mirror` sensor (running by default, every `DAGSTER_SENSOR_INTERVAL_SECONDS`, 5 in
+the stack) reports archives Dagster didn't write, such as an ingest from the dcpy CLI, as
+partitions of their dataset asset, with `source: mirror` in the metadata. It reads the version
+catalog (rows first seen since its last tick), so the archive has to be in the catalog: a CLI
+ingest on the runner writes through to it. To try it:
 
 ```bash
-python -c "
-import boto3
-s3 = boto3.client('s3', endpoint_url='http://127.0.0.1:17070', region_name='us-east-1',
-                  aws_access_key_id='local', aws_secret_access_key='local-secret')
-for name in ['dcp_nta2020.parquet', 'config.json']:
-    s3.put_object(Bucket='edm-recipes', Key=f'ingest/datasets/dcp_nta2020/26b/{name}', Body=b'{}')
-"
+docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner \
+  dcpy lifecycle scripts ingest bpl_libraries_inbox_test -v 20261203 -s
 ```
 
-A version counts once its `config.json` is there. `<version>_library` (and DigitalOcean's old
-`latest/`) aren't versions, and a quarterly template's archive that isn't a key (`26B`, say) is logged and skipped.
-
-A tick that only reports materializations still shows as skipped ("empty result"): it started no
-runs. Its log is written on the runner (`$DAGSTER_HOME/storage/__repository__/ingest_archive_sync/`),
-since the sensor is evaluated in the code server.
+and within a few seconds `20261203` shows up under the asset's partitions. For files copied in
+by hand, materialize `version_catalog` (group `catalog`) first. Without `DCPY_CATALOG_PG_URL`,
+each tick lists the store for the next 25 datasets instead, round-robin. A tick that only
+reports materializations shows as skipped ("empty result"): it started no runs.
 
 Check what landed, through the gateway:
 

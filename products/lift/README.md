@@ -280,9 +280,7 @@ This writes the files above to `output/dataset_files/`, plus `output/output.zip`
 
 ## Dagster
 
-`apps/dagster/builds/assets.py` discovers every product under `products/` with a `recipe.yml`
-and generates `plan_lift` / `build_lift` / `draft_lift` assets from it, so there's no
-LIFT-specific Dagster code. `build_lift` runs each command in `recipe.yml`'s
-`stage_config.builds.build.commands` in order, each as its own subprocess.
+The Dagster build job is being rebuilt (see `apps/dagster/SPEC.md`); the proof of concept that
+generated `plan_lift` / `build_lift` / `draft_lift` assets is at the `dagster-poc` tag.
 
 dcpy sets `DUCKDB_PATH` before each command to the same file the loader created.
