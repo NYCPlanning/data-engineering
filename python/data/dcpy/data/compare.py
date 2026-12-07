@@ -1,33 +1,51 @@
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyproj
 import shapely
 
 from dcpy.data import models as comparison
 from dcpy.utils import postgres
 from dcpy.utils.logging import logger
 
-GEOMETRY_RTOL = 1e-12
-"""Relative tolerance for comparing coordinates.
+XY_RESOLUTION_METERS = 0.0001
+XY_RESOLUTION_DEGREES = 1e-9
+"""Esri's default coordinate resolution grids, for projected and geographic CRSs.
 
-Roughly four orders of magnitude above float64 precision, and relative rather than
-absolute so the threshold stays meaningful whether the CRS is in feet or degrees.
-In EPSG:2263 it works out to about 1e-6 feet.
+Geodatabases snap every coordinate to this grid, so an edit moves a vertex by at least
+one grid step. Anything smaller is noise, e.g. from server-side reprojection.
+https://doc.esri.com/en/arcgis-pro/latest/help/data/geodatabases/overview/the-properties-of-a-spatial-reference.html
 """
 
 
-def geometries_match(
-    left: gpd.GeoSeries, right: gpd.GeoSeries, *, rtol: float = GEOMETRY_RTOL
-) -> bool:
+def coordinate_tolerance(crs: pyproj.CRS | None) -> float:
     """
-    Whether two geometry series are equal, allowing coordinates to differ by `rtol`.
+    How far apart two coordinates in `crs` can be and still count as the same: half
+    of Esri's default resolution, in the CRS's units.
 
-    Structure must match exactly - null placement, geometry type, dimensionality, and
-    vertex count and order - so only last-bit float differences are absorbed. Sources
-    that reproject server-side (ArcGIS feature servers) are not bit-stable between
-    requests, and without a tolerance an unchanged layer reads as edited.
+    Half a step rather than a full one, so a one-step edit is still caught after
+    reprojection scales it slightly. Without a CRS there's no unit to convert to, so
+    coordinates have to match exactly.
     """
-    if len(left) != len(right):
+    if crs is None:
+        return 0.0
+    if crs.is_geographic:
+        return XY_RESOLUTION_DEGREES / 2
+    meters_per_unit = crs.axis_info[0].unit_conversion_factor
+    return XY_RESOLUTION_METERS / meters_per_unit / 2
+
+
+def geometries_match(left: gpd.GeoSeries, right: gpd.GeoSeries) -> bool:
+    """
+    Whether two geometry series are equal, allowing coordinates to differ by less than
+    the source could store (see `coordinate_tolerance`).
+
+    Structure must match exactly - CRS, null placement, geometry type, dimensionality,
+    and vertex count and order. Sources that reproject server-side (ArcGIS feature
+    servers) are not bit-stable between requests, and without a tolerance an unchanged
+    layer reads as edited.
+    """
+    if len(left) != len(right) or left.crs != right.crs:
         return False
 
     left_geoms, right_geoms = left.to_numpy(), right.to_numpy()
@@ -37,23 +55,24 @@ def geometries_match(
         if not np.array_equal(describe(left_geoms), describe(right_geoms)):
             return False
 
+    # Absolute, not relative: reprojection noise doesn't shrink near the CRS's origin,
+    # and in EPSG:2263 that's where western NY is.
     return bool(
         np.allclose(
             shapely.get_coordinates(left_geoms, include_z=True),
             shapely.get_coordinates(right_geoms, include_z=True),
-            rtol=rtol,
-            atol=0.0,
+            rtol=0.0,
+            atol=coordinate_tolerance(left.crs),
             # 2D geometries pad z with NaN, and has_z already matched
             equal_nan=True,
         )
     )
 
 
-def dataframes_match(
-    left: pd.DataFrame, right: pd.DataFrame, *, rtol: float = GEOMETRY_RTOL
-) -> bool:
+def dataframes_match(left: pd.DataFrame, right: pd.DataFrame) -> bool:
     """
-    Whether two dataframes hold the same data, with `rtol` applied to geometry columns.
+    Whether two dataframes hold the same data, with geometry columns compared by
+    `geometries_match`.
 
     Non-geometry columns must be exactly equal.
     """
@@ -79,7 +98,7 @@ def dataframes_match(
     if not left[other_columns].equals(right[other_columns]):
         return False
 
-    return all(geometries_match(left[c], right[c], rtol=rtol) for c in geom_columns)
+    return all(geometries_match(left[c], right[c]) for c in geom_columns)
 
 
 def compare_df_columns(left: pd.DataFrame, right: pd.DataFrame):
