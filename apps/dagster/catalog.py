@@ -1,7 +1,7 @@
 """version_catalog: refreshes the `ingest` rows of the version catalog from the datasets store.
 
 The catalog (dcpy.services.catalog, in the database DCPY_CATALOG_PG_URL points at) is
-what build planning and ingest_archive_sync read instead of listing the store. Ingests write
+what build planning and the ingest mirror sensor read instead of listing the store. Ingests write
 their archives through to it (dcpy-services' handler for lifecycle's DatasetsArchived event);
 this sweep catches everything else (bulk copies, ingests without the catalog configured,
 deletions) and runs daily. Unpartitioned, and independent of the ingest assets.
