@@ -18,7 +18,7 @@ dependencies = [
 # a narrow function), so kept optional rather than lazily imported - importing
 # dcpy.data.compare without this extra fails cleanly at that point.
 [project.optional-dependencies]
-geo = ["geopandas", "shapely"]
+geo = ["geopandas", "pyproj", "shapely"]
 
 [tool.uv.sources]
 dcpy-utils = { workspace = true }

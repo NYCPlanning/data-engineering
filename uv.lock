@@ -1556,6 +1556,7 @@ dependencies = [
 [package.optional-dependencies]
 geo = [
     { name = "geopandas" },
+    { name = "pyproj" },
     { name = "shapely" },
 ]
 
@@ -1572,6 +1573,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "pandas" },
     { name = "pydantic" },
+    { name = "pyproj", marker = "extra == 'geo'" },
     { name = "shapely", marker = "extra == 'geo'" },
 ]
 provides-extras = ["geo"]

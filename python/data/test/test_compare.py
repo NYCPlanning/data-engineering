@@ -165,7 +165,7 @@ class TestDataFrame:
 class TestGeometryTolerance:
     """Coordinates should absorb float noise but nothing structural."""
 
-    # State Plane-ish magnitudes, where GEOMETRY_RTOL works out to ~1e-6 feet
+    # EPSG:2263, in US survey feet
     square = shapely.Polygon([(1e6, 2e5), (1e6 + 10, 2e5), (1e6 + 10, 2e5 + 10)])
     nudged = shapely.Polygon([(1e6 + 1e-7, 2e5), (1e6 + 10, 2e5), (1e6 + 10, 2e5 + 10)])
     moved = shapely.Polygon([(1e6 + 1, 2e5), (1e6 + 10, 2e5), (1e6 + 10, 2e5 + 10)])
@@ -173,8 +173,8 @@ class TestGeometryTolerance:
         [(1e6, 2e5), (1e6 + 5, 2e5), (1e6 + 10, 2e5), (1e6 + 10, 2e5 + 10)]
     )
 
-    def _series(self, *geoms):
-        return gpd.GeoSeries(list(geoms))
+    def _series(self, *geoms, crs="EPSG:2263"):
+        return gpd.GeoSeries(list(geoms), crs=crs)
 
     def test_identical(self):
         assert compare.geometries_match(
@@ -189,6 +189,41 @@ class TestGeometryTolerance:
     def test_real_move_caught(self):
         assert not compare.geometries_match(
             self._series(self.square), self._series(self.moved)
+        )
+
+    def test_noise_near_origin_tolerated(self):
+        """Noise doesn't scale with distance from the CRS's origin."""
+        assert compare.geometries_match(
+            self._series(shapely.Point(142.983428685657, 2e5)),
+            self._series(shapely.Point(142.983428686039, 2e5)),
+        )
+
+    def test_one_resolution_step_caught(self):
+        step_ft = compare.XY_RESOLUTION_METERS / 0.3048006096
+        assert not compare.geometries_match(
+            self._series(shapely.Point(1e6, 2e5)),
+            self._series(shapely.Point(1e6 + step_ft, 2e5)),
+        )
+
+    def test_geographic_crs(self):
+        point = shapely.Point(-74.0, 40.7)
+        noisy = shapely.Point(-74.0 + 1e-12, 40.7)
+        stepped = shapely.Point(-74.0 + compare.XY_RESOLUTION_DEGREES, 40.7)
+        assert compare.geometries_match(
+            self._series(point, crs="EPSG:4326"), self._series(noisy, crs="EPSG:4326")
+        )
+        assert not compare.geometries_match(
+            self._series(point, crs="EPSG:4326"), self._series(stepped, crs="EPSG:4326")
+        )
+
+    def test_crs_mismatch_caught(self):
+        assert not compare.geometries_match(
+            self._series(self.square), self._series(self.square, crs="EPSG:2908")
+        )
+
+    def test_no_crs_is_exact(self):
+        assert not compare.geometries_match(
+            self._series(self.square, crs=None), self._series(self.nudged, crs=None)
         )
 
     def test_added_vertex_caught(self):
@@ -242,7 +277,9 @@ class TestDataFramesMatch:
     moved = TestGeometryTolerance.moved
 
     def _frame(self, geom, name="a"):
-        return gpd.GeoDataFrame({"name": [name], "geom": [geom]}, geometry="geom")
+        return gpd.GeoDataFrame(
+            {"name": [name], "geom": [geom]}, geometry="geom", crs="EPSG:2263"
+        )
 
     def test_float_noise_tolerated(self):
         assert compare.dataframes_match(
