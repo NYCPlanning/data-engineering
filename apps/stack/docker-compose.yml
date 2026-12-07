@@ -126,6 +126,11 @@ services:
       ROOT_ACCESS_KEY_ID: local
       ROOT_SECRET_ACCESS_KEY: local-secret
       VGW_HEALTH: /health
+      # Browse the buckets at http://127.0.0.1:17071 (log in with the root keys above). The UI runs
+      # in the browser, so it's pointed at the gateway's host port.
+      VGW_WEBUI_PORT: ":7071"
+      VGW_WEBUI_NO_TLS: "true"
+      VGW_WEBUI_GATEWAYS: http://127.0.0.1:17070
       # Azurite lags the SDK's SAS version (versitygw's own Azurite CI pins this).
       AZ_COPY_SAS_VERSION: "2025-11-05"
       # Go reads trusted roots from here; the gateway only talks to Azurite.
@@ -135,6 +140,7 @@ services:
     ports:
       # 7070 on the host is often taken by a standalone gateway; this one is 17070.
       - "127.0.0.1:17070:7070"
+      - "127.0.0.1:17071:7071"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7070/health"]
       interval: 2s
