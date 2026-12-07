@@ -15,9 +15,10 @@ them into Dagster as partitions and materializations.
 - Assets are nouns, keyed by what persists (`ingest/<dataset>`, `<product>/builds`,
   `<product>/drafts`, `<product>/published`). Jobs are verbs (`ingest`, `build`, `publish`,
   `distribute`).
-- No pointer folders (`latest/`). `latest` is the most recently archived version; `freshest`
-  is the highest by version order. Builds resolve `freshest` into the lock file and refuse
-  `latest`.
+- No pointer folders (`latest/`). `latest` is the most recently archived eligible version;
+  `freshest` is the highest by version order. A version is eligible if it parses under the
+  dataset's scheme (declared, or else the newest archive's). Builds resolve `freshest` into the
+  lock file and refuse `latest`.
 
 ### Open: cycles
 Much of our data is produced per month or quarter, and products and ingested datasets share
