@@ -23,6 +23,7 @@ from dcpy.connectors.hybrid_pathed_storage import (
     StorageType,
 )
 from dcpy.connectors.registry import VersionedConnector
+from dcpy.lifecycle import products
 from dcpy.lifecycle.stores.models import (
     LAYOUT,
     BuildKey,
@@ -44,30 +45,6 @@ _TEMP_PUBLISHING_FILE_SUFFIXES = {
     ".json",
     ".text",
 }
-
-# Mapping from recipe dataset names to S3 product names
-# This handles cases where recipe names differ from S3 folder names
-PRODUCT_NAME_MAPPING = {
-    "zoningtaxlots": "db-zoningtaxlots",
-    "zap": "db-zap",
-    "template": "db-template",
-    "pluto": "db-pluto",
-    "lion": "db-lion",
-    "gru-qaqc": "db-gru-qaqc",
-    "green-fast-track": "db-green-fast-track",
-    "factfinder": "db-factfinder",
-    "facilities": "db-facilities",
-    "edde": "db-eddt",  # Special case: edde maps to db-eddt
-    "developments": "db-developments",
-    "cscl": "db-cscl",
-    "cpdb": "db-cpdb",
-    "community-profiles": "db-community-profiles",
-    "colp": "db-colp",
-    "ceqr": "db-ceqr",
-    "cdbg": "db-cdbg",
-    "cbbr": "db-cbbr",
-}
-
 
 # All Postgres build/transform databases in the edm-data cluster (one per product).
 # Source of truth for admin tooling that operates across the whole cluster, e.g.
@@ -91,8 +68,8 @@ BUILD_DBS = [
 
 
 def _map_product_name(product: str) -> str:
-    """Map recipe product name to S3 product name if needed."""
-    return PRODUCT_NAME_MAPPING.get(product, product)
+    """A product's prefix in the publishing store."""
+    return products.publishing_name(product)
 
 
 def _bucket() -> str:
@@ -615,7 +592,7 @@ class _BuildsConnector(EdmConnector):
             raise ValueError(
                 f"Build name supplied via CLI or the env var 'BUILD_NAME' cannot be '{build_name}'."
             )
-        # Map product name (e.g., "edde" -> "db-eddt")
+        # The product's publishing name (dcpy.lifecycle.products)
         build_key = self._key(product, build_name, {"stage": stage or "build"})
         assert isinstance(build_key, BuildKey)
         build_path = self._path(build_key)
@@ -677,7 +654,7 @@ class _PlanConnector(EdmConnector):
 
         Args:
             plan_dir: Directory containing recipe.lock.yml or path to recipe.lock.yml file
-            product: Product name (e.g., 'db-eddt')
+            product: Product name (e.g., 'edde')
             version: Version string in any format (e.g., '2026:ar_edde:20260623T1809')
             plan_note: Unused for plans (kept for API compatibility)
             target_filename: Optional target filename (used when uploading a single file)

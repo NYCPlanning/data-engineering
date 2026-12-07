@@ -74,15 +74,15 @@ LOGGING_DB = "edm-qaqc"
 LOGGING_SCHEMA = "product_data"
 LOGGING_TABLE_NAME = "event_logging"
 PRODUCTS_TO_LOG = [
-    "db-cbbr",
-    "db-colp",
-    "db-cpdb",
-    "db-developments",
-    "db-facilities",
-    "db-green-fast-track",
-    "db-pluto",
-    "db-template",
-    "db-zoningtaxlots",
+    "cbbr",
+    "colp",
+    "cpdb",
+    "developments",
+    "facilities",
+    "green_fast_track",
+    "pluto",
+    "template",
+    "zoningtaxlots",
 ]
 IGNORED_LOGGING_BUILDS = ["nightly_qa", "compile_python_reqs"]
 

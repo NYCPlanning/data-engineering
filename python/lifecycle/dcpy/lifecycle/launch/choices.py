@@ -1,30 +1,25 @@
 """Valid values for the launch requests' fields, for forms and pickers.
 
-Products go by a different name at each stage: a build takes the product's directory
-(`template`), publishing its store name from the recipe (`db-template`), and distribution its
-product-metadata name (`template_db`). Each has its own lister."""
+Every request names a product by the same name (dcpy.lifecycle.products): its products/
+folder, its product metadata and its publishing prefix."""
 
 from pathlib import Path
 
-import yaml
-
 from dcpy.configuration import INGEST_DEF_DIR, PRODUCTS_DIR
 from dcpy.lifecycle import product_metadata
+from dcpy.lifecycle import products as _products
 from dcpy.lifecycle.ingest.plan import get_jinja_vars
 from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
-RECIPE_FILE = "recipe.yml"
 
-
-def _recipes(products_dir: Path) -> dict[str, Path]:
-    if not products_dir.is_dir():
-        raise FileNotFoundError(f"Products directory not found: {products_dir}")
-    return {p.parent.name: p for p in sorted(products_dir.glob(f"*/{RECIPE_FILE}"))}
-
-
-def build_products(products_dir: Path = PRODUCTS_DIR) -> list[str]:
-    """Products a build can take: directories under products/ with a recipe.yml."""
-    return list(_recipes(products_dir))
+def products(
+    products_dir: Path = PRODUCTS_DIR, org_md: OrgMetadata | None = None
+) -> list[str]:
+    """Every product: build, publish and distribute all take these names."""
+    org_md = org_md or product_metadata.load()
+    return [
+        p.name for p in _products.list_products(products_dir, org_md.metadata.products)
+    ]
 
 
 def recipe_files(product: str, products_dir: Path = PRODUCTS_DIR) -> list[str]:
@@ -39,31 +34,15 @@ def recipe_files(product: str, products_dir: Path = PRODUCTS_DIR) -> list[str]:
     )
 
 
-def publishing_products(products_dir: Path = PRODUCTS_DIR) -> list[str]:
-    """Products publish can take: each recipe's `product`, its name in the publishing store."""
-    names = set()
-    for path in _recipes(products_dir).values():
-        product = (yaml.safe_load(path.read_text()) or {}).get("product")
-        if product:
-            names.add(product)
-    return sorted(names)
-
-
-def metadata_products(org_md: OrgMetadata | None = None) -> list[str]:
-    """Products distribute can take: those listed in product metadata."""
-    org_md = org_md or product_metadata.load()
-    return sorted(org_md.metadata.products)
-
-
 def destinations(product: str, org_md: OrgMetadata | None = None) -> list[str]:
-    """Destination ids across a metadata product's datasets."""
+    """Destination ids across a product's datasets."""
     org_md = org_md or product_metadata.load()
     paths = org_md.query_product_dataset_destinations(product_ids={product})
     return sorted({p.split(".")[2] for p in paths})
 
 
 def datasets(product: str, org_md: OrgMetadata | None = None) -> list[str]:
-    """Dataset ids of a metadata product."""
+    """Dataset ids of a product's metadata."""
     org_md = org_md or product_metadata.load()
     return sorted(org_md.product(product).metadata.datasets)
 

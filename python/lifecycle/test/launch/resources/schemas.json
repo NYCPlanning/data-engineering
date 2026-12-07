@@ -64,7 +64,7 @@
     "description": "Build one product: plan, load, transform, export.",
     "properties": {
       "product": {
-        "description": "Product directory under products/",
+        "description": "Product, e.g. pluto",
         "title": "Product",
         "type": "string"
       },
@@ -113,7 +113,7 @@
     "description": "Publish one draft: copy it to the published folder.",
     "properties": {
       "product": {
-        "description": "Product name in the publishing store, e.g. db-pluto",
+        "description": "Product, e.g. pluto",
         "title": "Product",
         "type": "string"
       },
@@ -161,7 +161,7 @@
     "description": "Package a product's datasets and push them to their destinations.",
     "properties": {
       "product": {
-        "description": "Product name in product metadata, e.g. pluto",
+        "description": "Product, e.g. pluto",
         "title": "Product",
         "type": "string"
       },

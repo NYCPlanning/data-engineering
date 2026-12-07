@@ -19,7 +19,7 @@ from jinja2 import (
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
-from dcpy.lifecycle import dataset_versions, versions
+from dcpy.lifecycle import dataset_versions, products, versions
 from dcpy.lifecycle.builds import config, utils
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
@@ -844,9 +844,7 @@ def _cli_wrapper_repeat_recipe(
     from dcpy.lifecycle.stores.publishing import get_draft_revision_label
 
     product_key: BuildKey | DraftKey | PublishKey
-    product_label = (
-        "db-green-fast-track" if product == "green_fast_track" else f"db-{product}"
-    )
+    product_label = products.publishing_name(product)
     match product_type:
         case "build":
             product_key = BuildKey(product=product_label, build=version_or_build)
