@@ -261,10 +261,14 @@ files are matched against the templates' `key`s; a dry run lists the files under
 that no template reads, and `--include-unmatched-inbox` copies them too.
 
 Selection: `--area` (repeatable, default all), `--dataset` (repeatable id or glob; the template id
-for inbox areas, the product for publishing) or `--datasets-file` (one per line), `--latest-only`
-(each dataset's `latest/` and the version its `config.json` names; for raw, the newest timestamp),
-and `--versions-since YYYYMMDD` (version folders with an object DigitalOcean last modified on or
+for inbox areas, the product for publishing) or `--datasets-file` (one per line), and
+`--versions-since YYYYMMDD` (version folders with an object DigitalOcean last modified on or
 after that day).
+
+No `latest/` folder is copied, in any area: not `<id>/latest/` in datasets and private, not
+`<product>/publish/latest/` or `<product>/draft/latest/` in publishing, not one under an inbox key.
+Azure has no pointer folders; latest is computed from archive dates and builds resolve `freshest`
+(see "Latest and freshest" in `docs/dcpy/README.md`).
 
 What the copy does:
 - Dry run unless `--execute`. The dry run prints counts and bytes per area and dataset, sample key
@@ -277,7 +281,7 @@ What the copy does:
   marker, and the next run resumes it file by file (same size is present). That's also why the
   version catalog can treat a `config.json` as a complete version.
 - Everything else is compared object by object. In inbox, recipes_inbox and publishing's other
-  files (`build/`, `publish/latest/`, ...), present means same size and the destination's
+  files (`build/`, ...), present means same size and the destination's
   stamped `source_etag` is DigitalOcean's ETag (a HEAD each). A stamped ETag that's different
   means DigitalOcean changed the file since it was copied: it's copied again. No stamp means it
   was written some other way: a conflict. Library-era version folders with no `config.json`
@@ -340,8 +344,7 @@ doesn't do it.
 
 While GHA keeps ingesting on DigitalOcean and Azure ingests on its own, rerun the same command to
 copy what's new. A rerun costs a listing of the selected DigitalOcean folders, then per dataset
-either one catalog query or a destination listing, one HEAD per version folder already there, and
-two small GETs per `latest/`.
+either one catalog query or a destination listing, and one HEAD per version folder already there.
 
 ```bash
 python admin/ops/migrate_do_to_azure.py -a datasets -a raw -a private -a inbox -a recipes_inbox \
@@ -373,20 +376,12 @@ the slow part.
   included. Sort it out by hand. "Differs" is the stamped `source_etag` against DigitalOcean's
   ETag, or, with no stamp (Azure wrote it), the two `config.json`s' bytes: same size proves
   little, since two runs' configs differ only in timestamps.
-- `latest/`: the versions named in the two `latest/config.json`s are compared. Equal: skipped.
-  Different: Azure's is replaced only if DigitalOcean's is newer, by archive date (the config's
-  run timestamp, then date-created, then LastModified, as `recipes.get_archive_date` resolves it;
-  for Azure, the catalog's row for its latest version when there is one). Replacing copies
-  DigitalOcean's `latest/` files, deletes the Azure `latest/` files DigitalOcean's doesn't have,
-  then copies `config.json` last. If Azure's is newer it's kept. `--overwrite` doesn't apply.
 - Folders copied by older runs of this script weren't written marker-last. Rerun once with
   `--verify`: it HEADs every present object and recopies any that are missing.
 
-**The summary.** Per area: object counts (`copy`, `present`, `conflict`, `unverified`, `kept`,
-with bytes), then `folders: N present (skipped), N to copy, N conflict` and
-`latest/: N same, N to replace (N stale files to delete), N kept`. Then the `latest/` changes
-with their reasons (`replace: 26a -> 26b`, `kept: azure latest newer: ...`), the version
-conflicts, object conflicts, and the total bytes to copy. After `--execute`: how many folders
+**The summary.** Per area: object counts (`copy`, `present`, `conflict`, `unverified`, with
+bytes), then `folders: N present (skipped), N to copy, N conflict`. Then the version conflicts,
+object conflicts, and the total bytes to copy. After `--execute`: how many folders
 were completed (marker written); any left are finished by the next run.
 
 To try it locally, run the `apps/stack/` stack, create `do-recipes` etc. in the local gateway
