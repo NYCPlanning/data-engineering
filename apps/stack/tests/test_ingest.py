@@ -27,9 +27,11 @@ MIRROR_TIMEOUT = 120
 def _ingest(stack: Stack, version: str) -> None:
     request = {"template": TEMPLATE, "version": version, "push": True}
     config = {"ops": {"run_ingest": {"config": {"request": request}}}}
+    path = f"/tmp/ingest_{version}.json"
+    stack.exec(RUNNER, "sh", "-c", f"cat > {path}", input=json.dumps(config))
     stack.dagster(
         "job", "execute", "-m", "definitions", "-a", "defs", "-j", "ingest",
-        "--config-json", json.dumps(config),
+        "--config", path,
     )  # fmt: skip
 
 
