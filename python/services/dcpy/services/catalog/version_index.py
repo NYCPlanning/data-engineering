@@ -114,3 +114,22 @@ class CatalogVersionIndex:
             )
             return [None] * len(inputs)
         return self.from_rows(rows, inputs, file_type_preference)
+
+
+def archived_versions(store: str) -> dict[str, dict[str, datetime | None]] | None:
+    """{dataset: {version: archived at}} for `store` from the catalog, for
+    dcpy.lifecycle.scripts.version_health (a `dcpy.lifecycle.version_listings` entry point).
+    None, leaving the store to its connector, when the catalog isn't configured or reachable,
+    or has no rows for it. Only rows for the folder the bucket path would read count."""
+    if not db.is_configured():
+        return None
+    try:
+        rows = db.query(ingest_versions.DOMAIN, store=store)
+    except Exception as e:
+        logger.warning(f"Catalog unavailable, listing {store} instead: {e}")
+        return None
+    archived: dict[str, dict[str, datetime | None]] = {}
+    for r in rows:
+        if r.location == _expected_location(r.key, r.version):
+            archived.setdefault(r.key, {})[r.version] = r.archived_at
+    return archived or None
