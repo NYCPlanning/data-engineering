@@ -72,13 +72,23 @@ SOURCE_OBJECTS = {
     },
     BUCKETS.source_private: {
         "datasets/dcp_zoning_private/20250101/file.parquet": b"private",
+        "datasets/dcp_zoning_private/latest/file.parquet": b"private",
         "db-zap/20250101/dcp_projects/dcp_projects_internal.csv": b"zap",
         "db-zap/20250101/dcp_projects/notes.txt": b"not read",
         "dob_cofos/2025-06/dob_cofos.csv": b"cofos",
+        # A template reads it (`latest` fills {{ version }}), and it's still never copied.
+        "dob_cofos/latest/dob_cofos.csv": b"cofos",
     },
     BUCKETS.source_publishing: {
         "db-pluto/publish/24v1/pluto.zip": b"pluto zip",
-        "db-facilities/draft/25v1/facdb.csv": b"facdb",
+        "db-pluto/publish/latest/pluto.zip": b"pluto zip",
+        "db-facilities/draft/25v1/1-init/facdb.csv": b"facdb",
+        "db-facilities/draft/latest/facdb.csv": b"facdb",
+        # Disposable: never copied.
+        "db-pluto/build/my-branch/pluto.zip": b"build",
+        "db-pluto/plan/my-branch/recipe.lock.yml": b"plan",
+        # Outside the layout: copied unchanged, and reported.
+        "gru/qaqc/report.csv": b"gru",
     },
 }
 
@@ -165,7 +175,10 @@ def run(templates: Path, *args: str):
         ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "ingest/datasets/dcp_zoning_private/1/a.parquet"),
         ("inbox", "db-zap/20250101/dcp_projects/a.csv", "edm-recipes", "inbox/db-zap/20250101/dcp_projects/a.csv"),
         ("recipes_inbox", "inbox/dcp/x/2024/a.xlsx", "edm-recipes", "inbox/dcp/x/2024/a.xlsx"),
-        ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "db-pluto/publish/24v1/pluto.zip"),
+        ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "db-pluto/24v1/published/build/pluto.zip"),
+        ("publishing", "db-pluto/draft/24v1/2-fix/gis/a.zip", "edm-publishing", "db-pluto/24v1/draft/2-fix/build/gis/a.zip"),
+        ("publishing", "gru/qaqc/report.csv", "edm-publishing", "gru/qaqc/report.csv"),
+        ("publishing", "db-pluto/publish/notes.txt", "edm-publishing", "db-pluto/publish/notes.txt"),
     ],
 )  # fmt: skip
 def test_mapping(area, source_key, dest_bucket, dest_key):
@@ -252,7 +265,9 @@ def _selected(items, area=None):
 def test_select_everything(stores, templates):
     items = _plan(stores, templates)
     assert _selected(items, "datasets") == sorted(
-        k for k in SOURCE_OBJECTS["do-recipes"] if k.startswith("datasets/")
+        k
+        for k in SOURCE_OBJECTS["do-recipes"]
+        if k.startswith("datasets/") and "/latest/" not in k
     )
     assert _selected(items, "private") == [
         "datasets/dcp_zoning_private/20250101/file.parquet"
@@ -265,7 +280,11 @@ def test_select_everything(stores, templates):
     assert _selected(items, "recipes_inbox") == [
         "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx"
     ]
-    assert len(_selected(items, "publishing")) == 2
+    assert _selected(items, "publishing") == [
+        "db-facilities/draft/25v1/1-init/facdb.csv",
+        "db-pluto/publish/24v1/pluto.zip",
+        "gru/qaqc/report.csv",
+    ]
     assert "library/old_stuff.txt" not in _selected(items)
     assert {i.status for i in items} == {"copy"}
 
@@ -308,22 +327,86 @@ def test_select_publishing_by_product(stores, templates):
     assert _selected(items) == ["db-pluto/publish/24v1/pluto.zip"]
 
 
+@pytest.mark.parametrize(
+    "key, kind, mapped",
+    [
+        ("pluto/publish/25v1/x.zip", "layout", "pluto/25v1/published/build/x.zip"),
+        (
+            "pluto/draft/25v1/2-fix/x.zip",
+            "layout",
+            "pluto/25v1/draft/2-fix/build/x.zip",
+        ),
+        ("pluto/publish/25v1/", "layout", "pluto/25v1/published/build/"),
+        ("pluto/build/my-branch/x.zip", "skip", None),
+        ("pluto/plan/my-branch/recipe.lock.yml", "skip", None),
+        ("pluto/publish/latest/x.zip", "skip", None),
+        ("pluto/draft/latest/1/x.zip", "skip", None),
+        ("gru/qaqc/report.csv", "other", None),
+        ("pluto/publish/x.zip", "other", None),  # no version folder
+        ("pluto/draft/25v1/x.zip", "other", None),  # no revision folder
+        ("README.md", "other", None),
+    ],
+)
+def test_publishing_key(key, kind, mapped):
+    assert migrate.publishing_key(key) == (kind, mapped)
+
+
+def test_publishing_outside_layout_reported(stores, templates):
+    plan = _full_plan(stores, templates, areas=("publishing",))
+    assert plan.publishing_skipped == 2
+    assert plan.publishing_other == {"gru/qaqc/": (1, 3)}
+    result = run(templates, "-a", "publishing")
+    assert result.exit_code == 0, result.output
+    assert "Publishing build/ and plan/: 2 objects, not copied." in result.output
+    assert (
+        "Publishing outside the layout, copied unchanged (1 prefix(es)):"
+        in result.output
+    )
+    assert "gru/qaqc/" in result.output
+    assert "db-pluto/build" not in result.output
+
+
 def test_datasets_file(tmp_path):
     path = tmp_path / "ids.txt"
     path.write_text("dpr_parks\n\n# a comment\ndcp_*  # trailing\n")
     assert migrate.read_datasets_file(path) == ["dpr_parks", "dcp_*"]
 
 
-def test_latest_only(stores, templates):
-    items = _plan(stores, templates, areas=("datasets", "raw"), latest_only=True)
-    assert _selected(items, "datasets") == [
-        "datasets/dpr_parks/20250101/config.json",
-        "datasets/dpr_parks/20250101/dpr_parks.parquet",
-        "datasets/dpr_parks/latest/config.json",
-        "datasets/dpr_parks/latest/dpr_parks.parquet",
-        # No latest/: nothing says which version, so nothing is picked.
-    ]
-    assert _selected(items, "raw") == ["raw/dpr_parks/20250101T000000/parks.zip"]
+def test_latest_folders_never_copied(stores, templates):
+    """Azure has no pointer folders: no `latest/` in any area, even one a template reads."""
+    plan = _full_plan(stores, templates, include_unmatched_inbox=True)
+    assert not [i.source.key for i in plan.items if "/latest/" in f"/{i.source.key}"]
+    assert not [i.dest_key for i in plan.items if "/latest/" in f"/{i.dest_key}"]
+    # The versions beside them are still copied.
+    assert {"dpr_parks", "dcp_zoning_private", "db-pluto", "db-facilities"} <= {
+        i.source.dataset_id for i in plan.items
+    }
+
+
+def test_latest_folders_never_copied_by_execute(stores, templates):
+    result = run(templates, "--execute", "--include-unmatched-inbox")
+    assert result.exit_code == 0, result.output
+    for bucket in ("edm-recipes", "edm-publishing"):
+        keys = _keys(bucket)
+        assert keys
+        assert not [k for k in keys if "/latest/" in f"/{k}"]
+
+
+@pytest.mark.parametrize(
+    "area, key, skipped",
+    [
+        ("datasets", "datasets/a/latest/config.json", True),
+        ("datasets", "datasets/a/20250101/config.json", False),
+        ("datasets", "datasets/latest/20250101/config.json", True),
+        ("datasets", "datasets/a/20250101/latest", False),  # a file named latest
+        ("publishing", "db-pluto/publish/latest/pluto.zip", True),
+        ("publishing", "db-pluto/draft/latest/1-fix/pluto.zip", True),
+        ("publishing", "db-pluto/publish/24v1/pluto.zip", False),
+        ("inbox", "dob_cofos/latest/dob_cofos.csv", True),
+    ],
+)
+def test_in_latest_folder(area, key, skipped):
+    assert migrate.in_latest_folder(_areas()[area], key) is skipped
 
 
 def test_versions_since():
@@ -340,10 +423,10 @@ def test_versions_since():
             version=version,
         )
 
-    objects = [obj("v1", 1), obj("v2", 10), obj("latest", 10)]
+    objects = [obj("v1", 1), obj("v2", 10)]
     selection = migrate.Selection(versions_since=date(2025, 1, 5))
     kept = migrate.filter_versions(None, area, objects, selection, workers=1)
-    assert sorted(o.version for o in kept) == ["latest", "v2"]
+    assert [o.version for o in kept] == ["v2"]
 
 
 # --- dry run and execute ---------------------------------------------------------------------
@@ -372,7 +455,11 @@ def test_execute_copies_with_azure_metadata(stores, templates):
     assert "ingest/raw/dpr_parks/20240101T000000/parks.zip" in _keys("edm-recipes")
     assert "inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv" in _keys("edm-recipes")  # fmt: skip
     assert "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx" in _keys("edm-recipes")  # fmt: skip
-    assert _keys("edm-publishing") == sorted(SOURCE_OBJECTS["do-publishing"])
+    assert _keys("edm-publishing") == [
+        "db-facilities/25v1/draft/1-init/build/facdb.csv",
+        "db-pluto/24v1/published/build/pluto.zip",
+        "gru/qaqc/report.csv",
+    ]
 
     # date-created renamed, value kept
     old = dest.get_object(
@@ -515,7 +602,7 @@ def test_ca_bundle_only_for_destination(endpoints, monkeypatch):
     assert dest["endpoint"] == DEST_ENDPOINT
 
 
-# --- reruns: folders, markers, latest/, conflicts ---------------------------------------------
+# --- reruns: folders, markers, conflicts -----------------------------------------------------
 
 
 def _put(client, bucket: str, objects: dict[str, bytes], metadata=None) -> None:
@@ -579,8 +666,9 @@ def test_config_json_copied_last(stores, templates, record_copies):
     folder = [k for k in copied if k.startswith("ingest/datasets/multi/1/")]
     assert len(folder) == len(MULTI)
     assert folder[-1] == "ingest/datasets/multi/1/config.json"
-    publish = [k for k in copied if k.startswith("db-pluto/publish/25v1/")]
-    assert publish[-1] == "db-pluto/publish/25v1/build_metadata.json"
+    publish = [k for k in copied if k.startswith("db-pluto/25v1/published/build/")]
+    assert len(publish) == 3
+    assert publish[-1] == "db-pluto/25v1/published/build/build_metadata.json"
     assert "Folders completed: 3 of 3." in result.output
     assert "materialize `version_catalog`" in result.output
 
@@ -662,7 +750,7 @@ def _catalog_for(dest, prefix: str = "ingest/datasets/") -> dict:
     rows = {}
     for o in migrate._list(dest, "edm-recipes", prefix):
         parts = o["Key"][len(prefix) :].split("/")
-        if len(parts) == 3 and parts[2] == "config.json" and parts[1] != "latest":
+        if len(parts) == 3 and parts[2] == "config.json":
             location = f"s3://edm-recipes/{prefix}{parts[0]}/{parts[1]}/"
             rows[location] = SimpleNamespace(location=location, details={}, archived_at=None)  # fmt: skip
     return rows
@@ -705,7 +793,7 @@ def test_present_folder_skipped_without_copying(stores, templates, record_copies
 def _signature(plan):
     return (
         sorted((i.dest_key, i.status) for i in plan.items),
-        sorted((f.dest_prefix, f.status, f.reason, tuple(f.deletions)) for f in plan.folders),
+        sorted((f.dest_prefix, f.status, f.reason) for f in plan.folders),
     )  # fmt: skip
 
 
@@ -721,7 +809,6 @@ def test_catalog_and_listing_plan_the_same(stores, templates):
     _put(source, "do-recipes", {
         "datasets/dpr_parks/20260101/dpr_parks.parquet": b"newest",
         "datasets/dpr_parks/20260101/config.json": _config("20260101", "2099-06-01T00:00:00-05:00"),
-        "datasets/dpr_parks/latest/config.json": _config("20260101", "2099-06-01T00:00:00-05:00"),
     })  # fmt: skip
     # Azure ingested a version DigitalOcean also has.
     _put(source, "do-private", {"datasets/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d"}'})  # fmt: skip
@@ -737,7 +824,6 @@ def test_catalog_and_listing_plan_the_same(stores, templates):
     assert status == {
         "ingest/datasets/dpr_parks/20250101/": "present",
         "ingest/datasets/dpr_parks/20260101/": "copy",
-        "ingest/datasets/dpr_parks/latest/": "replace",
         "ingest/datasets/multi/1/": "copy",
         "ingest/datasets/dcp_zoning_private/26d/": "conflict",
     }
@@ -767,66 +853,6 @@ def test_load_catalog(monkeypatch):
     monkeypatch.setattr(catalog, "query", lambda *a, **k: rows)
     found = migrate.load_catalog("edm-recipes", ["ingest/datasets/"])
     assert list(found) == ["s3://edm-recipes/ingest/datasets/a/1/"]
-
-
-def _latest_folder(plan):
-    return next(f for f in plan.folders if f.kind == "latest")
-
-
-def test_latest_same_version_skipped(stores, templates):
-    assert (
-        run(templates, "--execute", "-a", "datasets", "-d", "dpr_parks").exit_code == 0
-    )
-    folder = _latest_folder(_full_plan(stores, templates, areas=("datasets",), datasets=("dpr_parks",)))  # fmt: skip
-    assert folder.status == "present" and folder.reason == "same version 20250101"
-
-
-def test_latest_replaced_when_digitalocean_newer(stores, templates, record_copies):
-    source, dest = stores
-    copied, _ = record_copies
-    latest = "ingest/datasets/dpr_parks/latest/"
-    _put(dest, "edm-recipes", {
-        f"{latest}config.json": _config("20240101", "2024-01-01T00:00:00-05:00"),
-        f"{latest}dpr_parks.sql": b"stale",
-    })  # fmt: skip
-    folder = _latest_folder(_full_plan(stores, templates, areas=("datasets",), datasets=("dpr_parks",)))  # fmt: skip
-    assert folder.status == "replace" and folder.reason == "20240101 -> 20250101"
-    assert folder.deletions == [f"{latest}dpr_parks.sql"]
-
-    result = run(templates, "--execute", "-a", "datasets", "-d", "dpr_parks")
-    assert result.exit_code == 0, result.output
-    assert _keys("edm-recipes", latest) == [f"{latest}config.json", f"{latest}dpr_parks.parquet"]  # fmt: skip
-    assert json.loads(_body(f"{latest}config.json"))["version"] == "20250101"
-    assert [k for k in copied if k.startswith(latest)][-1] == f"{latest}config.json"
-
-
-def test_latest_kept_when_azure_newer(stores, templates):
-    source, dest = stores
-    key = "ingest/datasets/dpr_parks/latest/config.json"
-    _put(dest, "edm-recipes", {key: _config("20260101", "2099-01-01T00:00:00-05:00")})
-    result = run(templates, "--execute", "-a", "datasets", "-d", "dpr_parks")
-    assert result.exit_code == 0, result.output
-    assert "kept: azure latest newer: 20260101" in result.output
-    assert json.loads(_body(key))["version"] == "20260101"
-    # The version folders still copy.
-    assert "ingest/datasets/dpr_parks/20250101/config.json" in _keys("edm-recipes")
-
-
-def test_latest_azure_date_from_catalog(stores, templates):
-    from types import SimpleNamespace
-
-    source, dest = stores
-    key = "ingest/datasets/dpr_parks/latest/config.json"
-    # Its config says it's old; the catalog's row for that version says otherwise.
-    _put(dest, "edm-recipes", {key: _config("20260101", "2020-01-01T00:00:00-05:00")})
-    location = "s3://edm-recipes/ingest/datasets/dpr_parks/20260101/"
-    row = SimpleNamespace(location=location, details={"archived_at_iso": "2099-01-01T00:00:00-05:00"}, archived_at=None)  # fmt: skip
-    selection = {"areas": ("datasets",), "datasets": ("dpr_parks",)}
-    assert (
-        _latest_folder(_full_plan(stores, templates, **selection)).status == "replace"
-    )
-    folder = _latest_folder(_full_plan(stores, templates, catalog={location: row}, **selection))  # fmt: skip
-    assert folder.status == "kept"
 
 
 def test_version_conflict_reported_and_never_overwritten(stores, templates):
