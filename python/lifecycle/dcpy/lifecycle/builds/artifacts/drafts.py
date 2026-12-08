@@ -79,14 +79,22 @@ def get_source_data_versions(
 
     drafts_conn = get_drafts_default_connector()
     with TemporaryDirectory() as _dir:
-        result = drafts_conn.pull_versioned(
-            key=product,
-            version=f"{version}.{revision_num}",
-            source_path="source_data_versions.csv",
-            destination_path=Path(_dir),
-        )
 
-        df = pd.read_csv(result.get("path"))
+        def pull(source_path: str) -> dict:
+            return drafts_conn.pull_versioned(
+                key=product,
+                version=f"{version}.{revision_num}",
+                source_path=source_path,
+                destination_path=Path(_dir),
+            )
+
+        # Builds exported through lifecycle keep it in attachments/
+        try:
+            result = pull("source_data_versions.csv")
+        except FileNotFoundError:
+            result = pull("attachments/source_data_versions.csv")
+
+        df = pd.read_csv(result["path"])
     return df
 
 

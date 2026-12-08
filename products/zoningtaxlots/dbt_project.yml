@@ -7,3 +7,6 @@ model-paths: ["models"]
 tests:
   +store_failures: true
   schema: "_tests"
+
+seeds:
+  +full_refresh: true

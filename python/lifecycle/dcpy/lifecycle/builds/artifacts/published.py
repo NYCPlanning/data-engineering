@@ -542,7 +542,13 @@ def get_source_data_versions(product: str, version: str) -> pd.DataFrame:
     Returns:
         DataFrame with source data versions
     """
-    df = read_csv(product, version, "source_data_versions.csv", dtype=str)
+    # Builds exported through lifecycle keep it in attachments/
+    try:
+        df = read_csv(product, version, "source_data_versions.csv", dtype=str)
+    except FileNotFoundError:
+        df = read_csv(
+            product, version, "attachments/source_data_versions.csv", dtype=str
+        )
 
     # Transform columns (handles both old and new formats)
     rename_map = {}
