@@ -398,3 +398,53 @@ def test_build_metadata_carries_resolved_config(tmp_path):
     assert md.recipe.resolved_config is not None
     assert md.recipe.resolved_config["order_by"] == "name"
     assert md.recipe.config["order_by"].default == "id"
+
+
+### build requests
+def test_declared_config_merges_the_base(tmp_path):
+    _write(tmp_path / "base.yml", _recipe(config=DECLARATIONS))
+    child = {"extra": {"type": "int", "default": 1, "description": "Child only"}}
+    path = _write(
+        tmp_path / "recipe.yml", _recipe(base_recipe="base.yml", config=child)
+    )
+    assert set(plan.declared_config(path) or {}) == {*DECLARATIONS, "extra"}
+    assert plan.declared_config(_write(tmp_path / "plain.yml", _recipe())) is None
+
+
+def test_declared_config_leaves_templates_unrendered(tmp_path):
+    path = _write(
+        tmp_path / "recipe.yml",
+        "name: t\nproduct: p\nversion: '{{ BUILD_ENV_VERSION }}'\n"
+        "inputs: {datasets: []}\n"
+        "exports: {datasets: [{name: a, format: csv, filename: v{{ version | upper }}.csv}]}\n"
+        "config: {a: {type: bool, default: true, description: A}}\n",
+    )
+    assert set(plan.declared_config(path) or {}) == {"a"}
+
+
+def test_request_config_is_custom(tmp_path):
+    from dcpy.lifecycle.launch import BuildRequest
+
+    (tmp_path / "p").mkdir()
+    _write(tmp_path / "p" / "recipe.yml", _recipe(config=DECLARATIONS))
+
+    def custom(config) -> bool:
+        return plan.request_config_is_custom(
+            BuildRequest(
+                product="p", version=None, recipe_file="recipe", config=config
+            ),
+            tmp_path,
+        )
+
+    assert not custom({})
+    assert not custom({"fix_thing": False, "mode": "fast"})
+    assert custom({"buffer_ft": 3})
+    with pytest.raises(recipe_config.ConfigError):
+        custom({"nope": 1})
+    # Without the recipe to compare against, any config counts.
+    assert plan.request_config_is_custom(
+        BuildRequest(
+            product="missing", version=None, recipe_file="recipe", config={"a": 1}
+        ),
+        tmp_path,
+    )
