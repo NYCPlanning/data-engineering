@@ -300,6 +300,13 @@ models:
     fix_seg_loc_status_2020_tract changes (CSCL-LION-11), and whether it is on in this
     build.
 
+- name: log__security_level_3_commonplaces
+  description: >-
+    CSCL-LOG-OURS-28, every build: one row with the number of G/N/X CommonPlaces with a B7SC
+    and SECURITY_LEVEL 3, and their placeids, which prod leaves out of the SAF but writes as
+    LION gdb SAF replicants, i.e. what the var fix_security_level_3_commonplaces changes
+    (CSCL-LION-21), and whether it is on in this build.
+
 - name: log__boe_lgc_pointer
   description: >-
     CSCL-LOG-OURS-06, every build: one row with the number of LION records whose BOE LGC
@@ -760,3 +767,39 @@ unit_tests:
     - log_message_id: CSCL-LOG-OURS-24
       record_count: 2
       message: "2 LION gdb lion layer rows have a non-SAF Join_ID, which the spec ends in two spaces. Join_ID padding on the lion layer is ON in this build (pad_lion_join_id = true): they end in two spaces, as the spec says, where prod's lion layer strips them; the altnames layer keeps the padding either way (CSCL-LION-10)"
+# CSCL-LOG-OURS-28. cp1 and cp2 are G/N/X CommonPlaces with SECURITY_LEVEL 3; cp3 is at
+# another level, cp4 has no B7SC (never a SAF record) and cp5 no SAF type
+- name: test__log__security_level_3_commonplaces__off
+  description: "Default (fix_security_level_3_commonplaces false): counts the places, OFF."
+  model: log__security_level_3_commonplaces
+  overrides:
+    vars:
+      fix_security_level_3_commonplaces: false
+  given: &security_level_3_log_given
+  - input: source('recipe_sources', 'dcp_cscl_commonplace_gdb')
+    format: sql
+    rows: |
+      SELECT * FROM (VALUES
+        (1026989, 'N', '40000101', 3),
+        (1021359, 'G', '20000101', 3),
+        (1000001, 'X', '10000101', 1),
+        (1000002, 'N', NULL, 3),
+        (1000003, NULL, '10000101', 3)
+      ) AS t (placeid, saftype, b7sc, security_level)
+  expect:
+    rows:
+    - log_message_id: CSCL-LOG-OURS-28
+      record_count: 2
+      message: "2 G/N/X CommonPlaces (1021359 G, 1026989 N) have SECURITY_LEVEL 3. The security level 3 fix is OFF in this build (fix_security_level_3_commonplaces = false): they are left out of SAF but written as LION gdb SAF replicants and counted in SegCount, as prod writes them (CSCL-LION-21)"
+- name: test__log__security_level_3_commonplaces__on
+  description: "fix_security_level_3_commonplaces true: the same count, ON."
+  model: log__security_level_3_commonplaces
+  overrides:
+    vars:
+      fix_security_level_3_commonplaces: true
+  given: *security_level_3_log_given
+  expect:
+    rows:
+    - log_message_id: CSCL-LOG-OURS-28
+      record_count: 2
+      message: "2 G/N/X CommonPlaces (1021359 G, 1026989 N) have SECURITY_LEVEL 3. The security level 3 fix is ON in this build (fix_security_level_3_commonplaces = true): they are left out of SAF and the LION gdb, where prod leaves them out of SAF only and writes their LION gdb SAF replicants (CSCL-LION-21)"
