@@ -5,13 +5,16 @@ metadata.yml`):
     cadence:                     # optional: how often it releases
       per_year: 4                # majors a year: v1 in Q1 .. v4 in Q4
       minors: 2                  # each followed by .1 and .2: one version a month
+      ahead: 1                   # the grid runs this many versions past today's (default 1)
 
 `cadence: monthly` and `cadence: quarterly` are shorthand for `{per_year: 12}` and
-`{per_year: 4}`. From these: the grid of versions a product is expected to have
-(`expected_versions`, `upcoming_versions`), the cycle a version is for (`cycle`: a month or a
-quarter, e.g. 26v2.1 is 2026-05), and the check that a version is in the scheme
-(`validate_version`), which planning and publishing run. A patch (26v2.1.1) is in the scheme but
-off the grid; its cycle is its base version's.
+`{per_year: 4}`. From these: a version's successors (`next`, `successors`: the scheme's rule,
+with the cadence where the scheme needs one), the grid of versions a product is expected to have
+(`grid`: from its first published version through today's, plus `ahead`), the cycle a version
+is for (`cycle`: a month or a quarter, e.g. 26v2.1 is 2026-05), and the check that a version is
+in the scheme (`validate_version`), which planning and publishing run. A patch (26v2.1.1) is in
+the scheme and isn't generated on the grid, but a patch of a grid version is valid: never
+flagged off the cadence. Its cycle is its base version's.
 
 Only the two fields are read, straight from each product's metadata.yml, so this doesn't load
 the rest of the product metadata."""
@@ -19,7 +22,8 @@ the rest of the product metadata."""
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterable
+import itertools
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -31,6 +35,9 @@ from dcpy.lifecycle import config, versions
 from dcpy.product_metadata.models.metadata.org import Cadence
 
 METADATA_FILE = "metadata.yml"
+DEFAULT_AHEAD = 1
+# A grid longer than this is a mistake (a first version decades back, a daily rhythm).
+MAX_GRID = 1000
 
 
 @dataclass(frozen=True)
@@ -108,7 +115,63 @@ class ProductVersioning:
             months=c.months_per_release,
         )
 
-    def grid(self, year: int) -> list[versions.Version]:
+    @property
+    def ahead(self) -> int:
+        return self.cadence.ahead if self.cadence else DEFAULT_AHEAD
+
+    def next(self, version: str | versions.Version) -> versions.Version:
+        """The version after `version`: the scheme's successor rule, with the cadence where the
+        scheme needs one (major_minor, day dates). ValueError when it can't be told."""
+        parsed = self.parse(version) if isinstance(version, str) else version
+        return parsed.next(self.cadence)
+
+    def successors(self, version: str | versions.Version) -> Iterator[versions.Version]:
+        """The versions after `version`, in order, without end."""
+        v = self.parse(version) if isinstance(version, str) else version
+        while True:
+            v = self.next(v)
+            yield v
+
+    def _start(self, v: versions.Version) -> date:
+        """When `v`'s cycle starts, or its calendar year's when it has no cycle."""
+        if (c := self.cycle(v)) is not None:
+            return c.start
+        if (year := v.calendar_year) is not None:
+            return date(year, 1, 1)
+        raise ValueError(f"{self.product}: {v.label} has no cycle or year to place it")
+
+    def grid(self, published: Iterable[str], today: date | None = None) -> list[str]:
+        """The versions `self.product` is expected to have, oldest first: from its first
+        published version in the scheme, through the one whose cycle `today` falls in, plus
+        `ahead` more. Never a patch: a patch published first starts the grid at the release it
+        patches. Empty when nothing in the scheme is published. ValueError when the scheme has
+        no successor rule for the product (e.g. major_minor without a cadence)."""
+        if not self.declared:
+            return []
+        parsed = [p for v in published if (p := self._try_parse(v)) is not None]
+        if not parsed:
+            return []
+        today = today or date.today()
+        first = min(parsed).base
+        found = [first]
+        upcoming = int(self._start(first) > today)
+        for v in itertools.islice(self.successors(first), MAX_GRID):
+            if self._start(v) > today:
+                if upcoming >= self.ahead:
+                    return [f.label for f in found]
+                upcoming += 1
+            found.append(v)
+        raise ValueError(
+            f"{self.product}: the grid from {first.label} runs past {MAX_GRID} versions"
+        )
+
+    def _try_parse(self, version: str) -> versions.Version | None:
+        try:
+            return self.parse(version)
+        except ValueError:
+            return None
+
+    def year_grid(self, year: int) -> list[versions.Version]:
         """The versions the cadence expects in calendar year `year`, in order. Empty without a
         cadence."""
         c = self.cadence
@@ -141,38 +204,22 @@ class ProductVersioning:
         )
 
     def on_grid(self, version: str) -> bool:
-        parsed = self.parse(version)
-        year = parsed.calendar_year
-        return year is not None and parsed in self.grid(year)
+        """`version` is on the cadence's grid, or patches a version that is (26v2.1.1 is valid
+        wherever 26v2.1 is: patches aren't generated, but are never flagged)."""
+        base = self.parse(version).base
+        year = base.calendar_year
+        return year is not None and base in self.year_grid(year)
 
     def off_grid(self, listed: Iterable[str]) -> list[str]:
-        """Versions in the scheme that aren't on the cadence's grid (patches, extra minors).
-        None without a cadence."""
+        """Versions in the scheme that aren't on the cadence's grid, nor patch a version that
+        is (an extra minor, 26v5 at 4 a year, and its patches). None without a cadence."""
         if self.cadence is None:
             return []
         return sorted(v for v in listed if self.in_scheme(v) and not self.on_grid(v))
 
     def expected_versions(self, years: Iterable[int]) -> list[str]:
         """Every version the cadence expects over `years`, oldest first."""
-        return [v.label for year in sorted(years) for v in self.grid(year)]
-
-    def upcoming_versions(self, n: int, today: date | None = None) -> list[str]:
-        """The next `n` expected versions: the one whose cycle `today` falls in, then the ones
-        after it. Empty without a cadence."""
-        if self.cadence is None or n <= 0:
-            return []
-        today = today or date.today()
-        upcoming: list[str] = []
-        year = today.year
-        while len(upcoming) < n:
-            for v in self.grid(year):
-                cycle = self.cycle(v)
-                if cycle is not None and cycle.end > today:
-                    upcoming.append(v.label)
-                    if len(upcoming) == n:
-                        break
-            year += 1
-        return upcoming
+        return [v.label for year in sorted(years) for v in self.year_grid(year)]
 
 
 def _metadata_dir(metadata_dir: Path | None) -> Path:
@@ -235,8 +282,11 @@ def expected_versions(product: str, years: Iterable[int]) -> list[str]:
     return versioning(product).expected_versions(years)
 
 
-def upcoming_versions(product: str, n: int, today: date | None = None) -> list[str]:
-    return versioning(product).upcoming_versions(n, today)
+def grid(
+    product: str, published: Iterable[str], today: date | None = None
+) -> list[str]:
+    """`product`'s grid (ProductVersioning.grid), given its published versions."""
+    return versioning(product).grid(published, today)
 
 
 def cycle(product: str, version: str) -> versions.Cycle | None:
