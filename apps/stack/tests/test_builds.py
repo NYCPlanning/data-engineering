@@ -40,6 +40,7 @@ BUILD_FILES = {
     "attachments/data_dictionary.yml",
     "attachments/data_dictionary.pdf",
     "attachments/data_dictionary.xlsx",
+    "attachments/data_dictionary.html",
     "dataset_files/templatedb.csv",
     "dataset_files/templatedb.parquet",
     "dataset_files/templatedb_points.shp.zip",
