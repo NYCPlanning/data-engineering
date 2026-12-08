@@ -91,8 +91,15 @@ def expected_filename(key: str) -> str:
     return Path(key).name
 
 
+class VersionInInboxError(FileExistsError):
+    """The inbox already has this version. Uploads never replace a file."""
+
+
 def is_in_inbox(resolved: ResolvedInboxUpload) -> bool:
-    return s3.object_exists(resolved.bucket, resolved.key)
+    """True if the inbox has the file, or anything else in the file's version folder."""
+    return s3.object_exists(resolved.bucket, resolved.key) or s3.folder_exists(
+        resolved.bucket, str(Path(resolved.key).parent)
+    )
 
 
 def is_fully_ingested(dataset_id: str, version: str) -> bool:
@@ -102,12 +109,18 @@ def is_fully_ingested(dataset_id: str, version: str) -> bool:
     return get_processed_datastore_connector().version_exists(check_id, version)
 
 
-def upload(bucket: str, key: str, uploaded_file: UploadedFile) -> None:
-    """Push the uploaded file straight to its resolved inbox location.
+def upload(resolved: ResolvedInboxUpload, uploaded_file: UploadedFile) -> None:
+    """Push the uploaded file straight to its resolved inbox location. Refuses a version
+    the inbox already has (VersionInInboxError): an upload never replaces a file.
 
     UploadedFile is itself an in-memory file object (a BytesIO subclass) Streamlit already
     buffers, so this pushes it directly rather than copying it into a second buffer first -
     worth avoiding now that uploads run up to a couple GB. Nothing is written to disk here,
     so there's nothing to clean up afterward either.
     """
-    s3.upload_file_obj(uploaded_file, bucket, key)
+    if is_in_inbox(resolved):
+        raise VersionInInboxError(
+            f"s3://{resolved.bucket}/{resolved.key} already exists, or its version folder "
+            "does. Uploads never replace a file: pick a new version."
+        )
+    s3.upload_file_obj(uploaded_file, resolved.bucket, resolved.key)

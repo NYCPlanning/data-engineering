@@ -25,6 +25,7 @@ from dcpy.lifecycle import (
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.launch import choices
 from dcpy.lifecycle.scripts import version_health
+from dcpy.lifecycle.stores.models import LAYOUT
 from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
 
@@ -86,6 +87,10 @@ def stores_section() -> Section:
         if (name := dist.metadata["Name"] or "").startswith("dcpy-")
     )
     section.info(f"dcpy packages: {', '.join(packages)}")
+    section.info(
+        f"stores outside {LAYOUT.BUILDS}/ are immutable: no overwrites or deletes; "
+        "overwrite only via ingest --overwrite"
+    )
     return section
 
 

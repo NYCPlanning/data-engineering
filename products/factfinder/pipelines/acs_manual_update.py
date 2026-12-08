@@ -105,12 +105,12 @@ def process_latest_data(file: Path, year: str):
         process_domain_data(df, domain, year)
 
 
-def build(version, load_result: load.LoadResult):
+def build(load_result: load.LoadResult):
     latest = load_result.get_latest_version("dcp_pop_acs")
     assert isinstance(latest.destination, Path)
 
     for year in ["2010", latest.version]:
-        year_folder = OUTPUT_FOLDER / "acs" / year
+        year_folder = OUTPUT_FOLDER / DATASET / year
         if year_folder.is_dir():
             shutil.rmtree(year_folder)
 
