@@ -1,0 +1,40 @@
+name: Population FactFinder
+product: factfinder
+# The release version (27v1) is given when planning: python -m products.factfinder.run 27v1
+inputs:
+  datasets:
+    # ACS: the previous window (2006-2010), by domain
+    - name: dcp_pop_acs2010_demographic
+      version: 20240524
+      file_type: parquet
+      destination: df
+    - name: dcp_pop_acs2010_economic
+      version: 20240524
+      file_type: parquet
+      destination: df
+    - name: dcp_pop_acs2010_housing
+      version: 202502
+      file_type: parquet
+      destination: df
+    - name: dcp_pop_acs2010_social
+      version: 20240524
+      file_type: parquet
+      destination: df
+    # ACS: the current window. Its version is the vintage (2024 = 2019-2023).
+    - name: dcp_pop_acs
+      version: 2024
+      file_type: xlsx
+      destination: file
+    # Decennial: 2010 and 2020, one workbook each for dhc and ddhca
+    - name: dcp_pop_decennial_dhc
+      version: 202502
+      file_type: xlsx
+      destination: file
+    - name: dcp_pop_decennial_ddhca
+      version: 202502
+      file_type: xlsx
+      destination: file
+
+stage_config:
+  builds.build:
+    destination: edm.publishing.builds
