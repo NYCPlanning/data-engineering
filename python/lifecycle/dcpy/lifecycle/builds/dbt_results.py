@@ -24,6 +24,14 @@ def log_dir(product: str, build_name: str) -> Path:
     )
 
 
+def target_dir(product: str, build_name: str) -> Path:
+    """Where a build's dbt target goes (DBT_TARGET_PATH): outside its output too. Export zips
+    it into the output as diagnostics/dbt.zip."""
+    return (
+        config.local_data_path_for_stage("builds") / "dbt_target" / product / build_name
+    )
+
+
 def log_env(product: str, build_name: str) -> dict[str, str]:
     """Environment for a build's commands: dbt's file log as JSON, in a fresh folder."""
     path = log_dir(product, build_name)

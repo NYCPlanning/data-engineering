@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.lifecycle.builds import config as build_config
-from dcpy.lifecycle.builds import metadata
+from dcpy.lifecycle.builds import dbt_results, metadata
 from dcpy.lifecycle.builds import plan as build_plan
 from dcpy.lifecycle.builds.models import LoadResult, Recipe
 from dcpy.lifecycle.builds.version_index import VersionIndex
@@ -82,7 +82,8 @@ def plan(
 
 def stage_env(build: PlannedBuild) -> dict[str, str]:
     """The environment every stage runs in: the recipe's and its build stage's env, the
-    build's schema, and its output directory (where the lock file is) and dbt target."""
+    build's schema, its output directory (where the lock file is), and its dbt target,
+    outside the output (dbt_results.target_dir)."""
     recipe = build.recipe()
     env: dict[str, str] = dict(recipe.env or {})
     stage = recipe.stage_config.get(build_config.BUILD_STAGE_KEY)
@@ -92,7 +93,7 @@ def stage_env(build: PlannedBuild) -> dict[str, str]:
     env.update(
         BUILD_ENGINE_SCHEMA=build.schema_name,
         BUILD_ENV_OUTPUT_DIR=str(build_dir),
-        DBT_TARGET_PATH=str(build_dir / "target"),
+        DBT_TARGET_PATH=str(dbt_results.target_dir(build.product, build.build_id)),
     )
     return env
 

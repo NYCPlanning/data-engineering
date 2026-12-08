@@ -20,7 +20,10 @@ def test_dcpy_doctor(stack: Stack):
         "stack.sftp: dcpy.connectors.sftp.SFTPConnector from apps.stack.dcpy_setup"
         in out
     )
-    assert "approvals: apps.stack.dcpy_setup.BlobApprovals from apps.stack.dcpy_setup" in out
+    assert (
+        "approvals: apps.stack.dcpy_setup.BlobApprovals from apps.stack.dcpy_setup"
+        in out
+    )
     assert "do.edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector" in out
     assert "(exempt from DCPY_S3_ENDPOINT_DENYLIST)" in out
 

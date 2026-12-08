@@ -71,7 +71,7 @@ def test_stage_env(planned: run.PlannedBuild):
         "-", "_"
     )
     assert env["BUILD_ENV_OUTPUT_DIR"] == str(build_dir)
-    assert env["DBT_TARGET_PATH"] == str(build_dir / "target")
+    assert not Path(env["DBT_TARGET_PATH"]).is_relative_to(build_dir)
 
 
 def test_package_and_qa_skip_recipes_without_them(planned: run.PlannedBuild):
