@@ -10,6 +10,100 @@ duckdb_filename: cscl.duckdb
 # needs no --vars flag and no script to translate it into one, unlike the old
 # scripts/ldf_vars.py mechanism this replaced.
 
+# Build config: flags a build can override (dcpy.lifecycle.builds.recipe_config). Every
+# boolean var in dbt_project.yml, with the same default; planning fails if they drift. The
+# build passes the resolved values to dbt as --vars "$DBT_VARS". Each flag's full story is
+# its comment in dbt_project.yml.
+config:
+  fix_boe_lgc_pointer:
+    type: bool
+    default: false
+    description: "CSCL-LION-04: write the BOE-preferred LGC's position among the segment's LGCs (LION L10, gdb BOE_LGC), where prod writes 1 when the LGC value is above 9"
+  fix_single_arc_curve_flag:
+    type: bool
+    default: false
+    description: "CSCL-LION-03: set curve flag I (LION L49, gdb CurveFlag) on a non-centerline segment that is one circular arc, which prod leaves blank"
+  fix_nonstreet_proto_zip:
+    type: bool
+    default: false
+    description: "CSCL-LION-02: give a proto-segment of a shoreline or non-street parent a zip on each side (LION L24/L33, gdb LZip/RZip), which prod leaves blank"
+  zero_f_segment_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-24: zero LION gdb house numbers on SegmentTyp F segments, as the legacy tool's rule does (prod keeps them)"
+  fix_ldf_journal_delete_scope:
+    type: bool
+    default: false
+    description: "CSCL-LDF-01: drop an LDF G or P record only when its ID is deleted on the same node pair, not when deleted anywhere in the release's journal as prod does"
+  fix_reversed_proto_pairs:
+    type: bool
+    default: false
+    description: "CSCL-LION-01: reverse each proto-segment by its own FROM_TO_INDICATOR, where prod leaves the second of two reversed protos on a segment unreversed"
+  fix_ramp_proto_special_address:
+    type: bool
+    default: false
+    description: "CSCL-LION-19: leave the special address flag (LION L48) blank on ramp proto-segments, where prod copies its centerline's"
+  fix_featurename_face_code_protos:
+    type: bool
+    default: false
+    description: "CSCL-LION-22: write centerline proto-segments whose face code is only in FeatureName (logging LION-15), which prod drops from the LION .dat and gdb"
+  fill_nta_county_fips_from_borough:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-09: fill nynta2010 CountyFIPS from the NTA's borough where prod leaves it blank"
+  zero_generic_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-15: zero LION gdb house numbers on generic (SegmentTyp G) segments, as the spec does (prod keeps the source's)"
+  zero_feature_type_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-29: zero LION gdb house numbers on segments of FeatureTyp other than 0, 6 or W, as the legacy rule does (prod keeps them)"
+  make_valid_district_polygons:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-04: publish valid polygons for nybid, nyhez and nycdwi features whose source polygon is invalid, where prod publishes them as stored"
+  key_tracts_by_borough:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-10: key nyct2010 and nyct2010wi tracts (BoroCT2010, NTACode, NTAName) by borough and tract, where prod copies the source's BOROCT"
+  fix_reversed_proto_census_fields:
+    type: bool
+    default: false
+    description: "CSCL-LION-26: write LION gdb census and community district fields of reversed proto-segments for the record's own sides, as the .dat does"
+  fix_hyphen_r_high_house_number:
+    type: bool
+    default: false
+    description: "CSCL-LION-25: write HOUSE_NUMBER_RANGE as the high house number on LION gdb S and V replicants of hyphen-type R address points, which prod leaves out"
+  fix_blank_type_altsegmentdata:
+    type: bool
+    default: false
+    description: "CSCL-SAF-03: leave AltSegmentData rows with a blank ALT_SEGDATA_TYPE out of the SAF files and LION gdb, as the spec says (prod includes them)"
+  pad_lion_join_id:
+    type: bool
+    default: false
+    description: "CSCL-LION-10: keep the two trailing spaces on the LION gdb lion layer's non-SAF Join_ID, as the spec says (prod strips them)"
+  fix_coincident_seg_count:
+    type: bool
+    default: false
+    description: "CSCL-LION-14: count subway or rail within 1 ft of a centerline's midpoint for LION L57, never below 1, instead of prod's shape match that can write 0"
+  fix_rpl_roadbed_order:
+    type: bool
+    default: false
+    description: "CSCL-RPL-02: order roadbeds within a generic in RPL.txt as the spec does (R, its side's inner roadbeds, L, the other side's), not prod's order"
+  fix_seg_loc_status_2020_tract:
+    type: bool
+    default: false
+    description: "CSCL-LION-11: set locational status X (LION L41, gdb LocStatus) by comparing 2020 census tracts, as the spec says, not 2010 ones as prod does"
+  fix_lion_lr_from_topology:
+    type: bool
+    default: false
+    description: "CSCL-LION-16: take LION left/right AtomicPolygons from the AP topology edge a segment runs along, falling back to prod's 2 ft offset probe"
+  qa_gdb_lion_diffs:
+    type: bool
+    default: false
+    description: "QA: build qa__diffs_gdb_lion, a full-row diff of the LION gdb lion layer against prod (slow, about 8 min)"
+
 inputs:
   dataset_defaults:
     destination: duckdb
@@ -1434,11 +1528,11 @@ stage_config:
       - name: dbt_deps
         run: dbt deps
       - name: dbt_seed
-        run: dbt seed
+        run: dbt seed --vars "$DBT_VARS"
       - name: dbt_run
-        run: dbt run --selector duckdb_build
+        run: dbt run --selector duckdb_build --vars "$DBT_VARS"
       - name: dbt_test
-        run: dbt test --selector duckdb_build
+        run: dbt test --selector duckdb_build --vars "$DBT_VARS"
   # run by `builds qa run`; results go in $QA_DIR (see poc_validation/paths.py). The QA
   # models compare against production_outputs, loaded from the prod parquet bundle.
   # Before these, `builds qa run` checks every gdb layer stamped via custom.product_metadata:
@@ -1450,7 +1544,7 @@ stage_config:
         # built from a newer or older extract (validation_output/source_freshness.csv)
         run: python poc_validation/source_freshness.py
       - name: qa_models
-        run: dbt run --select path:models/qa_int path:models/etl_dev_qa
+        run: dbt run --select path:models/qa_int path:models/etl_dev_qa --vars "$DBT_VARS"
       - name: pull_prod_files
         run: mkdir -p "$QA_DIR/prod" && python poc_validation/prod_data_loader.py pull
       - name: compare_flat_files
