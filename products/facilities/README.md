@@ -37,14 +37,29 @@ Each surveyed building is also a FacDB record of its own, so a building no other
 
 Program records never get scores. FacDB leaves out AIMS's shelters, non-shelters, and juvenile justice buildings, so their locations aren't published.
 
-The build's `qc_agency_identifiers` export lists AIMS buildings whose BIN or BBL disagrees with Geosupport or PLUTO, alongside the other agency facility lists. Use its `uid` to fix one in `facdb/data/manual_corrections.csv`.
+AIMS buildings whose BIN or BBL disagrees with Geosupport or PLUTO are listed for review with the other agency facility lists (see [Reviewing a draft](#reviewing-a-draft)).
+
+## Reviewing a draft
+
+A build's output folder has the product files at the top and two folders for QA:
+
+| Folder | Files | What to do with them |
+|---|---|---|
+| top | `facilities.csv`, `facilities.shp.zip`, `facilities.gdb.zip`, `metadata.yml` | The product. |
+| `qa/` | Counts by operator, oversight agency, subgroup, capacity type, facility type, and records with a location, each compared with the last release. Also record counts by source, BIN counts by subgroup, and `corrections_not_applied.csv`. | Look for big changes. |
+| `review/` | `agency_bin_bbl_conflicts.csv` | Go through it row by row and correct what's wrong. |
+
+`agency_bin_bbl_conflicts.csv` lists BINs and BBLs from agency facility lists that disagree with Geosupport or PLUTO. FacDB places these records by the agency's identifiers, so a wrong one puts the record in the wrong place. The `issues` column says what disagrees.
+
+Each row is one field of one record. Its first five columns match `facdb/data/manual_corrections.csv`. To correct a row, fill in `new_value` and `note`. To drop the record instead, set `field` to `remove` and clear `old_value`. Send back the rows you filled in, and they're added to `manual_corrections.csv` as they are.
+
+`old_value` is the value in the agency's file. A correction only applies while the agency's value still matches it, so a fixed source doesn't get overwritten.
 
 ## Important files
 
 ```bash
 facilities/
 ├── facdb/
-│   ├── bash/
 │   ├── data/
 │   ├── geocode/
 │   ├── sql/ # scripts with transformation logic
