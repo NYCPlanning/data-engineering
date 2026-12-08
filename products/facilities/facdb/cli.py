@@ -46,7 +46,7 @@ _CSV_EXPORTS = [
     ("qc_recordcounts", "qa/recordcounts"),
     ("qc_subgrpbins", "qa/subgrpbins"),
     ("corrections_not_applied", "qa/corrections_not_applied"),
-    ("agency_bin_bbl_conflicts", "review/agency_bin_bbl_conflicts"),
+    ("agency_bin_bbl_conflicts", "review/corrections"),
 ]
 
 
