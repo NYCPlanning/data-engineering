@@ -1,0 +1,60 @@
+"""dcpy.lifecycle.builds.artifacts.listing: a product's builds, drafts and published versions."""
+
+import json
+
+import pytest
+
+from dcpy.lifecycle import connector_registry
+from dcpy.lifecycle.builds.artifacts import listing
+from dcpy.lifecycle.stores.connectors import (
+    BuildsConnector,
+    DraftsConnector,
+    PublishedConnector,
+)
+from dcpy.utils import s3
+
+from ..conftest import PUBLISHING_BUCKET
+
+KEYS = [
+    "builds/template/20261207T1200-24Q3/build/a.csv",
+    "builds/template/20261207T1300-24Q3/build/a.csv",
+    "template/24Q3/draft/1/build/a.csv",
+    "template/24Q3/draft/2-fixes/build/a.csv",
+    "template/24Q3/published/build/a.csv",
+    "template/latest/published/build/a.csv",
+    "pluto/26v1/published/build/a.csv",
+]
+
+
+@pytest.fixture
+def stores(create_buckets):
+    for key in KEYS:
+        s3.client().put_object(Bucket=PUBLISHING_BUCKET, Key=key, Body=b"x")
+    for name, cls in {
+        "edm.publishing.builds": BuildsConnector,
+        "edm.publishing.drafts": DraftsConnector,
+        "edm.publishing.published": PublishedConnector,
+    }.items():
+        connector_registry.connectors.register(cls.create(), conn_type=name)
+    yield
+    connector_registry.connectors.clear()
+
+
+def test_list_product(stores):
+    assert listing.list_product("template") == listing.ProductArtifacts(
+        product="template",
+        builds=["20261207T1200-24Q3", "20261207T1300-24Q3"],
+        drafts=[("24Q3", "1"), ("24Q3", "2-fixes")],
+        published=["24Q3"],
+    )
+    assert listing.list_product("nothing") == listing.ProductArtifacts("nothing")
+
+
+def test_listed_since_goes_round_robin(stores):
+    first = listing.listed_since(["template", "pluto", "zap"], None, batch_size=2)
+    assert [p.product for p in first.listed] == ["pluto", "template"]
+    assert first.listed[0].published == ["26v1"]
+    second = listing.listed_since(["template", "pluto", "zap"], first.cursor, 2)
+    assert [p.product for p in second.listed] == ["zap"]
+    assert json.loads(second.cursor) == {"next": 0}
+    assert listing.listed_since([], None).listed == []

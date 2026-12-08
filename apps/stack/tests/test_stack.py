@@ -12,12 +12,16 @@ def test_dcpy_doctor(stack: Stack):
     # covered by the push tests below.
     out = stack.dcpy("doctor", "--verbose").stdout
     assert "[✓] Setup (dcpy.gde + apps.stack.dcpy_setup:setup)" in out
-    assert "[✓] Connectors (28 of 28 build)" in out
+    assert "[✓] Connectors (29 of 29 build)" in out
     assert (
         "stack.blob: dcpy.connectors.s3.S3Connector from apps.stack.dcpy_setup" in out
     )
     assert (
         "stack.sftp: dcpy.connectors.sftp.SFTPConnector from apps.stack.dcpy_setup"
+        in out
+    )
+    assert (
+        "approvals: apps.stack.dcpy_setup.BlobApprovals from apps.stack.dcpy_setup"
         in out
     )
     assert "do.edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector" in out
@@ -28,7 +32,7 @@ def test_generic_cli_sets_up_through_dcpy_setup(stack: Stack):
     # python -m dcpy (what product scripts call) gets DCP's config from DCPY_SETUP
     out = stack.exec(RUNNER, "python", "-m", "dcpy", "doctor").stdout
     assert "[✓] Setup (dcpy.gde via DCPY_SETUP + apps.stack.dcpy_setup:setup)" in out
-    assert "[✓] Connectors (28 of 28 build)" in out
+    assert "[✓] Connectors (29 of 29 build)" in out
 
 
 DO_RECIPE = """

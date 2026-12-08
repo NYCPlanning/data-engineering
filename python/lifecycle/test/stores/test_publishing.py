@@ -5,7 +5,8 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from dcpy.lifecycle import product_versions, versions
+from dcpy.lifecycle import approvals, connector_registry, product_versions, versions
+from dcpy.lifecycle.launch import PublishRequest
 from dcpy.lifecycle.stores import publishing
 from dcpy.utils import s3
 
@@ -529,3 +530,53 @@ def test_promote_to_draft_refuses_an_existing_revision(
         PUBLISHING_BUCKET, f"{draft_key.path}/build/build_metadata.json"
     ).last_modified
     assert before == after
+
+
+class _Approvals(approvals.ApprovalSource):
+    """Approvals given in the test."""
+
+    given: list[approvals.Approval] = []
+
+    def approvals(self, product=None):
+        return [a for a in self.given if product in (None, a.product)]
+
+
+def test_publish_request_records_the_drafts_approval(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    publishing.promote_to_draft(build_key=build_key)
+    approval = approvals.Approval(
+        product=TEST_PRODUCT_NAME,
+        version=TEST_VERSION,
+        revision="1",
+        approver="gis",
+        time=datetime(2026, 12, 7, 12),
+        link="https://example.com/issues/1",
+    )
+    connector_registry.connectors.register(
+        _Approvals(conn_type="test.approvals", given=[approval]),
+        conn_type="test.approvals",
+    )
+    with patch.dict("os.environ", {"DCPY_APPROVALS_CONNECTOR": "test.approvals"}):
+        publishing.publish_request(
+            PublishRequest(product=TEST_PRODUCT_NAME, version=TEST_VERSION)
+        )
+
+    md = publishing.get_build_metadata(publish_key)
+    assert md.approval == approval
+
+
+def test_publish_request_without_an_approvals_connector(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    """Publishing doesn't require an approval: it's recorded when there is one."""
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    publishing.promote_to_draft(build_key=build_key)
+    with patch.dict("os.environ", {"DCPY_APPROVALS_CONNECTOR": "nothing.registered"}):
+        publishing.publish_request(
+            PublishRequest(product=TEST_PRODUCT_NAME, version=TEST_VERSION)
+        )
+    assert publishing.get_build_metadata(publish_key).approval is None

@@ -146,11 +146,21 @@ def upload_failed_build(recipe_lock_path: Path, product_path: Path) -> dict:
     run_results = product_path / "target" / "run_results.json"
     if run_results.exists():
         files["target/run_results.json"] = run_results
-    logs = product_path / "logs"
-    if logs.is_dir():
-        files.update(
-            {f"logs/{f.relative_to(logs)}": f for f in logs.rglob("*") if f.is_file()}
-        )
+    from dcpy.lifecycle.builds import dbt_results
+
+    # dbt's default log folder, and the one builds point it at (dbt_results.log_env)
+    for logs in (
+        product_path / "logs",
+        dbt_results.log_dir(recipe.product, recipe.build_name or "local"),
+    ):
+        if logs.is_dir():
+            files.update(
+                {
+                    f"logs/{f.relative_to(logs)}": f
+                    for f in logs.rglob("*")
+                    if f.is_file()
+                }
+            )
 
     with TemporaryDirectory() as tmp:
         # Linked, not copied: runners can be short on disk. Files only, since a directory
@@ -514,6 +524,12 @@ def build(
         os.environ["BUILD_ENGINE"] = build_engine
     _set_duckdb_path(recipe)
 
+    # dbt's log as JSON, in the build's own folder: per-node results for the build metadata
+    from dcpy.lifecycle.builds import dbt_results
+
+    build_name = recipe.build_name or "local"
+    os.environ.update(dbt_results.log_env(recipe.product, build_name))
+
     # Execute each build command
     for cmd in build_config.commands:
         logger.info(f"Executing build command '{cmd.name}': {cmd.run}")
@@ -651,6 +667,7 @@ def build(
         recipe=recipe,
         output_folder=output_path,
         load_result=None,  # We don't have load_result in build context
+        dbt_nodes=dbt_results.read_for_build(recipe.product, build_name),
     )
 
     logger.info(f"Build completed successfully. Output: {output_path}")
