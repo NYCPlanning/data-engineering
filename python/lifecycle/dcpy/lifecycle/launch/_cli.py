@@ -39,3 +39,30 @@ def _cli_choices(
         out["datasets"] = choices.datasets(product)
         out["destinations"] = choices.destinations(product)
     typer.echo(json.dumps(out, indent=2))
+
+
+@app.command("run")
+def _cli_run(
+    job: str = typer.Argument(..., help=f"One of {', '.join(REQUESTS)}"),
+    request: str = typer.Argument(..., help="The launch request, as JSON"),
+    url: str = typer.Option(
+        None, "--url", help="Dagster webserver. Blank: DAGSTER_URL."
+    ),
+    wait: bool = typer.Option(
+        False, "--wait", help="Wait for the run to finish; exit 1 unless it succeeds"
+    ),
+    timeout: int = typer.Option(3600, "--timeout", help="Seconds to wait"),
+):
+    """Launch the job on Dagster, or return the identical run already queued or running."""
+    from dcpy.lifecycle.launch import dagster
+
+    client = dagster.DagsterClient(url)
+    run = client.launch(job, json.loads(request))
+    note = " (already queued or running)" if run.existing else ""
+    typer.echo(f"run {run.run_id}: {run.url}{note}")
+    if not wait:
+        return
+    run = client.wait(run.run_id, timeout=timeout)
+    typer.echo(f"run {run.run_id}: {run.status}")
+    if run.status != "SUCCESS":
+        raise typer.Exit(1)
