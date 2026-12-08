@@ -11,9 +11,15 @@ def test_dcpy_doctor(stack: Stack):
     # the internet, and the stack mustn't depend on outside services. Storage reachability is
     # covered by the push tests below.
     out = stack.dcpy("doctor", "--verbose").stdout
-    assert "[✓] Config (DCPY_CONFIG: 3 files)" in out
-    assert "stack.blob: dcpy.connectors.s3.S3Connector" in out
-    assert "stack.sftp: dcpy.connectors.sftp.SFTPConnector" in out
+    assert "[✓] Setup (dcpy.gde + apps.stack.dcpy_setup:setup)" in out
+    assert "[✓] Connectors (28 of 28 build)" in out
+    assert (
+        "stack.blob: dcpy.connectors.s3.S3Connector from apps.stack.dcpy_setup" in out
+    )
+    assert (
+        "stack.sftp: dcpy.connectors.sftp.SFTPConnector from apps.stack.dcpy_setup"
+        in out
+    )
     assert "do.edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector" in out
     assert "(exempt from DCPY_S3_ENDPOINT_DENYLIST)" in out
 

@@ -10,9 +10,6 @@ services:
         TAG: ${IMAGE_TAG:-latest}
     env_file:
       - ../.env
-    environment:
-      # DCP's connectors (docs/dcpy/README.md)
-      DCPY_CONFIG: /home/vscode/workspace/python/gde/dcpy/gde/config/gde.yml
     working_dir: /home/vscode/workspace
     volumes:
       - ..:/home/vscode/workspace:cached
