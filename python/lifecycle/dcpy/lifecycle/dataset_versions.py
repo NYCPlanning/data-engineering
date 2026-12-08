@@ -29,7 +29,7 @@ import jinja2
 import yaml
 
 from dcpy.connectors import ingest_datastore
-from dcpy.lifecycle import config, connectivity, versions
+from dcpy.lifecycle import config, connectivity, product_versions, versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils.logging import logger
 
@@ -94,14 +94,17 @@ def eligibility(
 ) -> versions.Eligibility:
     """`key`'s versions in `connector`, sorted into eligible and skipped. In an ingest
     datastore, the template's declared scheme applies, and archive times are read (one per
-    version) only when the versions are in several schemes. Elsewhere (e.g. published
-    products) there are neither."""
+    version) only when the versions are in several schemes. Elsewhere (published products)
+    there are no archive times, and the product metadata's declared version_scheme applies,
+    when there is one."""
     is_ingest = isinstance(connector, ingest_datastore.Connector)
     return versions.eligibility(
         connector.list_versions(key),
         key=f"{key} in {source}" if source else key,
         archived=(lambda: connector.get_archive_dates(key)) if is_ingest else None,
-        scheme=declared_scheme(key, template_dir) if is_ingest else None,
+        scheme=declared_scheme(key, template_dir)
+        if is_ingest
+        else product_versions.declared_scheme(key),
     )
 
 

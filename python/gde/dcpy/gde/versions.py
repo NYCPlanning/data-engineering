@@ -8,7 +8,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum
 
-from dcpy.lifecycle.versions import Date, RegexSpmMatch, Version, VersionSubType
+from dcpy.lifecycle.versions import (
+    Cycle,
+    Date,
+    RegexSpmMatch,
+    Version,
+    VersionSubType,
+)
 
 
 class CapitalBudgetRelease(IntEnum):
@@ -126,6 +132,11 @@ class GeosupportRelease(Version):
     @property
     def label(self) -> str:
         return f"{self.year:02d}{self.release}"
+
+    def cycle(self) -> Cycle | None:
+        """A release per quarter: 26a is 2026 Q1 .. 26d is 2026 Q4."""
+        quarter = ord(self.release) - ord("a") + 1
+        return Cycle.of_quarter(self.calendar_year, quarter) if quarter <= 4 else None
 
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> GeosupportRelease:
         raise ValueError(f"Geosupport release {self.label} can't be bumped")

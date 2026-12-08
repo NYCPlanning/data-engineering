@@ -4,7 +4,7 @@ import streamlit as st
 def version_health():
     from dcpy.lifecycle.scripts import version_health as check
 
-    from .helpers import frames
+    from .helpers import frames, products_frame
 
     st.title("Version health")
     st.markdown(
@@ -34,6 +34,15 @@ def version_health():
     )
     for w in report.warnings:
         st.warning(w)
+
+    products = products_frame(report)
+    st.subheader(f"Products with a version scheme ({len(products)})")
+    st.caption(
+        "Declared in each product's metadata (`version_scheme`, `cadence`). Publishing and "
+        "planning refuse a version outside the scheme; off the cadence (patches, extra "
+        "minors) is allowed."
+    )
+    st.dataframe(products, hide_index=True)
 
     st.subheader(f"Recipe inputs ({len(inputs)})")
     st.dataframe(inputs, hide_index=True)

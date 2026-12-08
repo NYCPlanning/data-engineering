@@ -143,3 +143,11 @@ def test_group_versions_by_base():
     assert versions.group_versions_by_base(
         "24prelim", ["24adopt", "24prelim.1", "25prelim"]
     ) == ["24prelim.1"]
+
+
+@pytest.mark.parametrize(
+    "version, cycle", [("26a", "2026 Q1"), ("26b", "2026 Q2"), ("26d", "2026 Q4")]
+)
+def test_geosupport_release_cycle(version, cycle):
+    assert GeosupportRelease.try_parse(version).cycle().label == cycle  # type: ignore[union-attr]
+    assert GeosupportRelease.try_parse("26e").cycle() is None  # type: ignore[union-attr]
