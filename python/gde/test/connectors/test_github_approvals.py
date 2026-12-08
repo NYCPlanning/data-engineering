@@ -130,17 +130,15 @@ def test_token_is_needed_only_to_list(monkeypatch):
         source.approvals()
 
 
-def test_registered_by_setup_and_needs_a_label(monkeypatch):
-    from dcpy.connectors.registry import ConnectorConfigError
+def test_registered_by_setup_with_the_approved_label(monkeypatch):
     from dcpy.lifecycle import approvals, connector_registry
 
     monkeypatch.delenv("DCPY_APPROVALS_CONNECTOR", raising=False)
     monkeypatch.delenv("GDE_APPROVAL_LABEL", raising=False)
     connector_registry.reload()
-    with pytest.raises(ConnectorConfigError, match="GDE_APPROVAL_LABEL"):
-        approvals.source()
-    monkeypatch.setenv("GDE_APPROVAL_LABEL", "approved")
-    connector_registry.reload()
     source = approvals.source()
     assert isinstance(source, GitHubIssueApprovals)
     assert source.label == "approved"
+    monkeypatch.setenv("GDE_APPROVAL_LABEL", "gis-approved")
+    connector_registry.reload()
+    assert approvals.source().label == "gis-approved"
