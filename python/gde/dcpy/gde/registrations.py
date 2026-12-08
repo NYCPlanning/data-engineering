@@ -142,12 +142,14 @@ def register_connectors():
     _register("edm.publishing.plan", PlanConnector.create)
     _register("edm.publishing.gis", GisDatasetsConnector.create)
 
-    # approvals of drafts (dcpy.lifecycle.approvals): the approval label on a draft's QA issue.
-    # GDE_APPROVAL_LABEL names the label; GHP_TOKEN is read when approvals are listed.
+    # approvals of drafts (dcpy.lifecycle.approvals): GIS adds the label `approved` to a draft's
+    # QA issue (GDE_APPROVAL_LABEL overrides it). GHP_TOKEN is read when approvals are listed.
     _register(
         "approvals",
         GitHubIssueApprovals,
-        lambda: dict(conn_type="approvals", label=require("GDE_APPROVAL_LABEL")),
+        lambda: dict(
+            conn_type="approvals", label=env("GDE_APPROVAL_LABEL", "approved")
+        ),
     )
 
     # sources

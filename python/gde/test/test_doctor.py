@@ -9,15 +9,13 @@ from dcpy.lifecycle import connector_registry
 runner = CliRunner()
 
 DO_KEYS = {"DO_S3_ACCESS_KEY_ID": "do-id", "DO_S3_SECRET_ACCESS_KEY": "do-secret"}
-# the approval label on QA issues (dcpy.gde.connectors.github_approvals)
-APPROVALS = {"GDE_APPROVAL_LABEL": "approved"}
 
 
 @pytest.fixture
 def env(monkeypatch):
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
     monkeypatch.delenv("DCPY_S3_ENDPOINT_DENYLIST", raising=False)
-    for k, v in {**DO_KEYS, **APPROVALS}.items():
+    for k, v in DO_KEYS.items():
         monkeypatch.setenv(k, v)
     connector_registry.reload()
     yield monkeypatch
@@ -57,12 +55,13 @@ def test_doctor_fails_on_do_without_keys(env):
     assert "DO_S3_ACCESS_KEY_ID isn't set" in result.output
 
 
-def test_doctor_fails_without_an_approval_label(env):
-    env.delenv("GDE_APPROVAL_LABEL")
+def test_doctor_passes_without_approval_settings(env):
+    """The approval label defaults to `approved`; the GitHub token is only read when used."""
+    env.delenv("GDE_APPROVAL_LABEL", raising=False)
+    env.delenv("GHP_TOKEN", raising=False)
     connector_registry.reload()
     result = runner.invoke(_cli.app(), ["doctor"])
-    assert result.exit_code == 1
-    assert "GDE_APPROVAL_LABEL isn't set" in result.output
+    assert result.exit_code == 0, result.output
 
 
 def test_doctor_marks_do_connector_denylist_exempt(env):
