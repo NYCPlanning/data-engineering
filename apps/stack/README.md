@@ -65,6 +65,64 @@ docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_build -
 
 and list `edm-publishing/builds/template/` as in [Check what landed](#archives-dagster-didnt-write).
 
+## Build, promote, approve, publish and distribute template through Dagster
+
+With the stack up, launch template's `build` job (one op per stage: plan, load, transform,
+package, qa, upload) and watch it in the UI:
+
+```bash
+python apps/stack/launch.py build '{"product": "template"}'
+```
+
+It prints the run's URL and waits (a few minutes; dbt runs in `transform`). The build lands in
+`edm-publishing/builds/template/<build id>/build/` and shows as partition `<build id>` of
+`template/builds` (Assets, group `template`); the build engine is the `db-template` database
+(template's recipe names it), schema `template_<build id>`. Its `build_metadata.json` has every
+dbt node's status and timing (`dbt_nodes`). If an op fails, re-execute from it in the UI.
+
+Then promote the build to a draft, approve the draft, and let the `approved_drafts` sensor
+publish it:
+
+```bash
+python apps/stack/launch.py promote '{"product": "template", "build_id": "<build id>"}'
+docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner \
+  python -m dcpy.gde lifecycle approvals approve template 24Q3 1 --approver me
+```
+
+Promote writes `edm-publishing/template/24Q3/draft/1/` (partition `24Q3/1` of
+`template/drafts`). The approval is a marker object in the stack's blob storage
+(`stack-destination/approvals/template/24Q3/1.json`; the stack's stand-in for the label on the
+draft's GitHub QA issue, `dcpy lifecycle approvals list` lists them). Within a few seconds the
+sensor launches a `publish` run (Runs, tag `approver`), which writes
+`edm-publishing/template/24Q3/published/` with the approval in its `build_metadata.json`, and
+reports partition `24Q3` of `template/published`. Published versions are immutable: to publish
+24Q3 again, clear `template/24Q3/` first, as the test does.
+
+Then distribute it to the stack's two destinations (`stack_blob` and `stack_sftp` in template's
+product metadata), from its published files (the `published` source):
+
+```bash
+python apps/stack/launch.py distribute '{"product": "template", "source": "published",
+  "version": "24Q3", "destination_ids": ["stack_blob", "stack_sftp"]}'
+```
+
+Files land in `stack-destination/template/24Q3/template/` and on the SFTP server under
+`upload/template/24Q3/`, reported as partition `24Q3` of `template/template/stack_blob` and
+`template/template/stack_sftp`. Each job's config is one field, `request`, dcpy's launch request
+(`dcpy lifecycle launch schema build`); Launchpad takes the same, e.g. for `build`:
+
+```yaml
+ops:
+  plan:
+    config:
+      request: {product: template}
+```
+
+`tests/test_builds.py` runs all of this. The `builds_mirror` sensor reports builds, drafts and
+published versions written outside Dagster (a dcpy CLI build, a copy), and the
+`published_grid` job (schedule `published_grid_daily`) adds the versions a product's cadence
+expects as partitions of `<product>/published`.
+
 ## Services
 
 | Service | Azure counterpart | Notes |
@@ -86,7 +144,9 @@ The runner's processes call `dcpy.gde.setup()` (DCP's connectors, including the 
 `do.edm.recipes.datasets`), directly or through `DCPY_SETUP`, then `DCPY_SETUP_EXTRA=apps.stack.dcpy_setup:setup`
 ([dcpy_setup.py](dcpy_setup.py)), which registers two destinations from existing connector
 classes: `stack.blob` (`S3Connector`, bucket `stack-destination` behind the gateway) and
-`stack.sftp` (`SFTPConnector`, the `sftp-server`). The `dcpy` console script is DCP's CLI.
+`stack.sftp` (`SFTPConnector`, the `sftp-server`), and replaces DCP's GitHub approvals source with
+`approvals` from marker objects in `stack-destination/approvals/`. The `dcpy` console script is
+DCP's CLI.
 `dcpy doctor` should pass on the runner:
 
 ```bash
@@ -141,7 +201,7 @@ test clears the destinations it writes to first (`clear_blob`, `clear_sftp` in
 `tests/conftest.py`), so tests don't depend on each other. The daemon runs, and sensors tick every
 few seconds (`DAGSTER_SENSOR_INTERVAL_SECONDS=5`). `test_stack.py` checks the stack
 itself; module tests go in their own files: `test_ingest.py` (ingest v2 then v1, the early
-exit, the mirror sensor).
+exit, the mirror sensor), `test_builds.py` (build, promote, approve, publish, distribute).
 
 To test an image as built, without the repo mounted (what CI does on main):
 
