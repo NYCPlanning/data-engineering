@@ -86,6 +86,7 @@ def test_stores_section(monkeypatch, clean_registry):
     assert "builds.drafts: my_drafts (DCPY_DRAFTS_CONNECTOR)" in rendered
     assert "! builds.plan: edm.publishing.plan isn't registered" in rendered
     assert "dcpy-lifecycle" in rendered
+    assert "stores outside builds/ are immutable" in rendered
 
 
 def test_version_schemes_section():
