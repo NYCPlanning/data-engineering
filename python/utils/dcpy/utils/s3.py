@@ -1,4 +1,5 @@
 import os
+from collections.abc import Collection
 from contextlib import contextmanager
 from datetime import datetime
 from io import BytesIO
@@ -473,8 +474,10 @@ def copy_folder(
     metadata: dict[str, Any] | None = None,
     target_bucket: str | None = None,
     keep_existing: bool = False,
+    exclude: Collection[str] = (),
 ) -> None:
-    """Given bucket, prefix filter, and export path, download contents of folder from s3 recursively"""
+    """Given bucket, prefix filter, and export path, download contents of folder from s3 recursively.
+    `exclude`: keys, relative to `source_path`, not to copy."""
     source_path = _folderize(source_path)
     target_path = _folderize(target_path)
 
@@ -491,6 +494,7 @@ def copy_folder(
         delete(target_bucket_, target_path)
 
     if target_bucket and get_bucket_region(bucket) != get_bucket_region(target_bucket):
+        assert not exclude, "exclude isn't supported copying across regions"
         if get_bucket_region(bucket) != get_bucket_region(target_bucket):
             copy_folder_via_download(
                 bucket,
@@ -508,7 +512,7 @@ def copy_folder(
             key = obj["Key"].replace(source_path, "")
             print(key)
             print(target_path)
-            if key and (key[-1] != "/"):
+            if key and (key[-1] != "/") and key not in exclude:
                 copy_file(
                     bucket,
                     obj["Key"],
