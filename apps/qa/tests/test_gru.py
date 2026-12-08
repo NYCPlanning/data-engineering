@@ -1,8 +1,16 @@
+from datetime import datetime
+
 import pandas as pd
 import pytest
 
+from dcpy.utils.git import github
 from pages.gru import helpers
-from pages.gru.constants import SourceDataset, source_datasets
+from pages.gru.constants import (
+    CHECKS_REPO,
+    OLD_CHECKS_REPO,
+    SourceDataset,
+    source_datasets,
+)
 
 
 def _source(upstream_kind: str | None = "template") -> SourceDataset:
@@ -74,3 +82,31 @@ def test_public_url_is_unsigned(monkeypatch):
         "db-gru-qaqc/26c/housing/latest/versions.csv"
     )
     assert "?" not in url
+
+
+def _run(name: str) -> github.WorkflowRun:
+    return github.WorkflowRun(
+        name=name,
+        status="completed",
+        conclusion="success",
+        timestamp=datetime(2026, 12, 1),
+        url=f"https://github.com/runs/{name}",
+    )
+
+
+def test_runs_from_here_win_and_the_old_repo_fills_the_gaps(monkeypatch):
+    """Checks moved out of db-gru-qaqc. Its history still counts until a check runs from here."""
+    runs = {
+        CHECKS_REPO: [_run("26.4.0_housing")],
+        OLD_CHECKS_REPO: [_run("26.4.0_housing"), _run("26.4.0_dcm-streetname")],
+    }
+
+    def fake_get_workflow_runs(repo, workflow, page_start=0):
+        return runs[repo] if page_start == 0 else []
+
+    monkeypatch.setattr(github, "get_workflow_runs", fake_get_workflow_runs)
+    found = helpers.get_qaqc_runs("26d")
+
+    assert set(found) == {"housing", "dcm-streetname"}
+    assert found["housing"] is runs[CHECKS_REPO][0]
+    assert found["dcm-streetname"] is runs[OLD_CHECKS_REPO][1]
