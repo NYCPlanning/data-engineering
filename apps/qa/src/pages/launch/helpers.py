@@ -19,6 +19,25 @@ JOBS = list(REQUESTS)
 # so it's also what recent runs are listed by.
 SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JOBS}
 
+# Dagster's run statuses, as the pages say them.
+STATUS_WORDS = {
+    "QUEUED": "queued",
+    "NOT_STARTED": "not started",
+    "STARTING": "starting",
+    "STARTED": "running",
+    "SUCCESS": "succeeded",
+    "FAILURE": "failed",
+    "CANCELING": "canceling",
+    "CANCELED": "canceled",
+}
+
+
+def status_text(status: str, step: str | None = None) -> str:
+    """A run's status in words, with its current step while it runs: `running · package`."""
+    word = STATUS_WORDS.get(status, status.lower())
+    return f"{word} · {step}" if status == "STARTED" and step else word
+
+
 # A promote's description names the draft revision (e.g. 2-fixes), so it's sent as a slug.
 SUMMARY_MAX = 50  # PromoteRequest.summary's max_length
 

@@ -80,17 +80,41 @@ def _launched(job: str, run) -> None:
     st.session_state[f"{KEY}_{job}_last"] = run
 
 
-def _show_launched(job: str) -> None:
+def _show_launched(job: str, client) -> None:
+    """The job's last launch from this session, with its status as Dagster has it now."""
     import streamlit as st
 
     last = st.session_state.get(f"{KEY}_{job}_last")
     if last is not None:
-        st.success(_launch_message(last))
+        st.success(_launch_message(last, _live_status(client, last)))
 
 
-def _launch_message(run) -> str:
+def _steps(client, runs) -> dict[str, str | None]:
+    """The current step of each running run, in one query; {} when Dagster can't say."""
+    running = [r.run_id for r in runs if r.status == "STARTED"]
+    if not running:
+        return {}
+    try:
+        return client.current_steps(running)
+    except Exception:  # Dagster down, or an older dcpy: the status alone will do
+        return {}
+
+
+def _live_status(client, run) -> str:
+    """The run's status in words, re-read from Dagster (as launched, if it can't be)."""
+    from . import helpers
+
+    try:
+        run = client.run(run.run_id)
+    except Exception:
+        pass
+    return helpers.status_text(run.status, _steps(client, [run]).get(run.run_id))
+
+
+def _launch_message(run, status: str | None = None) -> str:
     verb = "Already queued or running" if run.existing else "Launched"
-    return f"{verb}: {run.job} [{run.run_id}]({run.url})"
+    message = f"{verb}: {run.job} [{run.run_id}]({run.url})"
+    return f"{message} · {status}" if status else message
 
 
 def _form_tab(job: str, client) -> None:
@@ -186,7 +210,7 @@ def _form_tab(job: str, client) -> None:
     ours = active is not None and last is not None and last.run_id == active.run_id
     if active and not ours:
         st.info(
-            f"A run with these exact settings is already {active.status.lower()}: "
+            f"A run with these exact settings is already {_live_status(client, active)}: "
             f"[{active.run_id}]({active.url}). Launching again would give you that run."
         )
     elif active is None and error is not None and subject_value:
@@ -206,7 +230,7 @@ def _form_tab(job: str, client) -> None:
             _launched(job, run)
             st.rerun()
 
-    _show_launched(job)
+    _show_launched(job, client)
     _recent_runs(client, job, helpers.subject(job, entered))
 
 
@@ -282,7 +306,7 @@ def _promote_tab(client) -> None:
         placeholder="Choose a product",
         key=f"{KEY}_{job}_product",
     )
-    _show_launched(job)
+    _show_launched(job, client)
     if not product:
         st.caption("Choose a product to see its builds.")
         return
@@ -461,6 +485,8 @@ def _runs_table(client, job: str, who: tuple[str, str]) -> None:
     import pandas as pd
     import streamlit as st
 
+    from . import helpers
+
     if st.button("Refresh", key=f"{KEY}_{job}_refresh"):
         st.rerun()
     try:
@@ -471,13 +497,14 @@ def _runs_table(client, job: str, who: tuple[str, str]) -> None:
     if not runs:
         st.caption("No runs yet.")
         return
+    steps = _steps(client, runs)
     st.dataframe(
         pd.DataFrame(
             [
                 {
                     "run": r.url,
                     "job": r.job,
-                    "status": r.status,
+                    "status": helpers.status_text(r.status, steps.get(r.run_id)),
                     "created": _when(r.created),
                     "ended": _when(r.ended),
                 }

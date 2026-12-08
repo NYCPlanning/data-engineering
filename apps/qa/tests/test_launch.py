@@ -176,6 +176,7 @@ class FakeDagster:
         self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
         self.materialized: dict[tuple[str, ...], list[str]] = {}  # of those keys
         self.partitions_down = False
+        self.step_stats: dict[str, list[dict]] = {}  # run id -> stepStats
 
     def __call__(self, url, query, variables):
         if "assetNodeOrError" in query:
@@ -207,7 +208,20 @@ class FakeDagster:
             }
             self.runs.append(run)
             return {"launchRun": {"__typename": "LaunchRunSuccess", "run": run}}
+        if "runOrError" in query:
+            found = [r for r in self.runs if r["runId"] == variables["runId"]]
+            return {"runOrError": {"__typename": "Run", **found[0]}}
         f = variables["filter"]
+        if "runIds" in f:  # step stats
+            return {
+                "runsOrError": {
+                    "__typename": "Runs",
+                    "results": [
+                        {"runId": i, "stepStats": self.step_stats.get(i, [])}
+                        for i in f["runIds"]
+                    ],
+                }
+            }
         want = {t["key"]: t["value"] for t in f.get("tags", [])}
         found = [
             r
@@ -420,6 +434,56 @@ def _filled(job: str) -> AppTest:
         getattr(at, kind)(key=f"launch_{job}_{name}").set_value(value).run()
     assert not at.exception
     return at
+
+
+def _step(key, status, start, end=None):
+    return {"stepKey": key, "status": status, "startTime": start, "endTime": end}
+
+
+def test_status_text():
+    assert helpers.status_text("QUEUED") == "queued"
+    assert helpers.status_text("STARTED") == "running"
+    assert helpers.status_text("STARTED", "package") == "running · package"
+    assert (
+        helpers.status_text("SUCCESS", "package") == "succeeded"
+    )  # step only while running
+    assert helpers.status_text("FAILURE") == "failed"
+    assert helpers.status_text("CANCELED") == "canceled"
+    assert helpers.status_text("WEIRD") == "weird"
+
+
+def test_runs_show_status_words_and_the_running_step(fake):
+    at = _filled("build")
+    _launch_button(at, "build").click().run()
+    first = fake.runs[-1]
+    first["status"] = "SUCCESS"
+    at.run()
+    _launch_button(at, "build").click().run()
+    running = fake.runs[-1]
+    running["status"] = "STARTED"
+    fake.step_stats[running["runId"]] = [
+        _step("plan", "SUCCESS", 1, 2),
+        _step("package", "IN_PROGRESS", 3),
+    ]
+    at.run()
+    assert not at.exception
+    # The launch message follows the run as Dagster has it now.
+    assert any(
+        f"Launched: build [{running['runId']}]" in s.value
+        and s.value.endswith("running · package")
+        for s in at.success
+    )
+    table = at.dataframe[0].value
+    assert list(table["status"]) == ["running · package", "succeeded"]
+
+    # Someone else sees the in-flight run as a matching one, with its step.
+    other = _filled("build")
+    assert any("already running · package" in i.value for i in other.info)
+
+    # Between steps: the last one that finished.
+    fake.step_stats[running["runId"]] = [_step("plan", "SUCCESS", 1, 2)]
+    at.run()
+    assert list(at.dataframe[0].value["status"])[0] == "running · plan"
 
 
 @pytest.mark.parametrize("job", list(FILL))
