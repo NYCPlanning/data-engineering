@@ -271,6 +271,8 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
 
     from dcpy.lifecycle.launch import dagster as dg
 
+    from . import helpers
+
     job = "promote"
     open_key = f"{KEY}_{job}_open"
     sent_key = f"{KEY}_{job}_sent"
@@ -282,14 +284,22 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
     @st.dialog("Promote build", on_dismiss=close)
     def dialog() -> None:
         st.markdown(f"**{product}** build `{build_id}`, to a new draft revision.")
-        summary = st.text_input(
-            "Description",
-            max_chars=50,
-            placeholder="e.g. fixes",
-            help="Short and slug-like (lowercase, dashes, no spaces): it names the draft "
-            "revision after its number, e.g. `fixes` makes `2-fixes`. Optional.",
-            key=f"{KEY}_{job}_summary",
-        )
+        typed, shown = st.columns([3, 2], vertical_alignment="bottom")
+        with typed:
+            description = st.text_input(
+                "Description",
+                max_chars=helpers.SUMMARY_MAX,
+                placeholder="e.g. Fixes bad BBLs",
+                help="Names the draft revision after its number, as a slug: `Fixes bad BBLs` "
+                "makes `2-fixes-bad-bbls`. Optional.",
+                key=f"{KEY}_{job}_summary",
+            )
+        summary = helpers.slugify(description)
+        with shown:
+            st.markdown(
+                f"Slug: `{summary}`" if summary else "Slug: none",
+                help="What's submitted: lowercase, dashes for anything but letters and digits.",
+            )
         if st.session_state.get(sent_key) is None and st.button(
             "Submit", type="primary", key=f"{KEY}_{job}_submit"
         ):
@@ -299,7 +309,7 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
                     {
                         "product": product,
                         "build_id": build_id,
-                        "summary": summary.strip(),
+                        "summary": summary,
                     },
                 )
                 run = client.launch(job, request)

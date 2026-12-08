@@ -96,6 +96,30 @@ def test_ingest_mode_only_with_choices(monkeypatch):
     assert "mode" not in names(None)
 
 
+@pytest.mark.parametrize(
+    ("typed", "slug"),
+    [
+        ("fixes", "fixes"),
+        ("Fixes: bad BBLs!", "fixes-bad-bbls"),
+        ("  rerun   after  QA ", "rerun-after-qa"),
+        ("2026 re-run", "2026-re-run"),
+        ("café façade", "cafe-facade"),
+        ("--already-a_slug--", "already-a-slug"),
+        ("!!!", ""),
+        ("", ""),
+    ],
+)
+def test_slugify(typed, slug):
+    assert helpers.slugify(typed) == slug
+
+
+def test_slugify_keeps_the_limit():
+    assert helpers.slugify("a" * 60) == "a" * 50
+    # Cut at the limit, then no trailing dash.
+    assert helpers.slugify("a" * 49 + " b") == "a" * 49
+    assert len(helpers.slugify("ﬁ" * 50)) == 50  # a ligature becomes two letters
+
+
 def test_request_values():
     fields = helpers.form_fields("publish", options=_no_choices)
     values = helpers.request_values(
@@ -299,10 +323,21 @@ def test_promote_lists_builds_and_launches_from_the_dialog(fake):
     assert any(f"Launched: promote [{run['runId']}]" in s.value for s in at.success)
     assert run["runId"] in at.dataframe[0].value["run"].iloc[0]
 
+    # The description is sent as a slug, shown beside it as it's typed.
+    at.button(key="launch_promote_close").click().run()
+    at.button(key="launch_promote_build_20261207T1200-2025").click().run()
+    at.text_input(key="launch_promote_summary").set_value("Fixes: bad BBLs!").run()
+    assert any("`fixes-bad-bbls`" in m.value for m in at.markdown)
+    at.button(key="launch_promote_submit").click().run()
+    assert not at.exception
+    assert len(fake.runs) == 2
+    request = fake.runs[-1]["config"]["ops"]["promote_build"]["config"]["request"]
+    assert request["summary"] == "fixes-bad-bbls"
+
     # Promoting the same build again while that run is queued gives that run back.
     at.button(key="launch_promote_close").click().run()
     _promote(at, "20261208T1200-2025", "fixes")
-    assert len(fake.runs) == 1
+    assert len(fake.runs) == 2
     assert any(
         f"Already queued or running: promote [{run['runId']}]" in s.value
         for s in at.success

@@ -1,6 +1,8 @@
 """The launch page's logic, kept out of streamlit: form fields from a request model's JSON schema,
 the request from what was entered, and which field a run's product or template comes from."""
 
+import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -12,6 +14,9 @@ JOBS = list(REQUESTS)
 # The field naming what a run is for, per job: its runs are tagged with it (dcpy's launch helper),
 # so it's also what recent runs are listed by.
 SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JOBS}
+
+# A promote's description names the draft revision (e.g. 2-fixes), so it's sent as a slug.
+SUMMARY_MAX = 50  # PromoteRequest.summary's max_length
 
 # How many of a product's builds the promote page lists, newest first.
 PROMOTE_BUILDS_SHOWN = 10
@@ -170,3 +175,14 @@ def latest_builds(product: str, n: int) -> list[str]:
     from dcpy.lifecycle.builds.artifacts import builds
 
     return builds.list_builds(product)[:n]
+
+
+def slugify(text: str, max_length: int = SUMMARY_MAX) -> str:
+    """A draft revision description as a slug: accents dropped (é -> e), lowercase, each run of
+    anything but a-z and 0-9 one dash, no dash at either end, at most max_length characters.
+    "Fixes: bad BBLs!" -> "fixes-bad-bbls". Empty when nothing's left."""
+    ascii_text = (
+        unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
+    return slug[:max_length].rstrip("-")
