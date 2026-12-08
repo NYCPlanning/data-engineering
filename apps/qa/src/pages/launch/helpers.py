@@ -16,9 +16,17 @@ SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JO
 # How many of a product's builds the promote tab lists, newest first.
 PROMOTE_BUILDS_SHOWN = 10
 
-# Defaults that differ from the model's on this page. An ingest launched from here archives
-# unless told not to, as the stack's and DCP's ingest launchers do.
-FORM_DEFAULTS = {("ingest", "push"): True}
+# Request fields this page asks for as their opposite: (job, field) -> the checkbox shown instead.
+# An ingest launched from here archives unless it's a dry run, as the stack's and DCP's ingest
+# launchers do; the request (and the CLI) keep `push`, which is `not dry_run`.
+INVERTED = {
+    ("ingest", "push"): (
+        "dry_run",
+        "Dry run",
+        "Extract and process the source, but archive nothing. Also skips the version-scheme "
+        "and already-archived checks, which only run when archiving.",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -31,6 +39,8 @@ class FormField:
     default: object
     disabled: bool = False
     options: tuple[str, ...] = ()
+    # For a field shown as its opposite (INVERTED): the request field it sets, to `not value`.
+    inverts: str | None = None
 
 
 def _type(prop: dict) -> tuple[str, bool]:
@@ -75,7 +85,21 @@ def form_fields(
         json_type, _ = _type(prop)
         if json_type == "object":
             continue  # e.g. a build's config: not a single control
-        default = FORM_DEFAULTS.get((job, name), prop.get("default"))
+        if (job, name) in INVERTED:
+            shown, label, help = INVERTED[(job, name)]
+            fields.append(
+                FormField(
+                    name=shown,
+                    kind="bool",
+                    label=label,
+                    help=help,
+                    required=False,
+                    default=False,
+                    inverts=name,
+                )
+            )
+            continue
+        default = prop.get("default")
         opts = options(job, name, product)
         if json_type == "boolean":
             kind = "bool"
@@ -102,12 +126,16 @@ def form_fields(
 
 def request_values(fields: list[FormField], entered: dict) -> dict:
     """The request's fields from what was entered: blanks dropped (the model's default then
-    applies), ints parsed, comma-separated lists split, disabled fields left out."""
+    applies), ints parsed, comma-separated lists split, disabled fields left out, inverted
+    checkboxes (dry run) turned back into the request's field (push)."""
     out: dict = {}
     for f in fields:
         if f.disabled:
             continue
         value = entered.get(f.name)
+        if f.inverts:
+            out[f.inverts] = not value
+            continue
         if isinstance(value, str):
             value = value.strip()
         if value in (None, "", []):

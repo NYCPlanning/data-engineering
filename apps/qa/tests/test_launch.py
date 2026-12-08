@@ -33,7 +33,11 @@ def test_form_fields_follow_the_schema():
 
     ingest = {f.name: f for f in helpers.form_fields("ingest", options=_no_choices)}
     assert {"version", "source_version"} <= set(ingest)
-    assert ingest["push"].kind == "bool" and ingest["push"].default is True
+    # push is asked as its opposite: a dry run, off by default.
+    assert "push" not in ingest
+    dry_run = ingest["dry_run"]
+    assert (dry_run.kind, dry_run.default, dry_run.inverts) == ("bool", False, "push")
+    assert "archive nothing" in dry_run.help
 
     publish = {f.name: f for f in helpers.form_fields("publish", options=_no_choices)}
     assert publish["draft_revision_num"].kind == "int"
@@ -82,6 +86,16 @@ def test_request_values():
     assert "git_ref" not in helpers.request_values(
         build, {"product": "x", "git_ref": "main"}
     )
+
+    ingest = helpers.form_fields("ingest", options=_no_choices)
+    assert helpers.request_values(ingest, {"template": "t", "dry_run": False}) == {
+        "template": "t",
+        "push": True,
+    }
+    assert helpers.request_values(ingest, {"template": "t", "dry_run": True}) == {
+        "template": "t",
+        "push": False,
+    }
 
 
 class FakeDagster:
@@ -167,6 +181,26 @@ def test_page_launches_once_and_disables(fake):
     fake.runs[0]["status"] = "SUCCESS"
     at.run()
     assert not _launch_button(at, "build").disabled
+
+
+def _ingest_request(run: dict) -> dict:
+    return run["config"]["ops"]["run_ingest"]["config"]["request"]
+
+
+def test_ingest_dry_run(fake):
+    at = _page("ingest").run()
+    assert not at.checkbox(key="launch_ingest_dry_run").value  # archives by default
+    assert not [c for c in at.checkbox if c.key == "launch_ingest_push"]
+    at.selectbox(key="launch_ingest_template").set_value("dcp_template").run()
+    _launch_button(at, "ingest").click().run()
+    assert not at.exception
+    assert _ingest_request(fake.runs[-1])["push"] is True
+
+    at.checkbox(key="launch_ingest_dry_run").check().run()
+    _launch_button(at, "ingest").click().run()
+    assert not at.exception
+    assert len(fake.runs) == 2  # a different request: not the queued run
+    assert _ingest_request(fake.runs[-1])["push"] is False
 
 
 def _promote(at: AppTest, build_id: str, summary: str) -> AppTest:
