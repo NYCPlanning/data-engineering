@@ -45,7 +45,6 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
     assert ("nyc3.digitaloceanspaces.com", 443) in tcp
     assert ("sftp.example.test", 22) in tcp
     assert results["ginger"].stage == "config"  # SFTP_HOST unset
-    assert results["approvals"].stage == "build"  # GDE_APPROVAL_LABEL unset
 
     http = {n for n, r in results.items() if r.ok}
     assert http == {
@@ -60,6 +59,7 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
         "myschools_nyc",
         "usps_locations",
         "usfws_wetlands",
+        "approvals",  # api.github.com
     }
     assert len(requested) == len(http)
     assert "https://data.cityofnewyork.us/api/catalog/v1?limit=1" in requested
