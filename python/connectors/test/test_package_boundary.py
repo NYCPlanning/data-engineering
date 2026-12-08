@@ -13,6 +13,7 @@ def test_cannot_import_lifecycle():
 
 
 def test_cannot_import_gde():
-    """dcpy-gde (house code) plugs in through DCPY_CONFIG; library packages never import it."""
+    """dcpy-gde (house code) configures a process through dcpy.gde.setup(); library packages
+    never import it."""
     with pytest.raises(ImportError):
         import dcpy.gde  # noqa: F401

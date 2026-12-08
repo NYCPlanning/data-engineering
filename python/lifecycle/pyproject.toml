@@ -56,9 +56,6 @@ dcpy-geospatial = { workspace = true }
 dcpy-geosupport = { workspace = true }
 dcpy-data = { workspace = true }
 
-[project.scripts]
-dcpy = "dcpy.__main__:cli"
-
 [dependency-groups]
 dev = [
     "pytest",

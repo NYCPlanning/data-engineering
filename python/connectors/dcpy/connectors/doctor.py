@@ -1,27 +1,19 @@
 """Health report for dcpy's config and connectors, styled like `flutter doctor`: one line per
 section, with sub-lines for problems (and, verbose, for everything).
 
-Generic: the sections here know about DCPY_CONFIG and a ConnectorRegistry, nothing DCP-specific.
-`dcpy doctor` (dcpy-lifecycle) assembles them with other packages' sections."""
+Generic: the sections here know about setup functions and a ConnectorRegistry, nothing
+DCP-specific. `dcpy doctor` (dcpy-lifecycle) assembles them with other packages' sections."""
 
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
 from typing import Any
 
 from dcpy.connectors.checks import CheckResult, CheckStatus, ConnectorCheck
-from dcpy.connectors.registry import (
-    DCPY_CONFIG_ENV_VAR,
-    ConnectorConfigError,
-    ConnectorRegistry,
-    config_paths_from_env,
-    interpolate,
-    load_connector_specs,
-    unclaimed_config_sections,
-)
+from dcpy.connectors.registry import ConnectorRegistry
 from dcpy.utils import s3
 
 
@@ -115,32 +107,17 @@ def _first_line(e: BaseException) -> str:
     return f"{type(e).__name__}: {text[0]}" if text else type(e).__name__
 
 
-def config_section() -> Section:
-    """DCPY_CONFIG and each of its files; the default S3 endpoint and its denylist."""
-    section = Section("Config")
-    value = os.environ.get(DCPY_CONFIG_ENV_VAR)
-    paths = config_paths_from_env()
-    if not paths:
-        section.fail(f"{DCPY_CONFIG_ENV_VAR} isn't set: no connectors are registered")
+def setup_section(ran: Sequence[str], hint: str = "") -> Section:
+    """The setup functions that registered this process's connectors (and the rest), in the
+    order they ran; the default S3 endpoint and its denylist. Nothing ran: a warning, with
+    `hint` (where to find a setup)."""
+    section = Section("Setup")
+    if ran:
+        section.summary = " + ".join(ran)
     else:
-        section.summary = (
-            f"{DCPY_CONFIG_ENV_VAR}: {len(paths)} file{'s' if len(paths) > 1 else ''}"
+        section.warn(
+            "no setup ran: only base registrations" + (f". {hint}" if hint else "")
         )
-        section.info(f"{DCPY_CONFIG_ENV_VAR}={value}")
-    for path in paths:
-        if not Path(path).is_file():
-            section.fail(f"{path}: not found")
-            continue
-        try:
-            specs = load_connector_specs([path])
-        except ConnectorConfigError as e:
-            section.fail(str(e))
-            continue
-        section.info(f"{path}: {len(specs)} connectors")
-        for name in unclaimed_config_sections(path):
-            section.warn(
-                f"{path}: section {name!r} isn't read by any loaded package (a typo?); it's ignored"
-            )
 
     endpoint = os.environ.get(s3.ENDPOINT_ENV_VAR)
     denylist = os.environ.get(s3.ENDPOINT_DENYLIST_ENV_VAR, "")
@@ -158,25 +135,6 @@ def config_section() -> Section:
     return section
 
 
-def _display_path(path: Path) -> str:
-    """Relative to the working directory when it's under it."""
-    try:
-        return str(Path(path).resolve().relative_to(Path.cwd()))
-    except ValueError:
-        return str(path)
-
-
-def _resolved_kwargs(kwargs: dict) -> str:
-    """Each kwarg with env vars filled in (or the raw value, where a var is missing), masked."""
-    out = {}
-    for k, v in kwargs.items():
-        try:
-            out[k] = interpolate(v, os.environ)
-        except ConnectorConfigError:
-            out[k] = v
-    return ", ".join(f"{k}={v!r}" for k, v in mask_secrets(out).items())
-
-
 def connectors_section(registry: ConnectorRegistry) -> Section:
     """Builds every registered connector; a failure names its cause (e.g. a missing env var).
     No network calls: `connectivity_section` makes those."""
@@ -184,8 +142,12 @@ def connectors_section(registry: ConnectorRegistry) -> Section:
     names = registry.list_registered()
     built = 0
     for name in names:
-        spec = registry.config_spec(name)
-        origin = f" from {_display_path(spec.source)}" if spec and spec.source else ""
+        registration = registry.registration(name)
+        origin = (
+            f" from {registration.origin}"
+            if registration and registration.origin
+            else ""
+        )
         try:
             conn = registry[name]
         except Exception as e:
@@ -193,10 +155,13 @@ def connectors_section(registry: ConnectorRegistry) -> Section:
             continue
         built += 1
         detail = f"{name}: {type(conn).__module__}.{type(conn).__qualname__}{origin}"
-        if spec and spec.kwargs.get("s3_denylist_exempt") is True:
+        kwargs = registration.resolved_kwargs() if registration else {}
+        if kwargs.get("s3_denylist_exempt") is True:
             detail += f" (exempt from {s3.ENDPOINT_DENYLIST_ENV_VAR})"
-        if spec and spec.kwargs:
-            detail += f"\n        {_resolved_kwargs(spec.kwargs)}"
+        if kwargs:
+            detail += "\n        " + ", ".join(
+                f"{k}={v!r}" for k, v in mask_secrets(kwargs).items()
+            )
         section.info(detail)
     section.summary = f"{built} of {len(names)} build"
     if not names:

@@ -71,5 +71,5 @@ def templates_taking_version(template_dir: Path = INGEST_DEF_DIR) -> list[str]:
 
 
 def ingest_groups() -> dict[str, list[str]]:
-    """{group: its templates} for the ingest groups in DCPY_CONFIG."""
+    """{group: its templates} for the registered ingest groups."""
     return {name: g.templates for name, g in sorted(groups.groups().items())}
