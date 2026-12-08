@@ -47,6 +47,11 @@ from dcpy.utils import s3
 body = s3.client().get_object(Bucket=sys.argv[1], Key=sys.argv[2])["Body"].read()
 sys.stdout.buffer.write(body)
 """
+_PUT_BLOB = """
+import sys
+from dcpy.utils import s3
+s3.client().put_object(Bucket=sys.argv[1], Key=sys.argv[2], Body=sys.stdin.buffer.read())
+"""
 _CLEAR_BLOB = """
 import sys
 from dcpy.utils import s3
@@ -123,6 +128,11 @@ class Stack:
 
     def read_blob(self, bucket: str, key: str) -> str:
         return self.exec(RUNNER, "python", "-c", _READ_BLOB, bucket, key).stdout
+
+    def put_blob(self, bucket: str, key: str, content: str) -> None:
+        """Write a file straight to a bucket, for state no job writes (e.g. a published
+        version a test starts from)."""
+        self.exec(RUNNER, "python", "-c", _PUT_BLOB, bucket, key, input=content)
 
     def clear_blob(self, bucket: str, prefix: str) -> None:
         assert prefix, "clear a prefix, not a whole bucket"

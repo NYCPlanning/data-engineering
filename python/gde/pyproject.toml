@@ -38,6 +38,7 @@ dcpy = "dcpy.gde._cli:main"
 [dependency-groups]
 dev = [
     "pytest",
+    "hypothesis",
     "moto",
     "pandas-stubs",
     "types-beautifulsoup4",
