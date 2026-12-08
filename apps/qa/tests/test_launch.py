@@ -6,7 +6,7 @@ import uuid
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from dcpy.lifecycle.launch import dagster
+from dcpy.lifecycle.launch import choices, dagster
 from pages.launch import helpers
 
 PAGE = "from pages.launch.launch import launch\nlaunch()"
@@ -89,6 +89,11 @@ def fake(monkeypatch) -> FakeDagster:
     fake = FakeDagster()
     monkeypatch.setenv("DAGSTER_URL", "http://dagster.test")
     monkeypatch.setattr(dagster, "http_transport", fake)
+    # The dropdowns read the repo, and ingest_templates/ is relative to the working directory.
+    monkeypatch.setattr(choices, "ingest_templates", lambda: ["dcp_template"])
+    monkeypatch.setattr(choices, "templates_taking_version", lambda: [])
+    monkeypatch.setattr(choices, "products", lambda: ["template"])
+    monkeypatch.setattr(choices, "recipe_files", lambda product: ["recipe"])
     return fake
 
 
