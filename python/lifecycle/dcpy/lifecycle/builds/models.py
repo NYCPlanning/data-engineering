@@ -270,6 +270,87 @@ class StageConfig(BaseModel, extra="forbid", arbitrary_types_allowed=True):
         return {a.name: a.value for a in self.connector_args or []}
 
 
+ConfigValue = bool | int | float | str
+
+
+class ConfigType(StrEnum):
+    bool = "bool"
+    int = "int"
+    float = "float"
+    str = "str"
+    choice = "choice"
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def config_value_matches(type_: ConfigType, value: Any) -> bool:
+    """Whether `value` has the Python type a declaration of `type_` takes, strictly: a bool
+    isn't an int and an int isn't a float. Choice options may be any scalar."""
+    match type_:
+        case ConfigType.bool:
+            return isinstance(value, bool)
+        case ConfigType.int:
+            return _is_int(value)
+        case ConfigType.float:
+            return isinstance(value, float)
+        case ConfigType.str:
+            return isinstance(value, str)
+        case ConfigType.choice:
+            return isinstance(value, (bool, int, float, str))
+
+
+class ConfigDeclaration(BaseModel, extra="forbid"):
+    """One key of a recipe's `config:` section: a flag a build can override."""
+
+    type: ConfigType
+    default: ConfigValue
+    description: str  # one line: forms show it beside the control
+    options: list[ConfigValue] | None = None  # choice only
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        description = self.description.strip()
+        if not description or "\n" in description:
+            raise ValueError("description must be one non-empty line")
+        if self.type == ConfigType.choice:
+            if not self.options:
+                raise ValueError("a choice needs `options`")
+            if not self.allows(self.default):
+                raise ValueError(
+                    f"default {self.default!r} isn't one of the options {self.options}"
+                )
+        else:
+            if self.options is not None:
+                raise ValueError(f"`options` is for choice, not {self.type}")
+            # Strict for the default: a float's is written 1.0, as dbt_project.yml has it.
+            if not config_value_matches(self.type, self.default):
+                raise ValueError(
+                    f"default {self.default!r} isn't a {self.type} "
+                    f"(it's a {type(self.default).__name__})"
+                )
+        return self
+
+    def allows(self, value: Any) -> bool:
+        """Whether an override may take `value`. A float also takes an int (JSON writes 2.0
+        as 2); `coerce` makes it a float."""
+        if self.type == ConfigType.choice:
+            return any(
+                type(value) is type(option) and value == option
+                for option in self.options or []
+            )
+        if self.type == ConfigType.float and _is_int(value):
+            return True
+        return config_value_matches(self.type, value)
+
+    def coerce(self, value: Any) -> Any:
+        """An allowed override as the declared type (an int given for a float, as a float)."""
+        if self.type == ConfigType.float and _is_int(value):
+            return float(value)
+        return value
+
+
 class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     name: str
     # Also the product's folder in edm-publishing: plan looks up published versions by it.
@@ -293,6 +374,10 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     stage_config: dict[str, StageConfig] = {}
     custom: dict[str, Any] | None = None
     duckdb_filename: str | None = None  # default: {product}_{version}.duckdb
+    # Build config: flags a build can override (dcpy.lifecycle.builds.recipe_config).
+    config: dict[str, ConfigDeclaration] = {}
+    # Set by planning: each declared key's value for this build, defaults plus overrides.
+    resolved_config: dict[str, ConfigValue] | None = None
 
     @model_validator(mode="before")
     @classmethod
