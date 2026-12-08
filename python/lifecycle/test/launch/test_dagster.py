@@ -22,6 +22,7 @@ class FakeDagster:
         self.launches: list[dict] = []
         self.calls: list[tuple[str, dict]] = []
         self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
+        self.step_stats: dict[str, list[dict]] = {}  # run id -> stepStats
         self.materialized: dict[tuple[str, ...], list[str]] = {}  # of those keys
 
     def __call__(self, url: str, query: str, variables: dict) -> dict:
@@ -51,6 +52,18 @@ class FakeDagster:
 
     def _runsOrError(self, variables: dict) -> dict:
         f = variables["filter"]
+        if "runIds" in f:  # step stats
+            return {
+                "__typename": "Runs",
+                "results": [
+                    {
+                        "runId": r["runId"],
+                        "stepStats": self.step_stats.get(r["runId"], []),
+                    }
+                    for r in self.runs
+                    if r["runId"] in f["runIds"]
+                ],
+            }
         tags = {t["key"]: t["value"] for t in f.get("tags", [])}
         found = [
             r
@@ -431,3 +444,38 @@ def test_materialized_partitions_need_default_statuses(client):
     client._transport = transport
     with pytest.raises(dagster.LaunchError, match="TimePartitionStatuses"):
         client.materialized_partition_keys(["x", "published"])
+
+
+def _step(key, status, start, end=None):
+    return {"stepKey": key, "status": status, "startTime": start, "endTime": end}
+
+
+def test_current_step():
+    assert dagster.current_step([]) is None
+    done = [_step("plan", "SUCCESS", 1, 2), _step("load", "SUCCESS", 2, 5)]
+    assert dagster.current_step(done) == "load"  # the last to finish
+    assert (
+        dagster.current_step([*done, _step("package", "IN_PROGRESS", 6)]) == "package"
+    )
+    # Two in progress: the latest started.
+    both = [_step("a", "IN_PROGRESS", 3), _step("b", "IN_PROGRESS", 4)]
+    assert dagster.current_step(both) == "b"
+    # Started, not ended, no status yet: in progress.
+    assert dagster.current_step([*done, _step("qa", None, 7)]) == "qa"
+
+
+def test_current_steps_in_one_query(fake, client):
+    a = client.launch("build", {"product": "template"})
+    b = client.launch("build", {"product": "pluto"})
+    fake.step_stats = {
+        a.run_id: [_step("plan", "SUCCESS", 1, 2), _step("load", "IN_PROGRESS", 3)],
+        b.run_id: [],
+    }
+    fake.calls.clear()
+    assert client.current_steps([a.run_id, b.run_id, "unknown"]) == {
+        a.run_id: "load",
+        b.run_id: None,
+    }
+    assert len(fake.calls) == 1
+    assert client.current_steps([]) == {}
+    assert len(fake.calls) == 1  # nothing to ask

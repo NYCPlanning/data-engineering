@@ -93,6 +93,34 @@ query($runId: ID!) {
     % _RUN_FIELDS
 )
 
+STEP_STATS = """
+query($filter: RunsFilter) {
+  runsOrError(filter: $filter) {
+    __typename
+    ... on Runs { results { runId stepStats { stepKey status startTime endTime } } }
+    ... on PythonError { message }
+  }
+}
+"""
+
+
+def current_step(step_stats: list[dict]) -> str | None:
+    """What a run is on, from its step stats: the step in progress (the latest started, if
+    several), or else the last to finish. None before any step starts."""
+    running = [
+        s
+        for s in step_stats
+        if s.get("status") == "IN_PROGRESS"
+        or (s.get("startTime") and not s.get("endTime") and not s.get("status"))
+    ]
+    if running:
+        return max(running, key=lambda s: s.get("startTime") or 0)["stepKey"]
+    finished = [s for s in step_stats if s.get("endTime")]
+    if finished:
+        return max(finished, key=lambda s: s["endTime"])["stepKey"]
+    return None
+
+
 PARTITION_KEYS = """
 query($assetKey: AssetKeyInput!) {
   assetNodeOrError(assetKey: $assetKey) {
@@ -278,6 +306,18 @@ class DagsterClient:
         if out["__typename"] != "AssetNode":
             raise LaunchError(f"Asset {'/'.join(asset_key)}: {out}")
         return out
+
+    def current_steps(self, run_ids: list[str]) -> dict[str, str | None]:
+        """Each run's current step (see current_step), by run id, in one query. Runs Dagster
+        doesn't know are left out."""
+        if not run_ids:
+            return {}
+        out = self._gql(STEP_STATS, {"filter": {"runIds": list(run_ids)}})[
+            "runsOrError"
+        ]
+        if out["__typename"] != "Runs":
+            raise LaunchError(f"Reading step stats failed: {out}")
+        return {r["runId"]: current_step(r["stepStats"] or []) for r in out["results"]}
 
     def partition_keys(self, asset_key: list[str]) -> list[str]:
         """An asset's partition keys, in Dagster's order. Raises LaunchError for an unknown asset."""
