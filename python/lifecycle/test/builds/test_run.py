@@ -29,6 +29,13 @@ stage_config:
 """
 
 
+@pytest.fixture(autouse=True)
+def build_env(monkeypatch):
+    """Other tests' loads leave these set; a planned build derives its directories."""
+    for var in ("BUILD_ENV_OUTPUT_DIR", "BUILD_ENV_ROOT_DIR"):
+        monkeypatch.delenv(var, raising=False)
+
+
 @pytest.fixture
 def products_dir(tmp_path: Path) -> Path:
     (tmp_path / "test_product").mkdir()

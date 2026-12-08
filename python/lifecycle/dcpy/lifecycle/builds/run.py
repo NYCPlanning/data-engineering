@@ -66,13 +66,16 @@ def plan(
     assert recipe.version and recipe.build_name, "planning sets version and build id"
     # A new build starts from an empty build directory: it's per product and version, so an
     # earlier build's files would otherwise be uploaded with this one.
-    root = build_config.get_build_root(recipe.product, recipe.version)
-    if root.exists():
-        logger.info(f"Clearing {root}, left by an earlier build")
-        shutil.rmtree(root)
     build_dir = build_config.get_recipe_build_dir(
         recipe.product, recipe.version, recipe
     )
+    for folder in {
+        build_config.get_build_root(recipe.product, recipe.version),
+        build_dir,
+    }:
+        if folder.exists():
+            logger.info(f"Clearing {folder}, left by an earlier build")
+            shutil.rmtree(folder)
     lock_path = build_plan.generate_lock_file(
         recipe_path, recipe, output_path=build_dir / LOCK_FILE
     )
