@@ -503,6 +503,9 @@ class BuildMetadata(BaseModel, extra="forbid"):
     run_url: str | None = None
     version: str
     draft_revision_name: str | None = None
+    # Set on a draft (and what's published from it): the build it was promoted from. None on a
+    # build, and on drafts promoted before this was recorded.
+    build_id: str | None = None
     recipe: Recipe
     load_result: LoadResult | None = None
     # Every dbt node the build's commands ran, in order (dcpy.lifecycle.builds.dbt_results).
