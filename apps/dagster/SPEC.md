@@ -134,6 +134,8 @@ tagged, then deleted, when this work starts.
 - Every ingest template gets its dataset assets generated, as for builds.
 - Cutover: disable GitHub Actions ingest, copy recipes to Azure without `latest/` folders,
   switch the recipes connector, start Dagster ingest.
+- After the copy, refresh the version catalog (`version_catalog` asset); the mirror sensors then
+  report every copied version.
 
 ### Out of scope
 - GIS's own migration. It gets a separate plan; they reuse our Dagster.
