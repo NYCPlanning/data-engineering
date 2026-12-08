@@ -23,8 +23,18 @@ WITH coalesced_boro AS (
                 SELECT uid FROM facdb_spatial
                 WHERE borocode IS NOT NULL
             )
-        ) AS facdb_boro LEFT JOIN doitt_zipcodeboundaries AS zipcodes
-            ON facdb_boro.input_zipcode = zipcodes.zipcode
+        ) AS facdb_boro
+        -- A ZIP code that crosses boroughs (11370 covers Rikers Island and East Elmhurst)
+        -- has a row per borough, so take one, preferring the source's borough
+        LEFT JOIN LATERAL (
+            SELECT
+                county,
+                po_name
+            FROM doitt_zipcodeboundaries
+            WHERE doitt_zipcodeboundaries.zipcode = facdb_boro.input_zipcode
+            ORDER BY UPPER(county) = facdb_boro.boro DESC NULLS LAST, county
+            LIMIT 1
+        ) AS zipcodes ON TRUE
     ) AS facdb_zipcode
     LEFT JOIN lookup_boro
         ON facdb_zipcode.boro = lookup_boro.boro
