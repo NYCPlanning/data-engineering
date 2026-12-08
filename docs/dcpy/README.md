@@ -87,9 +87,17 @@ version schemes and the ingest groups. Every entry point that needs DCP's config
 | `apps/qa/src/index.py` | de-tools |
 | a script of your own | `import dcpy.gde; dcpy.gde.setup()` before using lifecycle |
 
-`python -m dcpy` (lifecycle), `python -m dcpy.services` and the package CLIs still run on their
-own, with base registrations only: no connectors, lifecycle's default version schemes, no ingest
-groups. They say so and point at `python -m dcpy.gde`.
+Every other process gets it from the environment: on first use of a registry (connectors, version
+schemes, ingest groups), if no setup has run, lifecycle runs `DCPY_SETUP=module.path:function`,
+then `DCPY_SETUP_EXTRA`. The root `.envrc`, `.devcontainer`, the `de-apps` image, the stack and
+`bash/docker_container_setup.sh` (CI) set `DCPY_SETUP=dcpy.gde:setup`, so `python -m dcpy ...`,
+product scripts and modules that import the registry are configured too. A setup that ran already
+(`python -m dcpy.gde`'s) isn't run again. A bad value fails the first lookup, naming the variable.
+Unit tests of the generic packages unset it.
+
+Without `DCPY_SETUP`, `python -m dcpy` (lifecycle), `python -m dcpy.services` and the package
+CLIs run with base registrations only: no connectors, lifecycle's default version schemes, no
+ingest groups. They say so and point at `DCPY_SETUP` and `python -m dcpy.gde`.
 
 `setup()` is idempotent. Env vars are read in plain Python when a connector is first looked up, so
 an unset one fails only the connector that uses it, naming the variable. Then it runs one overlay
@@ -184,8 +192,9 @@ $ dcpy doctor
 ! Doctor found issues in 1 section.
 ```
 
-- **Setup**: the setups that ran, in order (`dcpy.gde + apps.stack.dcpy_setup:setup` in the
-  stack), with a `[!]` pointing at `python -m dcpy.gde` when none did; `AWS_S3_ENDPOINT` and
+- **Setup**: the setups that ran, in order, and how (`dcpy.gde via DCPY_SETUP +
+  apps.stack.dcpy_setup:setup` from `python -m dcpy` in the stack), with a `[!]` pointing at
+  `DCPY_SETUP` and `python -m dcpy.gde` when none did; `AWS_S3_ENDPOINT` and
   `DCPY_S3_ENDPOINT_DENYLIST`.
 - **Connectors**: builds every registered connector; a failure names its cause, e.g. the missing
   env var.

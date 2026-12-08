@@ -190,9 +190,10 @@ services:
     environment:
       <<: [*dagster-pg, *s3-env]
       PUBLISHING_BUCKET: edm-publishing
-      # After dcpy.gde.setup() (DCP's connectors; its defaults put ingest's datasets/ and raw/, and
+      # dcpy.gde.setup() for any process that doesn't call it (DCP's connectors; its defaults put ingest's datasets/ and raw/, and
       # edm.private, under edm-recipes/ingest/), the stack's own destinations: stack.blob and
       # stack.sftp. PYTHONPATH makes apps.stack importable from the mounted repo.
+      DCPY_SETUP: dcpy.gde:setup
       DCPY_SETUP_EXTRA: apps.stack.dcpy_setup:setup
       PYTHONPATH: /app/data-engineering
       # do.edm.recipes.datasets, stood in for by the gateway: edm-recipes/datasets/ at the bucket

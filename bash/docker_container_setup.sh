@@ -59,3 +59,9 @@ if [[ -n "$GITHUB_PATH" && -f "$GITHUB_PATH" ]]; then
     echo "$(pwd)/.venv/bin" >> "$GITHUB_PATH"
 fi
 
+# DCP's connectors, version schemes and ingest groups for the rest of the job (docs/dcpy/README.md),
+# unless the workflow set its own. Same guard as above.
+if [[ -z "$DCPY_SETUP" && -n "$GITHUB_ENV" && -f "$GITHUB_ENV" ]]; then
+    echo "DCPY_SETUP=dcpy.gde:setup" >> "$GITHUB_ENV"
+fi
+

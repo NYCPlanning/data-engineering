@@ -30,6 +30,9 @@ COPY . .
 RUN uv pip install --system --no-deps $(for d in python/*/; do printf -- '-e %s ' "$d"; done) && \
     chmod +x apps/docker/entrypoints/*.sh
 
+# DCP's connectors, version schemes and ingest groups for any dcpy process (docs/dcpy/README.md).
+ENV DCPY_SETUP=dcpy.gde:setup
+
 ENV DAGSTER_HOME=/opt/dagster/dagster_home
 RUN mkdir -p ${DAGSTER_HOME}
 

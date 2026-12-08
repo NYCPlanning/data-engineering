@@ -262,8 +262,8 @@ To read recipes still on DigitalOcean, set `DO_S3_ACCESS_KEY_ID` / `DO_S3_SECRET
 [Reading DigitalOcean's recipes](./dcpy/README.md#reading-digitaloceans-recipes)).
 
 DCP's connectors, version schemes and ingest groups are registered in Python by
-`dcpy.gde.setup()`; DCP's CLI, `python -m dcpy.gde` (or `dcpy`), calls it first. `python -m dcpy`
-is the generic CLI, with nothing configured. See [Setup](./dcpy/README.md#setup-what-a-process-registers).
+`dcpy.gde.setup()`; DCP's CLI, `python -m dcpy.gde` (or `dcpy`), calls it first. Everything else
+gets it through `DCPY_SETUP=dcpy.gde:setup`, which `.envrc` sets. See [Setup](./dcpy/README.md#setup-what-a-process-registers).
 
 For SQL, prefer `run_sql_command` (on `PATH` via `bash/bin`). Otherwise use `BUILD_ENGINE_SERVER`, a
 Postgres connection string of the form `postgresql://{user}:{password}@{host}:{port}`.

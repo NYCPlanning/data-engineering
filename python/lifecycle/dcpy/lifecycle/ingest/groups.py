@@ -17,6 +17,7 @@ import threading
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dcpy.lifecycle import setup
 from dcpy.lifecycle.launch import IngestRequest
 
 
@@ -41,16 +42,20 @@ _lock = threading.Lock()
 
 
 def register_group(group: IngestGroup) -> None:
+    setup.ensure()
     with _lock:
         _groups[group.name] = group
 
 
 def clear_groups() -> None:
+    setup.ensure()
     with _lock:
         _groups.clear()
 
 
 def groups() -> dict[str, IngestGroup]:
-    """The registered ingest groups, by name."""
+    """The registered ingest groups, by name. The first call runs DCPY_SETUP when no setup
+    has run."""
+    setup.ensure()
     with _lock:
         return dict(_groups)

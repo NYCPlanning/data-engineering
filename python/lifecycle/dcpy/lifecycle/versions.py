@@ -18,6 +18,7 @@ from typing import Callable, ClassVar, Iterable, Mapping
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel
 
+from dcpy.lifecycle import setup
 from dcpy.utils.logging import logger
 
 
@@ -523,6 +524,7 @@ _schemes_lock = threading.Lock()
 
 def register_scheme(scheme: type[Version], *, origin: str | None = None) -> None:
     """Add `scheme` after those registered already. Registering one again does nothing."""
+    setup.ensure()
     if not (isinstance(scheme, type) and issubclass(scheme, Version)):
         raise TypeError(f"version scheme {scheme!r} isn't a Version subclass")
     with _schemes_lock:
@@ -531,13 +533,15 @@ def register_scheme(scheme: type[Version], *, origin: str | None = None) -> None
 
 def clear_schemes() -> None:
     """Forget every registered scheme (DEFAULT_SCHEMES apply again)."""
+    setup.ensure()
     with _schemes_lock:
         _registered.clear()
 
 
 def schemes() -> list[RegisteredScheme]:
     """The schemes `parse()` tries, in order: the registered ones, or DEFAULT_SCHEMES when none
-    are."""
+    are. The first call runs DCPY_SETUP when no setup has run."""
+    setup.ensure()
     with _schemes_lock:
         if _registered:
             return list(_registered.values())

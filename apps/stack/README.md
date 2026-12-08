@@ -83,7 +83,7 @@ Both Dagster services run the `de-apps:local` image (or `DE_APPS_IMAGE`) with th
 needs `docker compose restart de-dagster-runner`. Rebuild the image only when dependencies change.
 
 The runner's processes call `dcpy.gde.setup()` (DCP's connectors, including the read-only
-`do.edm.recipes.datasets`), then `DCPY_SETUP_EXTRA=apps.stack.dcpy_setup:setup`
+`do.edm.recipes.datasets`), directly or through `DCPY_SETUP`, then `DCPY_SETUP_EXTRA=apps.stack.dcpy_setup:setup`
 ([dcpy_setup.py](dcpy_setup.py)), which registers two destinations from existing connector
 classes: `stack.blob` (`S3Connector`, bucket `stack-destination` behind the gateway) and
 `stack.sftp` (`SFTPConnector`, the `sftp-server`). The `dcpy` console script is DCP's CLI.

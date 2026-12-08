@@ -181,6 +181,7 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `PRIVATE_BUCKET` | plain, optional | defaults to the recipes bucket (there's no `edm-private`) |
 | `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/` |
 | `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role; see `docs/dcpy/README.md` |
+| `DCPY_SETUP` | plain, optional | `module.path:function` lifecycle runs on first use of a registry when nothing has set up; the image sets `dcpy.gde:setup` |
 | `DCPY_SETUP_EXTRA` | plain, optional | `module.path:function` run after `dcpy.gde.setup()`, for a process's own registrations (the local stack's destinations); see `docs/dcpy/README.md` |
 | `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | secret, optional | DigitalOcean read keys for `do.edm.recipes.datasets`; `DO_S3_ENDPOINT` defaults to `https://nyc3.digitaloceanspaces.com` |
 | `DCPY_LIFECYCLE_DATA_DIR` | plain, optional | local scratch for runs; defaults to `.lifecycle/` in the working directory |

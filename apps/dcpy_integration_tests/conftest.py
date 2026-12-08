@@ -21,6 +21,7 @@ os.environ["PGUSER"] = "postgres"
 os.environ["PGPASSWORD"] = "postgres"
 
 # DCP's registrations only, whatever the shell has: tests look connectors up by name.
+os.environ.pop("DCPY_SETUP", None)
 os.environ.pop("DCPY_SETUP_EXTRA", None)
 
 import dcpy.gde  # noqa: E402

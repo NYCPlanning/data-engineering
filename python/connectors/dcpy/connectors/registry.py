@@ -172,20 +172,33 @@ class ConnectorRegistry(Generic[_C]):
 
     Connectors are registered in code: an instance (`register`), or a factory that builds one on
     its first lookup (`register_factory`), so a connector missing a secret only fails when it's
-    used. `hint` is added to the error for a name nobody registered."""
+    used. `hint` is added to the error for a name nobody registered. `on_use`, if given, is
+    called before every access, register and lookup alike (e.g. to run a setup on first use)."""
 
     MISSING_CONN_ERROR_PREFIX = "No registered connector named:"
 
     _connectors: dict[str, _C]
     _factories: dict[str, Registration]
 
-    def __init__(self, connectors: dict[str, _C] | None = None, *, hint: str = ""):
+    def __init__(
+        self,
+        connectors: dict[str, _C] | None = None,
+        *,
+        hint: str = "",
+        on_use: Callable[[], None] | None = None,
+    ):
         self._connectors = dict(connectors or {})
         self._factories = {}
         self.hint = hint
+        self._on_use = on_use
         self._lock = threading.RLock()
 
+    def _used(self):
+        if self._on_use is not None:
+            self._on_use()
+
     def register(self, connector: _C, *, conn_type: str = ""):
+        self._used()
         conn_type = conn_type or connector.conn_type
         logger.debug(f"registering {conn_type}")
         with self._lock:
@@ -202,21 +215,25 @@ class ConnectorRegistry(Generic[_C]):
     ):
         """Register a connector that's built by `factory(**kwargs)` on its first lookup.
         Replaces anything registered under `conn_type`."""
+        self._used()
         with self._lock:
             self._connectors.pop(conn_type, None)
             self._factories[conn_type] = Registration(factory, kwargs, origin)
 
     def registration(self, conn_type: str) -> Registration | None:
         """How `conn_type` was registered, if by factory (and not yet replaced)."""
+        self._used()
         return self._factories.get(conn_type)
 
     def clear(self):
         """Empty the registry."""
+        self._used()
         with self._lock:
             self._connectors = {}
             self._factories = {}
 
     def list_registered(self) -> list[str]:
+        self._used()
         return list(dict.fromkeys([*self._connectors, *self._factories]))
 
     def _missing(self, item) -> Exception:
@@ -238,6 +255,7 @@ class ConnectorRegistry(Generic[_C]):
         return conn  # type: ignore[return-value]
 
     def _get(self, conn_type: str) -> _C:
+        self._used()
         if conn_type in self._connectors:
             return self._connectors[conn_type]
         with self._lock:
@@ -271,6 +289,7 @@ class ConnectorRegistry(Generic[_C]):
         return c
 
     def __contains__(self, item):
+        self._used()
         return item in self._connectors or item in self._factories
 
     def get_subregistry(

@@ -46,7 +46,19 @@ def register_section(fn: SectionFn) -> SectionFn:
     return fn
 
 
-register_section(lambda _: doctor.setup_section(setup.ran(), setup.HINT))
+def setup_section() -> Section:
+    """The setups that ran, running DCPY_SETUP first if none has (as any registry's first use
+    would)."""
+    try:
+        setup.ensure()
+    except setup.SetupError as e:
+        section = doctor.setup_section(setup.describe(), setup.HINT)
+        section.fail(str(e))
+        return section
+    return doctor.setup_section(setup.describe(), setup.HINT)
+
+
+register_section(lambda _: setup_section())
 register_section(lambda _: doctor.connectors_section(connectors))
 
 

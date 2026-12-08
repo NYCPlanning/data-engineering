@@ -12,6 +12,7 @@ os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
 os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = "https://az.test,https://do.test"
 
 # DCP's registrations only, whatever the shell has: tests look connectors up by name.
+os.environ.pop("DCPY_SETUP", None)
 os.environ.pop("DCPY_SETUP_EXTRA", None)
 
 import dcpy.gde  # noqa: E402

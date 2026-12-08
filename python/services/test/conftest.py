@@ -7,6 +7,9 @@ import pytest
 os.environ["RECIPES_BUCKET"] = "test-recipes"
 os.environ["PUBLISHING_BUCKET"] = "test-publishing"
 os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
+# Unconfigured, whatever the shell has: tests register what they use.
+os.environ.pop("DCPY_SETUP", None)
+os.environ.pop("DCPY_SETUP_EXTRA", None)
 
 
 RECIPES_BUCKET = "test-recipes"
