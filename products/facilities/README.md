@@ -47,13 +47,15 @@ A build's output folder has the product files at the top and two folders for QA:
 |---|---|---|
 | top | `facilities.csv`, `facilities.shp.zip`, `facilities.gdb.zip`, `metadata.yml` | The product. |
 | `qa/` | Counts by operator, oversight agency, subgroup, capacity type, facility type, and records with a location, each compared with the last release. Also record counts by source, BIN counts by subgroup, and `corrections_not_applied.csv`. | Look for big changes. |
-| `review/` | `agency_bin_bbl_conflicts.csv` | Go through it row by row and correct what's wrong. |
+| `review/` | `corrections.csv` | Correct what's wrong, starting from the rows already there. |
 
-`agency_bin_bbl_conflicts.csv` lists BINs and BBLs from agency facility lists that disagree with Geosupport or PLUTO. FacDB places these records by the agency's identifiers, so a wrong one puts the record in the wrong place. The `issues` column says what disagrees.
+`corrections.csv` is laid out like `facdb/data/manual_corrections.csv`. Each row corrects one field of one record, found by its `uid`. Send back the rows you filled in, and they're added to `manual_corrections.csv`.
 
-Each row is one field of one record. Its first five columns match `facdb/data/manual_corrections.csv`. To correct a row, fill in `new_value` and `note`. To drop the record instead, set `field` to `remove` and clear `old_value`. Send back the rows you filled in, and they're added to `manual_corrections.csv` as they are.
+The build fills in rows for BINs and BBLs from agency facility lists that disagree with Geosupport or PLUTO. FacDB places these records by the agency's identifiers, so a wrong one puts the record in the wrong place. The `issues` column says what disagrees, and the columns after it show what Geosupport and PLUTO have. To correct one, fill in `new_value` and `note`. Delete the rows that are fine.
 
-`old_value` is the value in the agency's file. A correction only applies while the agency's value still matches it, so a fixed source doesn't get overwritten.
+Add a row for anything else you find in `facilities.csv`, like a wrong name or address. Put the record's `uid`, the column from `facilities.csv` in `field`, its current value in `old_value`, and what it should be in `new_value`. We match the column to FacDB's own name when we add the row. To drop a record, set `field` to `remove` and leave the values blank.
+
+In the rows the build fills in, `old_value` is the value in the agency's file. A correction only applies while the agency's value still matches it, so a fixed source doesn't get overwritten. `qa/corrections_not_applied.csv` lists the ones that no longer match.
 
 ## Important files
 

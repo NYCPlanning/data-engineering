@@ -29,9 +29,11 @@ def get_latest_data(
     def exists(csv: str) -> bool:
         return publishing.file_exists(product_key, f"{csv}.csv")
 
-    def read_csv(path: str, old_path: str) -> pd.DataFrame:
-        # Builds before the qa/ and review/ folders wrote these to the top folder
-        return read_csv_cached(product_key, f"{path if exists(path) else old_path}.csv")
+    def read_csv(*paths: str) -> pd.DataFrame:
+        """Read the first of paths that exists, newest name first. Builds before the
+        qa/ and review/ folders wrote these to the top folder."""
+        path = next((p for p in paths if exists(p)), paths[-1])
+        return read_csv_cached(product_key, f"{path}.csv")
 
     qc_diff = read_csv("qa/diff", "qc_diff")
     qc_captype = read_csv("qa/captype", "qc_captype")
@@ -58,11 +60,15 @@ def get_latest_data(
             "type": "table",
         },
     }
-    conflicts = ("review/agency_bin_bbl_conflicts", "qc_agency_identifiers")
+    corrections = (
+        "review/corrections",
+        "review/agency_bin_bbl_conflicts",
+        "qc_agency_identifiers",
+    )
     # Older builds don't export it
-    if any(exists(csv) for csv in conflicts):
-        qc_tables["Agency BINs and BBLs that disagree with Geosupport or PLUTO"] = {
-            "dataframe": read_csv(*conflicts),
+    if any(exists(csv) for csv in corrections):
+        qc_tables["Corrections to review"] = {
+            "dataframe": read_csv(*corrections),
             "type": "dataframe",
         }
     return qc_tables, qc_diff, qc_mapped

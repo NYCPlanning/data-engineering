@@ -4,7 +4,7 @@ Known problems in FacDB's source data, with a stable ID per issue so code commen
 This file records what we see and what would settle it.
 It isn't a work tracker.
 
-Rows in agency facility lists whose BIN or BBL disagrees with PLUTO or with the row's address are listed in the build's `review/agency_bin_bbl_conflicts.csv`.
+Rows in agency facility lists whose BIN or BBL disagrees with PLUTO or with the row's address are listed in the build's `review/corrections.csv`.
 This file covers what that table can't find.
 
 ## Status vocabulary
@@ -123,11 +123,11 @@ Three leases ended before this release, and a fourth ends in December 2026:
 FacDB includes all four, since they're on ACS's list.
 
 Some blocks, lots and ZIP codes don't match the address.
-FacDB places these records by ACS's BBL when Geosupport recognizes it, and `review/agency_bin_bbl_conflicts.csv` lists the disagreements.
+FacDB places these records by ACS's BBL when Geosupport recognizes it, and `review/corrections.csv` lists the disagreements.
 `manual_corrections.csv` fixes a borough code that contradicts ACS's own borough column, and a misspelled street name.
 FacDB geocodes by borough, so the wrong ZIP codes don't move any record.
 
 ACS's list also has non-secure detention and limited secure placement sites.
 FacDB doesn't publish them.
 
-**What would settle it:** ACS confirming which leases are still active, and correcting the BBLs `review/agency_bin_bbl_conflicts.csv` lists.
+**What would settle it:** ACS confirming which leases are still active, and correcting the BBLs `review/corrections.csv` lists.
