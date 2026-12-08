@@ -28,7 +28,7 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
     monkeypatch.setenv("AXWAY_SFTP_HOST", "sftp.example.test")
 
     results = {c.name: c.result for c in checks.check_connectors(registry())}
-    assert len(results) == 26
+    assert len(results) == 27
 
     not_implemented = {
         n for n, r in results.items() if r.status is CheckStatus.NOT_IMPLEMENTED
@@ -45,6 +45,7 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
     assert ("nyc3.digitaloceanspaces.com", 443) in tcp
     assert ("sftp.example.test", 22) in tcp
     assert results["ginger"].stage == "config"  # SFTP_HOST unset
+    assert results["approvals"].stage == "build"  # GDE_APPROVAL_LABEL unset
 
     http = {n for n, r in results.items() if r.ok}
     assert http == {

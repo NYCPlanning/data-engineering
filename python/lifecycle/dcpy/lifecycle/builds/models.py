@@ -18,6 +18,7 @@ from typing_extensions import Self
 
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import versions
+from dcpy.lifecycle.approvals import Approval
 from dcpy.lifecycle.stores import models as recipes
 
 
@@ -400,6 +401,17 @@ class EventLog(BaseModel, extra="forbid"):
     custom_fields: dict = {}
 
 
+class DbtNodeResult(BaseModel, extra="forbid"):
+    """One dbt node (model, test, seed, ...) a build ran, from dbt's structured log."""
+
+    unique_id: str
+    resource_type: str | None = None
+    status: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    seconds: float | None = None
+
+
 class BuildMetadata(BaseModel, extra="forbid"):
     timestamp: datetime
     commit: str | None = None
@@ -408,6 +420,10 @@ class BuildMetadata(BaseModel, extra="forbid"):
     draft_revision_name: str | None = None
     recipe: Recipe
     load_result: LoadResult | None = None
+    # Every dbt node the build's commands ran, in order (dcpy.lifecycle.builds.dbt_results).
+    dbt_nodes: list[DbtNodeResult] | None = None
+    # Set on a published version: the approval of the draft it was published from.
+    approval: Approval | None = None
 
     def __init__(self, **data):
         if "version" not in data:

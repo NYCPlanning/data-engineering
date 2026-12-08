@@ -5,6 +5,7 @@ from dcpy.lifecycle.launch.models import (
     BuildRequest,
     DistributeRequest,
     IngestRequest,
+    PromoteRequest,
     PublishRequest,
     json_schemas,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "BuildRequest",
     "DistributeRequest",
     "IngestRequest",
+    "PromoteRequest",
     "PublishRequest",
     "json_schemas",
 ]

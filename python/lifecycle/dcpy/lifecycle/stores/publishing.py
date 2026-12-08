@@ -44,7 +44,8 @@ from dcpy.configuration import (
     PUBLISHING_BUCKET,
 )
 from dcpy.connectors.registry import GenericConnector, VersionedConnector
-from dcpy.lifecycle import product_versions, products, versions
+from dcpy.lifecycle import approvals, product_versions, products, versions
+from dcpy.lifecycle.approvals import Approval
 from dcpy.lifecycle.builds.models import BuildMetadata
 from dcpy.lifecycle.launch import PublishRequest
 from dcpy.lifecycle.stores.models import (
@@ -388,9 +389,11 @@ def publish(
     max_files: int = s3.MAX_FILE_COUNT,
     is_patch: bool = False,
     download_metadata: bool = False,
+    approval: Approval | None = None,
 ) -> PublishKey:
     """Publishes a specific draft build of a data product
-    By default, keeps draft output folder"""
+    By default, keeps draft output folder. `approval`, the draft's, goes in the published
+    version's build metadata."""
     _bucket()
     version = get_version(draft_key)
     new_version = validate_or_patch_version(draft_key.product, version, is_patch)
@@ -401,6 +404,7 @@ def publish(
     # a patch's metadata gets the patched version
     build_metadata = get_build_metadata(product_key=draft_key)
     build_metadata.version = new_version
+    build_metadata.approval = approval
 
     publish_key = PublishKey(draft_key.product, new_version)
     _copy_to_new_folder(
@@ -835,7 +839,23 @@ def publish_request(request: PublishRequest) -> PublishKey:
         draft_key=draft_key,
         is_patch=request.is_patch,
         download_metadata=request.download_metadata,
+        approval=_find_approval(request.product, request.version, draft_revision_label),
     )
+
+
+def _find_approval(product: str, version: str, revision: str) -> Approval | None:
+    """The draft's approval, to record when publishing it. Publishing doesn't require one:
+    without it (or without an approvals connector) the version is published unapproved."""
+    try:
+        found = approvals.approval_for(product, version, revision)
+    except Exception as e:
+        logger.warning(f"Couldn't look up approvals for {product} {version}: {e}")
+        return None
+    if found:
+        logger.info(f"Approved by {found.approver} at {found.time}: {found.link}")
+    else:
+        logger.warning(f"No approval of {product} {version}/{revision} found")
+    return found
 
 
 @app.command("validate_or_patch_version")

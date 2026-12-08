@@ -81,7 +81,7 @@ def test_stores_section(monkeypatch, clean_registry):
     monkeypatch.setenv("DCPY_DRAFTS_CONNECTOR", "my_drafts")
     section = doctor.stores_section()
     rendered = section.render(verbose=True)
-    assert section.summary == "2 of 7 registered"
+    assert section.summary == "2 of 8 registered"
     assert "builds.builds: edm.publishing.builds (DCPY_BUILDS_CONNECTOR)" in rendered
     assert "builds.drafts: my_drafts (DCPY_DRAFTS_CONNECTOR)" in rendered
     assert "! builds.plan: edm.publishing.plan isn't registered" in rendered
