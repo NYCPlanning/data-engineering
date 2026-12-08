@@ -20,8 +20,11 @@ from dcpy.utils import s3
 from dcpy.utils.git import github
 
 from .constants import (
+    CHECKS_BRANCH,
     CHECKS_REPO,
     CHECKS_WORKFLOW,
+    OLD_CHECKS_REPO,
+    OLD_CHECKS_WORKFLOW,
     SourceDataset,
     bucket,
     qa_checks,
@@ -168,17 +171,22 @@ def map_geosupport_version(patched_version: str) -> str:
     return f"{major}{chr(int(minor) + 96)}"  ## converts 1 to 'a', 2 to 'b', etc
 
 
-def get_qaqc_runs(geosupport_version: str) -> dict[str, github.WorkflowRun]:
+def _find_runs(
+    repo: str,
+    workflow: str,
+    geosupport_version: str,
+    workflow_runs: dict[str, github.WorkflowRun],
+) -> None:
+    """Adds the newest run of each check not already in workflow_runs, for this version."""
     qa_check_names = qa_checks["action_name"].values
-    workflow_runs: dict[str, github.WorkflowRun] = {}
     raw_workflow_runs: list[github.WorkflowRun] = []
     page = 0
     while len(workflow_runs) != len(qa_checks) and (
         page == 0 or (len(raw_workflow_runs) > 0)
     ):
         raw_workflow_runs = github.get_workflow_runs(
-            CHECKS_REPO,
-            CHECKS_WORKFLOW,
+            repo,
+            workflow,
             page_start=page,  ## specifies manually so we can exit sooner if requirements met
         )
         if len(raw_workflow_runs) == 0:
@@ -197,6 +205,13 @@ def get_qaqc_runs(geosupport_version: str) -> dict[str, github.WorkflowRun]:
                 ):
                     workflow_runs[name] = run
         page += 1
+
+
+def get_qaqc_runs(geosupport_version: str) -> dict[str, github.WorkflowRun]:
+    """The newest run of each check. Runs from here win, then runs from the old repo."""
+    workflow_runs: dict[str, github.WorkflowRun] = {}
+    _find_runs(CHECKS_REPO, CHECKS_WORKFLOW, geosupport_version, workflow_runs)
+    _find_runs(OLD_CHECKS_REPO, OLD_CHECKS_WORKFLOW, geosupport_version, workflow_runs)
     return workflow_runs
 
 
@@ -206,6 +221,7 @@ def run_all_workflows(actions: list[str], geosupport_version: str) -> bool:
             github.dispatch_workflow(
                 CHECKS_REPO,
                 CHECKS_WORKFLOW,
+                branch=CHECKS_BRANCH,
                 name=action,
                 geosupport_version=get_geosupport_versions()[geosupport_version],
             )

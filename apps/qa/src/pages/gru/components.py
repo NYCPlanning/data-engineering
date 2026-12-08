@@ -9,6 +9,7 @@ from dcpy.utils.git import github
 from shared.components.github import dispatch_workflow_button, status_details
 
 from .constants import (
+    CHECKS_BRANCH,
     CHECKS_REPO,
     CHECKS_WORKFLOW,
     INGEST_REPO,
@@ -159,6 +160,7 @@ def check_table(
                 CHECKS_REPO,
                 CHECKS_WORKFLOW,
                 disabled=running,
+                branch=CHECKS_BRANCH,
                 key=check["action_name"],
                 name=check["action_name"],
                 geosupport_version=get_geosupport_versions()[geosupport_version],

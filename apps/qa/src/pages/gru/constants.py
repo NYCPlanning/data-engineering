@@ -1,11 +1,21 @@
+import os
 from dataclasses import dataclass
 
 import pandas as pd
 
 bucket = "edm-publishing"
 
-CHECKS_REPO = "db-gru-qaqc"
-CHECKS_WORKFLOW = "main.yml"
+CHECKS_REPO = "data-engineering"
+CHECKS_WORKFLOW = "gru_qaqc.yml"
+CHECKS_URL = f"https://github.com/NYCPlanning/{CHECKS_REPO}/tree/main/products/gru"
+# Branch the Run buttons start checks from. Set GRU_CHECKS_BRANCH locally to test a branch's
+# version of the checks from the page. Unset everywhere else, so it's main.
+CHECKS_BRANCH = os.environ.get("GRU_CHECKS_BRANCH", "main")
+
+# Where the checks ran before they moved into data-engineering. The repo is archived, but its
+# run history is still readable, so the page falls back to it for checks not yet run from here.
+OLD_CHECKS_REPO = "db-gru-qaqc"
+OLD_CHECKS_WORKFLOW = "main.yml"
 
 INGEST_REPO = "data-engineering"
 INGEST_WORKFLOW = "ingest_single.yml"
@@ -140,9 +150,7 @@ source_datasets = {
 
 readme_markdown_text = """### Source data
 
-The checks read source data from `edm-recipes`, archived there by ingest in the
-[data-engineering](https://github.com/NYCPlanning/data-engineering) repo. This repo only runs the
-checks themselves. The table above compares what is archived against the newest version at each
+The checks read source data from `edm-recipes`, archived there by ingest. The table above compares what is archived against the newest version at each
 origin, so a stale source shows up before a check runs on it rather than after.
 
 Three of the eight need a person to archive them:
