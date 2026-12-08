@@ -13,7 +13,8 @@ with the cadence where the scheme needs one), the grid of versions a product is 
 (`grid`: from its first published version through today's, plus `ahead`), the cycle a version
 is for (`cycle`: a month or a quarter, e.g. 26v2.1 is 2026-05), and the check that a version is
 in the scheme (`validate_version`), which planning and publishing run. A patch (26v2.1.1) is in
-the scheme but off the grid; its cycle is its base version's.
+the scheme and isn't generated on the grid, but a patch of a grid version is valid: never
+flagged off the cadence. Its cycle is its base version's.
 
 Only the two fields are read, straight from each product's metadata.yml, so this doesn't load
 the rest of the product metadata."""
@@ -142,15 +143,16 @@ class ProductVersioning:
     def grid(self, published: Iterable[str], today: date | None = None) -> list[str]:
         """The versions `self.product` is expected to have, oldest first: from its first
         published version in the scheme, through the one whose cycle `today` falls in, plus
-        `ahead` more. Empty when nothing in the scheme is published. ValueError when the scheme
-        has no successor rule for the product (e.g. major_minor without a cadence)."""
+        `ahead` more. Never a patch: a patch published first starts the grid at the release it
+        patches. Empty when nothing in the scheme is published. ValueError when the scheme has
+        no successor rule for the product (e.g. major_minor without a cadence)."""
         if not self.declared:
             return []
         parsed = [p for v in published if (p := self._try_parse(v)) is not None]
         if not parsed:
             return []
         today = today or date.today()
-        first = min(parsed)
+        first = min(parsed).base
         found = [first]
         upcoming = int(self._start(first) > today)
         for v in itertools.islice(self.successors(first), MAX_GRID):
@@ -202,13 +204,15 @@ class ProductVersioning:
         )
 
     def on_grid(self, version: str) -> bool:
-        parsed = self.parse(version)
-        year = parsed.calendar_year
-        return year is not None and parsed in self.year_grid(year)
+        """`version` is on the cadence's grid, or patches a version that is (26v2.1.1 is valid
+        wherever 26v2.1 is: patches aren't generated, but are never flagged)."""
+        base = self.parse(version).base
+        year = base.calendar_year
+        return year is not None and base in self.year_grid(year)
 
     def off_grid(self, listed: Iterable[str]) -> list[str]:
-        """Versions in the scheme that aren't on the cadence's grid (patches, extra minors).
-        None without a cadence."""
+        """Versions in the scheme that aren't on the cadence's grid, nor patch a version that
+        is (an extra minor, 26v5 at 4 a year, and its patches). None without a cadence."""
         if self.cadence is None:
             return []
         return sorted(v for v in listed if self.in_scheme(v) and not self.on_grid(v))

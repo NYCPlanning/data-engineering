@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import threading
 from abc import abstractmethod
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from datetime import date, datetime, timezone
 from enum import StrEnum
 from functools import total_ordering
@@ -139,6 +139,18 @@ class Version:
 
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> Version:
         raise ValueError(f"Unsupported version format {self}")
+
+    @property
+    def base(self) -> Version:
+        """The release this version patches (26v2.1.1 -> 26v2.1, 24Q3.1 -> 24Q3), or itself
+        when it isn't a patch."""
+        if getattr(self, "patch", 0) and is_dataclass(self):
+            return replace(self, patch=0)  # type: ignore[call-arg]
+        return self
+
+    @property
+    def is_patch(self) -> bool:
+        return self.base is not self
 
     def next(self, cadence: Cadence | None = None) -> Version:
         """The version after this one: the next release, never a patch. Greater than this one,

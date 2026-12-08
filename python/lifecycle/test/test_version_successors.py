@@ -2,6 +2,7 @@
 successor is greater, parses back under its scheme, doesn't move to an earlier cycle, and
 successors keep the order of the versions they follow."""
 
+import dataclasses
 import itertools
 from datetime import date
 
@@ -184,3 +185,22 @@ def test_successor_examples(version, cadence, successors):
 def test_no_successor(version, cadence, error):
     with pytest.raises(ValueError, match=error):
         versions.parse(version).next(cadence)
+
+
+@given(YEARS, CADENCES, st.integers(1, 5), st.data())
+def test_patch_of_a_grid_version_is_valid(year, cadence, patch, data):
+    """A patch isn't generated on the grid, but a patch of a grid version is never off it."""
+    pv = product_versions.ProductVersioning("p", "major_minor", cadence)
+    grid_version = data.draw(st.sampled_from(pv.year_grid(2000 + year)))
+    patched = dataclasses.replace(grid_version, patch=patch)
+    assert patched.is_patch and patched.base == grid_version
+    assert pv.on_grid(patched.label)
+    assert pv.off_grid([grid_version.label, patched.label]) == []
+
+
+@given(st.lists(major_minors, min_size=1, max_size=5), CADENCES)
+def test_grid_has_no_patches(published, cadence):
+    pv = product_versions.ProductVersioning("p", "major_minor", cadence)
+    grid = pv.grid([v.label for v in published], date(2063, 1, 1))
+    assert grid[0] == min(published).base.label
+    assert not any(versions.parse(v).is_patch for v in grid)

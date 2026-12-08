@@ -2,10 +2,13 @@
 grid (dcpy.lifecycle.product_versions.grid: its versions from the first published one through
 today's, plus its cadence's `ahead`) as partitions of `<product>/published`, and only ever adds.
 
-template declares `version_scheme: date` and `cadence: quarterly`. The test publishes nothing:
-it writes a published version's marker (24Q3) straight to the publishing bucket, and runs the
-job against a copy of the product metadata whose template cadence sets `ahead`."""
+template declares `version_scheme: date` and `cadence: quarterly`. The tests publish nothing:
+they write a published version's marker (24Q3) straight to the publishing bucket, and run the
+job against a copy of the product metadata whose template cadence sets `ahead`. A patch (24Q3.1)
+isn't on the grid: the `builds_mirror` sensor adds its partition when it's published, and the
+grid job keeps it."""
 
+import time
 from datetime import date
 
 import pytest
@@ -16,6 +19,9 @@ PUBLISHING = "edm-publishing"
 FIRST = (2024, 3)  # 24Q3, the version the marker publishes
 PARTITIONS_DEF = f"{PRODUCT}__published"
 METADATA = "/tmp/grid-metadata"
+PATCH = "24Q3.1"
+# Seconds to wait for the mirror sensor (every 5s in the stack, a batch of products a tick).
+MIRROR_TIMEOUT = 180
 
 
 def _quarters(through: tuple[int, int]) -> list[str]:
@@ -96,3 +102,30 @@ def test_grid_adds_and_only_adds(published_24q3: Stack):
     # less ahead removes nothing
     _run_grid(stack, ahead=1)
     assert _partitions(stack) == more
+
+
+@pytest.fixture
+def published_patch(published_24q3: Stack):
+    """template has 24Q3 and its patch 24Q3.1 published, neither reported yet."""
+    stack = published_24q3
+    stack.dagster("asset", "wipe", "--noprompt", f"{PRODUCT}/published")
+    stack.put_blob(
+        PUBLISHING, f"{PRODUCT}/{PATCH}/published/build/build_metadata.json", "{}"
+    )
+    return stack
+
+
+def test_mirrored_patch_is_kept_and_not_generated(published_patch: Stack):
+    stack = published_patch
+
+    # the mirror sensor adds the published patch's partition
+    deadline = time.time() + MIRROR_TIMEOUT
+    while time.time() < deadline and PATCH not in _partitions(stack):
+        time.sleep(5)
+    assert PATCH in _partitions(stack)
+
+    # the grid adds no patch and removes none, on every run
+    _run_grid(stack, ahead=1)
+    assert sorted(_partitions(stack)) == sorted([*_expected(1), PATCH])
+    _run_grid(stack, ahead=2)
+    assert sorted(_partitions(stack)) == sorted([*_expected(2), PATCH])

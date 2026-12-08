@@ -63,9 +63,16 @@ def test_pluto_published_versions_fit_its_scheme_and_cadence(pluto):
         parsed = versions.MajorMinor.try_parse(v)
         assert parsed is not None
         assert pluto.cycle(v).quarter == parsed.major  # type: ignore[union-attr]
-    # patches are in the scheme, off the grid, in their base version's cycle
-    assert pluto.off_grid(["24v3.0.1", "23v2.1.1"]) == ["23v2.1.1", "24v3.0.1"]
+    # a patch of a grid version is valid: never off the grid; in its base version's cycle
+    assert pluto.off_grid(["24v3.0.1", "23v2.1.1", "26v4.2.3"]) == []
     assert pluto.cycle("24v3.0.1") == pluto.cycle("24v3")
+    # off the cadence (an extra minor, a fifth major) stays off, patched or not
+    assert pluto.off_grid(["26v2.3", "26v5", "26v5.0.1", "26v2.3.1"]) == [
+        "26v2.3",
+        "26v2.3.1",
+        "26v5",
+        "26v5.0.1",
+    ]
 
 
 def test_pluto_grid(pluto):
@@ -149,8 +156,14 @@ def test_grid_edges(pluto):
     # nothing published (or nothing in the scheme): no grid
     assert pluto.grid([], today) == []
     assert pluto.grid(["20261201", "test"], today) == []
-    # the first in the scheme anchors it; a patch first is kept, its successors are on grid
-    assert pluto.grid(["20261201", "26v4.1.1"], today) == ["26v4.1.1", "26v4.2", "27v1"]
+    # the first in the scheme anchors it; a patch is never on it: a patch first starts the
+    # grid at the version it patches
+    assert pluto.grid(["20261201", "26v4.1.1"], today) == ["26v4.1", "26v4.2", "27v1"]
+    assert pluto.grid(["26v4.1", "26v4.1.1", "26v4.1.2"], today) == [
+        "26v4.1",
+        "26v4.2",
+        "27v1",
+    ]
     # a first version past today counts toward `ahead`
     assert pluto.grid(["27v2"], today) == ["27v2"]
     # undeclared: no grid
@@ -267,6 +280,12 @@ def test_date_grids(tmp_path):
         declared["no_cadence"].grid(["2026-12-01"], date(2026, 12, 7))
     assert declared["no_cadence"].expected_versions([2026]) == []
     assert declared["no_cadence"].off_grid(["2026-12-01"]) == []
+    # a date version's patch is valid too; a mid-month date isn't on a monthly grid
+    assert declared["quarterly_dates"].off_grid(["26Q2.1", "26Q3"]) == []
+    assert declared["monthly_dates"].off_grid(["2026-10-01.2", "2026-10-15"]) == [
+        "2026-10-15"
+    ]
+    assert declared["quarterly_dates"].grid(["26Q2.1"], date(2026, 12, 7))[0] == "26Q2"
 
 
 def test_cadence_needs_a_scheme(tmp_path):

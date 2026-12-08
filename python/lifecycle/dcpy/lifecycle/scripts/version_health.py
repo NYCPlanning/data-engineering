@@ -1,7 +1,7 @@
 """Datasets with versions `latest` and `freshest` skip (see versions.eligibility), recipe inputs
 first: which versions, why, and which recipes would resolve the dataset's freshest version. And
 each product that declares a version_scheme in its product metadata: its published versions
-outside the scheme, and those off its cadence's grid.
+outside the scheme, and those off its cadence's grid (a patch of a grid version isn't).
 
 Archived versions come from one listing per store: the connector's, or one an installed package
 provides through the `dcpy.lifecycle.version_listings` entry point group (dcpy-services' catalog,
@@ -84,7 +84,7 @@ class ProductVersionHealth:
     outside_scheme: list[str] = field(default_factory=list)
     off_grid: list[str] = field(
         default_factory=list
-    )  # in the scheme, not on the cadence
+    )  # in the scheme, not on the cadence, nor a patch of a version on it
     grid: int | None = (
         None  # versions on its grid (product_versions.grid); None: no rule
     )
