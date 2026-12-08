@@ -42,6 +42,34 @@ destinations:
     custom:
       key: template
       filepath: templatedb_points.zip
+# A published version's files, as the package source for distributing it
+- id: published
+  type: edm.publishing.published
+  files:
+  - id: primary_csv
+    custom:
+      key: template
+      filepath: dataset_files/templatedb.csv
+  - id: source_data_versions.csv
+    custom:
+      key: template
+      filepath: attachments/source_data_versions.csv
+# The local stack's destinations (apps/stack/dcpy_setup.py): its blob storage and SFTP server
+- id: stack_blob
+  type: storage
+  custom:
+    connector: stack.blob
+    path: "{product}/{version}/{dataset}"
+  files:
+  - id: primary_csv
+  - id: source_data_versions.csv
+- id: stack_sftp
+  type: storage
+  custom:
+    connector: stack.sftp
+    path: "upload/{product}/{version}"
+  files:
+  - id: primary_csv
 
 files:
 - file:
