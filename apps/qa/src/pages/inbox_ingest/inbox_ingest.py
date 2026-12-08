@@ -175,6 +175,13 @@ def _upload_form(st, helpers, dataset_id: str) -> None:
         "Upload", key=f"upload_btn_{dataset_id}"
     ):
         with st.spinner(f"Uploading to s3://{resolved.bucket}/{resolved.key} ..."):
-            helpers.upload(resolved.bucket, resolved.key, uploaded_file)
+            try:
+                helpers.upload(resolved, uploaded_file)
+            except helpers.VersionInInboxError:
+                st.error(
+                    f"Version `{version}` is already in the inbox. Uploads never replace "
+                    "a file: pick a new version."
+                )
+                return
         st.session_state[upload_state_key] = True
         st.rerun()
