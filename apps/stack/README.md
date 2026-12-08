@@ -127,14 +127,15 @@ published version through today's, plus its cadence's `ahead`) as partitions of
 ## Launch from de-tools
 
 The stack runs de-tools (`apps/qa`) at http://127.0.0.1:8501, pointed at the stack's Dagster and
-gateway. The QA app is at `/`; launching runs is at http://127.0.0.1:8501/lifecycle, a tab per job.
+gateway. The QA app is at `/`; launching runs is at http://127.0.0.1:8501/lifecycle, with a page
+per job at `/lifecycle-<job>` (ingest, build, promote, publish, distribute) in its sidebar.
 Ingest, build, publish and distribute are forms generated from dcpy's launch request
 (`dcpy lifecycle launch schema <job>`), with dropdowns from `dcpy lifecycle launch choices`
 (build, promote and publish offer only products with a folder under `products/`). On the build
-tab pick product `template` and Launch: the page links to the run and disables the button while
-it's queued or running, for anyone who opens the page with the same request. The promote tab
+page pick product `template` and Launch: the page links to the run and disables the button while
+it's queued or running, for anyone who opens the page with the same request. The promote page
 lists a product's latest builds, newest first; pick one, give the draft revision a short
-description, and Submit. Each tab lists the product's (or template's) recent runs.
+description, and Submit. Each page lists the product's (or template's) recent runs.
 
 Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
 `launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It

@@ -7,9 +7,8 @@ import dcpy.gde
 # DCP's connectors, version schemes and ingest groups. Idempotent: streamlit reruns this script.
 dcpy.gde.setup()
 
+from pages.launch import routes  # noqa: E402
 from shared.constants import PAGES  # noqa: E402
-
-LIFECYCLE_PAGE = "lifecycle.py"
 
 
 def qa_app():
@@ -44,11 +43,17 @@ def qa_app():
 
 def run():
     st.set_page_config(page_title="Data Engineering QA", page_icon="📊", layout="wide")
-    # The QA app at /, launching runs at /lifecycle. Hidden: each brings its own sidebar.
+    # The QA app at /, launching runs at /lifecycle and /lifecycle-<job>. Hidden: the QA app
+    # keeps its own page picker, and the lifecycle pages draw their own sidebar.
+    index_file, index_path, index_title = routes.INDEX
     st.navigation(
         [
             st.Page(qa_app, title="Data Engineering QA", default=True),
-            st.Page(LIFECYCLE_PAGE, title="Lifecycle", url_path="lifecycle"),
+            st.Page(index_file, title=index_title, url_path=index_path),
+            *(
+                st.Page(file, title=job.capitalize(), url_path=path)
+                for job, file, path in routes.JOB_PAGES
+            ),
         ],
         position="hidden",
     ).run()

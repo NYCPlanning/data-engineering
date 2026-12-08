@@ -1,31 +1,62 @@
-"""Launch ingest, build, promote, publish and distribute runs on Dagster, one tab each.
+"""Launch ingest, build, promote, publish and distribute runs on Dagster, a page each.
 
 Ingest, build, publish and distribute are forms generated from the job's dcpy launch request, so
 they share one code path. Promote lists a product's latest builds instead: pick one, describe it.
-Each tab lists the recent runs for whichever product or template is picked."""
+Each page lists the recent runs for whichever product or template is picked."""
 
 from datetime import datetime
 
 KEY = "launch"
+
+INTRO = (
+    "Start a run on Dagster. Runs for the same product or ingest template never run at the same "
+    "time; extra ones wait in the queue. Launching a request identical to a run that's still "
+    "queued or running gives you that run instead of another."
+)
 
 
 def _when(ts: float | None) -> datetime | None:
     return datetime.fromtimestamp(ts) if ts else None
 
 
-def launch() -> None:
+def _sidebar() -> None:
+    """Links to the lifecycle pages. Only these pages draw it: the QA app has its own. Left out
+    when a page runs on its own, outside index.py's navigation (nothing to link to)."""
+    import streamlit as st
+    from streamlit.errors import StreamlitPageNotFoundError
+
+    from . import routes
+
+    index_file, _, index_title = routes.INDEX
+    links = [(index_file, index_title)]
+    links += [(file, job.capitalize()) for job, file, _ in routes.JOB_PAGES]
+    try:
+        for file, label in links:
+            st.sidebar.page_link(file, label=label)
+    except StreamlitPageNotFoundError:
+        pass
+
+
+def index_page() -> None:
+    import streamlit as st
+
+    from . import routes
+
+    _sidebar()
+    st.title("Lifecycle")
+    st.markdown(INTRO)
+    for job, file, _ in routes.JOB_PAGES:
+        st.page_link(file, label=job.capitalize())
+
+
+def job_page(job: str) -> None:
     import streamlit as st
 
     from dcpy.lifecycle.launch import dagster as dg
 
-    from . import helpers
-
-    st.title("Launch")
-    st.markdown(
-        "Start a run on Dagster. Runs for the same product or ingest template never run at "
-        "the same time; extra ones wait in the queue. Launching a request identical to a run "
-        "that's still queued or running gives you that run instead of another."
-    )
+    _sidebar()
+    st.title(job.capitalize())
+    st.markdown(INTRO)
 
     try:
         client = dg.DagsterClient()
@@ -33,13 +64,10 @@ def launch() -> None:
         st.error(f"Can't reach Dagster: {e}")
         return
 
-    tabs = st.tabs([job.capitalize() for job in helpers.JOBS])
-    for job, tab in zip(helpers.JOBS, tabs):
-        with tab:
-            if job == "promote":
-                _promote_tab(client)
-            else:
-                _form_tab(job, client)
+    if job == "promote":
+        _promote_tab(client)
+    else:
+        _form_tab(job, client)
 
 
 def _options(job: str, name: str, product: str | None) -> list[str] | None:
@@ -55,7 +83,7 @@ def _options(job: str, name: str, product: str | None) -> list[str] | None:
 
 
 def _launched(job: str, run) -> None:
-    """Remember the job's last launch, so its tab links to it."""
+    """Remember the job's last launch, so its page links to it."""
     import streamlit as st
 
     st.session_state[f"{KEY}_{job}_last"] = run

@@ -1,6 +1,6 @@
-"""de-tools' launch page (/lifecycle) against the stack's Dagster, per apps/dagster/SPEC.md
-(Launching runs): a launch from the page starts exactly one run, and an identical launch while
-it's queued or running returns that run. Promote lists a product's builds and promotes the one
+"""de-tools' lifecycle pages (/lifecycle-build, /lifecycle-promote) against the stack's Dagster,
+per apps/dagster/SPEC.md (Launching runs): a launch from the page starts exactly one run, and an
+identical launch while it's queued or running returns that run. Promote lists a product's builds and promotes the one
 picked, to a draft in the stack's publishing store.
 
 The page is driven headless (Streamlit's AppTest) inside the de-tools container, the same code
@@ -24,7 +24,7 @@ sys.path.insert(0, "src")
 from streamlit.testing.v1 import AppTest
 from dcpy.lifecycle.launch import dagster
 
-PAGE = "import dcpy.gde\\ndcpy.gde.setup()\\nfrom pages.launch.launch import launch\\nlaunch()"
+PAGE = "import dcpy.gde\\ndcpy.gde.setup()\\nfrom pages.launch.launch import job_page\\njob_page('build')"
 REQUEST = {"product": "%(product)s"}
 
 def open_page():
@@ -74,13 +74,13 @@ client.put_object(Bucket=bucket, Key=prefix + "build_metadata.json", Body=json.d
 client.put_object(Bucket=bucket, Key=prefix + "templatedb.csv", Body="id\\n1\\n")
 """
 
-# Runs in de-tools: pick the product on the promote tab, then the build, describe it, submit.
+# Runs in de-tools: pick the product on the promote page, then the build, describe it, submit.
 _PROMOTE = """
 import json, sys
 sys.path.insert(0, "src")
 from streamlit.testing.v1 import AppTest
 
-PAGE = "import dcpy.gde\\ndcpy.gde.setup()\\nfrom pages.launch.launch import launch\\nlaunch()"
+PAGE = "import dcpy.gde\\ndcpy.gde.setup()\\nfrom pages.launch.launch import job_page\\njob_page('promote')"
 at = AppTest.from_string(PAGE, default_timeout=180).run()
 at.selectbox(key="launch_promote_product").set_value(sys.argv[1]).run()
 listed = [b.label for b in at.button if b.key.startswith("launch_promote_build_")]

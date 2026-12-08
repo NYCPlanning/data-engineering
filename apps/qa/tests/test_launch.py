@@ -1,6 +1,6 @@
-"""The /lifecycle page: forms from the request models, promoting a build from a list, and
+"""The lifecycle pages: forms from the request models, promoting a build from a list, and
 launching through dcpy's helper against a fake Dagster GraphQL endpoint. Also the routing: the
-QA app at /, the launcher at /lifecycle."""
+QA app at /, the lifecycle index at /lifecycle, a page per job at /lifecycle-<job>."""
 
 import uuid
 from pathlib import Path
@@ -11,7 +11,12 @@ from streamlit.testing.v1 import AppTest
 from dcpy.lifecycle.launch import choices, dagster
 from pages.launch import helpers
 
-PAGE = "from pages.launch.launch import launch\nlaunch()"
+
+def _page(job: str) -> AppTest:
+    script = f"from pages.launch.launch import job_page\njob_page({job!r})"
+    return AppTest.from_string(script, default_timeout=60)
+
+
 INDEX = str(Path(__file__).resolve().parent.parent / "src" / "index.py")
 
 
@@ -130,19 +135,20 @@ def _launch_button(at: AppTest, job: str):
     return at.button(key=f"launch_{job}_go")
 
 
-def test_page_has_a_tab_per_job(fake):
-    at = AppTest.from_string(PAGE, default_timeout=60).run()
+def test_job_pages_start_empty(fake):
+    at = _page("ingest").run()
     assert not at.exception
-    assert [t.label for t in at.tabs] == [
-        "Ingest", "Build", "Promote", "Publish", "Distribute"
-    ]  # fmt: skip
+    assert [t.value for t in at.title] == ["Ingest"]
     assert at.selectbox(key="launch_ingest_template").options == ["dcp_template"]
     for job in ["build", "publish", "distribute"]:
+        at = _page(job).run()
+        assert not at.exception
+        assert not at.tabs
         assert _launch_button(at, job).disabled  # nothing chosen yet
 
 
 def test_page_launches_once_and_disables(fake):
-    at = AppTest.from_string(PAGE, default_timeout=60).run()
+    at = _page("build").run()
     at.selectbox(key="launch_build_product").set_value("template").run()
     assert not _launch_button(at, "build").disabled
     assert at.text_input(key="launch_build_git_ref").disabled
@@ -151,7 +157,7 @@ def test_page_launches_once_and_disables(fake):
     assert not at.exception
     assert len(fake.runs) == 1
     run_id = fake.runs[0]["runId"]
-    # The run is queued: the button is off, and the tab links to it.
+    # The run is queued: the button is off, and the page links to it.
     assert _launch_button(at, "build").disabled
     assert any(run_id in i.value for i in at.info)
     assert any(f"Launched: build [{run_id}]" in s.value for s in at.success)
@@ -170,7 +176,7 @@ def _promote(at: AppTest, build_id: str, summary: str) -> AppTest:
 
 
 def test_promote_lists_builds_and_launches_from_the_dialog(fake):
-    at = AppTest.from_string(PAGE, default_timeout=60).run()
+    at = _page("promote").run()
     assert not at.exception
     assert not [b for b in at.button if b.key.startswith("launch_promote_build_")]
 
@@ -207,25 +213,49 @@ def test_promote_lists_builds_and_launches_from_the_dialog(fake):
     )
 
 
+def _links(container) -> list[tuple[str, str]]:
+    return [(link.proto.label, link.proto.page) for link in container.get("page_link")]
+
+
+LIFECYCLE_LINKS = [
+    ("Lifecycle", "lifecycle"),
+    ("Ingest", "lifecycle-ingest"),
+    ("Build", "lifecycle-build"),
+    ("Promote", "lifecycle-promote"),
+    ("Publish", "lifecycle-publish"),
+    ("Distribute", "lifecycle-distribute"),
+]
+
+
 def test_routing(fake):
     at = AppTest.from_file(INDEX, default_timeout=60)
     at.query_params["page"] = "Connectors"
     at.run()
     assert not at.exception
-    # The QA app at /: its sidebar picker, deep link honored, Launch no longer in it.
+    # The QA app at /: its sidebar picker, deep link honored, no lifecycle links.
     picker = at.sidebar.selectbox[0]
     assert picker.value == "Connectors"
     assert "Launch" not in picker.options
-    assert not at.tabs
+    assert not _links(at.sidebar)
 
-    at.switch_page("lifecycle.py").run()
+    # /lifecycle: an index linking to each job's page, and the lifecycle sidebar.
+    at.switch_page("lifecycle/index.py").run()
     assert not at.exception
-    assert [t.value for t in at.title] == ["Launch"]
-    assert len(at.tabs) == 5
-    assert not at.sidebar.children  # nothing in the sidebar
+    assert [t.value for t in at.title] == ["Lifecycle"]
+    assert _links(at.sidebar) == LIFECYCLE_LINKS
+    assert _links(at.main) == LIFECYCLE_LINKS[1:]
+
+    # /lifecycle-<job>: that job's form, the same sidebar, no tabs.
+    for label, path in LIFECYCLE_LINKS[1:]:
+        at.switch_page(f"lifecycle/{path.removeprefix('lifecycle-')}.py").run()
+        assert not at.exception
+        assert [t.value for t in at.title] == [label]
+        assert not at.tabs
+        assert _links(at.sidebar) == LIFECYCLE_LINKS
+        assert not at.sidebar.selectbox  # not the QA app's picker
 
 
 def test_page_without_dagster_url(monkeypatch):
     monkeypatch.delenv("DAGSTER_URL", raising=False)
-    at = AppTest.from_string(PAGE, default_timeout=60).run()
+    at = _page("build").run()
     assert "DAGSTER_URL" in at.error[0].value
