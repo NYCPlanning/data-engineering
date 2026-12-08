@@ -2,6 +2,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from dcpy.lifecycle.stores.models import ProductKey
+from shared.components.dbt_tests import dbt_tests_report
 from shared.constants import COLOR_SCHEME
 from shared.utils.publishing import read_csv_cached
 from shared.utils.source_report import get_source_data_versions_cached
@@ -64,9 +65,26 @@ def output_report(product_key: ProductKey):
         index_col=False,
     )
 
+    # qaqc_bbl has one row, for this build against the dcp_zoningtaxlots it loaded
+    [comparison] = qaqc_bbl[["version", "version_prev"]].to_dict("records")
+    st.markdown(
+        f"""
+- build version: `{comparison["version"]}`
+- compared to version: `{comparison["version_prev"]}` (the `dcp_zoningtaxlots` archive the build loaded)
+"""
+    )
+
+    # SOURCE DATA REPORT  ====================================
+    with st.expander("Source data versions", expanded=False):
+        source_data_versions = get_source_data_versions_cached(product_key)
+        st.table(source_data_versions)
+    # SOURCE DATA REPORT  ====================================
+
+    dbt_tests_report(product_key)
+
     # TOTAL QAQC DIFF BY BOROUGH =============================
     total_diff_by_borough = bbldiff.groupby(["borough_code"]).size().to_dict()
-    st.header("Total BBL Counts with Value Changes by Borough")
+    st.header("Total BBL counts with value changes by borough")
     st.markdown(
         f"""
         Bronx: **{total_diff_by_borough.get("2", "0")}**
@@ -88,7 +106,7 @@ def output_report(product_key: ProductKey):
         ZONING_FIELD_CATEGORIES["All"]
     ].sum(axis=1)
 
-    st.header("Total BBL Pairwise Value Mismatch by Version")
+    st.header("Total BBL pairwise value mismatch by version")
     st.write(total_mismatch)
     st.write("Total number of BBLs that have differing values between versions")
     # Aggregated QAQC MISMATCH ===============================
@@ -122,7 +140,7 @@ def output_report(product_key: ProductKey):
     # PLOTTING FUNCTION ======================================
 
     # LINEGRAPH BY EACH BOUNDARY TYPE ========================
-    st.header("BBL Pairwise Value Mismatch by Field Category")
+    st.header("BBL pairwise value mismatch by field category")
     change_by_category = qaqc_mismatch[["version", "version_prev"]]
     category = ["Commercial Overlay", "Zoning Districts", "Special Districts", "Other"]
     for cat in category:
@@ -138,7 +156,7 @@ def output_report(product_key: ProductKey):
     # LINEGRAPH BY EACH BOUNDARY TYPE ========================
 
     # Value to NULL Comparison ===============================
-    st.header("BBL Pairwise NULL to Value and Value to NULL Counts")
+    st.header("BBL pairwise NULL to value and value to NULL counts")
     st.write(qaqc_null[["field", "value_to_null", "null_to_value"]])
     st.markdown(
         """
@@ -158,9 +176,3 @@ def output_report(product_key: ProductKey):
     """
     )
     # BBL ADDED / REMOVED ====================================
-
-    # SOURCE DATA REPORT  ====================================
-    st.header("Source Data Versions")
-    source_data_versions = get_source_data_versions_cached(product_key)
-    st.table(source_data_versions)
-    # SOURCE DATA REPORT  ====================================

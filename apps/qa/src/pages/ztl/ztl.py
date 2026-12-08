@@ -13,13 +13,12 @@ pd.options.display.float_format = "{:.2f}%".format
 
 
 def ztl():
-    st.title("Zoning Tax Lots QAQC")
-    col1, col2, col3 = st.columns(3)
+    st.title("Zoning Tax Lots QA")
+    col1, col2 = st.columns(2)
     col1.markdown(
-        f"""[![Build]({DATASET_REPO_URL}/actions/workflows/zoningtaxlots_build.yml/badge.svg)]({DATASET_REPO_URL}/actions/workflows/zoningtaxlots_build.yml)"""
+        f"latest published version: `{published.get_latest_version(PRODUCT)}`"
     )
-    col2.markdown(f"latest build version: `{published.get_latest_version(PRODUCT)}`")
-    col3.markdown(f"[github repo]({DATASET_REPO_URL})")
+    col2.markdown(f"[Data Engineering github repo]({DATASET_REPO_URL})")
 
     report_type = st.sidebar.radio(
         "Select a report type",
