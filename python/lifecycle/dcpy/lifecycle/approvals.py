@@ -60,7 +60,13 @@ def source_name() -> str:
 def source() -> ApprovalSource:
     from dcpy.lifecycle.connector_registry import connectors
 
-    return connectors[source_name(), ApprovalSource]
+    name = source_name()
+    conn = connectors[name]
+    if not isinstance(conn, ApprovalSource):
+        raise TypeError(
+            f"Connector {name!r} is a {type(conn).__name__}, not an ApprovalSource"
+        )
+    return conn
 
 
 def approval_for(product: str, version: str, revision: str) -> Approval | None:

@@ -45,7 +45,7 @@ def _approval(**kwargs) -> approvals.Approval:
 @pytest.fixture
 def source(monkeypatch) -> _Source:
     s = _Source(conn_type="test.approvals", given=[])
-    connector_registry.connectors.register(s, conn_type="test.approvals")
+    connector_registry.connectors.register(s, conn_type="test.approvals")  # type: ignore[arg-type]
     monkeypatch.setenv("DCPY_APPROVALS_CONNECTOR", "test.approvals")
     return s
 
@@ -75,7 +75,7 @@ def test_source_must_be_an_approval_source(monkeypatch):
         WebConnector(conn_type="test.not_approvals"), conn_type="test.not_approvals"
     )
     monkeypatch.setenv("DCPY_APPROVALS_CONNECTOR", "test.not_approvals")
-    with pytest.raises(AssertionError):
+    with pytest.raises(TypeError, match="not an ApprovalSource"):
         approvals.source()
 
 

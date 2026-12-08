@@ -38,7 +38,10 @@ def products_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def planned(products_dir: Path) -> run.PlannedBuild:
-    return run.plan(BuildRequest(product="test_product"), products_dir=products_dir)
+    return run.plan(
+        BuildRequest(product="test_product", version=None, recipe_file="recipe"),
+        products_dir=products_dir,
+    )
 
 
 def test_plan_writes_the_lock_file_to_the_build_dir(planned: run.PlannedBuild):
