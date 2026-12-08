@@ -24,7 +24,9 @@ class FakeDagster:
 
     def __call__(self, url: str, query: str, variables: dict) -> dict:
         assert url == URL
-        op = re.search(r"\b(launchRun|runsOrError|runOrError)\b", query)[1]
+        match = re.search(r"\b(launchRun|runsOrError|runOrError)\b", query)
+        assert match
+        op = match[1]
         self.calls.append((op, variables))
         return {op: getattr(self, f"_{op}")(variables)}
 
