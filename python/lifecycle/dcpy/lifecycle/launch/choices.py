@@ -56,6 +56,50 @@ def destinations(product: str, org_md: OrgMetadata | None = None) -> list[str]:
     return sorted({p.split(".")[2] for p in paths})
 
 
+def _destinations(product: str, org_md: OrgMetadata):
+    md = org_md.product(product)
+    return [d for ds in md.metadata.datasets for d in md.dataset(ds).destinations]
+
+
+def destination_tags(product: str, org_md: OrgMetadata | None = None) -> list[str]:
+    """Tags across a product's destinations."""
+    org_md = org_md or product_metadata.load()
+    return sorted({t for d in _destinations(product, org_md) for t in d.tags})
+
+
+def destination_types(product: str, org_md: OrgMetadata | None = None) -> list[str]:
+    """Destination types across a product's destinations, e.g. open_data, socrata."""
+    org_md = org_md or product_metadata.load()
+    return sorted({d.type for d in _destinations(product, org_md)})
+
+
+def distribute_destinations(
+    product: str,
+    *,
+    datasets: list[str] = [],
+    destination_ids: list[str] = [],
+    destination_tags: list[str] = [],
+    destination_types: list[str] = [],
+    org_md: OrgMetadata | None = None,
+) -> list[str]:
+    """The destinations (product.dataset.destination_id) a distribute request with these
+    filters goes to, as its dry run lists them."""
+    from dcpy.lifecycle.launch.models import DistributeRequest
+    from dcpy.lifecycle.scripts import package_and_distribute
+
+    request = DistributeRequest.model_validate(
+        {
+            "product": product,
+            "source": "",  # doesn't pick destinations
+            "datasets": datasets,
+            "destination_ids": destination_ids,
+            "destination_tags": destination_tags,
+            "destination_types": destination_types,
+        }
+    )
+    return package_and_distribute.request_destinations(request, org_md)
+
+
 def datasets(product: str, org_md: OrgMetadata | None = None) -> list[str]:
     """Dataset ids of a product's metadata."""
     org_md = org_md or product_metadata.load()

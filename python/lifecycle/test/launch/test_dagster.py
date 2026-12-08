@@ -15,16 +15,19 @@ URL = "http://dagster.test"
 
 
 class FakeDagster:
-    """Answers the helper's three operations the way Dagster's GraphQL API does."""
+    """Answers the helper's operations the way Dagster's GraphQL API does."""
 
     def __init__(self):
         self.runs: list[dict] = []  # newest last
         self.launches: list[dict] = []
         self.calls: list[tuple[str, dict]] = []
+        self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
 
     def __call__(self, url: str, query: str, variables: dict) -> dict:
         assert url == URL
-        match = re.search(r"\b(launchRun|runsOrError|runOrError)\b", query)
+        match = re.search(
+            r"\b(launchRun|runsOrError|runOrError|assetNodeOrError)\b", query
+        )
         assert match
         op = match[1]
         self.calls.append((op, variables))
@@ -56,6 +59,12 @@ class FakeDagster:
             and r["status"] in f.get("statuses", [r["status"]])
         ]
         return {"__typename": "Runs", "results": found[: variables["limit"]]}
+
+    def _assetNodeOrError(self, variables: dict) -> dict:
+        path = tuple(variables["assetKey"]["path"])
+        if path not in self.partitions:
+            return {"__typename": "AssetNotFoundError", "message": f"{path} not found"}
+        return {"__typename": "AssetNode", "partitionKeys": self.partitions[path]}
 
     def _runOrError(self, variables: dict) -> dict:
         for r in self.runs:
@@ -374,3 +383,15 @@ def test_cli_run_config_is_for_builds(monkeypatch, fake, products_dir):
 
     with pytest.raises(typer.BadParameter, match="--config is for build requests"):
         _cli._config("publish", {"product": "cfg", "version": "1"}, ["a=1"])
+
+
+def test_published_versions(fake, client):
+    fake.partitions = {
+        ("pluto", "published"): ["25v1", "25v2"],
+        ("zoning", "published"): [],
+    }
+    assert client.published_versions("pluto") == ["25v1", "25v2"]
+    assert client.published_versions("zoning") == []
+    assert client.partition_keys(["pluto", "published"]) == ["25v1", "25v2"]
+    with pytest.raises(dagster.LaunchError, match="nope/published"):
+        client.published_versions("nope")

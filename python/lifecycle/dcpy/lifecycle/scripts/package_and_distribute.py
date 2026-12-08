@@ -7,6 +7,9 @@ from dcpy.lifecycle import models as event_result
 from dcpy.lifecycle.launch import DistributeRequest
 from dcpy.utils.logging import logger
 
+# More destinations than this in one run is more likely a filter mistake than intended.
+MAX_DESTINATIONS = 100
+
 
 def get_destinations_by_product_dataset_and_type(
     prod_ds_dest_filters, org_md
@@ -40,7 +43,7 @@ def run(
     metadata_only=False,
     publish=False,
     validate_dataset_files=False,
-    max_destinations=100,
+    max_destinations=MAX_DESTINATIONS,
     dry_run=False,
     version: str | None = None,
 ) -> list[event_result.DistributeResult]:
@@ -132,18 +135,33 @@ def run(
     return results
 
 
+def request_filters(request: DistributeRequest) -> dict:
+    """The request's product, datasets and destination filters, as `run` and
+    OrgMetadata.query_product_dataset_destinations take them."""
+    destination_filter: dict = {
+        "tags": set(request.destination_tags),
+        "types": set(request.destination_types),
+    }
+    if request.destination_ids:
+        destination_filter["ids"] = set(request.destination_ids)
+    return {
+        "product_ids": {request.product},
+        "dataset_ids": set(request.datasets),
+        "destination_filter": destination_filter,
+    }
+
+
+def request_destinations(request: DistributeRequest, org_md=None) -> list[str]:
+    """The destinations (product.dataset.destination_id) the request distributes to: what a dry
+    run lists."""
+    org_md = org_md or product_metadata.load()
+    return org_md.query_product_dataset_destinations(**request_filters(request))
+
+
 def run_request(request: DistributeRequest) -> list[event_result.DistributeResult]:
     return run(
         source_id=request.source,
-        destination_ids=request.destination_ids,
-        prod_ds_dest_filters={
-            "product_ids": {request.product},
-            "dataset_ids": set(request.datasets),
-            "destination_filter": {
-                "tags": set(request.destination_tags),
-                "types": set(request.destination_types),
-            },
-        },
+        prod_ds_dest_filters=request_filters(request),
         metadata_only=request.metadata_only,
         publish=request.publish,
         validate_dataset_files=request.validate_dataset_files,

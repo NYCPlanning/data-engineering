@@ -25,7 +25,7 @@ def _cli_choices(
         None,
         "--product",
         "-p",
-        help="Product: also list its datasets and destinations",
+        help="Product: also list its datasets, destinations and their tags and types",
     ),
 ):
     """Print the values launch requests' fields can take."""
@@ -38,6 +38,8 @@ def _cli_choices(
     if product:
         out["datasets"] = choices.datasets(product)
         out["destinations"] = choices.destinations(product)
+        out["destination_tags"] = choices.destination_tags(product)
+        out["destination_types"] = choices.destination_types(product)
     typer.echo(json.dumps(out, indent=2))
 
 

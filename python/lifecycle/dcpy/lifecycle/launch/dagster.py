@@ -93,6 +93,20 @@ query($runId: ID!) {
     % _RUN_FIELDS
 )
 
+PARTITION_KEYS = """
+query($assetKey: AssetKeyInput!) {
+  assetNodeOrError(assetKey: $assetKey) {
+    __typename
+    ... on AssetNode { partitionKeys }
+    ... on AssetNotFoundError { message }
+  }
+}
+"""
+
+# A product's published versions are the partitions of its `<product>/published` asset (see
+# apps/dagster/builds/assets.py).
+PUBLISHED_ASSET = "published"
+
 
 class LaunchError(Exception):
     pass
@@ -249,6 +263,19 @@ class DagsterClient:
         if out["__typename"] != "Run":
             raise LaunchError(f"Run {run_id}: {out}")
         return self._run(out)
+
+    def partition_keys(self, asset_key: list[str]) -> list[str]:
+        """An asset's partition keys, in Dagster's order. Raises LaunchError for an unknown asset."""
+        out = self._gql(PARTITION_KEYS, {"assetKey": {"path": asset_key}})[
+            "assetNodeOrError"
+        ]
+        if out["__typename"] != "AssetNode":
+            raise LaunchError(f"Asset {'/'.join(asset_key)}: {out}")
+        return list(out["partitionKeys"])
+
+    def published_versions(self, product: str) -> list[str]:
+        """The product's versions as Dagster knows them: its published asset's partitions."""
+        return self.partition_keys([product, PUBLISHED_ASSET])
 
     def active_run(self, job: str, request: BaseModel | dict) -> Run | None:
         """The queued or running run of this exact request, if there is one."""

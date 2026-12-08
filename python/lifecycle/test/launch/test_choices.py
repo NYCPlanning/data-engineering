@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -113,3 +114,52 @@ def test_template_modes_of_the_repo_templates():
 def test_datasets_and_destinations():
     assert choices.datasets("colp", org_md)
     assert choices.destinations("colp", org_md)
+
+
+def test_destination_types():
+    assert choices.destination_types("colp", org_md) == ["bytes", "sftp", "socrata"]
+
+
+def test_destination_tags():
+    # The test metadata has no destination tags, so a product shaped like OrgMetadata's.
+    def dest(type, tags):
+        return SimpleNamespace(type=type, tags=tags)
+
+    destinations = {
+        "a": [dest("open_data", ["25c", "socrata_unpublished"]), dest("bytes", [])],
+        "b": [dest("open_data", ["socrata_unpublished"])],
+    }
+    md = SimpleNamespace(
+        product=lambda product: SimpleNamespace(
+            metadata=SimpleNamespace(datasets=list(destinations)),
+            dataset=lambda ds: SimpleNamespace(destinations=destinations[ds]),
+        )
+    )
+    assert choices.destination_tags("cscl", md) == ["25c", "socrata_unpublished"]
+    assert choices.destination_types("cscl", md) == ["bytes", "open_data"]
+    assert choices.destination_tags("colp", org_md) == []
+
+
+def test_distribute_destinations():
+    def dests(**request):
+        return choices.distribute_destinations("colp", org_md=org_md, **request)
+
+    every = [
+        "colp.colp.bytes",
+        "colp.colp.garlic_sftp",
+        "colp.colp.socrata_prod",
+        "colp.colp.socrata_unparsed",
+    ]
+    assert dests() == every
+    assert dests(destination_types=["socrata"]) == [
+        "colp.colp.socrata_prod",
+        "colp.colp.socrata_unparsed",
+    ]
+    assert dests(destination_ids=["bytes", "socrata_prod"]) == [
+        "colp.colp.bytes",
+        "colp.colp.socrata_prod",
+    ]
+    assert dests(destination_ids=["bytes"], destination_types=["socrata"]) == []
+    assert dests(datasets=["colp"]) == every
+    assert dests(datasets=["not_a_dataset"]) == []
+    assert dests(destination_tags=["nope"]) == []
