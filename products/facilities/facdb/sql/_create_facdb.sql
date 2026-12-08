@@ -91,3 +91,31 @@ WHERE NOT EXISTS (
 );
 
 CALL APPLY_CORRECTION(:'build_schema', 'facdb', 'facdb_corrections');
+
+-- Corrections to a source's own columns that no longer matched the source's value.
+-- The pipelines record them in each source table's corrections_not_applied column.
+DROP TABLE IF EXISTS sources_with_corrections_column;
+CREATE TEMP TABLE sources_with_corrections_column AS
+SELECT table_name AS source
+FROM information_schema.columns
+WHERE
+    table_schema = :'build_schema'
+    AND column_name = 'corrections_not_applied'
+    AND table_name IN (SELECT DISTINCT source FROM facdb_base);
+
+DO $$
+DECLARE
+    _source text;
+BEGIN
+    FOR _source IN SELECT source FROM sources_with_corrections_column LOOP
+        EXECUTE format($n$
+            INSERT INTO corrections_not_applied
+            SELECT s.uid, stale.key, stale.value, c.old_value, c.new_value
+            FROM %I AS s
+            CROSS JOIN LATERAL json_each_text(s.corrections_not_applied::json) AS stale
+            INNER JOIN manual_corrections AS c ON s.uid = c.uid AND stale.key = c.field
+            WHERE s.corrections_not_applied IS NOT null
+        $n$, _source);
+    END LOOP;
+END
+$$;
