@@ -31,6 +31,16 @@ from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 
 
+def set_metadata_field(md_path: Path, field: str, value: str) -> str:
+    """Set one field of a local build_metadata.json, before it's pushed: metadata is written
+    once, with the files, never rewritten in place. Returns the new text."""
+    md = json.loads(md_path.read_text())
+    md[field] = value
+    text = json.dumps(md, indent=4)
+    md_path.write_text(text)
+    return text
+
+
 def _generate_metadata() -> dict[str, str]:
     """Generates "standard" s3 metadata for our files"""
     return s3_metadata.standard()
@@ -62,8 +72,16 @@ def get_build_metadata(product: str, build: str) -> BuildMetadata:
         return BuildMetadata(**yaml.safe_load(open(metadata_path).read()))
 
 
-def _copy_to_draft(product: str, build: str, draft_version: str) -> None:
-    """Copy all files from build to draft using connectors.
+def _copy_to_draft(
+    product: str,
+    build: str,
+    draft_version: str,
+    draft_revision_label: str,
+    metadata_file_dir: Path | None = None,
+) -> None:
+    """Copy all files from build to draft using connectors, in one push to a new revision.
+    The draft's build_metadata.json gets its revision name before the push, so it's written
+    once, with the files.
 
     Note: draft_version is in the form of {dataset version}.{revision num and label}
     e.g. 24v1.1-my-build, where 24v1 is dataset version, and 1-my-build is the
@@ -80,6 +98,13 @@ def _copy_to_draft(product: str, build: str, draft_version: str) -> None:
             connector_args={"build_note": build},
             stage=None,
         )
+
+        md_path = temp_path / LAYOUT.CONTENT_STAGE / "build_metadata.json"
+        md_text = set_metadata_field(
+            md_path, "draft_revision_name", draft_revision_label
+        )
+        if metadata_file_dir:
+            (metadata_file_dir / "build_metadata.json").write_text(md_text)
 
         # Push it to the draft, stage folders and all
         get_drafts_default_connector().push_versioned(
@@ -177,29 +202,13 @@ def promote_to_draft(
     # promote from build to draft
     draft_key = DraftKey(product, version, draft_revision_label)
     draft_version_revision = f"{version}.{draft_revision_label}"
-    _copy_to_draft(product, build, draft_version_revision)
-
-    # Push updated metadata file to draft
-    # TODO: We could push this file with the initial go above,
-    # but we'll probably implement an s3/azure copy, and short-circuit
-    # the download step above
-    with TemporaryDirectory() as tmpdirname:
-        build_metadata = get_build_metadata(product, build)
-        build_metadata.draft_revision_name = draft_revision_label
-        md_file_path = (metadata_file_dir or Path(tmpdirname)) / "build_metadata.json"
-
-        md_file_path.write_text(
-            json.dumps(build_metadata.model_dump(mode="json"), indent=4)
-        )
-        get_drafts_default_connector().push_versioned(
-            key=product,
-            version=draft_version_revision,
-            source_path=md_file_path,
-            target_path=f"{LAYOUT.CONTENT_STAGE}/build_metadata.json",
-        )
-        logger.info(
-            f"Updated metadata for {product}/{draft_version_revision} with draft revision {draft_revision_label}"
-        )
+    _copy_to_draft(
+        product,
+        build,
+        draft_version_revision,
+        draft_revision_label,
+        metadata_file_dir=metadata_file_dir,
+    )
 
     logger.info(f"Promoted {product} to drafts as {version}/{draft_revision_label}")
 
