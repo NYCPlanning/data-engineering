@@ -171,8 +171,12 @@ def test_request_values():
 
 
 class FakeDagster:
+    """Dagster's GraphQL API; also holds the fake publishing stores' drafts and published."""
+
     def __init__(self):
         self.runs: list[dict] = []
+        self.drafts: dict[tuple[str, str], dict] = {}
+        self.published: dict[str, dict] = {}
         self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
         self.materialized: dict[tuple[str, ...], list[str]] = {}  # of those keys
         self.partitions_down = False
@@ -294,6 +298,28 @@ def fake(monkeypatch) -> FakeDagster:
         lambda product, n: [f"2026120{i}T1200-2025" for i in range(9, 0, -1)][:n],
     )
     monkeypatch.setattr(helpers, "read_build_metadata", _fake_build_metadata)
+    fake.drafts = {}  # (version, revision) -> its build_metadata.json
+    fake.published = {}  # version -> its build_metadata.json
+    monkeypatch.setattr(
+        helpers,
+        "list_drafts",
+        lambda product: sorted(
+            fake.drafts,
+            key=lambda d: (d[0], helpers.revision_num(d[1])),
+            reverse=True,
+        ),
+    )
+    monkeypatch.setattr(
+        helpers,
+        "read_draft_metadata",
+        lambda product, version, revision: fake.drafts[(version, revision)],
+    )
+    monkeypatch.setattr(helpers, "list_published", lambda product: list(fake.published))
+    monkeypatch.setattr(
+        helpers,
+        "read_published_metadata",
+        lambda product, version: fake.published[version],
+    )
     return fake
 
 
@@ -539,6 +565,21 @@ def test_promote_shows_builds_with_their_metadata(fake):
     assert [e.label for e in at.expander] == ["Recent promote runs: template"]
 
 
+def test_promoted_builds_show_their_draft_and_no_button(fake):
+    fake.drafts = {
+        ("2025", "1-first"): {"version": "2025", "build_id": "20261208T1200-2025"},
+        ("2025", "2"): {"version": "2025"},  # promoted before builds were recorded
+    }
+    at = _page("promote").run()
+    assert [t.value for t in at.title] == ["Promote to Draft"]
+    at.selectbox(key="launch_promote_product").set_value("template").run()
+    assert not at.exception
+    buttons = _promote_buttons(at)
+    assert "20261208T1200-2025" not in buttons
+    assert "20261209T1200-2025" in buttons and "20261207T1200-2025" in buttons
+    assert any("Promoted to `2025/1-first`" in m.value for m in at.markdown)
+
+
 def test_summarize_build():
     summary = helpers.summarize_build(
         "20261208T1200-26v1",
@@ -623,7 +664,7 @@ def _links(container) -> list[tuple[str, str]]:
     return [(link.proto.label, link.proto.page) for link in container.get("page_link")]
 
 
-JOB_TITLES = ["Ingest", "Build", "Promote", "Publish", "Distribute"]
+JOB_TITLES = ["Ingest", "Build", "Promote to Draft", "Publish", "Distribute"]
 
 
 def test_routes():

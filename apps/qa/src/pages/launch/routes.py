@@ -43,7 +43,7 @@ JOBS = {
     "promote": Route(
         "lifecycle/promote.py",
         "lifecycle-promote",
-        "Promote",
+        "Promote to Draft",
         ":material/upgrade:",
         "Promote one of a product's builds to a new draft revision for QA.",
     ),

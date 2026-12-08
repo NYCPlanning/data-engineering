@@ -42,7 +42,9 @@ def job_page(job: str) -> None:
 
     from dcpy.lifecycle.launch import dagster as dg
 
-    st.title(job.capitalize())
+    from . import routes
+
+    st.title(routes.JOBS[job].title)
     st.markdown(INTRO)
 
     try:
@@ -377,13 +379,20 @@ def _build_card(product: str, build) -> None:
             if build.error:
                 st.caption(build.error)
         with action:
-            st.button(
-                "Promote",
-                key=f"{KEY}_promote_build_{build.build_id}",
-                on_click=_open_promote,
-                args=(product, build.build_id),
-                type="primary",
-            )
+            if build.drafts:
+                st.markdown(
+                    "Promoted to " + ", ".join(f"`{d}`" for d in build.drafts),
+                    help="A build is promoted once. Its draft records the build it came "
+                    "from (drafts promoted before that was recorded can't say).",
+                )
+            else:
+                st.button(
+                    "Promote",
+                    key=f"{KEY}_promote_build_{build.build_id}",
+                    on_click=_open_promote,
+                    args=(product, build.build_id),
+                    type="primary",
+                )
 
 
 def _open_promote(product: str, build_id: str) -> None:

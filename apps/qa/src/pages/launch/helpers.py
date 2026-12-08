@@ -252,20 +252,90 @@ class BuildSummary:
     # Keys whose value isn't the recipe's default: key -> (value, default). Promote warns.
     non_default_config: dict = field(default_factory=dict)
     error: str | None = None  # couldn't read or understand its metadata
+    # Drafts (`version/revision`) promoted from it. A build is promoted at most once.
+    drafts: list[str] = field(default_factory=list)
 
 
-def read_build_metadata(product: str, build_id: str) -> dict:
-    """A build's build_metadata.json, as written: no model, so older and newer builds read."""
-    from dcpy.lifecycle.builds.connector import get_builds_default_connector
-
+def _read_metadata(conn, product: str, version: str) -> dict:
+    """A store version's build_metadata.json, as written: no model, so older and newer
+    metadata both read."""
     with TemporaryDirectory() as tmp:
-        result = get_builds_default_connector().pull_versioned(
+        result = conn.pull_versioned(
             key=product,
-            version=build_id,
+            version=version,
             filepath="build_metadata.json",
             destination_path=Path(tmp),
         )
         return json.loads(Path(result["path"]).read_text())
+
+
+def read_build_metadata(product: str, build_id: str) -> dict:
+    from dcpy.lifecycle.builds.connector import get_builds_default_connector
+
+    return _read_metadata(get_builds_default_connector(), product, build_id)
+
+
+def read_draft_metadata(product: str, version: str, revision: str) -> dict:
+    from dcpy.lifecycle.builds.connector import get_drafts_default_connector
+
+    return _read_metadata(
+        get_drafts_default_connector(), product, f"{version}.{revision}"
+    )
+
+
+def read_published_metadata(product: str, version: str) -> dict:
+    from dcpy.lifecycle.builds.connector import get_published_default_connector
+
+    return _read_metadata(get_published_default_connector(), product, version)
+
+
+def revision_num(revision: str) -> int:
+    """A draft revision label's number: `2-fixes` -> 2."""
+    head = revision.split("-", 1)[0]
+    return int(head) if head.isdigit() else 0
+
+
+def list_drafts(product: str) -> list[tuple[str, str]]:
+    """A product's draft revisions as (version, revision), newest first: latest version, then
+    highest revision number."""
+    from dcpy.lifecycle.builds.connector import get_drafts_default_connector
+
+    try:
+        names = get_drafts_default_connector().list_versions(product)
+    except AssertionError:  # the legacy drafts connector asserts there's at least one
+        return []
+    drafts = [tuple(n.rsplit(".", 1)) for n in names if "." in n]
+    return sorted(
+        ((v, r) for v, r in drafts),
+        key=lambda d: (d[0], revision_num(d[1])),
+        reverse=True,
+    )
+
+
+def list_published(product: str) -> list[str]:
+    from dcpy.lifecycle.builds.connector import get_published_default_connector
+
+    return [
+        v
+        for v in get_published_default_connector().list_versions(product)
+        if v != "latest"
+    ]
+
+
+def promoted_builds(product: str, versions: set[str]) -> dict[str, list[str]]:
+    """Build id -> the drafts (`version/revision`) promoted from it, for drafts of `versions`
+    whose metadata records their build (promotes before that record nothing: unknown)."""
+    out: dict[str, list[str]] = {}
+    for version, revision in list_drafts(product):
+        if version not in versions:
+            continue
+        try:
+            build_id = read_draft_metadata(product, version, revision).get("build_id")
+        except Exception:
+            continue
+        if build_id:
+            out.setdefault(build_id, []).append(f"{version}/{revision}")
+    return out
 
 
 def _non_default_config(recipe: dict, resolved: dict) -> dict:
@@ -319,7 +389,8 @@ def summarize_build(build_id: str, metadata: dict) -> BuildSummary:
 
 
 def build_summaries(product: str, n: int) -> list[BuildSummary]:
-    """A product's n latest builds, newest first, each with what its metadata says."""
+    """A product's n latest builds, newest first, each with what its metadata says and the
+    drafts it was promoted to (from the drafts store)."""
     out = []
     for build_id in latest_builds(product, n):
         try:
@@ -333,4 +404,8 @@ def build_summaries(product: str, n: int) -> list[BuildSummary]:
                     error=f"No readable build metadata: {e}",
                 )
             )
-    return out
+    try:
+        promoted = promoted_builds(product, {b.version for b in out if b.version})
+    except Exception:  # the drafts store can't say: every build stays promotable
+        promoted = {}
+    return [replace(b, drafts=promoted.get(b.build_id, [])) for b in out]
