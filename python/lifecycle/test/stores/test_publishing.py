@@ -73,44 +73,6 @@ def test_get_filenames(create_buckets, create_temp_filesystem, mock_data_constan
     assert publishing.get_filenames(build_key) == expected_filenames
 
 
-@pytest.mark.parametrize(
-    "contents_only, expected_path, not_expected_paths",
-    [
-        (
-            False,
-            "24v2/test_data/file.csv",
-            ["latest/test_data/file.csv", "24v2/file.csv"],
-        ),
-        (True, "24v2/file.csv", ["24v2/test_data/file.csv", "latest/file.csv"]),
-    ],
-)
-def test_legacy_upload(
-    contents_only: bool,
-    expected_path: str,
-    not_expected_paths: list[str],
-    create_buckets,
-    create_temp_filesystem,
-    mock_data_constants,
-):
-    data_path = mock_data_constants["TEST_DATA_DIR"]
-    prefix = "prefix"
-    publishing.legacy_upload(
-        output=data_path,
-        publishing_folder=TEST_PRODUCT_NAME,
-        version=TEST_VERSION,
-        s3_subpath=prefix,
-        contents_only=contents_only,
-    )
-    assert s3.object_exists(
-        TEST_BUCKET_NAME,
-        f"{TEST_PRODUCT_NAME}/{prefix}/{expected_path}",
-    )
-    for path in not_expected_paths:
-        assert not s3.object_exists(
-            TEST_BUCKET_NAME, f"{TEST_PRODUCT_NAME}/{prefix}/{path}"
-        )
-
-
 @patch("dcpy.lifecycle.stores.publishing.BUILD_NAME", TEST_BUILD)
 def test_upload_build_success(
     create_buckets,
@@ -548,3 +510,22 @@ def test_promote_to_draft_refuses_failed_build(
     )
     with pytest.raises(ValueError, match="can't be promoted"):
         publishing.promote_to_draft(build_key=build_key)
+
+
+def test_promote_to_draft_refuses_an_existing_revision(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    draft_key = publishing.promote_to_draft(build_key=build_key)
+    before = s3.get_metadata(
+        PUBLISHING_BUCKET, f"{draft_key.path}/build/build_metadata.json"
+    ).last_modified
+    # as if a second promote raced the first to the same revision number
+    with patch.object(publishing, "get_draft_version_revisions", return_value=[]):
+        with pytest.raises(FileExistsError, match="already exists"):
+            publishing.promote_to_draft(build_key=build_key)
+    after = s3.get_metadata(
+        PUBLISHING_BUCKET, f"{draft_key.path}/build/build_metadata.json"
+    ).last_modified
+    assert before == after

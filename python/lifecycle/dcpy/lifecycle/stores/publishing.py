@@ -87,6 +87,41 @@ def exists(key: ProductKey) -> bool:
     return _prefix_exists(_bucket(), key.path)
 
 
+_METADATA_KEY = f"{LAYOUT.CONTENT_STAGE}/build_metadata.json"
+
+
+def _copy_to_new_folder(
+    source: str, target: str, build_metadata: BuildMetadata, *, max_files: int
+) -> None:
+    """Copy `source/` to `target/`, which mustn't exist yet: drafts and published versions
+    are immutable. build_metadata.json is written once, from `build_metadata`, rather than
+    copied and then rewritten."""
+    bucket = _bucket()
+    if _prefix_exists(bucket, target):
+        raise FileExistsError(
+            f"'{target}' already exists in {bucket}. Storage is immutable: write a new "
+            "version or revision."
+        )
+    s3.copy_folder(
+        bucket,
+        source,
+        target,
+        max_files=max_files,
+        keep_existing=True,
+        exclude={_METADATA_KEY},
+    )
+    with TemporaryDirectory() as tmp_dir:
+        build_metadata_path = Path(tmp_dir) / "build_metadata.json"
+        build_metadata_path.write_text(
+            json.dumps(build_metadata.model_dump(mode="json"), indent=4)
+        )
+        s3.upload_file(
+            bucket,
+            build_metadata_path,
+            f"{target.rstrip('/')}/{_METADATA_KEY}",
+        )
+
+
 # TODO: publishing connector refactor
 # Used in: products/cscl/poc_validation/run_validation.py
 # Replace with: builds.get_build_metadata(product, build)
@@ -233,39 +268,6 @@ def upload(
     )
 
 
-def legacy_upload(
-    output: Path,
-    publishing_folder: str,
-    version: str,
-    *,
-    s3_subpath: str | None = None,
-    contents_only: bool = False,
-    max_files: int = s3.MAX_FILE_COUNT,
-) -> None:
-    """
-    Upload file or folder to publishing, with more flexibility around s3 subpath
-    Currently used only by factfinder
-    """
-    bucket = _bucket()
-    if s3_subpath is None:
-        prefix = Path(publishing_folder)
-    else:
-        prefix = Path(publishing_folder) / s3_subpath
-    key = prefix / version
-    meta = generate_metadata()
-    if output.is_dir():
-        s3.upload_folder(
-            bucket,
-            output,
-            key,
-            contents_only=contents_only,
-            max_files=max_files,
-            metadata=meta,
-        )
-    else:
-        s3.upload_file(bucket, output, str(key), metadata=meta)
-
-
 # TODO: publishing connector refactor
 # Replace with: builds.upload(output_path, product, build)
 # Search for: "publishing.upload_build"
@@ -327,21 +329,10 @@ def promote_to_draft(
 
     # promote from build to draft
     draft_key = DraftKey(build_key.product, version, draft_revision_label)
-    target = draft_key.path + "/"
     whole_build = replace(build_key, stage=None).path + "/"
-    s3.copy_folder(bucket, whole_build, target, max_files=max_files)
-
-    # upload updated metadata file. Staged in a temp dir rather than the cwd,
-    # which left a build_metadata.json behind wherever promote was run from.
-    with TemporaryDirectory() as tmp_dir:
-        build_metadata_path = Path(tmp_dir) / "build_metadata.json"
-        with open(build_metadata_path, "w", encoding="utf-8") as f:
-            json.dump(build_metadata.model_dump(mode="json"), f, indent=4)
-        s3.upload_file(
-            bucket,
-            build_metadata_path,
-            f"{target}{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
-        )
+    _copy_to_new_folder(
+        whole_build, draft_key.path + "/", build_metadata, max_files=max_files
+    )
 
     logger.info(
         f"Promoted {build_key.product} to drafts as {version}/{draft_revision_label}"
@@ -400,40 +391,24 @@ def publish(
 ) -> PublishKey:
     """Publishes a specific draft build of a data product
     By default, keeps draft output folder"""
-    bucket = _bucket()
+    _bucket()
     version = get_version(draft_key)
     new_version = validate_or_patch_version(draft_key.product, version, is_patch)
     # Never publish a version outside the product's declared scheme.
     product_versions.validate_version(draft_key.product, new_version)
 
     logger.info(f"Publishing {draft_key.path} as version {new_version}")
-    # if it's patch, update version in metadata
-    build_metadata = None
-    if new_version != version:
-        build_metadata = get_build_metadata(product_key=draft_key)
-        build_metadata.version = new_version
+    # a patch's metadata gets the patched version
+    build_metadata = get_build_metadata(product_key=draft_key)
+    build_metadata.version = new_version
 
     publish_key = PublishKey(draft_key.product, new_version)
-    source = draft_key.path + "/"
-    target = publish_key.path + "/"
-
-    # Patched metadata is staged in a temp dir rather than the cwd, which left a
-    # build_metadata.json behind wherever publish was run from.
-    with TemporaryDirectory() as tmp_dir:
-        build_metadata_path = Path(tmp_dir) / "build_metadata.json"
-        if build_metadata:
-            with open(build_metadata_path, "w", encoding="utf-8") as f:
-                json.dump(build_metadata.model_dump(mode="json"), f, indent=4)
-
-        s3.copy_folder(bucket, source, target, max_files=max_files)
-
-        # upload metadata if version was patched
-        if build_metadata:
-            s3.upload_file(
-                bucket,
-                build_metadata_path,
-                f"{target}{LAYOUT.CONTENT_STAGE}/{build_metadata_path.name}",
-            )
+    _copy_to_new_folder(
+        draft_key.path + "/",
+        publish_key.path + "/",
+        build_metadata,
+        max_files=max_files,
+    )
     if download_metadata:
         publish_key = PublishKey(product=draft_key.product, version=new_version)
         download_file(
@@ -562,32 +537,6 @@ def download_file(
         _bucket(), f"{LAYOUT.files_path(product_key)}/{filepath}", output_filepath
     )
     return output_filepath
-
-
-def publish_add_created_date(
-    product: str,
-    source: str,
-    *,
-    version: str | None = None,
-    file_for_creation_date: str = "version.txt",
-    max_files: int = s3.MAX_FILE_COUNT,
-) -> dict[str, str]:
-    """Publishes a specific draft build of a data product
-    By default, keeps draft output folder"""
-    bucket = _bucket()
-    if version is None:
-        with s3.get_file(bucket, f"{source}version.txt") as f:
-            version = str(f.read())
-    old_metadata = s3.get_metadata(bucket, f"{source}{file_for_creation_date}")
-    target = f"{PublishKey(product, version).path}/"
-    s3.copy_folder(
-        bucket,
-        source,
-        target,
-        max_files=max_files,
-        metadata={s3_metadata.DATE_CREATED: old_metadata.last_modified.isoformat()},
-    )
-    return {s3_metadata.DATE_CREATED: old_metadata.last_modified.isoformat()}
 
 
 def _gis_dataset_path(name: str, version: str) -> str:

@@ -5,6 +5,7 @@ import pytest
 from dcpy.connectors.hybrid_pathed_storage import (
     HybridPathedStorage,
     LocalPathWrapper,
+    ObjectExistsError,
     PathedStorageConnector,
     StorageType,
 )
@@ -154,3 +155,81 @@ def test_s3_push_writes_azure_safe_metadata(create_buckets, tmp_path: Path):
     assert raw == {"date_created": "d"}
     md = conn.get_metadata("f.txt")
     assert md["date-created"] == md["Date_Created"] == "d"
+
+
+# Immutability
+
+
+def _local_conn(root: Path) -> PathedStorageConnector:
+    root.mkdir(exist_ok=True)
+    return PathedStorageConnector.from_storage_kwargs(
+        conn_type="test", storage_backend=StorageType.LOCAL, local_dir=root
+    )
+
+
+def _src(tmp_path: Path, content: str) -> Path:
+    d = tmp_path / f"src_{content}"
+    d.mkdir()
+    (d / "f.txt").write_text(content)
+    return d
+
+
+def test_push_refuses_an_existing_file(tmp_path: Path):
+    conn = _local_conn(tmp_path / "store")
+    first, second = _src(tmp_path, "1"), _src(tmp_path, "2")
+    conn.push("a/f.txt", filepath=first / "f.txt")
+    with pytest.raises(ObjectExistsError, match="'a/f.txt' already exists"):
+        conn.push("a/f.txt", filepath=second / "f.txt")
+    assert (tmp_path / "store/a/f.txt").read_text() == "1"
+
+
+@pytest.mark.parametrize("merge", [False, True])
+def test_push_refuses_an_existing_folder(tmp_path: Path, merge: bool):
+    conn = _local_conn(tmp_path / "store")
+    conn.push("v1", filepath=_src(tmp_path, "1"))
+    with pytest.raises(ObjectExistsError, match="'v1' already exists"):
+        conn.push("v1", filepath=_src(tmp_path, "2"), merge=merge)
+    assert (tmp_path / "store/v1/f.txt").read_text() == "1"
+
+
+def test_push_with_overwrite_replaces(tmp_path: Path):
+    conn = _local_conn(tmp_path / "store")
+    conn.push("v1", filepath=_src(tmp_path, "1"))
+    conn.push("v1/f.txt", filepath=_src(tmp_path, "2") / "f.txt", overwrite=True)
+    assert (tmp_path / "store/v1/f.txt").read_text() == "2"
+    conn.push("v1", filepath=_src(tmp_path, "3"), overwrite=True)
+    assert (tmp_path / "store/v1/f.txt").read_text() == "3"
+
+
+def test_push_to_a_new_key_beside_existing_ones(tmp_path: Path):
+    conn = _local_conn(tmp_path / "store")
+    conn.push("p/v1", filepath=_src(tmp_path, "1"))
+    conn.push("p/v2", filepath=_src(tmp_path, "2"))
+    assert (tmp_path / "store/p/v1/f.txt").read_text() == "1"
+
+
+def test_delete_needs_overwrite(tmp_path: Path):
+    conn = _local_conn(tmp_path / "store")
+    conn.push("v1", filepath=_src(tmp_path, "1"))
+    with pytest.raises(ObjectExistsError, match="refusing to delete 'v1'"):
+        conn.delete("v1")
+    assert conn.exists("v1")
+    conn.delete("v1", overwrite=True)
+    assert not conn.exists("v1")
+
+
+def test_s3_push_refuses_an_existing_key(create_buckets, tmp_path: Path):
+    from .conftest import TEST_BUCKET
+
+    conn = PathedStorageConnector.from_storage_kwargs(
+        conn_type="test",
+        storage_backend=StorageType.S3,
+        s3_bucket=TEST_BUCKET,
+        root_folder="root",
+        _validate_root_path=False,
+    )
+    conn.push("v1", filepath=_src(tmp_path, "1"))
+    with pytest.raises(ObjectExistsError):
+        conn.push("v1", filepath=_src(tmp_path, "2"))
+    with pytest.raises(ObjectExistsError):
+        conn.push("v1/f.txt", filepath=_src(tmp_path, "3") / "f.txt")
