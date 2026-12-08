@@ -16,7 +16,8 @@ INSERT INTO agency_facility_lists VALUES
 ('dohmh_facilities'),
 ('dot_facilities'),
 ('dsny_facilities'),
-('hra_facilities');
+('hra_facilities'),
+('omb_aims_buildings');
 
 DROP TABLE IF EXISTS manual_corrections;
 CREATE TABLE manual_corrections (

@@ -70,6 +70,10 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
+  - name: omb_aims_buildings
+    preprocessor:
+      module: facdb.pipelines
+      function: dispatch
   - name: dsny_specialwastedrop
     preprocessor:
       module: facdb.pipelines

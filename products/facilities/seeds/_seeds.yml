@@ -16,3 +16,69 @@ seeds:
           CAPS: 1 (High), 2 (Medium) or 3 (Low). Not published in FacDB.
       - name: priority_label
         description: The label for priority (High, Medium or Low).
+      - name: rectype
+        description: >
+          The default record type for the subgroup's records: 'facility',
+          'program', or 'other'. factype_rectype_overrides changes it for single
+          facility types. Blank for subgroups with no records yet, so a record
+          in one fails the record_type not_null test until a default is chosen.
+        tests:
+          - accepted_values:
+              values: ['facility', 'program', 'other']
+  - name: factype_rectype_overrides
+    description: >
+      Facility types whose record type differs from their subgroup's default in
+      lookup_classification. A facility type not listed here takes the default.
+    columns:
+      - name: factype
+        description: Facility type, matching facdb.factype (uppercase).
+        tests:
+          - not_null
+          - unique
+          # Fails on factypes no longer in the data, so the seed gets pruned
+          # rather than accumulating dead overrides.
+          - relationships:
+              to: source('facdb', 'facdb')
+              field: factype
+      - name: rectype
+        description: Record type, 'facility', 'program', or 'other'.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['facility', 'program', 'other']
+  - name: aims_classes
+    description: >
+      The facility type and subgroup for each AIMS asset class in
+      omb_aims_buildings. Classes the build leaves out (shelters and juvenile
+      justice buildings) aren't listed.
+    columns:
+      - name: class_name
+        description: AIMS asset class, matching omb_aims_buildings.class_name.
+        tests:
+          - not_null
+          - unique
+      - name: factype
+        tests:
+          - not_null
+      - name: facsubgrp
+        tests:
+          - not_null
+          - relationships:
+              to: ref('lookup_classification')
+              field: facsubgrp
+  - name: aims_agencies
+    description: >
+      The operator name and abbreviation for each agency in
+      omb_aims_buildings, using the abbreviations in dcp_managing_agencies_lookup.
+    columns:
+      - name: agency_name_aims
+        description: Agency name as AIMS spells it.
+        tests:
+          - not_null
+          - unique
+      - name: opname
+        tests:
+          - not_null
+      - name: opabbrev
+        tests:
+          - not_null

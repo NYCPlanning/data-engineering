@@ -98,6 +98,10 @@ datasets:
     scripts:
       - dot_facilities.sql
 
+  - name: omb_aims_buildings
+    scripts:
+      - omb_aims_buildings.sql
+
   - name: dot_pedplazas
     scripts:
       - dot_pedplazas.sql

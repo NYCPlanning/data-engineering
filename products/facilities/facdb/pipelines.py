@@ -349,6 +349,24 @@ def dot_facilities(df: pd.DataFrame):
     )
 
 
+# AIMS surveys shelters and juvenile justice buildings, but FacDB doesn't publish
+# their locations
+_AIMS_EXCLUDED_CLASSES = ["SHELTERS", "NON-SHELTERS", "JUVENILE JUSTICE BUILDINGS"]
+
+
+def omb_aims_buildings(df: pd.DataFrame):
+    # The file also lists buildings AIMS hasn't surveyed, which have no scores
+    df = df[
+        df.condition_score.notna() & ~df.class_name.isin(_AIMS_EXCLUDED_CLASSES)
+    ].copy()
+    return _geocode_agency_list(
+        df,
+        address_field="address",
+        borough_field="borough",
+        zipcode_field="address_zip",
+    )
+
+
 def hra_facilities(df: pd.DataFrame):
     df["confidential"] = df.asset_name2.str.contains("Confidential", na=False)
     return _geocode_agency_list(

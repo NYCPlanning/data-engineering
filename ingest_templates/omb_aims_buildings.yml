@@ -1,0 +1,22 @@
+id: omb_aims_buildings
+
+attributes:
+  name: OMB AIMS Buildings
+  description: >-
+    City buildings from OMB's Asset Information Management System (AIMS), with
+    each surveyed asset's facility condition scores and grades. Produced by the
+    omb-aims repo's buildings model and uploaded by hand. The version is the date
+    the file was exported.
+
+ingestion:
+  source:
+    type: s3
+    bucket: edm-private
+    key: omb/aims/buildings_{{ version }}.csv
+  file_format:
+    type: csv
+    dtype: str
+    geometry:
+      geom_column: wkb_geometry
+      crs: EPSG:4326
+      format: wkt
