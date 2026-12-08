@@ -34,6 +34,12 @@ def test_products(products_dir):
     assert choices.recipe_files("pluto", products_dir) == ["recipe", "recipe-minor"]
 
 
+def test_product_folders_leave_out_metadata_only_products(products_dir):
+    (products_dir / "colp").rmdir()  # colp: product metadata, no folder
+    assert choices.products(products_dir, org_md) == ["colp", "pluto", "template"]
+    assert choices.product_folders(products_dir, org_md) == ["pluto", "template"]
+
+
 def test_products_dir_missing(tmp_path):
     with pytest.raises(FileNotFoundError, match="Products directory not found"):
         choices.products(tmp_path / "nope", org_md)

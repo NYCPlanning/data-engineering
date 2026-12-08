@@ -12,3 +12,5 @@ services:
   de-dagster-runner:
     volumes: !override
       - ../../.devcontainer/sftp:/stack/sftp:ro
+  de-tools:
+    volumes: !reset []
