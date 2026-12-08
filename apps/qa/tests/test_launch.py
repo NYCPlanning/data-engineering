@@ -120,6 +120,32 @@ def test_slugify_keeps_the_limit():
     assert len(helpers.slugify("ﬁ" * 50)) == 50  # a ligature becomes two letters
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("output_csv", "Output CSV"),
+        ("destination_ids", "Destination IDs"),
+        ("build_id", "Build ID"),
+        ("draft_revision_num", "Draft revision number"),
+        ("run_url", "Run URL"),
+        ("id", "ID"),
+        ("is_patch", "Is patch"),
+        ("template", "Template"),
+    ],
+)
+def test_label(name, expected):
+    assert helpers.label(name) == expected
+
+
+def test_form_labels_use_label():
+    for job in helpers.JOBS:
+        for f in helpers.form_fields(job, options=_no_choices):
+            if not f.inverts:
+                assert f.label == helpers.label(f.name), (job, f.name)
+    ingest = {f.name: f for f in helpers.form_fields("ingest", options=_no_choices)}
+    assert ingest["output_csv"].label == "Output CSV"
+
+
 def test_request_values():
     fields = helpers.form_fields("publish", options=_no_choices)
     values = helpers.request_values(

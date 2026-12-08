@@ -37,6 +37,29 @@ INVERTED = {
 }
 
 
+# How words of a field name read in a label; any other word is lowercase.
+LABEL_WORDS = {
+    "csv": "CSV",
+    "gdb": "GDB",
+    "id": "ID",
+    "ids": "IDs",
+    "json": "JSON",
+    "num": "number",
+    "sql": "SQL",
+    "url": "URL",
+    "urls": "URLs",
+}
+
+
+def label(name: str) -> str:
+    """A field's label from its name, in sentence case: output_csv -> Output CSV,
+    destination_ids -> Destination IDs. Every form label goes through here."""
+    words = [LABEL_WORDS.get(w, w) for w in name.lower().split("_") if w]
+    if not words:
+        return name
+    return " ".join([words[0][:1].upper() + words[0][1:], *words[1:]])
+
+
 @dataclass(frozen=True)
 class FormField:
     name: str
@@ -104,12 +127,12 @@ def form_fields(
         if json_type == "object":
             continue  # e.g. a build's config: not a single control
         if (job, name) in INVERTED:
-            shown, label, help = INVERTED[(job, name)]
+            shown, shown_label, help = INVERTED[(job, name)]
             fields.append(
                 FormField(
                     name=shown,
                     kind="bool",
-                    label=label,
+                    label=shown_label,
                     help=help,
                     required=False,
                     default=False,
@@ -133,7 +156,7 @@ def form_fields(
             FormField(
                 name=name,
                 kind=kind,
-                label=prop.get("title", name),
+                label=label(name),
                 help=prop.get("description", ""),
                 required=name in required,
                 default=default,
