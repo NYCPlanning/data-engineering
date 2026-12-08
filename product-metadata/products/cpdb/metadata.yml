@@ -1,4 +1,6 @@
 id: cpdb
+# 26prelim, 26exec, 26adopt: the capital budget's cycle, not a monthly grid
+version_scheme: capital_budget
 
 dataset_defaults:
   current_version: {{ current_version_cpdb }}

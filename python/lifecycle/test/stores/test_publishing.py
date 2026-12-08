@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from dcpy.lifecycle import versions
+from dcpy.lifecycle import product_versions, versions
 from dcpy.lifecycle.stores import publishing
 from dcpy.utils import s3
 
@@ -204,6 +204,27 @@ def test_publish_patch(create_buckets, create_temp_filesystem, mock_data_constan
     # tests version in metadata was updated to patched version
     assert publishing.get_version(bumped_publish_key) == bumped_version
     assert publishing.get_freshest_version(TEST_PRODUCT_NAME) == bumped_version
+
+
+def test_publish_refuses_a_version_outside_the_products_scheme(
+    create_buckets, create_temp_filesystem, mock_data_constants, monkeypatch
+):
+    monkeypatch.setattr(
+        product_versions,
+        "versioning",
+        lambda product: product_versions.ProductVersioning(product, "school_year"),
+    )
+    publishing.upload(
+        output_path=mock_data_constants["TEST_DATA_DIR"], build_key=build_key
+    )
+    publishing.promote_to_draft(build_key=build_key)
+    draft_revision = publishing.get_draft_version_revisions(
+        build_key.product, TEST_VERSION
+    )[0]
+    draft_key = publishing.DraftKey(build_key.product, TEST_VERSION, draft_revision)
+    with pytest.raises(ValueError, match="isn't a school_year version"):
+        publishing.publish(draft_key=draft_key)
+    assert publishing.get_published_versions(product=draft_key.product) == []
 
 
 def test_publish_expected_data(

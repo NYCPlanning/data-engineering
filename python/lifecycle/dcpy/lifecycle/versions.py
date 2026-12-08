@@ -62,6 +62,48 @@ class RegexSpmMatch:
         return value
 
 
+@dataclass(frozen=True, order=True)
+class Cycle:
+    """A span of the shared cycle grid a version falls in: a month (`2026-05`) or a quarter
+    (`2026 Q2`). Versions in different schemes meet on it."""
+
+    year: int
+    month: int  # the cycle's first month
+    months: int = 1  # 1 for a month, 3 for a quarter
+
+    @classmethod
+    def of_month(cls, year: int, month: int) -> Cycle:
+        return cls(year, month)
+
+    @classmethod
+    def of_quarter(cls, year: int, quarter: int) -> Cycle:
+        if not 1 <= quarter <= 4:
+            raise ValueError(f"No quarter {quarter}")
+        return cls(year, quarter * 3 - 2, 3)
+
+    @property
+    def quarter(self) -> int:
+        return (self.month - 1) // 3 + 1
+
+    @property
+    def start(self) -> date:
+        return date(self.year, self.month, 1)
+
+    @property
+    def end(self) -> date:
+        """The first day after the cycle."""
+        return self.start + relativedelta(months=self.months)
+
+    @property
+    def label(self) -> str:
+        if self.months == 3:
+            return f"{self.year} Q{self.quarter}"
+        return f"{self.year}-{self.month:02d}"
+
+    def __str__(self) -> str:
+        return self.label
+
+
 class VersionSubType(StrEnum):
     major = "major"
     minor = "minor"
@@ -91,6 +133,12 @@ class Version:
     def calendar_year(self) -> int | None:
         """The calendar year this version falls in, if it has one. Date versions order against
         other schemes by it."""
+        return None
+
+    def cycle(self) -> Cycle | None:
+        """The month or quarter this version is for, when the scheme alone tells (a date, a
+        quarter, a Geosupport release). A major_minor version's needs the product's cadence:
+        see dcpy.lifecycle.product_versions."""
         return None
 
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> Version:
@@ -268,6 +316,15 @@ class Date(Version):
     @property
     def calendar_year(self) -> int:
         return self.date.year
+
+    def cycle(self) -> Cycle | None:
+        match self.format:
+            case DateVersionFormat.quarter:
+                return Cycle.of_quarter(self.date.year, (self.date.month + 2) // 3)
+            case DateVersionFormat.year | DateVersionFormat.fiscal_year:
+                return None
+            case _:
+                return Cycle.of_month(self.date.year, self.date.month)
 
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> Date:
         match self.format, bump_type:

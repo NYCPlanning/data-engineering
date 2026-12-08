@@ -205,3 +205,8 @@ def test_storage_destinations_with_products(monkeypatch):
     monkeypatch.setattr(doctor.product_metadata, "load", lambda **_: org_md)
     section = doctor._storage_destinations(doctor.Options(products=True))
     assert section.summary == "0 found"
+
+
+def test_version_schemes_section_lists_products_schemes():
+    text = doctor.version_schemes_section().render(verbose=True)
+    assert "product pluto: major_minor, 4 a year, 2 minors each" in text
