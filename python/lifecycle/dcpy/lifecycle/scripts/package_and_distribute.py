@@ -42,6 +42,7 @@ def run(
     validate_dataset_files=False,
     max_destinations=100,
     dry_run=False,
+    version: str | None = None,
 ) -> list[event_result.DistributeResult]:
     """Package and Distribute to dataset destinations.
 
@@ -77,15 +78,17 @@ def run(
         # and can be overridden at destination level if needed
         destination = org_md.get_product_dataset_destinations(batch[0])
         dataset_obj = org_md.product(product).dataset(dataset)
-        version = destination.current_version or dataset_obj.attributes.current_version
-        assert version, f"No current_version found for {product}.{dataset}"
+        dataset_version = version or (
+            destination.current_version or dataset_obj.attributes.current_version
+        )
+        assert dataset_version, f"No current_version found for {product}.{dataset}"
 
         if dry_run:
             results += [
                 event_result.DistributeResult(
                     product=product,
                     dataset=dataset,
-                    version=version,
+                    version=dataset_version,
                     success=True,
                     destination_id=b.split(".")[2],
                     result_summary="Dry Run",
@@ -101,7 +104,7 @@ def run(
             source_id=source_id,
             product=product,
             dataset=dataset,
-            version=version,
+            version=dataset_version,
             validate_dataset_files=validate_dataset_files,
         )
         if not package_result.success:
@@ -118,7 +121,7 @@ def run(
                 product=product,
                 dataset=dataset,
                 destination_id=b.split(".")[2],
-                version=version,
+                version=dataset_version,
                 package_path=package_result.package_path,
                 metadata_only=metadata_only,
                 publish=publish,
@@ -145,6 +148,7 @@ def run_request(request: DistributeRequest) -> list[event_result.DistributeResul
         publish=request.publish,
         validate_dataset_files=request.validate_dataset_files,
         dry_run=request.dry_run,
+        version=request.version,
     )
 
 
@@ -203,10 +207,16 @@ def package_and_distribute_product(
         "--dry-run",
         help="Perform a dry run (will just list destinations).",
     ),
+    version: str = typer.Option(
+        None,
+        "--version",
+        help="Version to distribute. Blank: each dataset's current_version.",
+    ),
 ):
     request = DistributeRequest(
         product=product,
         source=source,
+        version=version,
         destination_ids=destination_ids,
         datasets=datasets,
         destination_tags=destination_tags,

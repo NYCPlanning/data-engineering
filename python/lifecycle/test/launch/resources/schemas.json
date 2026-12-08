@@ -121,6 +121,35 @@
     "title": "BuildRequest",
     "type": "object"
   },
+  "promote": {
+    "additionalProperties": false,
+    "description": "Promote one uploaded build to a new draft revision of its version.",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "build_id": {
+        "description": "Build id, `{timestamp}-{version}` (e.g. 20261205T1432-26v1)",
+        "title": "Build Id",
+        "type": "string"
+      },
+      "summary": {
+        "default": "",
+        "description": "Draft revision summary: part of the revision's name, e.g. 2-fixes",
+        "maxLength": 50,
+        "title": "Summary",
+        "type": "string"
+      }
+    },
+    "required": [
+      "product",
+      "build_id"
+    ],
+    "title": "PromoteRequest",
+    "type": "object"
+  },
   "publish": {
     "additionalProperties": false,
     "description": "Publish one draft: copy it to the published folder.",
@@ -182,6 +211,19 @@
         "description": "Package source id, e.g. bytes",
         "title": "Source",
         "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to distribute. Blank: each dataset's current_version in product metadata.",
+        "title": "Version"
       },
       "destination_ids": {
         "description": "Destination ids. Empty: no filter.",
