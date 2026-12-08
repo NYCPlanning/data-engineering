@@ -816,13 +816,16 @@ def _cli_wrapper_publish(
             version=version,
             draft_revision_num=draft_revision_num,
             is_patch=is_patch,
-            download_metadata=download_metadata,
-        )
+        ),
+        download_metadata=download_metadata,
     )
 
 
-def publish_request(request: PublishRequest) -> PublishKey:
-    """Publish the draft a launch request names: its revision, or the latest one."""
+def publish_request(
+    request: PublishRequest, download_metadata: bool = False
+) -> PublishKey:
+    """Publish the draft a launch request names: its revision, or the latest one.
+    `download_metadata` is the CLI's alone: launched runs don't download anything."""
     product = products.publishing_name(request.product)
     if request.draft_revision_num is not None:
         draft_revision_label = get_draft_revision_label(
@@ -838,7 +841,7 @@ def publish_request(request: PublishRequest) -> PublishKey:
     return publish(
         draft_key=draft_key,
         is_patch=request.is_patch,
-        download_metadata=request.download_metadata,
+        download_metadata=download_metadata,
         approval=_find_approval(request.product, request.version, draft_revision_label),
     )
 

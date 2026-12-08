@@ -248,6 +248,34 @@ services:
       postgres:
         condition: service_healthy
 
+  # The de-tools app (apps/qa), as on Azure: launches runs on de-dagster through its GraphQL API
+  # and reads the stores through the gateway. http://127.0.0.1:8501
+  de-tools:
+    <<: *de-apps
+    command: ["/app/data-engineering/apps/docker/entrypoints/qa.sh"]
+    environment:
+      <<: *s3-env
+      PUBLISHING_BUCKET: edm-publishing
+      DCPY_SETUP_EXTRA: apps.stack.dcpy_setup:setup
+      PYTHONPATH: /app/data-engineering
+      TEMPLATE_DIR: /app/data-engineering/ingest_templates
+      DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
+      BUILD_ENGINE_SCHEMA: stack
+      # API calls stay inside the stack; run links are for a browser on the host.
+      DAGSTER_URL: http://de-dagster:3000
+      DAGSTER_PUBLIC_URL: http://127.0.0.1:3000
+    ports:
+      - "127.0.0.1:8501:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 60
+    depends_on:
+      stack-init:
+        condition: service_completed_successfully
+
 volumes:
   pg-data:
   azurite-data:

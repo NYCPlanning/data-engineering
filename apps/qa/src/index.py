@@ -9,9 +9,11 @@ dcpy.gde.setup()
 
 from shared.constants import PAGES  # noqa: E402
 
+LIFECYCLE_PAGE = "lifecycle.py"
 
-def run():
-    st.set_page_config(page_title="Data Engineering QA", page_icon="📊", layout="wide")
+
+def qa_app():
+    """The QA app: its pages, picked from the sidebar, with ?page=<name> deep links."""
     st.sidebar.markdown(
         """
         <div style="margin-left: auto; margin-right: auto;">
@@ -38,6 +40,18 @@ def run():
         dataset_module = importlib.import_module(f"pages.{PAGES[name]}.{PAGES[name]}")
         dataset_page = getattr(dataset_module, PAGES[name])
         dataset_page()
+
+
+def run():
+    st.set_page_config(page_title="Data Engineering QA", page_icon="📊", layout="wide")
+    # The QA app at /, launching runs at /lifecycle. Hidden: each brings its own sidebar.
+    st.navigation(
+        [
+            st.Page(qa_app, title="Data Engineering QA", default=True),
+            st.Page(LIFECYCLE_PAGE, title="Lifecycle", url_path="lifecycle"),
+        ],
+        position="hidden",
+    ).run()
 
 
 if __name__ == "__main__":

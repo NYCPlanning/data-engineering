@@ -1,0 +1,231 @@
+"""The /lifecycle page: forms from the request models, promoting a build from a list, and
+launching through dcpy's helper against a fake Dagster GraphQL endpoint. Also the routing: the
+QA app at /, the launcher at /lifecycle."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from dcpy.lifecycle.launch import choices, dagster
+from pages.launch import helpers
+
+PAGE = "from pages.launch.launch import launch\nlaunch()"
+INDEX = str(Path(__file__).resolve().parent.parent / "src" / "index.py")
+
+
+def _no_choices(job, name, product):
+    return None
+
+
+def test_form_fields_follow_the_schema():
+    fields = {f.name: f for f in helpers.form_fields("build", options=_no_choices)}
+    assert list(fields) == ["product", "version", "recipe_file", "git_ref"]
+    assert fields["product"].required
+    assert fields["recipe_file"].default == "recipe"
+    assert fields["git_ref"].disabled
+
+    ingest = {f.name: f for f in helpers.form_fields("ingest", options=_no_choices)}
+    assert {"version", "source_version"} <= set(ingest)
+    assert ingest["push"].kind == "bool" and ingest["push"].default is True
+
+    publish = {f.name: f for f in helpers.form_fields("publish", options=_no_choices)}
+    assert publish["draft_revision_num"].kind == "int"
+
+
+def test_form_fields_use_choices():
+    def opts(job, name, product):
+        if name == "destination_ids" and product == "pluto":
+            return ["socrata", "bytes"]
+        return None
+
+    fields = {f.name: f for f in helpers.form_fields("distribute", "pluto", opts)}
+    assert fields["destination_ids"].kind == "multichoice"
+    assert fields["destination_ids"].options == ("socrata", "bytes")
+    assert fields["destination_tags"].kind == "list"
+
+
+def test_product_choices_per_job(monkeypatch):
+    monkeypatch.setattr(choices, "products", lambda: ["pluto", "zoning"])
+    monkeypatch.setattr(choices, "product_folders", lambda: ["pluto"])
+    monkeypatch.setattr(choices, "ingest_templates", lambda: ["dcp_mappluto"])
+    # Built, promoted and published here: only products with a folder under products/.
+    for job in ["build", "promote", "publish"]:
+        assert helpers._options(job, "product", None) == ["pluto"]
+    # Distribute also takes metadata-only products.
+    assert helpers._options("distribute", "product", None) == ["pluto", "zoning"]
+    # Ingest: templates only.
+    assert helpers._options("ingest", "template", None) == ["dcp_mappluto"]
+    assert helpers._options("ingest", "product", None) == [
+        "pluto"
+    ]  # not an ingest field
+    assert "product" not in {
+        f.name for f in helpers.form_fields("ingest", options=_no_choices)
+    }
+
+
+def test_request_values():
+    fields = helpers.form_fields("publish", options=_no_choices)
+    values = helpers.request_values(
+        fields,
+        {"product": "pluto", "version": " 25v1 ", "draft_revision_num": "2"},
+    )
+    assert values == {"product": "pluto", "version": "25v1", "draft_revision_num": 2}
+
+    build = helpers.form_fields("build", options=_no_choices)
+    assert "git_ref" not in helpers.request_values(
+        build, {"product": "x", "git_ref": "main"}
+    )
+
+
+class FakeDagster:
+    def __init__(self):
+        self.runs: list[dict] = []
+
+    def __call__(self, url, query, variables):
+        if "launchRun" in query:
+            params = variables["params"]
+            run = {
+                "runId": str(uuid.uuid4()),
+                "jobName": params["selector"]["jobName"],
+                "status": "QUEUED",
+                "creationTime": 1.0,
+                "tags": params["executionMetadata"]["tags"],
+                "config": params["runConfigData"],
+            }
+            self.runs.append(run)
+            return {"launchRun": {"__typename": "LaunchRunSuccess", "run": run}}
+        f = variables["filter"]
+        want = {t["key"]: t["value"] for t in f.get("tags", [])}
+        found = [
+            r
+            for r in reversed(self.runs)
+            if want.items() <= {t["key"]: t["value"] for t in r["tags"]}.items()
+            and r["status"] in f.get("statuses", [r["status"]])
+        ]
+        return {"runsOrError": {"__typename": "Runs", "results": found}}
+
+
+@pytest.fixture
+def fake(monkeypatch) -> FakeDagster:
+    fake = FakeDagster()
+    monkeypatch.setenv("DAGSTER_URL", "http://dagster.test")
+    monkeypatch.setattr(dagster, "http_transport", fake)
+    # The dropdowns read the repo, and ingest_templates/ is relative to the working directory.
+    monkeypatch.setattr(choices, "ingest_templates", lambda: ["dcp_template"])
+    monkeypatch.setattr(choices, "templates_taking_version", lambda: [])
+    monkeypatch.setattr(choices, "products", lambda: ["template"])
+    monkeypatch.setattr(choices, "product_folders", lambda: ["template"])
+    monkeypatch.setattr(choices, "recipe_files", lambda product: ["recipe"])
+    monkeypatch.setattr(
+        helpers,
+        "latest_builds",
+        lambda product, n: [f"2026120{i}T1200-2025" for i in range(9, 0, -1)][:n],
+    )
+    return fake
+
+
+def _launch_button(at: AppTest, job: str):
+    return at.button(key=f"launch_{job}_go")
+
+
+def test_page_has_a_tab_per_job(fake):
+    at = AppTest.from_string(PAGE, default_timeout=60).run()
+    assert not at.exception
+    assert [t.label for t in at.tabs] == [
+        "Ingest", "Build", "Promote", "Publish", "Distribute"
+    ]  # fmt: skip
+    assert at.selectbox(key="launch_ingest_template").options == ["dcp_template"]
+    for job in ["build", "publish", "distribute"]:
+        assert _launch_button(at, job).disabled  # nothing chosen yet
+
+
+def test_page_launches_once_and_disables(fake):
+    at = AppTest.from_string(PAGE, default_timeout=60).run()
+    at.selectbox(key="launch_build_product").set_value("template").run()
+    assert not _launch_button(at, "build").disabled
+    assert at.text_input(key="launch_build_git_ref").disabled
+
+    _launch_button(at, "build").click().run()
+    assert not at.exception
+    assert len(fake.runs) == 1
+    run_id = fake.runs[0]["runId"]
+    # The run is queued: the button is off, and the tab links to it.
+    assert _launch_button(at, "build").disabled
+    assert any(run_id in i.value for i in at.info)
+    assert any(f"Launched: build [{run_id}]" in s.value for s in at.success)
+    # Recent runs lists it.
+    assert run_id in at.dataframe[0].value["run"].iloc[0]
+
+    fake.runs[0]["status"] = "SUCCESS"
+    at.run()
+    assert not _launch_button(at, "build").disabled
+
+
+def _promote(at: AppTest, build_id: str, summary: str) -> AppTest:
+    at.button(key=f"launch_promote_build_{build_id}").click().run()
+    at.text_input(key="launch_promote_summary").set_value(summary).run()
+    return at.button(key="launch_promote_submit").click().run()
+
+
+def test_promote_lists_builds_and_launches_from_the_dialog(fake):
+    at = AppTest.from_string(PAGE, default_timeout=60).run()
+    assert not at.exception
+    assert not [b for b in at.button if b.key.startswith("launch_promote_build_")]
+
+    at.selectbox(key="launch_promote_product").set_value("template").run()
+    builds = [b.label for b in at.button if b.key.startswith("launch_promote_build_")]
+    assert len(builds) == 9  # all the fake has: fewer than the default 10
+    assert builds == sorted(builds, reverse=True)  # newest first
+    at.number_input(key="launch_promote_n").set_value(3).run()
+    builds = [b.label for b in at.button if b.key.startswith("launch_promote_build_")]
+    assert builds == ["20261209T1200-2025", "20261208T1200-2025", "20261207T1200-2025"]
+
+    _promote(at, "20261208T1200-2025", "fixes")
+    assert not at.exception
+    assert len(fake.runs) == 1
+    run = fake.runs[0]
+    assert run["jobName"] == "promote"
+    request = run["config"]["ops"]["promote_build"]["config"]["request"]
+    assert request == {
+        "product": "template",
+        "build_id": "20261208T1200-2025",
+        "summary": "fixes",
+    }
+    # The dialog and the page both link to the run.
+    assert any(f"Launched: promote [{run['runId']}]" in s.value for s in at.success)
+    assert run["runId"] in at.dataframe[0].value["run"].iloc[0]
+
+    # Promoting the same build again while that run is queued gives that run back.
+    at.button(key="launch_promote_close").click().run()
+    _promote(at, "20261208T1200-2025", "fixes")
+    assert len(fake.runs) == 1
+    assert any(
+        f"Already queued or running: promote [{run['runId']}]" in s.value
+        for s in at.success
+    )
+
+
+def test_routing(fake):
+    at = AppTest.from_file(INDEX, default_timeout=60)
+    at.query_params["page"] = "Connectors"
+    at.run()
+    assert not at.exception
+    # The QA app at /: its sidebar picker, deep link honored, Launch no longer in it.
+    picker = at.sidebar.selectbox[0]
+    assert picker.value == "Connectors"
+    assert "Launch" not in picker.options
+    assert not at.tabs
+
+    at.switch_page("lifecycle.py").run()
+    assert not at.exception
+    assert [t.value for t in at.title] == ["Launch"]
+    assert len(at.tabs) == 5
+    assert not at.sidebar.children  # nothing in the sidebar
+
+
+def test_page_without_dagster_url(monkeypatch):
+    monkeypatch.delenv("DAGSTER_URL", raising=False)
+    at = AppTest.from_string(PAGE, default_timeout=60).run()
+    assert "DAGSTER_URL" in at.error[0].value
