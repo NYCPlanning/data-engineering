@@ -270,6 +270,69 @@ class StageConfig(BaseModel, extra="forbid", arbitrary_types_allowed=True):
         return {a.name: a.value for a in self.connector_args or []}
 
 
+ConfigValue = bool | int | str
+
+
+class ConfigType(StrEnum):
+    bool = "bool"
+    int = "int"
+    str = "str"
+    choice = "choice"
+
+
+def config_value_matches(type_: ConfigType, value: Any) -> bool:
+    """Whether `value` has the Python type a declaration of `type_` takes. A bool isn't an
+    int here. Choice options may be any of the three."""
+    match type_:
+        case ConfigType.bool:
+            return isinstance(value, bool)
+        case ConfigType.int:
+            return isinstance(value, int) and not isinstance(value, bool)
+        case ConfigType.str:
+            return isinstance(value, str)
+        case ConfigType.choice:
+            return isinstance(value, (bool, int, str))
+
+
+class ConfigDeclaration(BaseModel, extra="forbid"):
+    """One key of a recipe's `config:` section: a flag a build can override."""
+
+    type: ConfigType
+    default: ConfigValue
+    description: str  # one line: forms show it beside the control
+    options: list[ConfigValue] | None = None  # choice only
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        description = self.description.strip()
+        if not description or "\n" in description:
+            raise ValueError("description must be one non-empty line")
+        if self.type == ConfigType.choice:
+            if not self.options:
+                raise ValueError("a choice needs `options`")
+            if not self.allows(self.default):
+                raise ValueError(
+                    f"default {self.default!r} isn't one of the options {self.options}"
+                )
+        else:
+            if self.options is not None:
+                raise ValueError(f"`options` is for choice, not {self.type}")
+            if not self.allows(self.default):
+                raise ValueError(
+                    f"default {self.default!r} isn't a {self.type} "
+                    f"(it's a {type(self.default).__name__})"
+                )
+        return self
+
+    def allows(self, value: Any) -> bool:
+        if self.type == ConfigType.choice:
+            return any(
+                type(value) is type(option) and value == option
+                for option in self.options or []
+            )
+        return config_value_matches(self.type, value)
+
+
 class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     name: str
     # Also the product's folder in edm-publishing: plan looks up published versions by it.
@@ -293,6 +356,10 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     stage_config: dict[str, StageConfig] = {}
     custom: dict[str, Any] | None = None
     duckdb_filename: str | None = None  # default: {product}_{version}.duckdb
+    # Build config: flags a build can override (dcpy.lifecycle.builds.recipe_config).
+    config: dict[str, ConfigDeclaration] = {}
+    # Set by planning: each declared key's value for this build, defaults plus overrides.
+    resolved_config: dict[str, ConfigValue] | None = None
 
     @model_validator(mode="before")
     @classmethod

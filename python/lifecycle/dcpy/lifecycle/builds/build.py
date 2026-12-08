@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import typer
 
 from dcpy.configuration import PRODUCTS_DIR
-from dcpy.lifecycle.builds import plan
+from dcpy.lifecycle.builds import plan, recipe_config
 from dcpy.lifecycle.builds.config import (
     BUILD_STAGE_KEY,
     get_duckdb_path,
@@ -77,6 +77,17 @@ def _set_duckdb_path(recipe: "plan.Recipe") -> None:
     duckdb_path = recipe_duckdb_path(recipe)
     os.environ["DUCKDB_PATH"] = str(duckdb_path)
     logger.info(f"Set DUCKDB_PATH: {duckdb_path}")
+
+
+def _set_config_env(recipe: "plan.Recipe") -> None:
+    """DBT_VARS, the build's resolved config, for its commands. Cleared for a recipe
+    without config, so one build's values never reach another's commands."""
+    config_env = recipe_config.env(recipe)
+    if config_env:
+        os.environ.update(config_env)
+        logger.info(f"Set build config: {config_env[recipe_config.DBT_VARS_ENV]}")
+    else:
+        os.environ.pop(recipe_config.DBT_VARS_ENV, None)
 
 
 def recipe_duckdb_path(recipe: "plan.Recipe") -> Path:
@@ -296,6 +307,7 @@ def run_single_command(
         for key, value in build_config.env.items():
             os.environ[key] = value
             logger.info(f"Set stage env: {key}")
+    _set_config_env(recipe)
 
     # Find the command by name
     cmd = None
@@ -495,6 +507,7 @@ def build(
         for key, value in build_config.env.items():
             os.environ[key] = value
             logger.info(f"Set stage env: {key}")
+    _set_config_env(recipe)
 
     # Parse BUILD_ENGINE_SERVER to extract components for dbt profiles (if set)
     # Format: postgresql://user:password@host:port

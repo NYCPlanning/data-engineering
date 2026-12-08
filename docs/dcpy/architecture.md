@@ -100,6 +100,20 @@ rewrites every layer. That drops field aliases, and it refuses gdbs with curved 
 GDAL can't always read back correctly (see
 [Holes read as parts](../../products/cscl/docs/architecture.md#curved-geometry-load-to-package)).
 
+### Build config
+
+A recipe's `config:` section declares flags a build can override: per key a `type` (`bool`,
+`int`, `str`, or `choice` with `options`), a `default`, and a one-line `description`. A
+`base_recipe`'s keys merge in, the child's winning. Planning resolves defaults plus overrides
+(an unknown key or a wrong type raises) into the lock file's `resolved_config`, which
+`build_metadata.json` carries too. The build's commands get it as JSON in `DBT_VARS`; pass it on
+with `dbt run --vars "$DBT_VARS"`.
+
+dbt_project.yml keeps its `vars:` defaults so a plain `dbt run` works. Once a recipe has a
+`config:` section, planning fails if a declared default differs from dbt's, or if a literal dbt
+var (not a Jinja expression like `{{ env_var('VERSION') }}`) isn't declared. See
+`dcpy.lifecycle.builds.recipe_config`.
+
 ### Archiving through ingest: what to check
 
 Library's archives are still in `edm-recipes`, and plenty of consumers read them at pinned versions.
