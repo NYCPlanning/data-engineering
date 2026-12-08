@@ -977,6 +977,10 @@ def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
     These run before geocoding, so a corrected borough or address places the record.
     Corrections to FacDB's columns are applied to the finished table by
     _create_facdb.sql.
+
+    A correction whose old_value no longer matches is recorded in the
+    corrections_not_applied column, as JSON of each field's current value, and
+    _create_facdb.sql adds it to the corrections_not_applied table.
     """
     corrections = pd.read_csv(
         Path(__file__).parent / "data" / "manual_corrections.csv",
@@ -986,6 +990,7 @@ def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
     corrections = corrections[
         corrections.uid.isin(df.uid) & corrections.field.isin(df.columns)
     ]
+    not_applied: dict[str, dict[str, str]] = {}
     for c in corrections.itertuples():
         row = df.uid == c.uid
         field = str(c.field)
@@ -995,10 +1000,19 @@ def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
             df[field] = df[field].mask(row, c.new_value or None)
             print(f"Applied correction to {c.field} of {c.uid}: {c.new_value!r}")
         else:
+            not_applied.setdefault(str(c.uid), {})[field] = current
             print(
                 f"Can't apply correction to {c.field} of {c.uid}: "
                 f"expected {c.old_value!r}, found {current!r}"
             )
+    df["corrections_not_applied"] = pd.Series(
+        [
+            json.dumps(not_applied[uid]) if uid in not_applied else None
+            for uid in df.uid
+        ],
+        index=df.index,
+        dtype=object,
+    )
     return df
 
 
