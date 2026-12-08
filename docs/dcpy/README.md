@@ -408,6 +408,15 @@ python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
 The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client and
 `RECIPES_BUCKET_ROOT_FOLDER`, so they only see the `edm.*` recipes, never DigitalOcean's.
 
+### Approvals
+
+Publishing a draft records its approval (approver, time, link) in the published version's
+`build_metadata.json`; it doesn't require one. Approvals come from the connector named by
+`DCPY_APPROVALS_CONNECTOR` (default `approvals`, a `dcpy.lifecycle.approvals.ApprovalSource`).
+DCP's (`dcpy.gde.setup()`) reads GitHub: GIS approves a draft by adding the label `approved`
+(`GDE_APPROVAL_LABEL` overrides it) to its QA issue, `<product> <version> QA Draft <revision>`.
+Listing approvals needs `GHP_TOKEN`. `dcpy lifecycle approvals list` shows them.
+
 ## Removed
 
 - **`dcpy.library`** — the old ingest/archive tool, replaced by `dcpy.lifecycle.ingest`. Its
