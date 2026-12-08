@@ -38,7 +38,11 @@ OLD_TO_NEW_COLUMNS = {
 
 def output_report(product_key: ProductKey):
     def read_ztl_csv(file, **kwargs):
-        df = read_csv_cached(product_key, file, **kwargs)
+        # Builds exported through lifecycle keep their files in dataset_files/
+        try:
+            df = read_csv_cached(product_key, f"dataset_files/{file}", **kwargs)
+        except FileNotFoundError:
+            df = read_csv_cached(product_key, file, **kwargs)
         return df.rename(columns=OLD_TO_NEW_COLUMNS)
 
     bbldiff = read_ztl_csv(

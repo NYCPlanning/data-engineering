@@ -80,5 +80,8 @@ jobs:
       - name: Build
         run: ./bash/build.sh
 
-      - name: 3. qaqc, export, and upload ...
-        run: ./bash/export.sh
+      - name: Export
+        run: uv run python3 -m dcpy lifecycle builds export export --recipe-path ${{ inputs.recipe_file }}.lock.yml
+
+      - name: Upload
+        run: uv run python3 -m dcpy lifecycle builds build upload output --recipe-path ${{ inputs.recipe_file }}.lock.yml

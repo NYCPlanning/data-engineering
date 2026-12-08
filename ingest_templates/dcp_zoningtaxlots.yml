@@ -14,7 +14,7 @@ ingestion:
   source:
     type: edm.publishing.published
     product: db-zoningtaxlots
-    filepath: zoningtaxlot_db.csv
+    filepath: dataset_files/zoningtaxlot_db.csv
   file_format:
     type: csv
   processing_steps:

@@ -16,9 +16,33 @@ inputs:
       version_env_var: VERSION_PREV
       import_as: previous_ztl
 
+exports:
+  output_folder: output
+  datasets:
+    - name: zoningtaxlot_db
+      format: csv
+    - name: qaqc_frequency
+      format: csv
+    - name: qaqc_bbl
+      format: csv
+    - name: qaqc_mismatch
+      format: csv
+    - name: qc_versioncomparison
+      format: csv
+    - name: qaqc_null
+      format: csv
+    - name: qc_bbldiffs
+      format: csv
+    # qc_bbldiffs can be empty, and shapefile exports refuse an empty table
+    - name: qc_bbldiffs
+      filename: qc_bbldiffs.gdb.zip
+      format: gdb
+      custom: { allow_empty: true }
+
 stage_config:
   builds.build:
     commands:
       - name: dbt_build
         run: dbt build
         command_type: shell
+    destination: edm.publishing.builds
