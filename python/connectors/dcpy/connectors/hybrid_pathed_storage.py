@@ -88,6 +88,10 @@ class LocalPathWrapper:
 HybridPath = CloudPath | LocalPathWrapper
 
 
+class ObjectExistsError(FileExistsError):
+    """A write or delete that would change an existing object in immutable storage."""
+
+
 class StorageType(Enum):
     S3 = "s3"
     AZURE = "az"
@@ -298,14 +302,27 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
         )
 
     def push(self, key: str, **kwargs) -> dict:
-        # Push a file or directory from local to storage at key
+        """Push a local file or directory to `key`.
+
+        Storage is immutable: a push to a key that already exists (a file, or a folder with
+        anything in it) raises ObjectExistsError, unless `overwrite=True`. The caller decides
+        what may change: ingest's `--overwrite`, and lifecycle's disposable `builds/`."""
         metadata = kwargs.get("metadata", {})
         merge = kwargs.get("merge", False)
+        overwrite = kwargs.get("overwrite", False)
 
         source = kwargs.get("filepath")
         if source is None:
             raise ValueError("'filepath' must be provided to push")
         source_path = LocalPathWrapper(source)
+
+        # One existence check per push: a folder push writes a whole new folder, so the
+        # folder is what's checked, not each file in it.
+        if not overwrite and self.exists(key):
+            raise ObjectExistsError(
+                f"{self.conn_type}: '{key}' already exists in {self.storage}. "
+                "Storage is immutable: write a new key (e.g. a new version)."
+            )
 
         # Leaky Abstraction Alert!
         # S3 file metadata goes on the client, so we have to instantiate a new one
@@ -347,6 +364,20 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
             blob.set_blob_metadata(s3_metadata.for_write(metadata))
 
         return {"path": str(dest_path)}
+
+    def delete(self, key: str, *, overwrite: bool = False) -> None:
+        """Delete the file or folder at `key`. Refused unless `overwrite=True`: only a caller
+        that owns disposable keys (whole builds) deletes."""
+        if not overwrite:
+            raise ObjectExistsError(
+                f"{self.conn_type}: refusing to delete '{key}' in {self.storage}. "
+                "Storage is immutable."
+            )
+        path = self.storage.root_path / key
+        if path.is_dir():
+            path.rmtree()
+        elif path.exists():
+            path.unlink()
 
     def pull(self, key: str, destination_path: Path, **kwargs) -> dict:
         # Pull a file or directory from storage at key to local destination_path

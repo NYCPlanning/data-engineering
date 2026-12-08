@@ -185,7 +185,9 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
             version_dir.mkdir()
             shutil.copy(filepath, version_dir / filepath.name)
             shutil.copy(config_path, version_dir / config_filename)
-            self.storage.push(dest_folder_path, filepath=version_dir)
+            self.storage.push(
+                dest_folder_path, filepath=version_dir, overwrite=overwrite
+            )
         return {}
 
     def _set_aside_library_archive(self, key: str, version: str) -> None:
@@ -204,7 +206,8 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         with TemporaryDirectory() as tmp_dir:
             local = Path(tmp_dir) / "library"
             self.storage.pull(folder, local)
-            self.storage.push(dest, filepath=local, merge=True)
+            # Only reached under an explicit overwrite (ingest --overwrite).
+            self.storage.push(dest, filepath=local, merge=True, overwrite=True)
 
     def push_versioned(self, key: str, version: str, **kwargs) -> dict:
         return self._push(key, version=version, **kwargs)
