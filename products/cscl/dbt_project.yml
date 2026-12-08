@@ -213,6 +213,13 @@ vars:
   # leaves them out, as the spec says. Logged every build as CSCL-LOG-OURS-19 (1 row on 26c, segment 9017010: one record in each SAF ABCEGNPX
   # file, one LION gdb row, and SegCount on the segment's 7 other rows).
   fix_blank_type_altsegmentdata: false
+  # G/N/X CommonPlaces with SECURITY_LEVEL 3 (public safety agency) in the LION gdb (SAF
+  # replicant rows, Join_IDs and SegCount), CSCL-LION-21: the spec and prod's SAF extract
+  # leave them out of the SAF (SAFExtractClass.cs, SECURITY_LEVEL != "3", added 2013), but
+  # prod's LION gdb SAF replicants are a separate code path without that check, so it writes
+  # them and counts them in SegCount. GR confirmed they should be left out. true leaves them
+  # out of the gdb too. Logged every build as CSCL-LOG-OURS-28 (5 places on 26c).
+  fix_security_level_3_commonplaces: false
   # Trailing padding on the LION gdb lion layer's non-SAF Join_ID, CSCL-LION-10. Not a prod
   # bug fix: false (the default) is prod's lion layer. The spec (ETL spec 2.7.3) and prod's
   # ETL make a non-SAF Join_ID 15 characters, ending in two spaces (ExtractorClass.cs:3781,

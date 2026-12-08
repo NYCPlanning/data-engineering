@@ -56,6 +56,62 @@ models:
 # their column types. B7SC 41356009 has two principal FeatureName rows and 11000201 two
 # principal StreetName rows (source defects).
 unit_tests:
+# CSCL-LION-21. cp1 is a G CommonPlace with SECURITY_LEVEL 3, which prod leaves out of SAF
+# (int__saf_gnx) but writes to the LION gdb; cp2 is an N one at another level, cp3 one with no
+# level. sql fixtures: CI runs unit tests without building the upstream models
+- name: test__int__saf_segments__security_level_3_prod
+  description: "Default (fix_security_level_3_commonplaces false): a SECURITY_LEVEL 3 CommonPlace is kept, so the LION gdb writes it, as prod."
+  model: int__saf_segments
+  overrides:
+    vars:
+      fix_security_level_3_commonplaces: false
+  given: &security_level_3_given
+  - input: ref('stg__altsegmentdata_saf')
+    format: sql
+    rows: |
+      SELECT NULL::TEXT AS globalid, NULL::TEXT AS borough, NULL::TEXT AS saftype, NULL::INT AS segmentid, NULL::INT AS ogc_fid
+      WHERE FALSE
+  - input: source('recipe_sources', 'dcp_cscl_addresspoints')
+    format: sql
+    rows: |
+      SELECT
+        NULL::TEXT AS globalid, NULL::TEXT AS boroughcode, NULL::TEXT AS special_condition, NULL::INT AS segmentid,
+        NULL::INT AS ogc_fid
+      WHERE FALSE
+  - input: source('recipe_sources', 'dcp_cscl_commonplace_gdb')
+    format: sql
+    rows: |
+      SELECT globalid, '2' AS boroughcode, saftype, 122605 AS segmentid, ogc_fid, security_level, '20000101' AS b7sc
+      FROM (VALUES
+        ('cp1', 'G', 3, 1),
+        ('cp2', 'N', 1, 2),
+        ('cp3', 'X', NULL, 3)
+      ) AS t (globalid, saftype, security_level, ogc_fid)
+  - input: source('recipe_sources', 'dcp_cscl_roadbed_pointer_list')
+    format: sql
+    rows: |
+      SELECT NULL::INT AS roadbed_segmentid, NULL::INT AS generic_segmentid, NULL::INT AS ogc_fid
+      WHERE FALSE
+  - input: ref('int__lion')
+    format: sql
+    rows: |
+      SELECT '20000101' AS lionkey, 'U' AS segment_type, 122605 AS segmentid, 'centerline' AS source_table, '2' AS boroughcode
+  expect:
+    rows:
+    - {saf_globalid: cp1, security_level: 3}
+    - {saf_globalid: cp2, security_level: 1}
+    - {saf_globalid: cp3, security_level: null}
+- name: test__int__saf_segments__security_level_3_fixed
+  description: "fix_security_level_3_commonplaces true: a SECURITY_LEVEL 3 CommonPlace is left out, so the LION gdb leaves it out too."
+  model: int__saf_segments
+  overrides:
+    vars:
+      fix_security_level_3_commonplaces: true
+  given: *security_level_3_given
+  expect:
+    rows:
+    - {saf_globalid: cp2, security_level: 1}
+    - {saf_globalid: cp3, security_level: null}
 - name: test__int__saf_replicant_fields__duplicate_principal_lowest_objectid
   description: "A B7SC with two principal names takes the lowest OBJECTID's, as prod's first-row lookup does."
   model: int__saf_replicant_fields

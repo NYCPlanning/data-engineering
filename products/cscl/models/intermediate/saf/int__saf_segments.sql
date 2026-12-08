@@ -31,11 +31,17 @@ WITH saf_segment_records AS (
         segmentid,
         'commonplace' AS saf_source_table,
         ogc_fid AS saf_source_objectid,
-        -- Prod's SAF dat drops SECURITY_LEVEL 3 CommonPlaces but its LION gdb keeps their
-        -- replicant rows, so the filter is in int__saf_gnx, not here (CSCL-LION-21)
+        -- Prod's SAF dat drops SECURITY_LEVEL 3 CommonPlaces (int__saf_gnx) but its LION gdb
+        -- keeps their replicant rows and counts them in SegCount (CSCL-LION-21). With
+        -- fix_security_level_3_commonplaces on they're dropped here, so the gdb leaves them
+        -- out too.
         security_level::int AS security_level
     FROM {{ source('recipe_sources', 'dcp_cscl_commonplace_gdb') }}
-    WHERE saftype IN ('G', 'N', 'X') AND b7sc IS NOT NULL -- TODO staging table
+    WHERE
+        saftype IN ('G', 'N', 'X') AND b7sc IS NOT NULL -- TODO staging table
+        {%- if var('fix_security_level_3_commonplaces') %}
+        AND security_level::int IS DISTINCT FROM 3
+        {%- endif %}
 ),
 -- A roadbed with several RPL rows takes only the first (lowest ogc_fid), as legacy GetRow does
 roadbed_pointer_list AS (

@@ -62,6 +62,7 @@ WITH log_rows AS (
         ref("log__tract_source_keys"),
         ref("log__rpl_roadbed_order"),
         ref("log__seg_loc_status_tract"),
+        ref("log__security_level_3_commonplaces"),
     ], column_override={"record_id": "varchar"}) }}
 )
 

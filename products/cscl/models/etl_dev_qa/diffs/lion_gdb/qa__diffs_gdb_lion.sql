@@ -112,6 +112,37 @@ blank_type_altsegmentdata_rows AS (
         {{ 'TRUE' if var('fix_blank_type_altsegmentdata') else 'FALSE' }}
         AND nullif(trim(alt_segdata_type), '') IS NULL
 ),
+-- CSCL-LION-21: G/N/X CommonPlaces with SECURITY_LEVEL 3, which prod writes as LION gdb SAF
+-- replicants (and counts in SegCount) and ours leaves out with
+-- fix_security_level_3_commonplaces on (off, the default, writes them too, so this is
+-- empty). Keyed by each segment a replicant can land on: its own and, for a roadbed, the
+-- generic (int__saf_segments).
+security_level_3_commonplaces AS (
+    SELECT
+        lpad(coalesce(rpl.generic_segmentid, cp.segmentid)::text, 7, '0') AS segmentid,
+        cp.saftype,
+        cp.b7sc
+    FROM {{ source('recipe_sources', 'dcp_cscl_commonplace_gdb') }} AS cp
+    LEFT JOIN (
+        -- each CommonPlace on its own segment, and a roadbed's also on its generic
+        SELECT NULL AS roadbed_segmentid, NULL AS generic_segmentid
+        UNION ALL
+        SELECT roadbed_segmentid, generic_segmentid
+        FROM {{ source('recipe_sources', 'dcp_cscl_roadbed_pointer_list') }}
+    ) AS rpl ON cp.segmentid = rpl.roadbed_segmentid OR rpl.roadbed_segmentid IS NULL
+    WHERE
+        {{ 'TRUE' if var('fix_security_level_3_commonplaces') else 'FALSE' }}
+        AND cp.saftype IN ('G', 'N', 'X')
+        AND cp.b7sc IS NOT NULL
+        AND cp.security_level::int = 3
+),
+security_level_3_counts AS (
+    SELECT
+        segmentid,
+        count(*) AS n_rows
+    FROM security_level_3_commonplaces
+    GROUP BY segmentid
+),
 -- CSCL-SAF-06 (gdb row): CommonPlace SAF records prod's SAF ABCEGNPX files carry, keyed
 -- the way a G/N/X replicant's Join_ID starts (B5SC, LGC1) and ends (SAF type)
 prod_saf_commonplaces AS (
@@ -197,6 +228,7 @@ with_context AS (
         ncc.segmentid IS NOT NULL AS has_near_coincident_centerline,
         coalesce(bta.n_rows, 0) AS n_blank_type_altsegmentdata,
         coalesce(vcp.n_rows, 0) AS n_vintage_commonplaces,
+        coalesce(sl3.n_rows, 0) AS n_security_level_3_commonplaces,
         rps.segmentid IS NOT NULL AS has_reversed_proto,
         hrr.high_hns AS hyphen_r_high_hns,
         -- CSCL-LION-01: the doubly-reversed protosegments (as in qa__diffs_lion_dat)
@@ -216,6 +248,19 @@ with_context AS (
                 )
                 AND right(rtrim(p.join_id), 1) = 'B'
                 THEN 'CSCL-SAF-03: B replicant of blank-type AltSegmentData row'
+            -- CSCL-LION-21: prod's replicant of a SECURITY_LEVEL 3 CommonPlace. Its Join_ID
+            -- is the borough, the B7SC's street code and LGC, then the SAF type
+            WHEN
+                d.status = 'only_in_legacy'
+                AND length(rtrim(p.join_id)) = 15
+                AND EXISTS (
+                    SELECT 1 FROM security_level_3_commonplaces AS sl3c
+                    WHERE
+                        sl3c.segmentid = p.segmentid
+                        AND sl3c.saftype = right(rtrim(p.join_id), 1)
+                        AND substr(sl3c.b7sc, 2, 7) = substr(p.join_id, 2, 7)
+                )
+                THEN 'CSCL-LION-21: replicant of SECURITY_LEVEL 3 CommonPlace'
             -- CSCL-SAF-06: a CommonPlace replicant prod's SAF has but its gdb doesn't
             WHEN
                 d.status = 'only_in_build'
@@ -245,6 +290,7 @@ with_context AS (
     LEFT JOIN near_coincident_centerlines AS ncc ON split_part(d._gdb_lion_key, '|', 1) = ncc.segmentid
     LEFT JOIN blank_type_altsegmentdata AS bta ON split_part(d._gdb_lion_key, '|', 1) = bta.segmentid
     LEFT JOIN vintage_commonplaces AS vcp ON split_part(d._gdb_lion_key, '|', 1) = vcp.segmentid
+    LEFT JOIN security_level_3_counts AS sl3 ON split_part(d._gdb_lion_key, '|', 1) = sl3.segmentid
     LEFT JOIN prod_dat_pd_service_area AS pdsa ON split_part(d._gdb_lion_key, '|', 1) = pdsa.segmentid
 ),
 -- one row per changed field: cause label + whether the cause is verified/accepted
@@ -369,6 +415,12 @@ field_causes AS (
                 AND try_cast(w.changes ->> '$.segcount.new' AS int)
                 - try_cast(w.changes ->> '$.segcount.old' AS int) = w.n_vintage_commonplaces
                 THEN 'CSCL-SAF-06: SegCount counts CommonPlace prod lacks'
+            WHEN
+                f.key = 'segcount'
+                AND w.n_security_level_3_commonplaces > 0
+                AND try_cast(w.changes ->> '$.segcount.old' AS int)
+                - try_cast(w.changes ->> '$.segcount.new' AS int) = w.n_security_level_3_commonplaces
+                THEN 'CSCL-LION-21: SegCount counts SECURITY_LEVEL 3 CommonPlace'
             -- not attributed to a known difference
             WHEN f.key = 'segcount' THEN 'SegCount'
             WHEN f.key = 'street' THEN 'Street'
@@ -464,16 +516,18 @@ cause_summary AS (
         array_agg(DISTINCT cause) FILTER (
             WHERE split_part(cause, ':', 1) IN (
                 'CSCL-LION-01', 'CSCL-LION-02', 'CSCL-LION-03', 'CSCL-LION-04', 'CSCL-LION-05',
-                'CSCL-LION-11', 'CSCL-LION-14', 'CSCL-LION-15', 'CSCL-LION-16', 'CSCL-LION-24',
-                'CSCL-LION-25', 'CSCL-LION-26', 'CSCL-LION-27', 'CSCL-LION-28', 'CSCL-LION-29',
+                'CSCL-LION-11', 'CSCL-LION-14', 'CSCL-LION-15', 'CSCL-LION-16', 'CSCL-LION-21',
+                'CSCL-LION-24', 'CSCL-LION-25', 'CSCL-LION-26', 'CSCL-LION-27', 'CSCL-LION-28',
+                'CSCL-LION-29',
                 'CSCL-SAF-03', 'CSCL-SAF-06'
             )
         ) AS explained_causes,
         array_agg(DISTINCT cause) FILTER (
             WHERE split_part(cause, ':', 1) NOT IN (
                 'CSCL-LION-01', 'CSCL-LION-02', 'CSCL-LION-03', 'CSCL-LION-04', 'CSCL-LION-05',
-                'CSCL-LION-11', 'CSCL-LION-14', 'CSCL-LION-15', 'CSCL-LION-16', 'CSCL-LION-24',
-                'CSCL-LION-25', 'CSCL-LION-26', 'CSCL-LION-27', 'CSCL-LION-28', 'CSCL-LION-29',
+                'CSCL-LION-11', 'CSCL-LION-14', 'CSCL-LION-15', 'CSCL-LION-16', 'CSCL-LION-21',
+                'CSCL-LION-24', 'CSCL-LION-25', 'CSCL-LION-26', 'CSCL-LION-27', 'CSCL-LION-28',
+                'CSCL-LION-29',
                 'CSCL-SAF-03', 'CSCL-SAF-06'
             )
         ) AS open_causes
