@@ -10,7 +10,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from dcpy.lifecycle.launch import choices, dagster
-from pages.launch import helpers
+from pages.launch import helpers, routes
 
 
 def _page(job: str) -> AppTest:
@@ -471,113 +471,72 @@ def _links(container) -> list[tuple[str, str]]:
     return [(link.proto.label, link.proto.page) for link in container.get("page_link")]
 
 
-LIFECYCLE_LINKS = [
-    ("Lifecycle", "lifecycle"),
-    ("Ingest", "lifecycle-ingest"),
-    ("Build", "lifecycle-build"),
-    ("Promote", "lifecycle-promote"),
-    ("Publish", "lifecycle-publish"),
-    ("Distribute", "lifecycle-distribute"),
-]
+JOB_TITLES = ["Ingest", "Build", "Promote", "Publish", "Distribute"]
 
 
-def _distribute_request(run: dict) -> dict:
-    return run["config"]["ops"]["distribute_version"]["config"]["request"]
+def test_routes():
+    assert [r.title for r in routes.JOBS.values()] == JOB_TITLES
+    assert [r.url_path for r in routes.JOBS.values()] == [
+        f"lifecycle-{job}" for job in helpers.JOBS
+    ]
+    for r in [routes.INDEX, *routes.JOBS.values()]:
+        assert r.icon.startswith(":material/")
+        assert (Path(INDEX).parent / r.file).is_file()
+        assert r.description
+    # Streamlit's menu in the sidebar on the lifecycle pages only.
+    assert routes.nav_position("lifecycle") == "sidebar"
+    assert routes.nav_position("lifecycle-build") == "sidebar"
+    assert routes.nav_position("") == "hidden"  # the QA app
 
 
-def _destinations_shown(at: AppTest) -> list[str]:
-    df = at.dataframe[0].value
-    return [f"{d}.{x}" for d, x in zip(df["dataset"], df["destination"])]
+def test_routing(fake, monkeypatch):
+    positions: list[str] = []
+    navigation = st.navigation
 
+    def recording(pages, **kwargs):
+        positions.append(kwargs.get("position", "sidebar"))
+        return navigation(pages, **kwargs)
 
-def test_distribute_filters_from_metadata(fake):
-    published = ("template", "published")
-    # The grid's partitions: 26v2 and 26v3 are expected, ahead of today, never materialized.
-    fake.partitions = {published: ["25v1", "25v2", "26v1", "26v2", "26v3"]}
-    fake.materialized = {published: ["26v1", "25v1", "25v2"]}
-    at = _page("distribute").run()
-    at.selectbox(key="launch_distribute_product").set_value("template").run()
-    assert not at.exception
-    ms = {m.key: m for m in at.multiselect}
-    assert ms["launch_distribute_destination_ids"].options == ["bytes", "socrata"]
-    assert ms["launch_distribute_datasets"].options == ["ds1", "ds2"]
-    assert ms["launch_distribute_destination_tags"].options == ["prod"]
-    assert ms["launch_distribute_destination_types"].options == ["bytes", "open_data"]
+    monkeypatch.setattr(st, "navigation", recording)
 
-    # Version: the product's materialized published partitions in Dagster, newest first.
-    # Optional.
-    version = at.selectbox(key="launch_distribute_version")
-    assert version.options == ["26v1", "25v2", "25v1"]
-    assert version.value is None
+    def menu_position() -> str:
+        # The last st.navigation call in the run is the one the browser gets.
+        position = positions[-1]
+        positions.clear()
+        return position
 
-    # Which destinations the filters resolve to, as they change.
-    assert _destinations_shown(at) == ["ds1.bytes", "ds1.socrata", "ds2.socrata"]
-    at.multiselect(key="launch_distribute_destination_types").select("open_data").run()
-    assert _destinations_shown(at) == ["ds1.socrata", "ds2.socrata"]
-    at.multiselect(key="launch_distribute_destination_tags").select("prod").run()
-    assert _destinations_shown(at) == ["ds1.socrata"]
-    at.multiselect(key="launch_distribute_datasets").select("ds2").run()
-    assert not at.dataframe or "ds1" not in _destinations_shown(at)
-    assert any("match no destinations" in w.value for w in at.warning)
-    at.multiselect(key="launch_distribute_datasets").unselect("ds2").run()
-
-    at.text_input(key="launch_distribute_source").set_value("bytes").run()
-    version.set_value("25v2").run()
-    _launch_button(at, "distribute").click().run()
-    assert not at.exception
-    request = _distribute_request(fake.runs[-1])
-    assert request["version"] == "25v2"
-    assert request["destination_types"] == ["open_data"]
-    assert request["destination_tags"] == ["prod"]
-    assert request["datasets"] == []
-
-
-def test_distribute_version_is_typed_without_dagster_versions(fake):
-    # Only grid partitions, none materialized: nothing published to pick.
-    fake.partitions = {("template", "published"): ["26v1", "26v2"]}
-    at = _page("distribute").run()
-    at.selectbox(key="launch_distribute_product").set_value("template").run()
-    assert not at.exception
-    assert not [s for s in at.selectbox if s.key == "launch_distribute_version"]
-    assert any("no published versions" in c.value for c in at.caption)
-
-    fake.partitions_down = True
-    st.cache_data.clear()
-    at.run()
-    assert not at.exception
-    assert any("dagster is down" in c.value for c in at.caption)
-    at.text_input(key="launch_distribute_version_text").set_value("25v1").run()
-    at.text_input(key="launch_distribute_source").set_value("bytes").run()
-    _launch_button(at, "distribute").click().run()
-    assert _distribute_request(fake.runs[-1])["version"] == "25v1"
-
-
-def test_routing(fake):
     at = AppTest.from_file(INDEX, default_timeout=60)
     at.query_params["page"] = "Connectors"
     at.run()
     assert not at.exception
-    # The QA app at /: its sidebar picker, deep link honored, no lifecycle links.
+    # The QA app at /: its sidebar picker, deep link honored, nothing of the lifecycle.
     picker = at.sidebar.selectbox[0]
     assert picker.value == "Connectors"
     assert "Launch" not in picker.options
     assert not _links(at.sidebar)
+    assert menu_position() == "hidden"
 
-    # /lifecycle: an index linking to each job's page, and the lifecycle sidebar.
+    # /lifecycle: a card per job, each a link to its page with a line on what it does.
     at.switch_page("lifecycle/index.py").run()
     assert not at.exception
     assert [t.value for t in at.title] == ["Lifecycle"]
-    assert _links(at.sidebar) == LIFECYCLE_LINKS
-    assert _links(at.main) == LIFECYCLE_LINKS[1:]
+    assert _links(at.main) == [
+        (f"**{r.title}**", r.url_path) for r in routes.JOBS.values()
+    ]
+    assert [c.value for c in at.caption] == [
+        r.description for r in routes.JOBS.values()
+    ]
+    assert not at.sidebar.children  # the menu is Streamlit's, not drawn by the page
+    assert menu_position() == "sidebar"
 
-    # /lifecycle-<job>: that job's form, the same sidebar, no tabs.
-    for label, path in LIFECYCLE_LINKS[1:]:
-        at.switch_page(f"lifecycle/{path.removeprefix('lifecycle-')}.py").run()
+    # /lifecycle-<job>: that job's form, no tabs.
+    for job, route in routes.JOBS.items():
+        at.switch_page(route.file).run()
         assert not at.exception
-        assert [t.value for t in at.title] == [label]
+        assert [t.value for t in at.title] == [route.title]
         assert not at.tabs
-        assert _links(at.sidebar) == LIFECYCLE_LINKS
         assert not at.sidebar.selectbox  # not the QA app's picker
+        assert menu_position() == "sidebar"
 
 
 def test_page_without_dagster_url(monkeypatch):

@@ -19,34 +19,22 @@ def _when(ts: float | None) -> datetime | None:
     return datetime.fromtimestamp(ts) if ts else None
 
 
-def _sidebar() -> None:
-    """Links to the lifecycle pages. Only these pages draw it: the QA app has its own. Left out
-    when a page runs on its own, outside index.py's navigation (nothing to link to)."""
-    import streamlit as st
-    from streamlit.errors import StreamlitPageNotFoundError
-
-    from . import routes
-
-    index_file, _, index_title = routes.INDEX
-    links = [(index_file, index_title)]
-    links += [(file, job.capitalize()) for job, file, _ in routes.JOB_PAGES]
-    try:
-        for file, label in links:
-            st.sidebar.page_link(file, label=label)
-    except StreamlitPageNotFoundError:
-        pass
-
-
 def index_page() -> None:
     import streamlit as st
 
     from . import routes
 
-    _sidebar()
     st.title("Lifecycle")
     st.markdown(INTRO)
-    for job, file, _ in routes.JOB_PAGES:
-        st.page_link(file, label=job.capitalize())
+    for job, route in routes.JOBS.items():
+        with st.container(border=True):
+            st.page_link(
+                route.file,
+                label=f"**{route.title}**",
+                icon=route.icon,
+                help=f"Open /{route.url_path}",
+            )
+            st.caption(route.description)
 
 
 def job_page(job: str) -> None:
@@ -54,7 +42,6 @@ def job_page(job: str) -> None:
 
     from dcpy.lifecycle.launch import dagster as dg
 
-    _sidebar()
     st.title(job.capitalize())
     st.markdown(INTRO)
 

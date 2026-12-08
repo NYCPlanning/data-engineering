@@ -43,20 +43,23 @@ def qa_app():
 
 def run():
     st.set_page_config(page_title="Data Engineering QA", page_icon="📊", layout="wide")
-    # The QA app at /, launching runs at /lifecycle and /lifecycle-<job>. Hidden: the QA app
-    # keeps its own page picker, and the lifecycle pages draw their own sidebar.
-    index_file, index_path, index_title = routes.INDEX
-    st.navigation(
-        [
-            st.Page(qa_app, title="Data Engineering QA", default=True),
-            st.Page(index_file, title=index_title, url_path=index_path),
-            *(
-                st.Page(file, title=job.capitalize(), url_path=path)
-                for job, file, path in routes.JOB_PAGES
-            ),
-        ],
-        position="hidden",
-    ).run()
+    # The QA app at /, the lifecycle pages at /lifecycle and /lifecycle-<job>.
+    qa = st.Page(
+        qa_app, title="Data Engineering QA", icon=":material/fact_check:", default=True
+    )
+    lifecycle = [
+        st.Page(r.file, title=r.title, icon=r.icon, url_path=r.url_path)
+        for r in [routes.INDEX, *routes.JOBS.values()]
+    ]
+    pages = {routes.MENU_SECTION: lifecycle, "QA": [qa]}
+    # Streamlit picks the page in st.navigation, so ask once to learn which page this is, then
+    # again with the menu where that page wants it: Streamlit's sidebar menu on the lifecycle
+    # pages, hidden on the QA app (its own page picker). The last call is the one that counts.
+    page = st.navigation(pages, position="hidden")
+    position = routes.nav_position(page.url_path)
+    if position != "hidden":
+        page = st.navigation(pages, position=position)
+    page.run()
 
 
 if __name__ == "__main__":
