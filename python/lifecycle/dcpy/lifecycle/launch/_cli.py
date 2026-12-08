@@ -3,7 +3,7 @@ import json
 import typer
 
 from dcpy.lifecycle.launch import choices
-from dcpy.lifecycle.launch.models import REQUESTS, json_schemas
+from dcpy.lifecycle.launch.models import REQUESTS, BuildRequest, json_schemas
 
 app = typer.Typer(add_completion=False)
 
@@ -52,12 +52,22 @@ def _cli_run(
         False, "--wait", help="Wait for the run to finish; exit 1 unless it succeeds"
     ),
     timeout: int = typer.Option(3600, "--timeout", help="Seconds to wait"),
+    config_pairs: list[str] = typer.Option(
+        [],
+        "--config",
+        "-c",
+        help="build only: override a key of the recipe's build config, as key=value, "
+        "typed by the recipe's declaration. Repeatable.",
+    ),
 ):
     """Launch the job on Dagster, or return the identical run already queued or running."""
     from dcpy.lifecycle.launch import dagster
 
+    data = json.loads(request)
+    if config_pairs:
+        data["config"] = {**data.get("config", {}), **_config(job, data, config_pairs)}
     client = dagster.DagsterClient(url)
-    run = client.launch(job, json.loads(request))
+    run = client.launch(job, data)
     note = " (already queued or running)" if run.existing else ""
     typer.echo(f"run {run.run_id}: {run.url}{note}")
     if not wait:
@@ -66,3 +76,19 @@ def _cli_run(
     typer.echo(f"run {run.run_id}: {run.status}")
     if run.status != "SUCCESS":
         raise typer.Exit(1)
+
+
+def _config(job: str, data: dict, pairs: list[str]) -> dict:
+    """`key=value` overrides for a build request, parsed as its recipe declares them."""
+    from dcpy.lifecycle.builds import plan, recipe_config
+
+    if job != "build":
+        raise typer.BadParameter("--config is for build requests")
+    request = BuildRequest.model_validate({**data, "config": {}})
+    recipe_path = plan.request_recipe_path(request, plan.PRODUCTS_DIR)
+    if not recipe_path.exists():
+        raise typer.BadParameter(
+            f"--config needs the recipe to type values, and {recipe_path} isn't here: "
+            "give the config in the request JSON instead"
+        )
+    return recipe_config.parse_overrides(plan.declared_config(recipe_path) or {}, pairs)
