@@ -123,6 +123,29 @@ published versions written outside Dagster (a dcpy CLI build, a copy), and the
 `published_grid` job (schedule `published_grid_daily`) adds the versions a product's cadence
 expects as partitions of `<product>/published`.
 
+## Launch from de-tools
+
+The stack runs de-tools (`apps/qa`) at http://127.0.0.1:8501, pointed at the stack's Dagster and
+gateway. The QA app is at `/`; launching runs is at http://127.0.0.1:8501/lifecycle, a tab per job.
+Ingest, build, publish and distribute are forms generated from dcpy's launch request
+(`dcpy lifecycle launch schema <job>`), with dropdowns from `dcpy lifecycle launch choices`
+(build, promote and publish offer only products with a folder under `products/`). On the build
+tab pick product `template` and Launch: the page links to the run and disables the button while
+it's queued or running, for anyone who opens the page with the same request. The promote tab
+lists a product's latest builds, newest first; pick one, give the draft revision a short
+description, and Submit. Each tab lists the product's (or template's) recent runs.
+
+Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
+`launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It
+tags each run with its `product` or `template` (one run at a time per value, `dagster.yaml`) and
+a hash of the request, `request_hash`; launching a request identical to a queued or running run
+returns that run. `launch.py` and `launch_ingest.py` need the repo's venv.
+
+`tests/test_de_tools.py` drives the page headless (Streamlit's AppTest) inside the de-tools
+container: one launch from the page starts one run, and a second page and a direct launch of the
+same request get that run back. It cancels the run afterwards. It also seeds a template build
+(files only) and promotes it from the promote tab, then checks the draft landed.
+
 ## Services
 
 | Service | Azure counterpart | Notes |
@@ -132,11 +155,12 @@ expects as partitions of `<product>/published`.
 | `de-blob-gateway` | `de-blob-gateway` app | `versity/versitygw:v1.10.0`, Azure backend; host port 127.0.0.1:17070 |
 | `azurite` | storage account (flat, no HNS) | HTTPS with a self-signed cert from `certs`; host port 127.0.0.1:10000 |
 | `postgres` | Dagster's Postgres flexible server | PostGIS 3.6 on Postgres 18; host port 127.0.0.1:15432; databases `dagster`, `de_apps` (catalog), `de_build` (build engine) |
+| `de-tools` | `de-tools` app | `entrypoints/qa.sh`, the QA app; `DAGSTER_URL` is the webserver inside the stack, run links use the host port; http://127.0.0.1:8501 |
 | `sftp-server` | an SFTP destination | `atmoz/sftp`, user `dedev`, writable `upload/`; keys in `.devcontainer/sftp/` |
 | `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles and databases if missing (see `postgres-init/`) |
 | `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), applies the catalog's migrations |
 
-Both Dagster services run the `de-apps:local` image (or `DE_APPS_IMAGE`) with this repo mounted over
+The Dagster services and de-tools run the `de-apps:local` image (or `DE_APPS_IMAGE`) with this repo mounted over
 `/app/data-engineering`. The dcpy installs are editable and point there, so a code change only
 needs `docker compose restart de-dagster-runner`. Rebuild the image only when dependencies change.
 

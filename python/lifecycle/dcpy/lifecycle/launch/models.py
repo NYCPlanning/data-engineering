@@ -112,9 +112,6 @@ class PublishRequest(_Request):
     is_patch: bool = Field(
         False, description="Publish as a patch version if the version exists"
     )
-    download_metadata: bool = Field(
-        False, description="Download build_metadata.json after publishing"
-    )
 
 
 class DistributeRequest(_Request):

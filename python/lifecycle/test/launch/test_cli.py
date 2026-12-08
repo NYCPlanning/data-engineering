@@ -62,7 +62,20 @@ def test_publish_cli_builds_request():
         )
     assert result.exit_code == 0, result.output
     publish_request.assert_called_once_with(
-        PublishRequest(product="template", version="2025")
+        PublishRequest(product="template", version="2025"), download_metadata=False
+    )
+
+
+def test_publish_cli_keeps_download_metadata():
+    """Not part of the request, but the CLI still takes it."""
+    with mock.patch.object(publishing, "publish_request") as publish_request:
+        result = runner.invoke(
+            publishing.app,
+            ["publish", "-p", "template", "-v", "2025", "--download-metadata"],
+        )
+    assert result.exit_code == 0, result.output
+    publish_request.assert_called_once_with(
+        PublishRequest(product="template", version="2025"), download_metadata=True
     )
 
 
