@@ -409,3 +409,106 @@ def build_summaries(product: str, n: int) -> list[BuildSummary]:
     except Exception:  # the drafts store can't say: every build stays promotable
         promoted = {}
     return [replace(b, drafts=promoted.get(b.build_id, [])) for b in out]
+
+
+@dataclass(frozen=True)
+class DraftSummary:
+    """One draft revision as the publish page lists it."""
+
+    version: str
+    revision: str
+    build_id: str | None = None
+    built_at: datetime | None = None
+    commit: str | None = None
+    # The QA approval (approvals connector): approver, time, link. None: not approved.
+    approval: dict | None = None
+    # Published versions made from this draft (a patch is another one).
+    published_as: list[str] = field(default_factory=list)
+    error: str | None = None
+
+    @property
+    def revision_num(self) -> int:
+        return revision_num(self.revision)
+
+
+def draft_approvals(product: str) -> dict[tuple[str, str], dict]:
+    """(version, revision) -> its approval (the earliest), from the approvals connector."""
+    from dcpy.lifecycle import approvals
+
+    out: dict[tuple[str, str], dict] = {}
+    for a in sorted(approvals.source().approvals(product), key=lambda a: a.time):
+        if a.product == product:
+            out.setdefault(
+                (a.version, a.revision),
+                {"approver": a.approver, "time": a.time, "link": a.link},
+            )
+    return out
+
+
+def _is_base_or_patch(published: str, version: str) -> bool:
+    return published == version or published.startswith(f"{version}.")
+
+
+def published_drafts(
+    product: str, versions: set[str]
+) -> dict[tuple[str, str], list[str]]:
+    """(version, revision) -> the published versions made from it, for published versions of
+    `versions` (and their patches). A published version names its draft in its metadata: the
+    approval's draft when it has one, else its draft_revision_name."""
+    out: dict[tuple[str, str], list[str]] = {}
+    for published in list_published(product):
+        base = next((v for v in versions if _is_base_or_patch(published, v)), None)
+        if base is None:
+            continue
+        md = read_published_metadata(product, published)
+        approval = md.get("approval") or {}
+        draft = (
+            (approval["version"], approval["revision"])
+            if approval.get("version") and approval.get("revision")
+            else (base, md.get("draft_revision_name"))
+        )
+        if draft[1]:
+            out.setdefault(draft, []).append(published)
+    return out
+
+
+def draft_summaries(product: str, n: int) -> list[DraftSummary]:
+    """A product's n latest draft revisions, newest first, each with its build, its approval
+    and whether it's been published."""
+    drafts = list_drafts(product)[:n]
+    versions = {v for v, _ in drafts}
+    errors = []
+    try:
+        approved = draft_approvals(product)
+    except Exception as e:
+        approved = {}
+        errors.append(f"Couldn't read approvals: {e}")
+    try:
+        published = published_drafts(product, versions)
+    except Exception as e:
+        published = {}
+        errors.append(f"Couldn't tell what's published: {e}")
+    out = []
+    for version, revision in drafts:
+        summary = DraftSummary(
+            version=version,
+            revision=revision,
+            approval=approved.get((version, revision)),
+            published_as=published.get((version, revision), []),
+            error="; ".join(errors) or None,
+        )
+        try:
+            md = read_draft_metadata(product, version, revision)
+        except Exception as e:
+            out.append(replace(summary, error=f"No readable draft metadata: {e}"))
+            continue
+        built = summarize_build(md.get("build_id") or "", md)
+        out.append(
+            replace(
+                summary,
+                build_id=md.get("build_id"),
+                built_at=built.built_at,
+                commit=md.get("commit"),
+            )
+        )
+    return out

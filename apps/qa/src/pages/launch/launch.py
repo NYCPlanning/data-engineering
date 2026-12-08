@@ -55,6 +55,8 @@ def job_page(job: str) -> None:
 
     if job == "promote":
         _promote_tab(client)
+    elif job == "publish":
+        _publish_tab(client)
     else:
         _form_tab(job, client)
 
@@ -452,6 +454,177 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
                     },
                 )
                 run = client.launch(job, request)
+            except (ValidationError, ValueError) as e:
+                st.error(f"Not launchable: {e}")
+            except Exception as e:
+                st.error(f"Launch failed: {e}")
+            else:
+                st.session_state[sent_key] = run
+                _launched(job, run)
+        sent = st.session_state.get(sent_key)
+        if sent is not None:
+            st.success(_launch_message(sent))
+            if st.button("Close", key=f"{KEY}_{job}_close"):
+                close()
+                st.rerun()
+
+    dialog()
+
+
+def _publish_tab(client) -> None:
+    import streamlit as st
+
+    from . import helpers
+
+    job = "publish"
+    st.caption(
+        "The approval sensor publishes approved drafts on its own. Publishing from here is a "
+        "manual override."
+    )
+    product = st.selectbox(
+        "Product",
+        _options(job, "product", None) or [],
+        index=None,
+        placeholder="Choose a product",
+        key=f"{KEY}_{job}_product",
+    )
+    _show_launched(job, client)
+    if not product:
+        st.caption("Choose a product to see its drafts.")
+        return
+
+    n = st.number_input(
+        "Drafts to show",
+        min_value=1,
+        max_value=100,
+        value=helpers.PROMOTE_BUILDS_SHOWN,
+        key=f"{KEY}_{job}_n",
+    )
+
+    @st.cache_data(ttl=60, show_spinner="Reading drafts ...")
+    def summaries(product: str, n: int) -> list[helpers.DraftSummary]:
+        return helpers.draft_summaries(product, n)
+
+    try:
+        drafts = summaries(product, int(n))
+    except Exception as e:
+        st.warning(f"Couldn't list {product}'s drafts: {e}")
+        drafts = []
+    if not drafts:
+        st.caption(f"No drafts of {product} yet.")
+    else:
+        st.caption("Newest first.")
+    published_versions = {p for d in drafts for p in d.published_as}
+    for draft in drafts:
+        _draft_card(product, draft)
+
+    opened = st.session_state.get(f"{KEY}_{job}_open")
+    if opened and opened[0] == product:
+        _publish_dialog(client, *opened, already_published=published_versions)
+
+    _recent_runs(client, job, ("product", product), collapsed=True)
+
+
+def _draft_card(product: str, draft) -> None:
+    """One draft revision: its build, its approval, and Publish (unless it's published)."""
+    import streamlit as st
+
+    with st.container(border=True):
+        about, action = st.columns([5, 1], vertical_alignment="center")
+        with about:
+            st.markdown(f"**{draft.version}** / **{draft.revision}**")
+            details = []
+            if draft.build_id:
+                details.append(f"from build `{draft.build_id}`")
+            if draft.built_at:
+                details.append(f"built {draft.built_at.strftime('%Y-%m-%d %H:%M')}")
+            if draft.commit:
+                details.append(f"commit `{draft.commit[:10]}`")
+            if details:
+                st.caption(" · ".join(details))
+            if draft.approval:
+                a = draft.approval
+                link = f" ([QA issue]({a['link']}))" if a.get("link") else ""
+                st.markdown(
+                    f":green[:material/check_circle: Approved] by {a['approver']}, "
+                    f"{a['time']:%Y-%m-%d %H:%M}{link}"
+                )
+            else:
+                st.markdown(":gray[Not approved]")
+            if draft.error:
+                st.caption(draft.error)
+        with action:
+            if draft.published_as:
+                st.markdown(
+                    "Published as " + ", ".join(f"`{v}`" for v in draft.published_as)
+                )
+            else:
+                st.button(
+                    "Publish",
+                    key=f"{KEY}_publish_draft_{draft.version}_{draft.revision}",
+                    on_click=_open_publish,
+                    args=(product, draft.version, draft.revision),
+                    type="primary",
+                )
+
+
+def _open_publish(product: str, version: str, revision: str) -> None:
+    import streamlit as st
+
+    st.session_state[f"{KEY}_publish_open"] = (product, version, revision)
+    st.session_state.pop(f"{KEY}_publish_sent", None)
+
+
+def _publish_dialog(
+    client, product: str, version: str, revision: str, already_published: set[str]
+) -> None:
+    """The draft's PublishRequest: product, version and revision fixed by the card, the rest
+    (is_patch, ...) asked here."""
+    import streamlit as st
+    from pydantic import ValidationError
+
+    from dcpy.lifecycle.launch import dagster as dg
+
+    from . import helpers
+
+    job = "publish"
+    open_key = f"{KEY}_{job}_open"
+    sent_key = f"{KEY}_{job}_sent"
+    fixed = {
+        "product": product,
+        "version": version,
+        "draft_revision_num": helpers.revision_num(revision),
+    }
+
+    def close() -> None:
+        st.session_state.pop(open_key, None)
+        st.session_state.pop(sent_key, None)
+
+    @st.dialog("Publish draft", on_dismiss=close)
+    def dialog() -> None:
+        st.markdown(f"**{product}** draft **{version} / {revision}**, to published.")
+        if version in already_published:
+            st.info(f"{version} is already published: publish this one as a patch.")
+        entered: dict = {}
+        fields = [
+            f
+            for f in helpers.form_fields(job, product, options=lambda *_: None)
+            if f.name not in fixed and not f.disabled
+        ]
+        for f in fields:
+            key = f"{KEY}_{job}_dialog_{f.name}"
+            if f.kind == "bool":
+                entered[f.name] = st.checkbox(
+                    f.label, value=bool(f.default), help=f.help, key=key
+                )
+            else:
+                entered[f.name] = st.text_input(f.label, help=f.help, key=key)
+        if st.session_state.get(sent_key) is None and st.button(
+            "Publish", type="primary", key=f"{KEY}_{job}_submit"
+        ):
+            try:
+                values = {**fixed, **helpers.request_values(fields, entered)}
+                run = client.launch(job, dg.validate(job, values))
             except (ValidationError, ValueError) as e:
                 st.error(f"Not launchable: {e}")
             except Exception as e:

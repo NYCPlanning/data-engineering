@@ -3,6 +3,7 @@ launching through dcpy's helper against a fake Dagster GraphQL endpoint. Also th
 QA app at /, the lifecycle index at /lifecycle, a page per job at /lifecycle-<job>."""
 
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -177,6 +178,7 @@ class FakeDagster:
         self.runs: list[dict] = []
         self.drafts: dict[tuple[str, str], dict] = {}
         self.published: dict[str, dict] = {}
+        self.approvals: dict[tuple[str, str], dict] = {}
         self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
         self.materialized: dict[tuple[str, ...], list[str]] = {}  # of those keys
         self.partitions_down = False
@@ -315,6 +317,7 @@ def fake(monkeypatch) -> FakeDagster:
         lambda product, version, revision: fake.drafts[(version, revision)],
     )
     monkeypatch.setattr(helpers, "list_published", lambda product: list(fake.published))
+    monkeypatch.setattr(helpers, "draft_approvals", lambda product: fake.approvals)
     monkeypatch.setattr(
         helpers,
         "read_published_metadata",
@@ -360,7 +363,7 @@ def test_job_pages_start_empty(fake):
         "dcp_moded",
         "dcp_template",
     ]
-    for job in ["build", "publish", "distribute"]:
+    for job in ["build", "distribute"]:
         at = _page(job).run()
         assert not at.exception
         assert not at.tabs
@@ -443,10 +446,6 @@ def test_a_failing_choice_warns(fake, monkeypatch):
 FILL = {
     "ingest": [("selectbox", "template", "dcp_template")],
     "build": [("selectbox", "product", "template")],
-    "publish": [
-        ("selectbox", "product", "template"),
-        ("text_input", "version", "25v1"),
-    ],
     "distribute": [
         ("selectbox", "product", "template"),
         ("text_input", "source", "bytes"),
@@ -578,6 +577,120 @@ def test_promoted_builds_show_their_draft_and_no_button(fake):
     assert "20261208T1200-2025" not in buttons
     assert "20261209T1200-2025" in buttons and "20261207T1200-2025" in buttons
     assert any("Promoted to `2025/1-first`" in m.value for m in at.markdown)
+
+
+def _publish_buttons(at: AppTest) -> list[str]:
+    prefix = "launch_publish_draft_"
+    return [b.key.removeprefix(prefix) for b in at.button if b.key.startswith(prefix)]
+
+
+def _seed_drafts(fake) -> None:
+    fake.drafts = {
+        ("25v1", "1"): {"version": "25v1", "timestamp": "2026-01-02T10:00:00"},
+        ("26v1", "1-first"): {
+            "version": "26v1",
+            "build_id": "20261201T1200-26v1",
+            "timestamp": "2026-12-01T12:00:00",
+            "commit": "abcdef0123456789",
+        },
+        ("26v1", "2-fixes"): {
+            "version": "26v1",
+            "build_id": "20261205T1200-26v1",
+            "timestamp": "2026-12-05T12:00:00",
+        },
+    }
+    # 25v1/1 published (and approved); 26v1/2-fixes approved, not published yet.
+    fake.published = {
+        "25v1": {
+            "version": "25v1",
+            "draft_revision_name": "1",
+            "approval": {"version": "25v1", "revision": "1"},
+        }
+    }
+    fake.approvals = {
+        ("25v1", "1"): {
+            "approver": "gr",
+            "time": datetime(2026, 1, 3, 9, 0),
+            "link": None,
+        },
+        ("26v1", "2-fixes"): {
+            "approver": "qa-person",
+            "time": datetime(2026, 12, 6, 9, 30),
+            "link": "https://github.com/x/y/issues/1",
+        },
+    }
+
+
+def test_publish_lists_drafts_with_approval_and_published_state(fake):
+    _seed_drafts(fake)
+    at = _page("publish").run()
+    assert any("publishes approved drafts on its own" in c.value for c in at.caption)
+    at.selectbox(key="launch_publish_product").set_value("template").run()
+    assert not at.exception
+    # Newest first: version, then revision number.
+    titles = [
+        m.value for m in at.markdown if m.value.startswith("**") and " / " in m.value
+    ]
+    assert titles == [
+        "**26v1** / **2-fixes**",
+        "**26v1** / **1-first**",
+        "**25v1** / **1**",
+    ]
+    text = " ".join(m.value for m in at.markdown)
+    captions = " ".join(c.value for c in at.caption)
+    assert "from build `20261205T1200-26v1`" in captions
+    assert "commit `abcdef0123`" in captions
+    assert (
+        "Approved] by qa-person, 2026-12-06 09:30 ([QA issue](https://github.com/x/y/issues/1))"
+        in text
+    )
+    assert text.count("Not approved") == 1  # 26v1/1-first
+    # Published: no button, says what it became.
+    assert "Published as `25v1`" in text
+    assert _publish_buttons(at) == ["26v1_2-fixes", "26v1_1-first"]
+    assert [e.label for e in at.expander] == ["Recent publish runs: template"]
+
+
+def test_publish_dialog_launches_the_draft(fake):
+    _seed_drafts(fake)
+    at = _page("publish").run()
+    at.selectbox(key="launch_publish_product").set_value("template").run()
+    at.button(key="launch_publish_draft_26v1_2-fixes").click().run()
+    assert not at.exception
+    # Only what the card doesn't fix: is_patch.
+    assert [c.key for c in at.checkbox] == ["launch_publish_dialog_is_patch"]
+    at.checkbox(key="launch_publish_dialog_is_patch").check().run()
+    at.button(key="launch_publish_submit").click().run()
+    assert not at.exception
+    request = fake.runs[-1]["config"]["ops"]["publish_draft"]["config"]["request"]
+    assert request == {
+        "product": "template",
+        "version": "26v1",
+        "draft_revision_num": 2,
+        "is_patch": True,
+    }
+    assert any(
+        f"Launched: publish [{fake.runs[-1]['runId']}]" in s.value for s in at.success
+    )
+
+
+def test_published_drafts_follow_patches(fake):
+    fake.published = {
+        "25v1": {"version": "25v1", "draft_revision_name": "1"},
+        # a patch: its approval names its draft exactly
+        "25v1.1": {
+            "version": "25v1.1",
+            "draft_revision_name": "2",
+            "approval": {"version": "25v1", "revision": "2"},
+        },
+        "24v3": {"version": "24v3", "draft_revision_name": "1"},  # not asked about
+    }
+    assert helpers.published_drafts("template", {"25v1"}) == {
+        ("25v1", "1"): ["25v1"],
+        ("25v1", "2"): ["25v1.1"],
+    }
+    assert helpers.revision_num("12-fixes") == 12
+    assert helpers.revision_num("3") == 3
 
 
 def test_summarize_build():
