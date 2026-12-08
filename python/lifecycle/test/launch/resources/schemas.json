@@ -183,12 +183,6 @@
         "description": "Publish as a patch version if the version exists",
         "title": "Is Patch",
         "type": "boolean"
-      },
-      "download_metadata": {
-        "default": false,
-        "description": "Download build_metadata.json after publishing",
-        "title": "Download Metadata",
-        "type": "boolean"
       }
     },
     "required": [
