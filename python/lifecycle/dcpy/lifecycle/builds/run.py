@@ -61,7 +61,10 @@ def plan(
     """Resolve the request's recipe into a lock file in the build's output directory."""
     recipe_path = build_plan.request_recipe_path(request, products_dir)
     recipe = build_plan.plan_recipe(
-        recipe_path, request.version, version_index=version_index
+        recipe_path,
+        request.version,
+        version_index=version_index,
+        config_overrides=request.config,
     )
     assert recipe.version and recipe.build_name, "planning sets version and build id"
     # A new build starts from an empty build directory: it's per product and version, so an

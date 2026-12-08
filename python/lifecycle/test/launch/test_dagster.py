@@ -110,6 +110,7 @@ def test_launch_sends_config_and_tags(client, fake):
                         "product": "template",
                         "version": None,
                         "recipe_file": "recipe",
+                        "config": {},
                         "git_ref": None,
                     }
                 }
@@ -214,3 +215,162 @@ def test_cli_run_launches_once(monkeypatch, fake):
     assert second.exit_code == 0, second.output
     assert "already queued or running" in second.output
     assert len(fake.launches) == 1
+
+
+### build config
+RECIPE_WITH_CONFIG = """
+name: t
+product: cfg
+inputs: {datasets: []}
+config:
+  fix: {type: bool, default: false, description: Fix it}
+  mode: {type: choice, default: fast, options: [fast, slow], description: Mode}
+"""
+
+
+@pytest.fixture
+def products_dir(tmp_path, monkeypatch):
+    from dcpy.lifecycle.builds import plan
+
+    (tmp_path / "cfg").mkdir()
+    (tmp_path / "cfg" / "recipe.yml").write_text(RECIPE_WITH_CONFIG)
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "plain" / "recipe.yml").write_text(
+        "name: t\nproduct: plain\ninputs: {datasets: []}\n"
+    )
+    monkeypatch.setattr(plan, "PRODUCTS_DIR", tmp_path)
+    return tmp_path
+
+
+def _tags(params: dict) -> dict:
+    return {t["key"]: t["value"] for t in params["executionMetadata"]["tags"]}
+
+
+def test_build_config_is_part_of_the_request_hash(products_dir):
+    plain = dagster.request_hash("build", {"product": "cfg"})
+    assert plain == dagster.request_hash("build", {"product": "cfg", "config": {}})
+    fixed = dagster.request_hash("build", {"product": "cfg", "config": {"fix": True}})
+    assert fixed != plain
+    # Key order doesn't matter.
+    assert dagster.request_hash(
+        "build", {"product": "cfg", "config": {"fix": True, "mode": "slow"}}
+    ) == dagster.request_hash(
+        "build", {"product": "cfg", "config": {"mode": "slow", "fix": True}}
+    )
+
+
+@pytest.mark.parametrize(
+    "product, config, match",
+    [
+        ("cfg", {"nope": True}, "'nope' isn't declared"),
+        ("cfg", {"fix": "yes"}, "'fix' must be a bool"),
+        ("cfg", {"mode": "medium"}, "'mode' must be one of"),
+        ("plain", {"fix": True}, "'fix' isn't declared"),
+    ],
+)
+def test_build_config_is_checked_against_the_recipe(
+    products_dir, client, fake, product, config, match
+):
+    with pytest.raises(ValueError, match=match):
+        client.launch("build", {"product": product, "config": config})
+    assert fake.calls == []
+
+
+def test_build_config_without_the_recipe_here_is_left_to_planning(products_dir):
+    dagster.validate("build", {"product": "elsewhere", "config": {"x": 1}})
+    tags = dagster.run_tags("build", {"product": "elsewhere", "config": {"x": 1}})
+    assert tags["config"] == "custom"
+
+
+def test_non_default_config_is_tagged_custom(products_dir, client, fake):
+    client.launch("build", {"product": "cfg"})
+    client.launch("build", {"product": "cfg", "config": {"mode": "slow"}})
+    default, custom = (_tags(p) for p in fake.launches)
+    assert "config" not in default
+    assert custom["config"] == "custom"
+    request = fake.launches[1]["runConfigData"]["ops"]["plan"]["config"]["request"]
+    assert request["config"] == {"mode": "slow"}
+    assert "config" not in dagster.run_tags(
+        "build", {"product": "cfg", "config": {"fix": False}}
+    )
+
+
+def test_config_equal_to_defaults_hashes_as_no_config(products_dir):
+    no_config = dagster.request_hash("build", {"product": "cfg"})
+    for config in ({}, {"fix": False}, {"fix": False, "mode": "fast"}):
+        assert no_config == dagster.request_hash(
+            "build", {"product": "cfg", "config": config}
+        )
+    assert no_config != dagster.request_hash(
+        "build", {"product": "cfg", "config": {"fix": True}}
+    )
+    # Mixed: only the non-default value counts.
+    assert dagster.request_hash(
+        "build", {"product": "cfg", "config": {"fix": True, "mode": "fast"}}
+    ) == dagster.request_hash("build", {"product": "cfg", "config": {"fix": True}})
+
+
+def test_float_config_hashes_by_value(products_dir):
+    (products_dir / "cfg" / "recipe.yml").write_text(
+        RECIPE_WITH_CONFIG
+        + "  tol: {type: float, default: 2.0, description: Tolerance}\n"
+    )
+    no_config = dagster.request_hash("build", {"product": "cfg"})
+    # 2 is the default 2.0, as JSON would write it
+    assert no_config == dagster.request_hash(
+        "build", {"product": "cfg", "config": {"tol": 2}}
+    )
+    assert dagster.request_hash(
+        "build", {"product": "cfg", "config": {"tol": 3}}
+    ) == dagster.request_hash("build", {"product": "cfg", "config": {"tol": 3.0}})
+
+
+def test_spelled_out_default_dedupes_with_no_config(products_dir, client, fake):
+    first = client.launch("build", {"product": "cfg"})
+    again = client.launch("build", {"product": "cfg", "config": {"fix": False}})
+    assert again.existing and again.run_id == first.run_id
+    assert len(fake.launches) == 1
+
+
+def test_config_without_the_recipe_hashes_as_given(products_dir):
+    assert dagster.request_hash(
+        "build", {"product": "elsewhere", "config": {"x": False}}
+    ) != dagster.request_hash("build", {"product": "elsewhere"})
+
+
+def test_cli_run_takes_config(monkeypatch, fake, products_dir):
+    monkeypatch.setenv("DAGSTER_URL", URL)
+    monkeypatch.setattr(dagster, "http_transport", fake)
+    result = CliRunner().invoke(
+        app,
+        [
+            "run",
+            "build",
+            '{"product": "cfg"}',
+            "--config",
+            "fix=true",
+            "-c",
+            "mode=slow",
+        ],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    (params,) = fake.launches
+    request = params["runConfigData"]["ops"]["plan"]["config"]["request"]
+    assert request["config"] == {"fix": True, "mode": "slow"}
+    assert _tags(params)["config"] == "custom"
+
+
+def test_cli_run_config_is_for_builds(monkeypatch, fake, products_dir):
+    monkeypatch.setenv("DAGSTER_URL", URL)
+    result = CliRunner().invoke(
+        app, ["run", "publish", '{"product": "cfg", "version": "1"}', "-c", "a=1"]
+    )
+    assert result.exit_code == 2  # a usage error, before anything is sent
+    assert fake.calls == []
+    import typer
+
+    from dcpy.lifecycle.launch import _cli
+
+    with pytest.raises(typer.BadParameter, match="--config is for build requests"):
+        _cli._config("publish", {"product": "cfg", "version": "1"}, ["a=1"])

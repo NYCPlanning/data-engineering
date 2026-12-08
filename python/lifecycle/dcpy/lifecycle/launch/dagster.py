@@ -8,6 +8,9 @@ behavior:
   that's still queued or running returns that run instead of starting another.
 - Runs are tagged with the product or ingest template they're for (`product`, `template`).
   Dagster's instance config (apps/dagster/dagster.yaml) runs one at a time per value.
+- A build's config is checked against its recipe, when the recipe is here to read, and a build
+  setting any key to other than its default is tagged `config=custom` (CONFIG_TAG). Values
+  equal to their default don't count toward the request hash.
 
 Configured by env: DAGSTER_URL, the webserver the API calls go to, and DAGSTER_PUBLIC_URL, the
 one run links point at (default: DAGSTER_URL), for when people reach Dagster at another address
@@ -24,7 +27,7 @@ from dataclasses import dataclass, field, replace
 
 from pydantic import BaseModel
 
-from dcpy.lifecycle.launch.models import REQUESTS
+from dcpy.lifecycle.launch.models import REQUESTS, BuildRequest
 
 LOCATION = "data-engineering"
 REPOSITORY = "__repository__"
@@ -39,6 +42,8 @@ JOB_OPS = {
 }
 
 REQUEST_HASH_TAG = "request_hash"
+# On a build whose config differs from its recipe's defaults.
+CONFIG_TAG = ("config", "custom")
 # Statuses of a run that hasn't finished and isn't on its way out.
 ACTIVE_STATUSES = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
 TERMINAL_STATUSES = {"SUCCESS", "FAILURE", "CANCELED"}
@@ -134,13 +139,23 @@ def validate(job: str, request: BaseModel | dict) -> BaseModel:
         raise ValueError(f"Unknown job {job!r}; one of {', '.join(JOB_OPS)}")
     model = REQUESTS[job]
     data = request.model_dump() if isinstance(request, BaseModel) else request
-    return model.model_validate(data)
+    validated = model.model_validate(data)
+    if isinstance(validated, BuildRequest) and validated.config:
+        from dcpy.lifecycle.builds import plan
+
+        plan.check_request_config(validated)
+    return validated
 
 
 def request_hash(job: str, request: BaseModel | dict) -> str:
     """Stable hash of a job and its validated request: two requests that validate to the same
-    values (defaults filled in) hash the same."""
+    values (defaults filled in) hash the same. A build's config values equal to the recipe's
+    defaults are dropped first, when the recipe is here to read."""
     model = validate(job, request)
+    if isinstance(model, BuildRequest) and model.config:
+        from dcpy.lifecycle.builds import plan
+
+        model = plan.normalize_request_config(model)
     canonical = json.dumps(
         {"job": job, "request": model.model_dump(mode="json")},
         sort_keys=True,
@@ -150,13 +165,19 @@ def request_hash(job: str, request: BaseModel | dict) -> str:
 
 
 def run_tags(job: str, request: BaseModel | dict) -> dict[str, str]:
-    """Tags for a run of the request: its hash, and its product or template."""
+    """Tags for a run of the request: its hash, its product or template, and CONFIG_TAG on a
+    build with non-default config."""
     model = validate(job, request)
     tags = {REQUEST_HASH_TAG: request_hash(job, model)}
     for key in ("product", "template"):
         value = getattr(model, key, None)
         if value:
             tags[key] = value
+    if isinstance(model, BuildRequest) and model.config:
+        from dcpy.lifecycle.builds import plan
+
+        if plan.request_config_is_custom(model):
+            tags[CONFIG_TAG[0]] = CONFIG_TAG[1]
     return tags
 
 

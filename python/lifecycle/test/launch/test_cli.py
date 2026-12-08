@@ -110,9 +110,43 @@ def test_plan_cli_builds_request(tmp_path):
         )
     assert result.exit_code == 0, result.output
     request.assert_called_once_with(
-        product="template", version="2025", recipe_file="recipe-minor"
+        product="template", version="2025", recipe_file="recipe-minor", config={}
     )
-    plan_fn.assert_called_once_with(recipe, "2025", output_path=None)
+    plan_fn.assert_called_once_with(
+        recipe, "2025", output_path=None, config_overrides={}
+    )
+
+
+def test_plan_cli_parses_config(tmp_path):
+    from dcpy.lifecycle.builds import plan
+
+    recipe = tmp_path / "template" / "recipe.yml"
+    recipe.parent.mkdir()
+    recipe.write_text(
+        """
+name: t
+product: template
+inputs: {datasets: []}
+config:
+  fix: {type: bool, default: false, description: Fix it}
+  n: {type: int, default: 1, description: How many}
+"""
+    )
+    with mock.patch.object(plan, "plan") as plan_fn:
+        result = runner.invoke(
+            plan.app,
+            ["recipe", "-r", str(recipe), "--config", "fix=true", "-c", "n=3"],
+            catch_exceptions=False,
+        )
+    assert result.exit_code == 0, result.output
+    plan_fn.assert_called_once_with(
+        recipe, None, output_path=None, config_overrides={"fix": True, "n": 3}
+    )
+
+    with mock.patch.object(plan, "plan"):
+        result = runner.invoke(plan.app, ["recipe", "-r", str(recipe), "-c", "n=x"])
+    assert result.exit_code != 0
+    assert "isn't an int" in str(result.exception)
 
 
 def test_plan_request_recipe_path(tmp_path):
