@@ -62,6 +62,11 @@ register_section(lambda _: setup_section())
 register_section(lambda _: doctor.connectors_section(connectors))
 
 
+IMMUTABLE_STORES = (
+    "stores outside builds/ are immutable; overwrite only via ingest --overwrite"
+)
+
+
 def stores_section() -> Section:
     """The connector each stage uses for its stores (builds, drafts, ingest archives, ...),
     and the dcpy packages installed: a house package's connectors only exist when it is."""
@@ -76,6 +81,8 @@ def stores_section() -> Section:
         else:
             missing += 1
             section.warn(f"{store}: {name} isn't registered (set {env_var} or add it)")
+    # Enforced by PathedStorageConnector.push/delete; nothing to check at runtime.
+    section.info(IMMUTABLE_STORES)
     section.summary = (
         f"{len(config.CONNECTOR_ENV_VARS) - missing} of "
         f"{len(config.CONNECTOR_ENV_VARS)} registered"
