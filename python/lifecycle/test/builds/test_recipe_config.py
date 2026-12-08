@@ -17,6 +17,7 @@ DECLARATIONS = {
     "fix_thing": {"type": "bool", "default": False, "description": "Fix the thing"},
     "buffer_ft": {"type": "int", "default": 2, "description": "Buffer, in feet"},
     "order_by": {"type": "str", "default": "id", "description": "Sort column"},
+    "tolerance_ft": {"type": "float", "default": 0.5, "description": "Tolerance"},
     "mode": {
         "type": "choice",
         "default": "fast",
@@ -76,7 +77,10 @@ def _restore_environ():
         ),
         ({"type": "bool", "default": True, "description": ""}, "one non-empty line"),
         ({"type": "bool", "default": True, "description": "a\nb"}, "one non-empty"),
-        ({"type": "float", "default": 1.0, "description": "x"}, "type"),
+        # a float's default is written as one (1.0), as dbt_project.yml has it
+        ({"type": "float", "default": 1, "description": "x"}, "isn't a float"),
+        ({"type": "float", "default": "1.0", "description": "x"}, "isn't a float"),
+        ({"type": "list", "default": [], "description": "x"}, "type"),
         ({"type": "bool", "default": True}, "description"),
     ],
 )
@@ -92,10 +96,19 @@ a: {type: bool, default: false, description: x}
 b: {type: int, default: 3, description: x}
 c: {type: str, default: "3", description: x}
 d: {type: choice, default: 2, options: [1, 2], description: x}
+e: {type: float, default: 0.0003, description: x}
+f: {type: float, default: 2.0, description: x}
 """
     )
     declarations = _declarations(raw)
-    assert [type(d.default) for d in declarations.values()] == [bool, int, str, int]
+    assert [type(d.default) for d in declarations.values()] == [
+        bool,
+        int,
+        str,
+        int,
+        float,
+        float,
+    ]
 
 
 ### resolution
@@ -104,8 +117,25 @@ def test_resolve_defaults():
         "fix_thing": False,
         "buffer_ft": 2,
         "order_by": "id",
+        "tolerance_ft": 0.5,
         "mode": "fast",
     }
+
+
+def test_resolve_float_overrides():
+    declarations = _declarations()
+    assert (
+        recipe_config.resolve(declarations, {"tolerance_ft": 0.25})["tolerance_ft"]
+        == 0.25
+    )
+    # JSON writes 2.0 as 2: an int override of a float is taken, as a float
+    resolved = recipe_config.resolve(declarations, {"tolerance_ft": 2})
+    assert resolved["tolerance_ft"] == 2.0
+    assert isinstance(resolved["tolerance_ft"], float)
+    with pytest.raises(recipe_config.ConfigError, match="must be a float"):
+        recipe_config.resolve(declarations, {"tolerance_ft": True})
+    with pytest.raises(recipe_config.ConfigError, match="must be a float"):
+        recipe_config.resolve(declarations, {"tolerance_ft": "0.1"})
 
 
 def test_resolve_overrides():
@@ -144,8 +174,20 @@ def test_non_defaults():
 def test_parse_overrides():
     assert recipe_config.parse_overrides(
         _declarations(),
-        ["fix_thing=true", "buffer_ft=7", "order_by=a=b", "mode=slow"],
-    ) == {"fix_thing": True, "buffer_ft": 7, "order_by": "a=b", "mode": "slow"}
+        [
+            "fix_thing=true",
+            "buffer_ft=7",
+            "order_by=a=b",
+            "mode=slow",
+            "tolerance_ft=1",
+        ],
+    ) == {
+        "fix_thing": True,
+        "buffer_ft": 7,
+        "order_by": "a=b",
+        "mode": "slow",
+        "tolerance_ft": 1.0,
+    }
 
 
 @pytest.mark.parametrize(
@@ -171,9 +213,17 @@ def test_check_dbt_vars_passes_when_in_step():
             "fix_thing": False,
             "buffer_ft": 2,
             "order_by": "id",
+            "tolerance_ft": 0.5,
             "mode": "fast",
             "version": "{{ env_var('VERSION') }}",
         },
+    )
+
+
+def test_check_dbt_vars_ignores_undeclared_dbt_vars():
+    recipe_config.check_dbt_vars(
+        _declarations(),
+        {"undeclared": 5, "scopes": [["1", "2"]], "noise_ft": 1.0},
     )
 
 
@@ -188,8 +238,8 @@ def test_check_dbt_vars_allows_declared_keys_dbt_doesnt_use():
         # a bool isn't an int, though they compare equal
         ({"fix_thing": 0}, "'fix_thing' defaults to False"),
         ({"buffer_ft": 2.0}, "'buffer_ft' defaults to 2"),
-        ({"undeclared": 5}, "dbt var 'undeclared' \\(5\\) isn't declared"),
-        ({"scopes": [["1", "2"]]}, "dbt var 'scopes'"),
+        ({"tolerance_ft": 0.25}, "'tolerance_ft' defaults to 0.5"),
+        ({"order_by": "name"}, "'order_by' defaults to 'id'"),
     ],
 )
 def test_check_dbt_vars_drift(dbt_vars, match):
@@ -208,8 +258,7 @@ def test_dbt_vars_reads_the_project(tmp_path):
 ### planning
 def test_plan_without_config_is_untouched(tmp_path):
     path = _write(tmp_path / "recipe.yml", _recipe())
-    # A dbt project's literal vars only matter once the recipe declares config.
-    _write(tmp_path / "dbt_project.yml", {"vars": {"undeclared": 5}})
+    _write(tmp_path / "dbt_project.yml", {"vars": {"fix_thing": True}})
     recipe = plan.plan_recipe(path)
     assert recipe.config == {}
     assert recipe.resolved_config is None
@@ -229,6 +278,7 @@ def test_plan_resolves_config_into_the_lock_file(tmp_path):
         "fix_thing": False,
         "buffer_ft": 9,
         "order_by": "id",
+        "tolerance_ft": 0.5,
         "mode": "fast",
     }
 
@@ -253,19 +303,9 @@ def test_plan_checks_dbt_project_vars(tmp_path):
     with pytest.raises(recipe_config.ConfigError, match="'fix_thing' defaults to"):
         plan.plan_recipe(path)
 
+    # undeclared dbt vars are ignored
     _write(tmp_path / "dbt_project.yml", {"vars": {"fix_thing": False, "x": 1}})
-    with pytest.raises(recipe_config.ConfigError, match="dbt var 'x'"):
-        plan.plan_recipe(path)
-
-    _write(tmp_path / "dbt_project.yml", {"vars": {"fix_thing": False}})
     assert plan.plan_recipe(path).resolved_config
-
-
-def test_plan_with_an_empty_config_section_checks_dbt_vars(tmp_path):
-    path = _write(tmp_path / "recipe.yml", _recipe(config={}))
-    _write(tmp_path / "dbt_project.yml", {"vars": {"x": 1}})
-    with pytest.raises(recipe_config.ConfigError, match="dbt var 'x'"):
-        plan.plan_recipe(path)
 
 
 def test_base_recipe_merges_config(tmp_path):

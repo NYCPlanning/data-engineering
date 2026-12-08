@@ -11,7 +11,7 @@ writes the result to the lock file as `resolved_config`, so it lands in build_me
 The build's commands get it as `DBT_VARS`, JSON (`env`): products pass `dbt run --vars "$DBT_VARS"`.
 
 A product with a dbt project keeps its `vars:` defaults in dbt_project.yml, so a plain `dbt run`
-still works. `check_dbt_vars` fails planning when the two drift apart.
+still works. `check_dbt_vars` fails planning when a declared key's default drifts from dbt's.
 """
 
 import json
@@ -64,12 +64,19 @@ def resolve(
     overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, ConfigValue]:
     """Every declared key's value: its default, or the override. Overrides are validated."""
-    overrides = overrides or {}
-    validate_overrides(declarations, overrides)
+    overrides = coerce(declarations, overrides or {})
     return {
         key: overrides.get(key, declaration.default)
         for key, declaration in declarations.items()
     }
+
+
+def coerce(
+    declarations: Mapping[str, ConfigDeclaration], overrides: Mapping[str, Any]
+) -> dict[str, ConfigValue]:
+    """Overrides, validated, each as its key's declared type."""
+    validate_overrides(declarations, overrides)
+    return {key: declarations[key].coerce(value) for key, value in overrides.items()}
 
 
 def non_defaults(
@@ -100,11 +107,19 @@ def parse_value(declaration: ConfigDeclaration, raw: str) -> ConfigValue:
         except ValueError:
             raise ConfigError(f"{text!r} isn't an int") from None
 
+    def as_float(text: str) -> float:
+        try:
+            return float(text)
+        except ValueError:
+            raise ConfigError(f"{text!r} isn't a float") from None
+
     match declaration.type:
         case ConfigType.bool:
             return as_bool(raw)
         case ConfigType.int:
             return as_int(raw)
+        case ConfigType.float:
+            return as_float(raw)
         case ConfigType.str:
             return raw
         case ConfigType.choice:
@@ -145,10 +160,6 @@ def _same(a: Any, b: Any) -> bool:
     return type(a) is type(b) and a == b
 
 
-def _is_jinja(value: Any) -> bool:
-    return isinstance(value, str) and "{{" in value
-
-
 def dbt_vars(product_path: Path) -> dict[str, Any] | None:
     """The `vars:` of the product's dbt_project.yml; None without a dbt project."""
     project = product_path / DBT_PROJECT_FILE
@@ -160,23 +171,15 @@ def dbt_vars(product_path: Path) -> dict[str, Any] | None:
 def check_dbt_vars(
     declarations: Mapping[str, ConfigDeclaration], dbt_project_vars: Mapping[str, Any]
 ) -> None:
-    """Raise ConfigError where the recipe's config and dbt_project.yml `vars:` disagree: a
-    declared key whose default differs from dbt's, or a literal dbt var that isn't declared.
-    dbt vars set from a Jinja expression (e.g. `{{ env_var('VERSION') }}`) aren't config."""
-    errors = []
-    for key, declaration in declarations.items():
-        if key in dbt_project_vars and not _same(
-            declaration.default, dbt_project_vars[key]
-        ):
-            errors.append(
-                f"'{key}' defaults to {declaration.default!r} in the recipe but "
-                f"{dbt_project_vars[key]!r} in {DBT_PROJECT_FILE}"
-            )
-    for key, value in dbt_project_vars.items():
-        if key not in declarations and not _is_jinja(value):
-            errors.append(
-                f"dbt var '{key}' ({value!r}) isn't declared in the recipe's config"
-            )
+    """Raise ConfigError where a declared key's default differs from its dbt_project.yml var,
+    in type or value. dbt vars the recipe doesn't declare are dbt's own business."""
+    errors = [
+        f"'{key}' defaults to {declaration.default!r} in the recipe but "
+        f"{dbt_project_vars[key]!r} in {DBT_PROJECT_FILE}"
+        for key, declaration in declarations.items()
+        if key in dbt_project_vars
+        and not _same(declaration.default, dbt_project_vars[key])
+    ]
     if errors:
         raise ConfigError(
             f"Recipe config and {DBT_PROJECT_FILE} vars disagree: " + "; ".join(errors)
