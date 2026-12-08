@@ -16,6 +16,7 @@ directory, and the build engine schema and dbt's target follow from the build id
 """
 
 import os
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -63,6 +64,12 @@ def plan(
         recipe_path, request.version, version_index=version_index
     )
     assert recipe.version and recipe.build_name, "planning sets version and build id"
+    # A new build starts from an empty build directory: it's per product and version, so an
+    # earlier build's files would otherwise be uploaded with this one.
+    root = build_config.get_build_root(recipe.product, recipe.version)
+    if root.exists():
+        logger.info(f"Clearing {root}, left by an earlier build")
+        shutil.rmtree(root)
     build_dir = build_config.get_recipe_build_dir(
         recipe.product, recipe.version, recipe
     )

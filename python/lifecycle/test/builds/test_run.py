@@ -77,3 +77,14 @@ def test_stage_env(planned: run.PlannedBuild):
 def test_package_and_qa_skip_recipes_without_them(planned: run.PlannedBuild):
     assert run.package(planned) is None
     assert run.qa(planned) is None
+
+
+def test_plan_starts_from_an_empty_build_dir(products_dir: Path):
+    request = BuildRequest(product="test_product", version=None, recipe_file="recipe")
+    first = run.plan(request, products_dir=products_dir)
+    stale = Path(first.lock_path).parent / "target" / "stale.txt"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("from an earlier build")
+    second = run.plan(request, products_dir=products_dir)
+    assert Path(second.lock_path).is_file()
+    assert not stale.exists()
