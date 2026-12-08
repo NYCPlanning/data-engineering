@@ -13,6 +13,9 @@ JOBS = list(REQUESTS)
 # so it's also what recent runs are listed by.
 SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JOBS}
 
+# How many of a product's builds the promote tab lists, newest first.
+PROMOTE_BUILDS_SHOWN = 10
+
 # Defaults that differ from the model's on this page. An ingest launched from here archives
 # unless told not to, as the stack's and DCP's ingest launchers do.
 FORM_DEFAULTS = {("ingest", "push"): True}
@@ -44,7 +47,9 @@ def _options(job: str, name: str, product: str | None) -> list[str] | None:
     if name == "template":
         return choices.ingest_templates()
     if name == "product":
-        return choices.products()
+        # Distribute also takes products built elsewhere (product metadata only); the rest
+        # act on builds and drafts, so only products with a folder under products/.
+        return choices.products() if job == "distribute" else choices.product_folders()
     if not product:
         return None
     if name == "recipe_file":
@@ -117,3 +122,10 @@ def subject(job: str, values: dict) -> tuple[str, str] | None:
     """(tag key, value) the job's runs for these values are tagged with."""
     key = SUBJECT_FIELD[job]
     return (key, values[key]) if values.get(key) else None
+
+
+def latest_builds(product: str, n: int) -> list[str]:
+    """A product's n latest build ids, newest first: what promote can take."""
+    from dcpy.lifecycle.builds.artifacts import builds
+
+    return builds.list_builds(product)[:n]

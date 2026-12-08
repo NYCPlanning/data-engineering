@@ -1,7 +1,8 @@
-"""Launch ingest, build, promote, publish and distribute runs on Dagster.
+"""Launch ingest, build, promote, publish and distribute runs on Dagster, one tab each.
 
-One page for all five jobs: each form is generated from the job's dcpy launch request, so they
-share one code path, and the runs list follows whichever product or template is picked."""
+Ingest, build, publish and distribute are forms generated from the job's dcpy launch request, so
+they share one code path. Promote lists a product's latest builds instead: pick one, describe it.
+Each tab lists the recent runs for whichever product or template is picked."""
 
 from datetime import datetime
 
@@ -13,22 +14,11 @@ def _when(ts: float | None) -> datetime | None:
 
 
 def launch() -> None:
-    import pandas as pd
     import streamlit as st
-    from pydantic import ValidationError
 
-    from dcpy.lifecycle.launch import choices
     from dcpy.lifecycle.launch import dagster as dg
 
     from . import helpers
-
-    @st.cache_data(ttl=600, show_spinner=False)
-    def options(job: str, name: str, product: str | None) -> list[str] | None:
-        return helpers._options(job, name, product)
-
-    @st.cache_data(ttl=600, show_spinner=False)
-    def needs_version() -> list[str]:
-        return choices.templates_taking_version()
 
     st.title("Launch")
     st.markdown(
@@ -43,14 +33,66 @@ def launch() -> None:
         st.error(f"Can't reach Dagster: {e}")
         return
 
-    job = st.radio("Job", helpers.JOBS, horizontal=True, key=f"{KEY}_job")
-    subject_field = helpers.SUBJECT_FIELD[job]
+    tabs = st.tabs([job.capitalize() for job in helpers.JOBS])
+    for job, tab in zip(helpers.JOBS, tabs):
+        with tab:
+            if job == "promote":
+                _promote_tab(client)
+            else:
+                _form_tab(job, client)
 
+
+def _options(job: str, name: str, product: str | None) -> list[str] | None:
+    import streamlit as st
+
+    from . import helpers
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def cached(job: str, name: str, product: str | None) -> list[str] | None:
+        return helpers._options(job, name, product)
+
+    return cached(job, name, product)
+
+
+def _launched(job: str, run) -> None:
+    """Remember the job's last launch, so its tab links to it."""
+    import streamlit as st
+
+    st.session_state[f"{KEY}_{job}_last"] = run
+
+
+def _show_launched(job: str) -> None:
+    import streamlit as st
+
+    last = st.session_state.get(f"{KEY}_{job}_last")
+    if last is not None:
+        st.success(_launch_message(last))
+
+
+def _launch_message(run) -> str:
+    verb = "Already queued or running" if run.existing else "Launched"
+    return f"{verb}: {run.job} [{run.run_id}]({run.url})"
+
+
+def _form_tab(job: str, client) -> None:
+    import streamlit as st
+    from pydantic import ValidationError
+
+    from dcpy.lifecycle.launch import choices
+    from dcpy.lifecycle.launch import dagster as dg
+
+    from . import helpers
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def needs_version() -> list[str]:
+        return choices.templates_taking_version()
+
+    subject_field = helpers.SUBJECT_FIELD[job]
     entered: dict = {}
     # The product or template first: the other dropdowns depend on it.
     subject_value = st.selectbox(
         subject_field.capitalize(),
-        options(job, subject_field, None) or [],
+        _options(job, subject_field, None) or [],
         index=None,
         placeholder=f"Choose a {subject_field}",
         key=f"{KEY}_{job}_{subject_field}",
@@ -61,7 +103,7 @@ def launch() -> None:
         if subject_value in needs_version():
             st.caption(f"`{subject_value}` needs a version.")
 
-    fields = helpers.form_fields(job, product, options=options)
+    fields = helpers.form_fields(job, product, options=_options)
     for f in fields:
         if f.name == subject_field:
             continue
@@ -117,28 +159,148 @@ def launch() -> None:
         "Launch",
         type="primary",
         disabled=request is None or active is not None,
-        key=f"{KEY}_go",
+        key=f"{KEY}_{job}_go",
     ):
         try:
             run = client.launch(job, request)
         except Exception as e:
             st.error(f"Launch failed: {e}")
         else:
-            st.session_state[f"{KEY}_last"] = run
+            _launched(job, run)
             st.rerun()
 
-    last = st.session_state.get(f"{KEY}_last")
-    if last is not None:
-        verb = "Already running" if last.existing else "Launched"
-        st.success(f"{verb}: {last.job} [{last.run_id}]({last.url})")
+    _show_launched(job)
+    _recent_runs(client, job, helpers.subject(job, entered))
+
+
+def _promote_tab(client) -> None:
+    import streamlit as st
+
+    from . import helpers
+
+    job = "promote"
+    product = st.selectbox(
+        "Product",
+        _options(job, "product", None) or [],
+        index=None,
+        placeholder="Choose a product",
+        key=f"{KEY}_{job}_product",
+    )
+    _show_launched(job)
+    if not product:
+        st.caption("Choose a product to see its builds.")
+        return
+
+    n = st.number_input(
+        "Builds to show",
+        min_value=1,
+        max_value=100,
+        value=helpers.PROMOTE_BUILDS_SHOWN,
+        key=f"{KEY}_{job}_n",
+    )
+    try:
+        build_ids = helpers.latest_builds(product, int(n))
+    except Exception as e:
+        st.warning(f"Couldn't list {product}'s builds: {e}")
+        build_ids = []
+
+    open_key = f"{KEY}_{job}_open"
+    if not build_ids:
+        st.caption(f"No builds of {product} yet.")
+    else:
+        st.caption("Newest first. Pick a build to promote it to a new draft revision.")
+    for build_id in build_ids:
+        st.button(
+            build_id,
+            key=f"{KEY}_{job}_build_{build_id}",
+            on_click=_open_promote,
+            args=(product, build_id),
+        )
+
+    # Kept in session state (not only the click) so the dialog survives its own reruns.
+    opened = st.session_state.get(open_key)
+    if opened and opened[0] == product:
+        _promote_dialog(client, *opened)
+
+    _recent_runs(client, job, ("product", product))
+
+
+def _open_promote(product: str, build_id: str) -> None:
+    """A fresh dialog for the build: no description, nothing sent yet."""
+    import streamlit as st
+
+    st.session_state[f"{KEY}_promote_open"] = (product, build_id)
+    st.session_state.pop(f"{KEY}_promote_sent", None)
+    st.session_state.pop(f"{KEY}_promote_summary", None)
+
+
+def _promote_dialog(client, product: str, build_id: str) -> None:
+    import streamlit as st
+    from pydantic import ValidationError
+
+    from dcpy.lifecycle.launch import dagster as dg
+
+    job = "promote"
+    open_key = f"{KEY}_{job}_open"
+    sent_key = f"{KEY}_{job}_sent"
+
+    def close() -> None:
+        st.session_state.pop(open_key, None)
+        st.session_state.pop(sent_key, None)
+
+    @st.dialog("Promote build", on_dismiss=close)
+    def dialog() -> None:
+        st.markdown(f"**{product}** build `{build_id}`, to a new draft revision.")
+        summary = st.text_input(
+            "Description",
+            max_chars=50,
+            placeholder="e.g. fixes",
+            help="Short and slug-like (lowercase, dashes, no spaces): it names the draft "
+            "revision after its number, e.g. `fixes` makes `2-fixes`. Optional.",
+            key=f"{KEY}_{job}_summary",
+        )
+        if st.session_state.get(sent_key) is None and st.button(
+            "Submit", type="primary", key=f"{KEY}_{job}_submit"
+        ):
+            try:
+                request = dg.validate(
+                    job,
+                    {
+                        "product": product,
+                        "build_id": build_id,
+                        "summary": summary.strip(),
+                    },
+                )
+                run = client.launch(job, request)
+            except (ValidationError, ValueError) as e:
+                st.error(f"Not launchable: {e}")
+            except Exception as e:
+                st.error(f"Launch failed: {e}")
+            else:
+                st.session_state[sent_key] = run
+                _launched(job, run)
+        sent = st.session_state.get(sent_key)
+        if sent is not None:
+            st.success(_launch_message(sent))
+            if st.button("Close", key=f"{KEY}_{job}_close"):
+                close()
+                st.rerun()
+
+    dialog()
+
+
+def _recent_runs(client, job: str, who: tuple[str, str] | None) -> None:
+    import pandas as pd
+    import streamlit as st
+
+    from . import helpers
 
     st.divider()
-    who = helpers.subject(job, entered)
     if not who:
-        st.caption(f"Choose a {subject_field} to see its recent runs.")
+        st.caption(f"Choose a {helpers.SUBJECT_FIELD[job]} to see its recent runs.")
         return
     st.subheader(f"Recent runs: {who[1]}")
-    if st.button("Refresh", key=f"{KEY}_refresh"):
+    if st.button("Refresh", key=f"{KEY}_{job}_refresh"):
         st.rerun()
     try:
         runs = client.runs(tags={who[0]: who[1]}, limit=15)

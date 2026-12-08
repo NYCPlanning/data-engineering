@@ -1,6 +1,7 @@
-"""de-tools' launch page against the stack's Dagster, per apps/dagster/SPEC.md (Launching runs):
-a launch from the page starts exactly one run, and an identical launch while it's queued or
-running returns that run.
+"""de-tools' launch page (/lifecycle) against the stack's Dagster, per apps/dagster/SPEC.md
+(Launching runs): a launch from the page starts exactly one run, and an identical launch while
+it's queued or running returns that run. Promote lists a product's builds and promotes the one
+picked, to a draft in the stack's publishing store.
 
 The page is driven headless (Streamlit's AppTest) inside the de-tools container, the same code
 and env as the app at http://127.0.0.1:8501, so a browser isn't needed."""
@@ -8,11 +9,12 @@ and env as the app at http://127.0.0.1:8501, so a browser isn't needed."""
 import json
 
 import pytest
-from conftest import Stack
+from conftest import RUNNER, Stack
 
 TOOLS = "de-tools"
 QA_DIR = "/app/data-engineering/apps/qa"
 PRODUCT = "template"
+PUBLISHING = "edm-publishing"
 
 # Runs in de-tools: two people open the page and ask for the same build; then a third launcher
 # (the CLI, an API caller) asks too, through dcpy's helper. Prints what each saw.
@@ -27,19 +29,18 @@ REQUEST = {"product": "%(product)s"}
 
 def open_page():
     at = AppTest.from_string(PAGE, default_timeout=180).run()
-    at.radio(key="launch_job").set_value("build").run()
     at.selectbox(key="launch_build_product").set_value("%(product)s").run()
     assert not at.exception, at.exception
     return at
 
 def button(at):
-    return next(b for b in at.button if b.label == "Launch")
+    return at.button(key="launch_build_go")
 
 first = open_page()
 enabled_before = not button(first).disabled
 button(first).click().run()
 assert not first.exception, first.exception
-launched = first.session_state["launch_last"]
+launched = first.session_state["launch_build_last"]
 
 second = open_page()
 again = dagster.DagsterClient().launch("build", REQUEST)
@@ -54,6 +55,51 @@ print(json.dumps({
     "hash": dagster.request_hash("build", REQUEST),
 }))
 """ % {"product": PRODUCT}
+
+# A build to promote, as a build uploads it: builds/<product>/<build id>/build/.
+BUILD_VERSION = "2099"
+BUILD_ID = f"20991231T2359-{BUILD_VERSION}"
+SUMMARY = "detools"
+_SEED_BUILD = """
+import json, sys
+from dcpy.utils import s3
+bucket, prefix, version = sys.argv[1:4]
+metadata = {
+    "timestamp": "2099-12-31T23:59:00",
+    "version": version,
+    "recipe": {"name": "Template", "product": "template", "inputs": {}},
+}
+client = s3.client()
+client.put_object(Bucket=bucket, Key=prefix + "build_metadata.json", Body=json.dumps(metadata))
+client.put_object(Bucket=bucket, Key=prefix + "templatedb.csv", Body="id\\n1\\n")
+"""
+
+# Runs in de-tools: pick the product on the promote tab, then the build, describe it, submit.
+_PROMOTE = """
+import json, sys
+sys.path.insert(0, "src")
+from streamlit.testing.v1 import AppTest
+
+PAGE = "import dcpy.gde\\ndcpy.gde.setup()\\nfrom pages.launch.launch import launch\\nlaunch()"
+at = AppTest.from_string(PAGE, default_timeout=180).run()
+at.selectbox(key="launch_promote_product").set_value(sys.argv[1]).run()
+listed = [b.label for b in at.button if b.key.startswith("launch_promote_build_")]
+at.button(key="launch_promote_build_" + sys.argv[2]).click().run()
+at.text_input(key="launch_promote_summary").set_value(sys.argv[3]).run()
+at.button(key="launch_promote_submit").click().run()
+assert not at.exception, at.exception
+print(json.dumps({
+    "listed": listed,
+    "run": at.session_state["launch_promote_last"].run_id,
+    "success": [s.value for s in at.success],
+}))
+"""
+_WAIT = """
+import sys
+from dcpy.lifecycle.launch import dagster
+print(dagster.DagsterClient().wait(sys.argv[1], timeout=float(sys.argv[2]), poll=2).status)
+"""
+PROMOTE_TIMEOUT = 300
 
 _TERMINATE = """
 import sys
@@ -112,3 +158,37 @@ def test_launch_page_starts_one_run(tools: Stack):
         assert tags["product"] == PRODUCT
     finally:
         tools.exec(TOOLS, "python", "-c", _TERMINATE, run_id, check=False)
+
+
+@pytest.fixture
+def seeded_build(tools: Stack):
+    """One uploaded build of template, and no drafts of its version."""
+    drafts = f"{PRODUCT}/{BUILD_VERSION}/"
+    build = f"builds/{PRODUCT}/{BUILD_ID}/"
+    tools.clear_blob(PUBLISHING, drafts)
+    tools.clear_blob(PUBLISHING, build)
+    tools.exec(
+        RUNNER, "python", "-c", _SEED_BUILD, PUBLISHING, f"{build}build/", BUILD_VERSION
+    )
+    yield BUILD_ID
+    tools.clear_blob(PUBLISHING, drafts)
+    tools.clear_blob(PUBLISHING, build)
+
+
+def test_promote_from_the_page(tools: Stack, seeded_build: str):
+    out = tools.exec(
+        TOOLS, "python", "-c", _PROMOTE, PRODUCT, seeded_build, SUMMARY, workdir=QA_DIR
+    ).stdout
+    seen = json.loads(out.strip().splitlines()[-1])
+    run_id = seen["run"]
+    assert seeded_build in seen["listed"]
+    assert any(run_id in s for s in seen["success"])
+
+    status = tools.exec(
+        TOOLS, "python", "-c", _WAIT, run_id, str(PROMOTE_TIMEOUT)
+    ).stdout.strip()
+    assert status == "SUCCESS", status
+    draft = f"{PRODUCT}/{BUILD_VERSION}/draft/1-{SUMMARY}/"
+    keys = tools.list_blob(PUBLISHING, draft)
+    assert f"{draft}build/templatedb.csv" in keys, keys
+    assert f"{draft}build/build_metadata.json" in keys, keys

@@ -126,11 +126,14 @@ expects as partitions of `<product>/published`.
 ## Launch from de-tools
 
 The stack runs de-tools (`apps/qa`) at http://127.0.0.1:8501, pointed at the stack's Dagster and
-gateway. Its Launch page has a form per job, generated from dcpy's launch request
-(`dcpy lifecycle launch schema <job>`), with dropdowns from `dcpy lifecycle launch choices`. Pick
-`build`, product `template`, and Launch: the page shows a link to the run and disables the button
-while it's queued or running, for anyone who opens the page with the same request. Below the form
-are the product's (or template's) recent runs.
+gateway. The QA app is at `/`; launching runs is at http://127.0.0.1:8501/lifecycle, a tab per job.
+Ingest, build, publish and distribute are forms generated from dcpy's launch request
+(`dcpy lifecycle launch schema <job>`), with dropdowns from `dcpy lifecycle launch choices`
+(build, promote and publish offer only products with a folder under `products/`). On the build
+tab pick product `template` and Launch: the page links to the run and disables the button while
+it's queued or running, for anyone who opens the page with the same request. The promote tab
+lists a product's latest builds, newest first; pick one, give the draft revision a short
+description, and Submit. Each tab lists the product's (or template's) recent runs.
 
 Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
 `launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It
@@ -140,7 +143,8 @@ returns that run. `launch.py` and `launch_ingest.py` need the repo's venv.
 
 `tests/test_de_tools.py` drives the page headless (Streamlit's AppTest) inside the de-tools
 container: one launch from the page starts one run, and a second page and a direct launch of the
-same request get that run back. It cancels the run afterwards.
+same request get that run back. It cancels the run afterwards. It also seeds a template build
+(files only) and promotes it from the promote tab, then checks the draft landed.
 
 ## Services
 
