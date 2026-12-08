@@ -21,11 +21,13 @@ them into Dagster as partitions and materializations.
   lock file and refuse `latest`.
 - Blob storage is immutable: nothing overwrites or deletes an object, except under `builds/`,
   where whole builds are deleted, never updated in place. Emergency fixes are manual.
-- A product with a declared version scheme has its whole grid of expected versions as
+- A product or dataset with a declared cadence has its whole grid of expected versions as
   partitions: each version's successor (with the cadence where the scheme needs one), from its
-  first published version through today's plus `ahead` (default 1), e.g. PLUTO 22v1 … 27v1,
+  first published version through today's plus ahead (default 1), e.g. PLUTO 22v1 … 27v1,
   monthly. So a missing version shows. A schedule adds them, so partitions are never added by
-  hand. Others gain partitions as versions are archived or published.
+  hand. Patches (e.g. 26v2.1.1) aren't generated: each gains its partition when published, is
+  valid, and is never flagged or removed. Others gain partitions as versions are archived or
+  published.
 - Partitions are only ever added. A version outside the current scheme or cadence keeps its
   partition and its data, and `dcpy doctor --versions` flags it.
 
