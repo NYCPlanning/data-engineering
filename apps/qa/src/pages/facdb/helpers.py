@@ -26,15 +26,19 @@ def group_priorities(df: pd.DataFrame, level: str) -> pd.Series:
 def get_latest_data(
     product_key: ProductKey,
 ) -> tuple[dict[str, dict[str, object]], pd.DataFrame, pd.DataFrame]:
-    def read_csv(csv):
-        return read_csv_cached(product_key, f"{csv}.csv")
+    def exists(csv: str) -> bool:
+        return publishing.file_exists(product_key, f"{csv}.csv")
 
-    qc_diff = read_csv("qc_diff")
-    qc_captype = read_csv("qc_captype")
-    qc_classification = read_csv("qc_classification")
-    qc_mapped = read_csv("qc_mapped")
-    qc_operator = read_csv("qc_operator")
-    qc_oversight = read_csv("qc_oversight")
+    def read_csv(path: str, old_path: str) -> pd.DataFrame:
+        # Builds before the qa/ and review/ folders wrote these to the top folder
+        return read_csv_cached(product_key, f"{path if exists(path) else old_path}.csv")
+
+    qc_diff = read_csv("qa/diff", "qc_diff")
+    qc_captype = read_csv("qa/captype", "qc_captype")
+    qc_classification = read_csv("qa/classification", "qc_classification")
+    qc_mapped = read_csv("qa/mapped", "qc_mapped")
+    qc_operator = read_csv("qa/operator", "qc_operator")
+    qc_oversight = read_csv("qa/oversight", "qc_oversight")
 
     qc_tables = {
         "Facility subgroup classification": {
@@ -54,10 +58,11 @@ def get_latest_data(
             "type": "table",
         },
     }
+    conflicts = ("review/agency_bin_bbl_conflicts", "qc_agency_identifiers")
     # Older builds don't export it
-    if publishing.file_exists(product_key, "qc_agency_identifiers.csv"):
+    if any(exists(csv) for csv in conflicts):
         qc_tables["Agency BINs and BBLs that disagree with Geosupport or PLUTO"] = {
-            "dataframe": read_csv("qc_agency_identifiers"),
+            "dataframe": read_csv(*conflicts),
             "type": "dataframe",
         }
     return qc_tables, qc_diff, qc_mapped

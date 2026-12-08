@@ -309,10 +309,11 @@ FROM facdb
 GROUP BY facsubgrp
 ORDER BY count_repeat_bin DESC;
 
--- Rows in agency facility lists whose BIN or BBL disagrees with PLUTO or the address,
--- to send back to the agency or fix in manual_corrections. FacDB places these records by
--- the agency's identifiers.
-DROP TABLE IF EXISTS qc_agency_identifiers;
+-- Agency BINs and BBLs that disagree with PLUTO or the address. FacDB places these
+-- records by the agency's identifiers. Rows are laid out like manual_corrections, so a
+-- reviewer's filled-in rows paste straight in. old_value is the agency's own value, which
+-- a correction to a source column has to match.
+DROP TABLE IF EXISTS agency_bin_bbl_conflicts;
 WITH agency_lists AS (
     SELECT
         uid,
@@ -410,7 +411,12 @@ agency AS (
         bbl_listed,
         city_owned,
         geo_bn::json -> 'result' ->> 'geo_grc' IN ('00', '01') AS bin_found,
-        nullif(geo_1b_address::json -> 'result' ->> 'geo_bbl', '') AS address_bbl
+        nullif(geo_1b_address::json -> 'result' ->> 'geo_bbl', '') AS address_bbl,
+        -- Geosupport gives a lot without buildings a placeholder BIN like 1000000
+        nullif(
+            regexp_replace(geo_1b_address::json -> 'result' ->> 'geo_bin', '^[1-5]0{6}$', ''),
+            ''
+        ) AS address_bin
     FROM agency_lists
     WHERE uid NOT IN (
         SELECT uid FROM manual_corrections
@@ -423,9 +429,9 @@ checked AS (
         agency.*,
         pluto.address AS pluto_address,
         pluto.ownername AS pluto_owner,
+        CASE WHEN agency.bin IS NOT null AND NOT agency.bin_found THEN 'BIN not found' END AS bin_issues,
         concat_ws(
             '; ',
-            CASE WHEN agency.bin IS NOT null AND NOT agency.bin_found THEN 'BIN not found' END,
             CASE
                 WHEN agency.bbl IS null AND agency.bbl_listed ~ '\d{10}' THEN 'several BBLs, none confirmed'
                 WHEN agency.bbl IS null THEN 'no BBL'
@@ -442,24 +448,34 @@ checked AS (
                     AND pluto.bbl IS NOT null
                     THEN 'PLUTO owner is not public'
             END
-        ) AS issues
+        ) AS bbl_issues
     FROM agency
     LEFT JOIN dcp_mappluto_wi AS pluto ON pluto.bbl::bigint::text = agency.bbl
 )
 
 SELECT
-    uid,
-    datasource,
-    facname,
-    address,
-    bin,
-    bbl,
-    bbl_listed,
-    address_bbl,
-    pluto_address,
-    pluto_owner,
-    issues
-INTO qc_agency_identifiers
+    checked.uid,
+    corrections.field,
+    corrections.old_value,
+    null::text AS new_value,
+    null::text AS note,
+    corrections.issues,
+    checked.datasource,
+    checked.facname,
+    checked.address,
+    checked.bin,
+    checked.bbl,
+    checked.address_bin,
+    checked.address_bbl,
+    checked.pluto_address,
+    checked.pluto_owner
+INTO agency_bin_bbl_conflicts
 FROM checked
-WHERE issues != ''
-ORDER BY datasource, facname;
+CROSS JOIN
+    LATERAL (
+        VALUES
+        ('bin', checked.bin::text, checked.bin_issues),
+        ('bbl', checked.bbl_listed::text, nullif(checked.bbl_issues, ''))
+    ) AS corrections (field, old_value, issues)
+WHERE corrections.issues IS NOT null
+ORDER BY checked.datasource, checked.facname, checked.uid, corrections.field;

@@ -295,7 +295,7 @@ def _geocode_agency_list(
 
     FacDB places a record by its address geocode when it has one, so that geocode is
     dropped wherever the agency's BIN or BBL works. The source SQL and
-    qc_agency_identifiers still read it from geo_1b_address.
+    agency_bin_bbl_conflicts still read it from geo_1b_address.
     """
     df["bbl_listed"] = df[bbl_field]
     if bin_field is None:

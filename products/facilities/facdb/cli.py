@@ -37,16 +37,16 @@ def _autocomplete_dataset_name(incomplete: str) -> list:
 
 _CSV_EXPORTS = [
     ("facdb_export_csv", "facilities"),
-    ("qc_operator", "qc_operator"),
-    ("qc_oversight", "qc_oversight"),
-    ("qc_classification", "qc_classification"),
-    ("qc_captype", "qc_captype"),
-    ("qc_mapped", "qc_mapped"),
-    ("qc_diff", "qc_diff"),
-    ("qc_recordcounts", "qc_recordcounts"),
-    ("qc_subgrpbins", "qc_subgrpbins"),
-    ("qc_agency_identifiers", "qc_agency_identifiers"),
-    ("corrections_not_applied", "corrections_not_applied"),
+    ("qc_operator", "qa/operator"),
+    ("qc_oversight", "qa/oversight"),
+    ("qc_classification", "qa/classification"),
+    ("qc_captype", "qa/captype"),
+    ("qc_mapped", "qa/mapped"),
+    ("qc_diff", "qa/diff"),
+    ("qc_recordcounts", "qa/recordcounts"),
+    ("qc_subgrpbins", "qa/subgrpbins"),
+    ("corrections_not_applied", "qa/corrections_not_applied"),
+    ("agency_bin_bbl_conflicts", "review/agency_bin_bbl_conflicts"),
 ]
 
 
@@ -231,7 +231,8 @@ def _cli_reformat_facdb():
 def _cli_export():
     """Export facdb tables and geospatial files to the output directory."""
     output_dir = Path("output")
-    output_dir.mkdir(exist_ok=True)
+    for folder in ["qa", "review"]:
+        (output_dir / folder).mkdir(parents=True, exist_ok=True)
 
     shutil.copy("facdb/metadata.yml", output_dir / "metadata.yml")
     shutil.copy("build_metadata.json", output_dir / "build_metadata.json")
