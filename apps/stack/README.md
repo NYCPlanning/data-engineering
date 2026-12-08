@@ -133,13 +133,16 @@ Ingest, build, publish and distribute are forms generated from dcpy's launch req
 (`dcpy lifecycle launch schema <job>`), with dropdowns from `dcpy lifecycle launch choices`
 (build, promote and publish offer only products with a folder under `products/`). On the build
 page pick product `template` and Launch: the page links to the run and disables the button while
-it's queued or running, for anyone who opens the page with the same request. The promote page
-lists a product's latest builds, newest first; pick one, describe the draft revision (sent as a
-slug, shown as you type), and Submit. Ingest archives unless Dry run is checked, and offers the
+it's queued or running, for anyone who opens the page with the same request. Promote to Draft
+lists a product's latest builds, newest first; a build already promoted shows its draft (each
+draft's build_metadata records its `build_id`), the others get Promote: describe the draft
+revision (sent as a slug, shown as you type) and Submit. Publish lists the drafts with their
+build, QA approval and whether they're published; Publish on an unpublished one is a manual
+override of the approval sensor. Ingest archives unless Dry run is checked, and offers the
 template's modes when it has any. Distribute takes its filters from the product's metadata, shows
-which destinations they resolve to, and offers the product's published versions in Dagster
-(materialized partitions only, not the grid's expected ones). Each page lists the product's (or
-template's) recent runs.
+which destinations they resolve to, and requires a version: the product's published versions in
+Dagster (materialized partitions only, not the grid's expected ones), newest first. Each page
+lists its job's recent runs for the product (or template), a running one with its current step.
 
 Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
 `launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It
