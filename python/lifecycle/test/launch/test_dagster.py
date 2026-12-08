@@ -284,14 +284,58 @@ def test_build_config_without_the_recipe_here_is_left_to_planning(products_dir):
 
 def test_non_default_config_is_tagged_custom(products_dir, client, fake):
     client.launch("build", {"product": "cfg"})
-    client.launch("build", {"product": "cfg", "config": {"fix": False}})
     client.launch("build", {"product": "cfg", "config": {"mode": "slow"}})
-    default, spelled_out_default, custom = (_tags(p) for p in fake.launches)
+    default, custom = (_tags(p) for p in fake.launches)
     assert "config" not in default
-    assert "config" not in spelled_out_default
     assert custom["config"] == "custom"
-    request = fake.launches[2]["runConfigData"]["ops"]["plan"]["config"]["request"]
+    request = fake.launches[1]["runConfigData"]["ops"]["plan"]["config"]["request"]
     assert request["config"] == {"mode": "slow"}
+    assert "config" not in dagster.run_tags(
+        "build", {"product": "cfg", "config": {"fix": False}}
+    )
+
+
+def test_config_equal_to_defaults_hashes_as_no_config(products_dir):
+    no_config = dagster.request_hash("build", {"product": "cfg"})
+    for config in ({}, {"fix": False}, {"fix": False, "mode": "fast"}):
+        assert no_config == dagster.request_hash(
+            "build", {"product": "cfg", "config": config}
+        )
+    assert no_config != dagster.request_hash(
+        "build", {"product": "cfg", "config": {"fix": True}}
+    )
+    # Mixed: only the non-default value counts.
+    assert dagster.request_hash(
+        "build", {"product": "cfg", "config": {"fix": True, "mode": "fast"}}
+    ) == dagster.request_hash("build", {"product": "cfg", "config": {"fix": True}})
+
+
+def test_float_config_hashes_by_value(products_dir):
+    (products_dir / "cfg" / "recipe.yml").write_text(
+        RECIPE_WITH_CONFIG
+        + "  tol: {type: float, default: 2.0, description: Tolerance}\n"
+    )
+    no_config = dagster.request_hash("build", {"product": "cfg"})
+    # 2 is the default 2.0, as JSON would write it
+    assert no_config == dagster.request_hash(
+        "build", {"product": "cfg", "config": {"tol": 2}}
+    )
+    assert dagster.request_hash(
+        "build", {"product": "cfg", "config": {"tol": 3}}
+    ) == dagster.request_hash("build", {"product": "cfg", "config": {"tol": 3.0}})
+
+
+def test_spelled_out_default_dedupes_with_no_config(products_dir, client, fake):
+    first = client.launch("build", {"product": "cfg"})
+    again = client.launch("build", {"product": "cfg", "config": {"fix": False}})
+    assert again.existing and again.run_id == first.run_id
+    assert len(fake.launches) == 1
+
+
+def test_config_without_the_recipe_hashes_as_given(products_dir):
+    assert dagster.request_hash(
+        "build", {"product": "elsewhere", "config": {"x": False}}
+    ) != dagster.request_hash("build", {"product": "elsewhere"})
 
 
 def test_cli_run_takes_config(monkeypatch, fake, products_dir):

@@ -9,7 +9,8 @@ behavior:
 - Runs are tagged with the product or ingest template they're for (`product`, `template`).
   Dagster's instance config (apps/dagster/dagster.yaml) runs one at a time per value.
 - A build's config is checked against its recipe, when the recipe is here to read, and a build
-  setting any key to other than its default is tagged `config=custom` (CONFIG_TAG).
+  setting any key to other than its default is tagged `config=custom` (CONFIG_TAG). Values
+  equal to their default don't count toward the request hash.
 
 Configured by env: DAGSTER_URL, the webserver the API calls go to, and DAGSTER_PUBLIC_URL, the
 one run links point at (default: DAGSTER_URL), for when people reach Dagster at another address
@@ -148,8 +149,13 @@ def validate(job: str, request: BaseModel | dict) -> BaseModel:
 
 def request_hash(job: str, request: BaseModel | dict) -> str:
     """Stable hash of a job and its validated request: two requests that validate to the same
-    values (defaults filled in) hash the same."""
+    values (defaults filled in) hash the same. A build's config values equal to the recipe's
+    defaults are dropped first, when the recipe is here to read."""
     model = validate(job, request)
+    if isinstance(model, BuildRequest) and model.config:
+        from dcpy.lifecycle.builds import plan
+
+        model = plan.normalize_request_config(model)
     canonical = json.dumps(
         {"job": job, "request": model.model_dump(mode="json")},
         sort_keys=True,

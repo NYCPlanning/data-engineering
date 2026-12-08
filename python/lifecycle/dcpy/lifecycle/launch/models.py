@@ -70,7 +70,7 @@ class BuildRequest(_Request):
     recipe_file: str = Field(
         "recipe", description="Recipe file in the product directory, without .yml"
     )
-    config: dict[str, bool | int | str] = Field(
+    config: dict[str, bool | int | float | str] = Field(
         default_factory=dict,
         description="Overrides of the recipe's build config (its `config:` section), by "
         "key. Empty: every key's default.",

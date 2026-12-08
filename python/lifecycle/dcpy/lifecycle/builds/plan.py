@@ -730,17 +730,29 @@ def check_request_config(
     return declared
 
 
+def normalize_request_config(
+    request: BuildRequest, products_dir: Path | None = None
+) -> BuildRequest:
+    """The request with its config as the recipe declares it: each value as its declared type,
+    and values equal to their default dropped, so `{}` and a spelled-out default are the same
+    request. As given when the recipe isn't here to read."""
+    if not request.config:
+        return request
+    declared = check_request_config(request, products_dir)
+    if declared is None:
+        return request
+    config = recipe_config.non_defaults(
+        declared, recipe_config.coerce(declared, request.config)
+    )
+    return request.model_copy(update={"config": config})
+
+
 def request_config_is_custom(
     request: BuildRequest, products_dir: Path | None = None
 ) -> bool:
     """Whether the request sets any config key to other than its default. Without the
     recipe to compare against, any config counts."""
-    if not request.config:
-        return False
-    declared = check_request_config(request, products_dir)
-    if declared is None:
-        return True
-    return bool(recipe_config.non_defaults(declared, request.config))
+    return bool(normalize_request_config(request, products_dir).config)
 
 
 def write_source_data_versions(recipe_file: Path):
