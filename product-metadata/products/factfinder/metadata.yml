@@ -1,0 +1,4 @@
+id: factfinder
+# 26v1: the first release of 2026; a fix after publishing is a patch, 26v1.0.1. A release holds
+# four datasets, each with its own vintage, in the build's folders (acs/2024/, decennial/2020/).
+version_scheme: major_minor

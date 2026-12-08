@@ -19,7 +19,7 @@ are integrated into recipes. There are two types of dataset that might require n
 
 The Population files for the current window (`dcp_pop_acs`, `dcp_pop_decennial_dhc`, `dcp_pop_decennial_ddhca`) have no ingest template.
 Their sheet layouts change between deliveries, and we plan to stop relying on hand-made Excel files from Population.
-Until then, archive a delivery by uploading the workbook as-is to `s3://edm-recipes/datasets/<dataset>/<version>/<dataset>.xlsx`, then pin that version in `acs.yml` or `decennial.yml`.
+Until then, archive a delivery by uploading the workbook as-is to `s3://edm-recipes/datasets/<dataset>/<version>/<dataset>.xlsx`, then pin that version in `recipe.yml`.
 That's all library did for these files. Its old templates, with notes on each file, are in `ingest_templates/library_deprecated/`.
 
 #### Census
@@ -48,110 +48,66 @@ In the 2024 update, for example, we were given a file with new variables for hou
 Code in this repo primarily:
 1. Pulls data from the Census Bureau and doing statistical calculations.
    This is not applicable if DCP Population hands us files, as they have done in the 2019-2023 update.
-  
-2. Runs pipelines to build Decennial and ACS datasets. 
-   You'll probably want to run both `products/factfinder/run.py` for both 'acs' and 'decennial'
 
-### Command
+2. Builds the ACS and decennial datasets from Population's files, in one build.
+
+FactFinder is a standard lifecycle product: one recipe (`recipe.yml`), built into
+`builds/factfinder/<build id>/`, promoted to a draft, then published, like any product.
+
+### Versions
+
+Versions are `major_minor` (`product-metadata/products/factfinder/metadata.yml`): `27v1` is the
+first release of 2027, and a fix after publishing is a patch, `27v1.0.1`. A release holds all four
+datasets. Each dataset's vintage, the year its data describes, is a folder inside it (ACS `2024` =
+the 2019-2023 window). The current ACS vintage is the version of `dcp_pop_acs` pinned in
+`recipe.yml`.
+
+### Build
 
 Run from the **repo root**, with the environment loaded (direnv, or an activated `.venv`, so
-`API_KEY` and the recipe credentials are set):
+`API_KEY` and the storage credentials are set):
 
 ```bash
-python3 -m products.factfinder.run <dataset> <version>
-# e.g. the 2019-2023 ACS update (recipe version 2024):
-python3 -m products.factfinder.run acs 2024
+python3 -m products.factfinder.run <version>
+# e.g. the first 2027 release:
+python3 -m products.factfinder.run 27v1
+# build locally without uploading:
+python3 -m products.factfinder.run 27v1 --no-upload
+# regenerate ACS metadata from Population's data dictionary, into factfinder/data/:
+python3 -m products.factfinder.run --metadata-only <file.xlsx>
 ```
 
-`<dataset>` is `acs` or `decennial`; `<version>` is the recipe version (e.g. `2024`) — which is
-the data's *vintage*, not the PFF release version used in publishing paths below.
+It plans `recipe.yml` at that version, loads the inputs, builds ACS and decennial into
+`.lifecycle/builds/build/factfinder/`, writes `build_metadata.json`, and uploads the folder as a
+build. It prints the build id (`20270301T1200-27v1`).
 
 ### Output
 
-Build artifacts land under `.lifecycle/` (gitignored):
-
-- `.lifecycle/builds/load/<recipe_id>/<version>/` — source data pulled from `edm-recipes`
-  (e.g. `dcp_pop_acs/2024/dcp_pop_acs.xlsx`)
-- `.lifecycle/builds/build/factfinder/<dataset>/<vintage>/` — the build output: `<dataset>.csv`
-  plus `metadata.json`
-
-So the 2024 ACS run writes `.lifecycle/builds/build/factfinder/acs/2024/acs.csv` — the local
-build output to QA before it's promoted/published.
-
-### Publishing
-
-PFF is **not** wired into the shared publishing tooling — no `promote_to_draft.yml`, no `dcpy`
-publish command — because its folder layout can't be produced by `DraftKey`/`PublishKey`
-(`dcpy/lifecycle/stores/models.py`), which give `<product>/draft/<version>/<revision>` and
-`<product>/publish/<version>`. PFF's is:
-
 ```
-edm-publishing/db-factfinder/<stage>/<datasource>/<vintage>/<version>/
+acs/<current vintage>/acs.csv, metadata.json      e.g. acs/2024/
+acs/2010/acs.csv, metadata.json                   the previous window, 2006-2010
+decennial/2020/decennial.csv, metadata.json
+decennial/2010/decennial.csv, metadata.json
+build_metadata.json
 ```
 
-| segment | values | notes |
-| --- | --- | --- |
-| `<stage>` | `draft`, `publish` | `main` is legacy but still live — see below |
-| `<datasource>` | `acs`, `decennial` | |
-| `<vintage>` | acs: `2024`, `2010`; decennial: `2020`, `2010` | the years the data describes (ACS `2024` = the 2019–2023 window) |
-| `<version>` | draft: `2026_3`; publish: `2026` | PFF release year, with a `_<n>` draft revision suffix |
+ACS drafts should also carry `metadata_diffs.txt`, the variables added and dropped versus the
+previous ACS year: generate it with `qa/compare_acs_metadata.py <current_year> <previous_year>`
+(e.g. `2024 2023`) before building, and add it to the output.
 
-The two extra segments exist because the app builds its URL as
-`$BASE_URL/$datasource/$year/$version/$datasource.csv`
-([`migrations/etl.sh`](https://github.com/NYCPlanning/labs-factfinder-api/blob/master/migrations/etl.sh)) —
-one segment each, which is why our version and draft revision are fused into a single `2026_3`
-folder name rather than nested.
-
-Each folder holds `<datasource>.csv` and `metadata.json`, copied up from the local build output at
-`.lifecycle/builds/build/factfinder/<datasource>/<vintage>/`. ACS drafts should also carry
-`metadata_diffs.txt`, the variables added and dropped versus the previous ACS year — generate it
-with `qa/compare_acs_metadata.py <current_year> <previous_year>` (e.g. `2024 2023`).
-
-Examples from the 2026 release:
-
-- `db-factfinder/draft/acs/2024/2026_3/`
-- `db-factfinder/draft/acs/2010/2026_3/`
-- `db-factfinder/draft/decennial/2020/2026_1/`
-- `db-factfinder/publish/acs/2024/2026/`
-- `db-factfinder/publish/decennial/2020/2026/`
-
-Use `products/factfinder/publish.py` for both copies rather than assembling the path by hand —
-it's the only place the segment order is defined, and it rejects a swapped vintage/version:
+### Draft and publish
 
 ```bash
-# upload the local build output as a new draft
-python3 -m products.factfinder.publish draft acs 2024 2026_3
-# promote the draft that passed QA, dropping the revision suffix
-python3 -m products.factfinder.publish publish acs 2024 2026_3
+python -m dcpy lifecycle builds artifacts builds promote_to_draft -p factfinder -b <build id> -ds "<summary>"
+python -m dcpy lifecycle builds artifacts drafts publish -p factfinder -v <version> -dn <draft number>
 ```
 
-Keep the draft folders after publishing — the app reads from `draft/` until AE repoints it at
-`publish/`. Drafts that were built but never released get a `_unused` suffix (e.g.
-`2026_4_unused`), which also stops `publish.py` from accepting them as a version.
+A draft lands at `factfinder/<version>/draft/<n>-<summary>/build/`, a release at
+`factfinder/<version>/published/build/`. Stores outside `builds/` are immutable: a fix after
+publishing is a new draft, published as a patch (`--is-patch`), never a rewrite.
 
-### Handoff to Application Engineering
-
-The app pins each dataset's path in code, so a data update isn't finished until AE changes it.
-Hand them the datasource / vintage / version for all four datasets and point at:
-
-- `special-calculations/data/constants.js` — `ACS_LATEST_TABLE_NAME`, `ACS_LATEST_VERSION`,
-  `ACS_EARLIEST_TABLE_NAME`, `ACS_EARLIEST_VERSION`, and the `DECENNIAL_*` equivalents.
-  `*_TABLE_NAME` is the vintage, `*_VERSION` is the version folder.
-- `migrations/etl.sh` and `migrations/metadata.sh` — `BASE_URL` selects the stage. Both moved from
-  `ar_build` to `draft` in [PR #362](https://github.com/NYCPlanning/labs-factfinder-api/pull/362);
-  switching to `publish` is another edit to those same two lines.
-
-### Other prefixes under `db-factfinder/`
-
-- `main/` — **do not delete.** `migrations/cli.sh` still loads
-  `main/support_geoids/$version/support_geoids.csv`, pinned by `GEOGRAPHY_VERSION` in
-  `constants.js`. Its `acs/` and `decennial/` trees are the pre-2025 layout
-  (`<datasource>/<vintage>/<date>` plus a `latest/`) and are no longer written to.
-- `ar_build/` — ad-hoc build location, superseded by `draft/` and unread since PR #362.
-- `publish/2022v1/`, `2023v1/`, `2024v1/` — publish versions predating the datasource-first
-  layout, so they sit alongside `publish/acs/` and `publish/decennial/`.
-- `draft/DEPRECATED/` — the old `draft/<version>/<revision>/` layout, parked.
-
+Releases through 2026 are on DigitalOcean under `db-factfinder/`, in the app's
+`<stage>/<datasource>/<vintage>/<version>/` layout. Nothing writes there anymore.
 
 ## Cheatsheet On The Data Sources 
 

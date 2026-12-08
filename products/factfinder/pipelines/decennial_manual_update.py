@@ -72,12 +72,13 @@ def process_file(dataset: str, excel: Path):
         export_df(df, DATASET, year)
 
 
-def build(version, load_result: load.LoadResult):
+def build(load_result: load.LoadResult):
     for year in YEARS:
-        year_folder = OUTPUT_FOLDER / "decennial" / year
+        year_folder = OUTPUT_FOLDER / DATASET / year
         if year_folder.is_dir():
             shutil.rmtree(year_folder)
 
-    for dataset in load_result.datasets:
+    # the recipe loads ACS inputs too
+    for dataset in SHEET_CONFIG:
         file_path = load.get_imported_filepath(load_result, dataset)
         process_file(dataset, file_path)
