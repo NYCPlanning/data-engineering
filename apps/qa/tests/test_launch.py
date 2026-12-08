@@ -300,6 +300,8 @@ def fake(monkeypatch) -> FakeDagster:
         lambda product, n: [f"2026120{i}T1200-2025" for i in range(9, 0, -1)][:n],
     )
     monkeypatch.setattr(helpers, "read_build_metadata", _fake_build_metadata)
+    fake.partitions = {("template", "published"): ["25v1"]}
+    fake.materialized = {("template", "published"): ["25v1"]}
     fake.drafts = {}  # (version, revision) -> its build_metadata.json
     fake.published = {}  # version -> its build_metadata.json
     monkeypatch.setattr(
@@ -778,6 +780,94 @@ def _links(container) -> list[tuple[str, str]]:
 
 
 JOB_TITLES = ["Ingest", "Build", "Promote to Draft", "Publish", "Distribute"]
+
+
+def _distribute_request(run: dict) -> dict:
+    return run["config"]["ops"]["distribute_version"]["config"]["request"]
+
+
+def _destinations_shown(at: AppTest) -> list[str]:
+    df = at.dataframe[0].value
+    return [f"{d}.{x}" for d, x in zip(df["dataset"], df["destination"])]
+
+
+def test_distribute_filters_from_metadata(fake):
+    published = ("template", "published")
+    # The grid's partitions: 26v2 and 26v3 are expected, ahead of today, never materialized.
+    fake.partitions = {published: ["25v1", "25v2", "26v1", "26v2", "26v3"]}
+    fake.materialized = {published: ["26v1", "25v1", "25v2"]}
+    at = _page("distribute").run()
+    at.selectbox(key="launch_distribute_product").set_value("template").run()
+    assert not at.exception
+    ms = {m.key: m for m in at.multiselect}
+    assert ms["launch_distribute_destination_ids"].options == ["bytes", "socrata"]
+    assert ms["launch_distribute_datasets"].options == ["ds1", "ds2"]
+    assert ms["launch_distribute_destination_tags"].options == ["prod"]
+    assert ms["launch_distribute_destination_types"].options == ["bytes", "open_data"]
+
+    # Version: required, the product's materialized published partitions in Dagster (not
+    # the grid's expected ones), newest first, the newest picked.
+    version = at.selectbox(key="launch_distribute_version")
+    assert version.options == ["26v1", "25v2", "25v1"]
+    assert version.value == "26v1"
+    assert version.label == "Version"  # no "(optional)"
+
+    # Which destinations the filters resolve to, as they change.
+    assert _destinations_shown(at) == ["ds1.bytes", "ds1.socrata", "ds2.socrata"]
+    at.multiselect(key="launch_distribute_destination_types").select("open_data").run()
+    assert _destinations_shown(at) == ["ds1.socrata", "ds2.socrata"]
+    at.multiselect(key="launch_distribute_destination_tags").select("prod").run()
+    assert _destinations_shown(at) == ["ds1.socrata"]
+    at.multiselect(key="launch_distribute_datasets").select("ds2").run()
+    assert not at.dataframe or "ds1" not in _destinations_shown(at)
+    assert any("match no destinations" in w.value for w in at.warning)
+    at.multiselect(key="launch_distribute_datasets").unselect("ds2").run()
+
+    at.text_input(key="launch_distribute_source").set_value("bytes").run()
+    version.set_value("25v2").run()
+    _launch_button(at, "distribute").click().run()
+    assert not at.exception
+    request = _distribute_request(fake.runs[-1])
+    assert request["version"] == "25v2"
+    assert request["destination_types"] == ["open_data"]
+    assert request["destination_tags"] == ["prod"]
+    assert request["datasets"] == []
+
+
+def test_distribute_needs_a_published_version(fake):
+    # Only grid partitions, none materialized: nothing published to distribute.
+    fake.partitions = {("template", "published"): ["26v1", "26v2"]}
+    at = _page("distribute").run()
+    at.selectbox(key="launch_distribute_product").set_value("template").run()
+    at.text_input(key="launch_distribute_source").set_value("bytes").run()
+    assert not at.exception
+    assert not [s for s in at.selectbox if s.key == "launch_distribute_version"]
+    assert any("no published versions of template" in w.value for w in at.warning)
+    assert _launch_button(at, "distribute").disabled
+
+    # No published asset at all: the same.
+    fake.partitions = {}
+    st.cache_data.clear()
+    at.run()
+    assert any("no published versions of template" in w.value for w in at.warning)
+    assert _launch_button(at, "distribute").disabled
+
+
+def test_distribute_version_is_typed_and_required_without_dagster(fake):
+    fake.partitions_down = True
+    at = _page("distribute").run()
+    at.selectbox(key="launch_distribute_product").set_value("template").run()
+    at.text_input(key="launch_distribute_source").set_value("bytes").run()
+    assert not at.exception
+    assert any("dagster is down" in c.value for c in at.caption)
+    typed = at.text_input(key="launch_distribute_version_text")
+    assert typed.label == "Version"
+    # Blank: not launchable (the page always names the version).
+    assert _launch_button(at, "distribute").disabled
+    assert any("Version required" in c.value for c in at.caption)
+    typed.set_value("25v1").run()
+    _launch_button(at, "distribute").click().run()
+    assert _distribute_request(fake.runs[-1])["version"] == "25v1"
 
 
 def test_routes():

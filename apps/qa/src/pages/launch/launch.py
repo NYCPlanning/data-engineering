@@ -122,6 +122,8 @@ def _launch_message(run, status: str | None = None) -> str:
 
 
 def _form_tab(job: str, client) -> None:
+    from dataclasses import replace
+
     import streamlit as st
     from pydantic import ValidationError
 
@@ -150,15 +152,26 @@ def _form_tab(job: str, client) -> None:
             st.caption(f"`{subject_value}` needs a version.")
 
     options = _options
+    blocked = None  # why the page won't launch, whatever's entered
+    versions: list[str] | None = None
     if job == "distribute" and subject_value:
-        versions = _published_versions(client, subject_value)
+        versions, blocked = _published_versions(client, subject_value)
 
         def options(j: str, name: str, subject: str | None) -> list[str] | None:
             if name == "version":
-                return versions
+                return versions or None
             return _options(j, name, subject)
 
     fields = helpers.form_fields(job, subject_value, options=options)
+    if job == "distribute":
+        # The page always names the version (the request may leave it to product metadata):
+        # the newest published one unless another is picked.
+        fields = [
+            replace(f, required=True, default=(versions or [None])[0])
+            if f.name == "version"
+            else f
+            for f in fields
+        ]
     for f in fields:
         if f.name == subject_field:
             continue
@@ -195,11 +208,18 @@ def _form_tab(job: str, client) -> None:
         _resolved_destinations(subject_value, entered)
 
     request = None
-    error = None
+    error: Exception | str | None = None
+    values = helpers.request_values(fields, entered)
+    missing = [f.label for f in fields if f.required and f.name not in values]
     try:
-        request = dg.validate(job, helpers.request_values(fields, entered))
+        request = dg.validate(job, values)
     except (ValidationError, ValueError) as e:
         error = e
+    if missing and request is not None:
+        request, error = None, f"{', '.join(missing)} required"
+    if blocked:
+        st.warning(blocked)
+        request, error = None, blocked
 
     active = None
     if request is not None:
@@ -238,10 +258,13 @@ def _form_tab(job: str, client) -> None:
     _recent_runs(client, job, helpers.subject(job, entered))
 
 
-def _published_versions(client, product: str) -> list[str] | None:
+def _published_versions(client, product: str) -> tuple[list[str] | None, str | None]:
     """The product's published versions in Dagster (its materialized published partitions),
-    newest first. None, and the version is typed, when Dagster can't say or has none."""
+    newest first, and why there are none. (None, None) when Dagster can't be reached: the
+    version is typed then."""
     import streamlit as st
+
+    from dcpy.lifecycle.launch import dagster as dg
 
     @st.cache_data(ttl=60, show_spinner=False)
     def cached(_client, product: str) -> list[str]:
@@ -249,13 +272,14 @@ def _published_versions(client, product: str) -> list[str] | None:
 
     try:
         versions = cached(client, product)
-    except Exception as e:  # Dagster down, or no such asset: type the version instead
+    except dg.LaunchError as e:  # Dagster answered: no published asset for the product
+        return [], f"Dagster has no published versions of {product} ({e})."
+    except Exception as e:  # Dagster down: type the version instead
         st.caption(f"Couldn't list {product}'s versions from Dagster ({e}); type one.")
-        return None
+        return None, None
     if not versions:
-        st.caption(f"Dagster has no published versions of {product}; type one.")
-        return None
-    return versions
+        return [], f"Dagster has no published versions of {product} to distribute."
+    return versions, None
 
 
 def _resolved_destinations(product: str, entered: dict) -> None:
