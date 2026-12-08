@@ -82,6 +82,10 @@ def _options(job: str, name: str, subject: str | None) -> list[str] | None:
         return choices.destinations(product)
     if job == "distribute" and name == "datasets":
         return choices.datasets(product)
+    if job == "distribute" and name == "destination_tags":
+        return choices.destination_tags(product)
+    if job == "distribute" and name == "destination_types":
+        return choices.destination_types(product)
     return None
 
 

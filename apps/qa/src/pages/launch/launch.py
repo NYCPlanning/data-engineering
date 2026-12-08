@@ -134,11 +134,22 @@ def _form_tab(job: str, client) -> None:
         if subject_value in needs_version():
             st.caption(f"`{subject_value}` needs a version.")
 
-    fields = helpers.form_fields(job, subject_value, options=_options)
+    options = _options
+    if job == "distribute" and subject_value:
+        versions = _published_versions(client, subject_value)
+
+        def options(j: str, name: str, subject: str | None) -> list[str] | None:
+            if name == "version":
+                return versions
+            return _options(j, name, subject)
+
+    fields = helpers.form_fields(job, subject_value, options=options)
     for f in fields:
         if f.name == subject_field:
             continue
         key = f"{KEY}_{job}_{f.name}"
+        if job == "distribute" and f.name == "version" and f.kind == "text":
+            key += "_text"  # typed, when Dagster has no versions to pick from
         label = f.label + ("" if f.required else " (optional)")
         if f.kind == "bool":
             entered[f.name] = st.checkbox(
@@ -164,6 +175,9 @@ def _form_tab(job: str, client) -> None:
                 disabled=f.disabled,
                 placeholder=hint,
             )
+
+    if job == "distribute" and subject_value:
+        _resolved_destinations(subject_value, entered)
 
     request = None
     error = None
@@ -202,6 +216,65 @@ def _form_tab(job: str, client) -> None:
 
     _show_launched(job)
     _recent_runs(client, job, helpers.subject(job, entered))
+
+
+def _published_versions(client, product: str) -> list[str] | None:
+    """The product's versions in Dagster (its published partitions), newest first. None, and
+    the version is typed, when Dagster can't say or has none."""
+    import streamlit as st
+
+    @st.cache_data(ttl=60, show_spinner=False)
+    def cached(_client, product: str) -> list[str]:
+        return list(reversed(_client.published_versions(product)))
+
+    try:
+        versions = cached(client, product)
+    except Exception as e:  # Dagster down, or no such asset: type the version instead
+        st.caption(f"Couldn't list {product}'s versions from Dagster ({e}); type one.")
+        return None
+    if not versions:
+        st.caption(f"Dagster has no published versions of {product}; type one.")
+        return None
+    return versions
+
+
+def _resolved_destinations(product: str, entered: dict) -> None:
+    """Which destinations the filters picked so far resolve to, as a dry run lists them."""
+    import pandas as pd
+    import streamlit as st
+
+    from dcpy.lifecycle.launch import choices
+    from dcpy.lifecycle.scripts.package_and_distribute import MAX_DESTINATIONS
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def cached(product: str, filters: tuple[tuple[str, tuple[str, ...]], ...]):
+        return choices.distribute_destinations(
+            product, **{k: list(v) for k, v in filters}
+        )
+
+    names = ["datasets", "destination_ids", "destination_tags", "destination_types"]
+    filters = tuple((n, tuple(entered.get(n) or [])) for n in names)
+    try:
+        paths = cached(product, filters)
+    except Exception as e:
+        st.warning(f"Couldn't resolve the destinations: {e}")
+        return
+    if not paths:
+        st.warning("These filters match no destinations: the run would fail.")
+        return
+    if len(paths) > MAX_DESTINATIONS:
+        st.warning(
+            f"These filters match {len(paths)} destinations, more than a run takes "
+            f"({MAX_DESTINATIONS}): narrow them."
+        )
+    with st.expander(f"Distributes to {len(paths)} destination(s)", expanded=True):
+        st.dataframe(
+            pd.DataFrame(
+                [p.split(".")[1:] for p in paths], columns=["dataset", "destination"]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
 
 
 def _promote_tab(client) -> None:

@@ -147,8 +147,20 @@ def test_request_values():
 class FakeDagster:
     def __init__(self):
         self.runs: list[dict] = []
+        self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
+        self.partitions_down = False
 
     def __call__(self, url, query, variables):
+        if "assetNodeOrError" in query:
+            if self.partitions_down:
+                raise ConnectionError("dagster is down")
+            path = tuple(variables["assetKey"]["path"])
+            keys = self.partitions.get(path)
+            if keys is None:
+                return {"assetNodeOrError": {"__typename": "AssetNotFoundError"}}
+            return {
+                "assetNodeOrError": {"__typename": "AssetNode", "partitionKeys": keys}
+            }
         if "launchRun" in query:
             params = variables["params"]
             run = {
@@ -172,6 +184,33 @@ class FakeDagster:
         return {"runsOrError": {"__typename": "Runs", "results": found}}
 
 
+# (dataset, destination id, type, tags) of the fake product's destinations.
+DESTINATIONS = [
+    ("ds1", "bytes", "bytes", []),
+    ("ds1", "socrata", "open_data", ["prod"]),
+    ("ds2", "socrata", "open_data", []),
+]
+
+
+def _fake_destinations(
+    product,
+    *,
+    datasets=(),
+    destination_ids=(),
+    destination_tags=(),
+    destination_types=(),
+):
+    """choices.distribute_destinations, over DESTINATIONS."""
+    return [
+        f"{product}.{ds}.{dest}"
+        for ds, dest, type, tags in DESTINATIONS
+        if (not datasets or ds in datasets)
+        and (not destination_ids or dest in destination_ids)
+        and (not destination_types or type in destination_types)
+        and (not destination_tags or set(tags) & set(destination_tags))
+    ]
+
+
 @pytest.fixture
 def fake(monkeypatch) -> FakeDagster:
     fake = FakeDagster()
@@ -191,6 +230,15 @@ def fake(monkeypatch) -> FakeDagster:
     monkeypatch.setattr(choices, "products", lambda: ["template"])
     monkeypatch.setattr(choices, "product_folders", lambda: ["template"])
     monkeypatch.setattr(choices, "recipe_files", lambda product: ["recipe"])
+    monkeypatch.setattr(choices, "datasets", lambda product: ["ds1", "ds2"])
+    monkeypatch.setattr(
+        choices, "destinations", lambda product: sorted({d[1] for d in DESTINATIONS})
+    )
+    monkeypatch.setattr(choices, "destination_tags", lambda product: ["prod"])
+    monkeypatch.setattr(
+        choices, "destination_types", lambda product: ["bytes", "open_data"]
+    )
+    monkeypatch.setattr(choices, "distribute_destinations", _fake_destinations)
     monkeypatch.setattr(
         helpers,
         "latest_builds",
@@ -356,6 +404,72 @@ LIFECYCLE_LINKS = [
     ("Publish", "lifecycle-publish"),
     ("Distribute", "lifecycle-distribute"),
 ]
+
+
+def _distribute_request(run: dict) -> dict:
+    return run["config"]["ops"]["distribute_version"]["config"]["request"]
+
+
+def _destinations_shown(at: AppTest) -> list[str]:
+    df = at.dataframe[0].value
+    return [f"{d}.{x}" for d, x in zip(df["dataset"], df["destination"])]
+
+
+def test_distribute_filters_from_metadata(fake):
+    fake.partitions = {("template", "published"): ["25v1", "25v2", "26v1"]}
+    at = _page("distribute").run()
+    at.selectbox(key="launch_distribute_product").set_value("template").run()
+    assert not at.exception
+    ms = {m.key: m for m in at.multiselect}
+    assert ms["launch_distribute_destination_ids"].options == ["bytes", "socrata"]
+    assert ms["launch_distribute_datasets"].options == ["ds1", "ds2"]
+    assert ms["launch_distribute_destination_tags"].options == ["prod"]
+    assert ms["launch_distribute_destination_types"].options == ["bytes", "open_data"]
+
+    # Version: the product's published partitions in Dagster, newest first. Optional.
+    version = at.selectbox(key="launch_distribute_version")
+    assert version.options == ["26v1", "25v2", "25v1"]
+    assert version.value is None
+
+    # Which destinations the filters resolve to, as they change.
+    assert _destinations_shown(at) == ["ds1.bytes", "ds1.socrata", "ds2.socrata"]
+    at.multiselect(key="launch_distribute_destination_types").select("open_data").run()
+    assert _destinations_shown(at) == ["ds1.socrata", "ds2.socrata"]
+    at.multiselect(key="launch_distribute_destination_tags").select("prod").run()
+    assert _destinations_shown(at) == ["ds1.socrata"]
+    at.multiselect(key="launch_distribute_datasets").select("ds2").run()
+    assert not at.dataframe or "ds1" not in _destinations_shown(at)
+    assert any("match no destinations" in w.value for w in at.warning)
+    at.multiselect(key="launch_distribute_datasets").unselect("ds2").run()
+
+    at.text_input(key="launch_distribute_source").set_value("bytes").run()
+    version.set_value("25v2").run()
+    _launch_button(at, "distribute").click().run()
+    assert not at.exception
+    request = _distribute_request(fake.runs[-1])
+    assert request["version"] == "25v2"
+    assert request["destination_types"] == ["open_data"]
+    assert request["destination_tags"] == ["prod"]
+    assert request["datasets"] == []
+
+
+def test_distribute_version_is_typed_without_dagster_versions(fake):
+    fake.partitions = {("template", "published"): []}
+    at = _page("distribute").run()
+    at.selectbox(key="launch_distribute_product").set_value("template").run()
+    assert not at.exception
+    assert not [s for s in at.selectbox if s.key == "launch_distribute_version"]
+    assert any("no published versions" in c.value for c in at.caption)
+
+    fake.partitions_down = True
+    st.cache_data.clear()
+    at.run()
+    assert not at.exception
+    assert any("dagster is down" in c.value for c in at.caption)
+    at.text_input(key="launch_distribute_version_text").set_value("25v1").run()
+    at.text_input(key="launch_distribute_source").set_value("bytes").run()
+    _launch_button(at, "distribute").click().run()
+    assert _distribute_request(fake.runs[-1])["version"] == "25v1"
 
 
 def test_routing(fake):
