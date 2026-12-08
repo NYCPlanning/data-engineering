@@ -294,31 +294,72 @@ def _promote_tab(client) -> None:
         value=helpers.PROMOTE_BUILDS_SHOWN,
         key=f"{KEY}_{job}_n",
     )
+
+    @st.cache_data(ttl=60, show_spinner="Reading builds ...")
+    def summaries(product: str, n: int) -> list[helpers.BuildSummary]:
+        return helpers.build_summaries(product, n)
+
     try:
-        build_ids = helpers.latest_builds(product, int(n))
+        builds = summaries(product, int(n))
     except Exception as e:
         st.warning(f"Couldn't list {product}'s builds: {e}")
-        build_ids = []
+        builds = []
 
     open_key = f"{KEY}_{job}_open"
-    if not build_ids:
+    if not builds:
         st.caption(f"No builds of {product} yet.")
     else:
-        st.caption("Newest first. Pick a build to promote it to a new draft revision.")
-    for build_id in build_ids:
-        st.button(
-            build_id,
-            key=f"{KEY}_{job}_build_{build_id}",
-            on_click=_open_promote,
-            args=(product, build_id),
-        )
+        st.caption("Newest first. Promote a build to make it a new draft revision.")
+    for build in builds:
+        _build_card(product, build)
 
     # Kept in session state (not only the click) so the dialog survives its own reruns.
     opened = st.session_state.get(open_key)
     if opened and opened[0] == product:
         _promote_dialog(client, *opened)
 
-    _recent_runs(client, job, ("product", product))
+    _recent_runs(client, job, ("product", product), collapsed=True)
+
+
+def _build_card(product: str, build) -> None:
+    """One build: what it is, its config (warning on non-defaults), and its Promote button."""
+    import streamlit as st
+
+    with st.container(border=True):
+        about, action = st.columns([5, 1], vertical_alignment="center")
+        with about:
+            when = build.built_at.strftime("%Y-%m-%d %H:%M") if build.built_at else "?"
+            st.markdown(
+                f"**`{build.build_id}`** · version **{build.version or '?'}** · built {when}"
+            )
+            details = []
+            if build.commit:
+                details.append(f"commit `{build.commit[:10]}`")
+            if build.run_url:
+                details.append(f"[build run]({build.run_url})")
+            if build.resolved_config:
+                config = ", ".join(
+                    f"`{k}={v!r}`" for k, v in build.resolved_config.items()
+                )
+                details.append(f"config {config}")
+            if details:
+                st.caption(" · ".join(details))
+            for key, (value, default) in build.non_default_config.items():
+                st.warning(
+                    f"Built with non-default config: `{key}={value!r}` "
+                    f"(the recipe's default is `{default!r}`). Check it's meant to be promoted.",
+                    icon=":material/warning:",
+                )
+            if build.error:
+                st.caption(build.error)
+        with action:
+            st.button(
+                "Promote",
+                key=f"{KEY}_promote_build_{build.build_id}",
+                on_click=_open_promote,
+                args=(product, build.build_id),
+                type="primary",
+            )
 
 
 def _open_promote(product: str, build_id: str) -> None:
@@ -395,8 +436,10 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
     dialog()
 
 
-def _recent_runs(client, job: str, who: tuple[str, str] | None) -> None:
-    import pandas as pd
+def _recent_runs(
+    client, job: str, who: tuple[str, str] | None, collapsed: bool = False
+) -> None:
+    """The job's recent runs for the product or template, in an expander when `collapsed`."""
     import streamlit as st
 
     from . import helpers
@@ -405,11 +448,23 @@ def _recent_runs(client, job: str, who: tuple[str, str] | None) -> None:
     if not who:
         st.caption(f"Choose a {helpers.SUBJECT_FIELD[job]} to see its recent runs.")
         return
-    st.subheader(f"Recent runs: {who[1]}")
+    title = f"Recent {job} runs: {who[1]}"
+    if collapsed:
+        with st.expander(title, expanded=False):
+            _runs_table(client, job, who)
+    else:
+        st.subheader(title)
+        _runs_table(client, job, who)
+
+
+def _runs_table(client, job: str, who: tuple[str, str]) -> None:
+    import pandas as pd
+    import streamlit as st
+
     if st.button("Refresh", key=f"{KEY}_{job}_refresh"):
         st.rerun()
     try:
-        runs = client.runs(tags={who[0]: who[1]}, limit=15)
+        runs = client.runs(tags={who[0]: who[1]}, job=job, limit=15)
     except Exception as e:
         st.warning(f"Couldn't list runs: {e}")
         return

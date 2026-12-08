@@ -83,7 +83,8 @@ from streamlit.testing.v1 import AppTest
 PAGE = "import dcpy.gde\\ndcpy.gde.setup()\\nfrom pages.launch.launch import job_page\\njob_page('promote')"
 at = AppTest.from_string(PAGE, default_timeout=180).run()
 at.selectbox(key="launch_promote_product").set_value(sys.argv[1]).run()
-listed = [b.label for b in at.button if b.key.startswith("launch_promote_build_")]
+prefix = "launch_promote_build_"
+listed = [b.key[len(prefix):] for b in at.button if b.key.startswith(prefix)]
 at.button(key="launch_promote_build_" + sys.argv[2]).click().run()
 at.text_input(key="launch_promote_summary").set_value(sys.argv[3]).run()
 at.button(key="launch_promote_submit").click().run()

@@ -1,10 +1,14 @@
 """The launch page's logic, kept out of streamlit: form fields from a request model's JSON schema,
 the request from what was entered, and which field a run's product or template comes from."""
 
+import json
 import re
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from dcpy.lifecycle.launch import choices
 from dcpy.lifecycle.launch.models import REQUESTS
@@ -213,3 +217,101 @@ def slugify(text: str, max_length: int = SUMMARY_MAX) -> str:
     )
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
     return slug[:max_length].rstrip("-")
+
+
+@dataclass(frozen=True)
+class BuildSummary:
+    """One of a product's builds as the promote page lists it, from its build_metadata.json."""
+
+    build_id: str
+    version: str | None = None
+    built_at: datetime | None = None
+    commit: str | None = None
+    run_url: str | None = None
+    # The build's config (a recipe's `config:` keys, resolved), when its recipe declares any.
+    resolved_config: dict | None = None
+    # Keys whose value isn't the recipe's default: key -> (value, default). Promote warns.
+    non_default_config: dict = field(default_factory=dict)
+    error: str | None = None  # couldn't read or understand its metadata
+
+
+def read_build_metadata(product: str, build_id: str) -> dict:
+    """A build's build_metadata.json, as written: no model, so older and newer builds read."""
+    from dcpy.lifecycle.builds.connector import get_builds_default_connector
+
+    with TemporaryDirectory() as tmp:
+        result = get_builds_default_connector().pull_versioned(
+            key=product,
+            version=build_id,
+            filepath="build_metadata.json",
+            destination_path=Path(tmp),
+        )
+        return json.loads(Path(result["path"]).read_text())
+
+
+def _non_default_config(recipe: dict, resolved: dict) -> dict:
+    from dcpy.lifecycle.builds import recipe_config
+    from dcpy.lifecycle.builds.models import ConfigDeclaration
+
+    declarations = {
+        k: ConfigDeclaration.model_validate(v)
+        for k, v in (recipe.get("config") or {}).items()
+    }
+    return {
+        k: (v, declarations[k].default if k in declarations else None)
+        for k, v in recipe_config.non_defaults(declarations, resolved).items()
+    }
+
+
+def summarize_build(build_id: str, metadata: dict) -> BuildSummary:
+    """What promote shows of a build. The version and time fall back to the build id,
+    `{timestamp}-{version}`, when the metadata lacks them."""
+    stamp, _, id_version = build_id.partition("-")
+    built_at = None
+    for raw, fmt in [(metadata.get("timestamp"), None), (stamp, "%Y%m%dT%H%M")]:
+        if not raw:
+            continue
+        try:
+            built_at = (
+                datetime.strptime(raw, fmt) if fmt else datetime.fromisoformat(raw)
+            )
+            break
+        except (TypeError, ValueError):
+            continue
+    recipe = metadata.get("recipe") or {}
+    resolved = recipe.get("resolved_config")
+    non_default: dict = {}
+    error = None
+    if resolved:
+        try:
+            non_default = _non_default_config(recipe, resolved)
+        except Exception as e:  # a config this code can't read: show it, don't judge it
+            error = f"Couldn't compare its config with the recipe's defaults: {e}"
+    return BuildSummary(
+        build_id=build_id,
+        version=metadata.get("version") or recipe.get("version") or id_version or None,
+        built_at=built_at,
+        commit=metadata.get("commit"),
+        run_url=metadata.get("run_url"),
+        resolved_config=resolved,
+        non_default_config=non_default,
+        error=error,
+    )
+
+
+def build_summaries(product: str, n: int) -> list[BuildSummary]:
+    """A product's n latest builds, newest first, each with what its metadata says."""
+    out = []
+    for build_id in latest_builds(product, n):
+        try:
+            out.append(
+                summarize_build(build_id, read_build_metadata(product, build_id))
+            )
+        except Exception as e:
+            out.append(
+                replace(
+                    summarize_build(build_id, {}),
+                    error=f"No readable build metadata: {e}",
+                )
+            )
+    return out

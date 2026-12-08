@@ -214,6 +214,7 @@ class FakeDagster:
             for r in reversed(self.runs)
             if want.items() <= {t["key"]: t["value"] for t in r["tags"]}.items()
             and r["status"] in f.get("statuses", [r["status"]])
+            and r["jobName"] == f.get("pipelineName", r["jobName"])
         ]
         return {"runsOrError": {"__typename": "Runs", "results": found}}
 
@@ -278,7 +279,33 @@ def fake(monkeypatch) -> FakeDagster:
         "latest_builds",
         lambda product, n: [f"2026120{i}T1200-2025" for i in range(9, 0, -1)][:n],
     )
+    monkeypatch.setattr(helpers, "read_build_metadata", _fake_build_metadata)
     return fake
+
+
+# A recipe config like #3112's: one declared flag.
+RECIPE_CONFIG = {
+    "fix_pointer": {"type": "bool", "default": False, "description": "Fix the pointer"}
+}
+
+
+def _fake_build_metadata(product: str, build_id: str) -> dict:
+    """build_metadata.json of the fake builds: 20261208 built with a non-default flag, 20261201
+    unreadable, the rest with defaults."""
+    if build_id.startswith("20261201"):
+        raise FileNotFoundError("no build_metadata.json")
+    flag = build_id.startswith("20261208")
+    return {
+        "timestamp": f"{build_id[:4]}-{build_id[4:6]}-{build_id[6:8]}T12:00:00",
+        "version": "2025",
+        "commit": "0123456789abcdef",
+        "run_url": f"http://dagster.test/runs/{build_id}",
+        "recipe": {
+            "product": product,
+            "config": RECIPE_CONFIG,
+            "resolved_config": {"fix_pointer": flag},
+        },
+    }
 
 
 def _launch_button(at: AppTest, job: str):
@@ -418,17 +445,77 @@ def _promote(at: AppTest, build_id: str, summary: str) -> AppTest:
     return at.button(key="launch_promote_submit").click().run()
 
 
+def _promote_buttons(at: AppTest) -> list[str]:
+    prefix = "launch_promote_build_"
+    return [b.key.removeprefix(prefix) for b in at.button if b.key.startswith(prefix)]
+
+
+def test_promote_shows_builds_with_their_metadata(fake):
+    at = _page("promote").run()
+    at.selectbox(key="launch_promote_product").set_value("template").run()
+    assert not at.exception
+    text = " ".join(m.value for m in at.markdown)
+    captions = " ".join(c.value for c in at.caption)
+    # Each build: id, version, when it was built; commit, run link and config below.
+    assert "`20261209T1200-2025`" in text and "version **2025**" in text
+    assert "built 2026-12-09 12:00" in text
+    assert "commit `0123456789`" in captions
+    assert "[build run](http://dagster.test/runs/20261209T1200-2025)" in captions
+    assert "`fix_pointer=False`" in captions and "`fix_pointer=True`" in captions
+    # Only the build with a non-default config warns.
+    warnings = [w.value for w in at.warning]
+    assert len(warnings) == 1
+    assert "`fix_pointer=True`" in warnings[0] and "`False`" in warnings[0]
+    # A build without readable metadata is still listed (from its id), and says why.
+    assert "`20261201T1200-2025`" in text
+    assert "built 2026-12-01 12:00" in text
+    assert "No readable build metadata" in captions
+    assert "20261201T1200-2025" in _promote_buttons(at)
+    # Only promote runs, collapsed: no other job's runs on this page.
+    assert [e.label for e in at.expander] == ["Recent promote runs: template"]
+
+
+def test_summarize_build():
+    summary = helpers.summarize_build(
+        "20261208T1200-26v1",
+        {
+            "timestamp": "2026-12-08T12:03:00",
+            "version": "26v1",
+            "recipe": {
+                "config": RECIPE_CONFIG,
+                "resolved_config": {"fix_pointer": True},
+            },
+        },
+    )
+    assert summary.version == "26v1"
+    assert summary.built_at.isoformat() == "2026-12-08T12:03:00"
+    assert summary.non_default_config == {"fix_pointer": (True, False)}
+    # Older builds: no config; the id gives the version and time.
+    old = helpers.summarize_build("20250101T0930-25v1", {})
+    assert (old.version, old.built_at.isoformat()) == ("25v1", "2025-01-01T09:30:00")
+    assert old.resolved_config is None and old.non_default_config == {}
+    # A declared default left alone isn't flagged; an undeclared key is.
+    odd = helpers.summarize_build(
+        "x",
+        {"recipe": {"config": RECIPE_CONFIG, "resolved_config": {"other": 1}}},
+    )
+    assert odd.non_default_config == {"other": (1, None)}
+
+
 def test_promote_lists_builds_and_launches_from_the_dialog(fake):
     at = _page("promote").run()
     assert not at.exception
     assert not [b for b in at.button if b.key.startswith("launch_promote_build_")]
 
     at.selectbox(key="launch_promote_product").set_value("template").run()
-    builds = [b.label for b in at.button if b.key.startswith("launch_promote_build_")]
+    builds = _promote_buttons(at)
     assert len(builds) == 9  # all the fake has: fewer than the default 10
     assert builds == sorted(builds, reverse=True)  # newest first
+    assert {
+        b.label for b in at.button if b.key.startswith("launch_promote_build_")
+    } == {"Promote"}
     at.number_input(key="launch_promote_n").set_value(3).run()
-    builds = [b.label for b in at.button if b.key.startswith("launch_promote_build_")]
+    builds = _promote_buttons(at)
     assert builds == ["20261209T1200-2025", "20261208T1200-2025", "20261207T1200-2025"]
 
     _promote(at, "20261208T1200-2025", "fixes")
@@ -442,8 +529,9 @@ def test_promote_lists_builds_and_launches_from_the_dialog(fake):
         "build_id": "20261208T1200-2025",
         "summary": "fixes",
     }
-    # The dialog and the page both link to the run.
+    # The dialog and the page both link to the run; the page's runs are promote's, collapsed.
     assert any(f"Launched: promote [{run['runId']}]" in s.value for s in at.success)
+    assert [e.label for e in at.expander] == ["Recent promote runs: template"]
     assert run["runId"] in at.dataframe[0].value["run"].iloc[0]
 
     # The description is sent as a slug, shown beside it as it's typed.
