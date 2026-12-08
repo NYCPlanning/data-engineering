@@ -243,9 +243,9 @@ Examples mirror `.github/workflows/template_build.yml`:
 
 ```bash
 # plan a build
-python -m dcpy.lifecycle.builds.plan recipe
+python -m dcpy.gde lifecycle builds plan recipe
 # load source data for a recipe
-python -m dcpy lifecycle builds load load --recipe-path products/template/my_recipe.lock.yml
+python -m dcpy.gde lifecycle builds load load --recipe-path products/template/my_recipe.lock.yml
 # run the transform step (from the product directory, e.g. products/template/)
 python -m build_scripts.transform
 ```
@@ -258,9 +258,12 @@ by direnv). **Don't commit secrets** — CI uses 1Password and GitHub Secrets.
 S3 needs `AWS_S3_ENDPOINT` (the gateway's URL), `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`. There's no default endpoint: an S3 call without one fails.
 `DCPY_S3_ENDPOINT_DENYLIST` (comma-separated hosts) makes dcpy refuse those endpoints outright.
-To read recipes still on DigitalOcean, add `python/gde/dcpy/gde/config/gde_do.yml` to
-`DCPY_CONFIG` and set `DO_S3_ACCESS_KEY_ID` / `DO_S3_SECRET_ACCESS_KEY` (see
+To read recipes still on DigitalOcean, set `DO_S3_ACCESS_KEY_ID` / `DO_S3_SECRET_ACCESS_KEY` (see
 [Reading DigitalOcean's recipes](./dcpy/README.md#reading-digitaloceans-recipes)).
+
+DCP's connectors, version schemes and ingest groups are registered in Python by
+`dcpy.gde.setup()`; DCP's CLI, `python -m dcpy.gde` (or `dcpy`), calls it first. Everything else
+gets it through `DCPY_SETUP=dcpy.gde:setup`, which `.envrc` sets. See [Setup](./dcpy/README.md#setup-what-a-process-registers).
 
 For SQL, prefer `run_sql_command` (on `PATH` via `bash/bin`). Otherwise use `BUILD_ENGINE_SERVER`, a
 Postgres connection string of the form `postgresql://{user}:{password}@{host}:{port}`.

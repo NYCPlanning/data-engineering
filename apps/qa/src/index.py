@@ -2,7 +2,12 @@ import importlib
 
 import streamlit as st
 
-from shared.constants import PAGES
+import dcpy.gde
+
+# DCP's connectors, version schemes and ingest groups. Idempotent: streamlit reruns this script.
+dcpy.gde.setup()
+
+from shared.constants import PAGES  # noqa: E402
 
 
 def run():

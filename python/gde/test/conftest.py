@@ -11,10 +11,13 @@ os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
 # Must be set before moto is imported.
 os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = "https://az.test,https://do.test"
 
-from dcpy.gde import config  # noqa: E402
+# DCP's registrations only, whatever the shell has: tests look connectors up by name.
+os.environ.pop("DCPY_SETUP", None)
+os.environ.pop("DCPY_SETUP_EXTRA", None)
 
-# DCP's connectors, whatever the shell has: tests look them up by name.
-os.environ["DCPY_CONFIG"] = str(config.CONNECTORS)
+import dcpy.gde  # noqa: E402
+
+dcpy.gde.setup()
 
 
 @pytest.fixture(scope="session", autouse=True)

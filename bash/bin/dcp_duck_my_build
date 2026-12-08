@@ -17,7 +17,7 @@ fi
 
 # Get the DuckDB file path using the CLI command
 echo "🔍 Finding DuckDB file for ${RECIPE_FILE}.yml..."
-DUCKDB_PATH=$(python3 -m dcpy lifecycle builds build path --duckdb --recipe "${RECIPE_FILE}" 2>&1)
+DUCKDB_PATH=$(python3 -m dcpy.gde lifecycle builds build path --duckdb --recipe "${RECIPE_FILE}" 2>&1)
 
 # Check if the command succeeded
 if [ $? -ne 0 ]; then
@@ -34,7 +34,7 @@ if [ ! -f "$DUCKDB_PATH" ]; then
     echo "The DuckDB file is created when you load recipe data with:"
     echo "  dcp_load_recipe"
     echo "or:"
-    echo "  python3 -m dcpy lifecycle builds load load --recipe-path ${RECIPE_FILE}.lock.yml"
+    echo "  python3 -m dcpy.gde lifecycle builds load load --recipe-path ${RECIPE_FILE}.lock.yml"
     exit 1
 fi
 

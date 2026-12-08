@@ -1,8 +1,8 @@
 """Version strings and the schemes that parse, order and bump them.
 
-A scheme is a `Version` subclass. `parse()` tries the registered schemes in order: those listed
-under `version_schemes:` in the DCPY_CONFIG files (import paths, `module.path:Class`), or, when no
-file lists any, lifecycle's own `DEFAULT_SCHEMES`. Below lifecycle a version is an opaque string."""
+A scheme is a `Version` subclass. `parse()` tries the registered schemes in order: those a setup
+function registered (`register_scheme`; DCP's are in dcpy.gde.setup()), or, when none did,
+lifecycle's own `DEFAULT_SCHEMES`. Below lifecycle a version is an opaque string."""
 
 from __future__ import annotations
 
@@ -13,19 +13,12 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import date, datetime, timezone
 from enum import StrEnum
 from functools import total_ordering
-from pathlib import Path
 from typing import Callable, ClassVar, Iterable, Mapping
 
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel
 
-from dcpy.connectors.registry import (
-    ConnectorConfigError,
-    config_paths_from_env,
-    import_object,
-    read_config_section,
-    register_config_section,
-)
+from dcpy.lifecycle import setup
 from dcpy.utils.logging import logger
 
 
@@ -511,63 +504,48 @@ class SimpleVersionStrategy(StrEnum):
 VersionStrategy = SimpleVersionStrategy | BumpLatestRelease | PinToSourceDataset
 
 
-VERSION_SCHEMES_SECTION = "version_schemes"
-register_config_section(VERSION_SCHEMES_SECTION)
-
-DEFAULT_SCHEMES = (
-    "dcpy.lifecycle.versions:MajorMinor",
-    "dcpy.lifecycle.versions:Date",
-    "dcpy.lifecycle.versions:SchoolYear",
-)
+DEFAULT_SCHEMES: tuple[type[Version], ...] = (MajorMinor, Date, SchoolYear)
 
 
 @dataclass(frozen=True)
 class RegisteredScheme:
-    path: str  # module.path:Class
     scheme: type[Version]
-    source: Path | None  # the DCPY_CONFIG file that listed it; None for DEFAULT_SCHEMES
+    origin: str | None  # who registered it; None for DEFAULT_SCHEMES
+
+    @property
+    def path(self) -> str:
+        """module.path:Class"""
+        return f"{self.scheme.__module__}:{self.scheme.__qualname__}"
 
 
-def load_schemes(paths: list[Path]) -> list[RegisteredScheme]:
-    """The `version_schemes:` of each file, in order (repeats dropped). When no file has the
-    section, DEFAULT_SCHEMES."""
-    listed: list[tuple[str, Path | None]] = []
-    for path, entries in read_config_section(paths, VERSION_SCHEMES_SECTION):
-        if not isinstance(entries, list) or not all(
-            isinstance(e, str) for e in entries
-        ):
-            raise ConnectorConfigError(
-                f"{path}: {VERSION_SCHEMES_SECTION} must be a list of 'module.path:Class'"
-            )
-        listed += [(e, path) for e in entries]
-    if not listed:
-        listed = [(e, None) for e in DEFAULT_SCHEMES]
-
-    schemes: dict[str, RegisteredScheme] = {}
-    for import_path, source in listed:
-        if import_path in schemes:
-            continue
-        scheme = import_object(import_path)
-        if not (isinstance(scheme, type) and issubclass(scheme, Version)):
-            raise ConnectorConfigError(
-                f"{source}: version scheme {import_path!r} isn't a Version subclass"
-            )
-        schemes[import_path] = RegisteredScheme(import_path, scheme, source)
-    return list(schemes.values())
-
-
-_schemes: dict[tuple[Path, ...], list[RegisteredScheme]] = {}
+_registered: dict[type[Version], RegisteredScheme] = {}
 _schemes_lock = threading.Lock()
 
 
-def schemes() -> list[RegisteredScheme]:
-    """The schemes `parse()` tries, in order, from the files in DCPY_CONFIG (read once per
-    value of DCPY_CONFIG)."""
-    paths = tuple(config_paths_from_env())
+def register_scheme(scheme: type[Version], *, origin: str | None = None) -> None:
+    """Add `scheme` after those registered already. Registering one again does nothing."""
+    setup.ensure()
+    if not (isinstance(scheme, type) and issubclass(scheme, Version)):
+        raise TypeError(f"version scheme {scheme!r} isn't a Version subclass")
     with _schemes_lock:
-        if paths not in _schemes:
-            _schemes[paths] = load_schemes(list(paths))
-        return _schemes[paths]
+        _registered.setdefault(scheme, RegisteredScheme(scheme, origin))
+
+
+def clear_schemes() -> None:
+    """Forget every registered scheme (DEFAULT_SCHEMES apply again)."""
+    setup.ensure()
+    with _schemes_lock:
+        _registered.clear()
+
+
+def schemes() -> list[RegisteredScheme]:
+    """The schemes `parse()` tries, in order: the registered ones, or DEFAULT_SCHEMES when none
+    are. The first call runs DCPY_SETUP when no setup has run."""
+    setup.ensure()
+    with _schemes_lock:
+        if _registered:
+            return list(_registered.values())
+    return [RegisteredScheme(s, None) for s in DEFAULT_SCHEMES]
 
 
 def parse(v: str) -> Version:
@@ -716,7 +694,8 @@ def eligibility(
                 if declared
                 else f"parse ({names})."
             )
-            + " Register a scheme for them (version_schemes: in DCPY_CONFIG), or pin a version."
+            + " Register a scheme for them (dcpy.lifecycle.versions.register_scheme; DCP's are "
+            "registered by dcpy.gde.setup()), or pin a version."
         )
 
     times: ArchiveTimes | None = archived if isinstance(archived, Mapping) else None

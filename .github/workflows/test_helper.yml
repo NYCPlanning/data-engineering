@@ -564,11 +564,11 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: Install dcpy-lifecycle and dcpy-gde
-      # dcpy-gde: DCPY_CONFIG names DCP's connector factories, which live there.
+      # dcpy-gde: DCP's CLI (python -m dcpy.gde) registers DCP's connectors and version schemes.
       # --extra geo: dcpy.lifecycle.ingest.validate imports dcpy.geospatial directly, which
       # is now behind dcpy-lifecycle's optional "geo" extra rather than a hard dependency -
       # the image already has the extra's third-party deps baked in, but the dcpy-geospatial
       # *source* itself only gets installed here if explicitly requested.
       run: ./bash/docker_container_setup.sh --package dcpy-lifecycle --package dcpy-gde --extra geo
     - name: Validate All Templates
-      run: uv run --no-sync python -m dcpy lifecycle ingest validate_definitions ingest_templates
+      run: uv run --no-sync python -m dcpy.gde lifecycle ingest validate_definitions ingest_templates

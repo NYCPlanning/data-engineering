@@ -190,9 +190,12 @@ services:
     environment:
       <<: [*dagster-pg, *s3-env]
       PUBLISHING_BUCKET: edm-publishing
-      # DCP's connectors, the read-only DigitalOcean recipes connector and the stack's destinations.
-      # The defaults put ingest's datasets/ and raw/ (and edm.private) under edm-recipes/ingest/.
-      DCPY_CONFIG: /app/data-engineering/python/gde/dcpy/gde/config/gde.yml:/app/data-engineering/python/gde/dcpy/gde/config/gde_do.yml:/app/data-engineering/apps/stack/dcpy_stack.yml
+      # dcpy.gde.setup() for any process that doesn't call it (DCP's connectors; its defaults put ingest's datasets/ and raw/, and
+      # edm.private, under edm-recipes/ingest/), the stack's own destinations: stack.blob and
+      # stack.sftp. PYTHONPATH makes apps.stack importable from the mounted repo.
+      DCPY_SETUP: dcpy.gde:setup
+      DCPY_SETUP_EXTRA: apps.stack.dcpy_setup:setup
+      PYTHONPATH: /app/data-engineering
       # do.edm.recipes.datasets, stood in for by the gateway: edm-recipes/datasets/ at the bucket
       # root, DigitalOcean's layout. The stack never reaches DigitalOcean.
       DO_S3_ENDPOINT: http://de-blob-gateway:7070

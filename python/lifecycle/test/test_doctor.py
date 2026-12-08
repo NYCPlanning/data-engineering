@@ -1,8 +1,13 @@
+import os
+
+import pytest
 import typer
 from typer.testing import CliRunner
 
 from dcpy.connectors.doctor import Section
-from dcpy.lifecycle import connector_registry, doctor
+from dcpy.connectors.registry import ConnectorConfigError
+from dcpy.connectors.web import WebConnector
+from dcpy.lifecycle import connector_registry, doctor, setup, versions
 
 runner = CliRunner()
 
@@ -14,34 +19,45 @@ def _app() -> typer.Typer:
     return app
 
 
-def test_doctor_cli(tmp_path, monkeypatch):
-    path = tmp_path / "connectors.yml"
-    path.write_text(
-        """
-connectors:
-  web: {factory: "dcpy.connectors.web:WebConnector"}
-  broken: {factory: "dcpy.connectors.web:WebConnector", kwargs: {conn_type: "${DOCTOR_UNSET}"}}
-"""
-    )
-    monkeypatch.setenv("DCPY_CONFIG", str(path))
+@pytest.fixture
+def clean_registry():
+    connector_registry.connectors.clear()
+    yield connector_registry.connectors
+    connector_registry.reload()
+
+
+def test_doctor_cli(monkeypatch, clean_registry):
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
     monkeypatch.delenv("DOCTOR_UNSET", raising=False)
-    connector_registry.reload()
-    try:
-        result = runner.invoke(_app(), ["doctor"])
-        assert result.exit_code == 1
-        assert "[✓] Config (DCPY_CONFIG: 1 file)" in result.output
-        assert "[✗] Connectors (1 of 2 build)" in result.output
-        assert "DOCTOR_UNSET isn't set" in result.output
 
-        monkeypatch.setenv("DOCTOR_UNSET", "file_download")
-        connector_registry.reload()
-        result = runner.invoke(_app(), ["doctor", "-v"])
-        assert result.exit_code == 0, result.output
-        assert "web: dcpy.connectors.web.WebConnector" in result.output
-    finally:
-        monkeypatch.undo()
-        connector_registry.reload()
+    def conn_type():
+        if "DOCTOR_UNSET" not in os.environ:
+            raise ConnectorConfigError("Environment variable DOCTOR_UNSET isn't set")
+        return {"conn_type": os.environ["DOCTOR_UNSET"]}
+
+    clean_registry.register_factory(WebConnector, conn_type="web")
+    clean_registry.register_factory(WebConnector, conn_type="broken", kwargs=conn_type)
+    result = runner.invoke(_app(), ["doctor"])
+    assert result.exit_code == 1
+    # nothing ran a setup here: a warning naming dcpy.gde
+    assert "[!] Setup" in result.output
+    assert "python -m dcpy.gde" in result.output
+    assert "[✗] Connectors (1 of 2 build)" in result.output
+    assert "DOCTOR_UNSET isn't set" in result.output
+
+    monkeypatch.setenv("DOCTOR_UNSET", "file_download")
+    connector_registry.connectors.register_factory(
+        WebConnector, conn_type="broken", kwargs=conn_type
+    )
+    result = runner.invoke(_app(), ["doctor", "-v"])
+    assert result.exit_code == 0, result.output
+    assert "web: dcpy.connectors.web.WebConnector" in result.output
+
+
+def test_setup_section_names_the_setups_that_ran(monkeypatch):
+    monkeypatch.setattr(setup, "_ran", {"house": lambda: None})
+    sections = {s.name: s for s in doctor.run(doctor.Options())}
+    assert sections["Setup"].summary == "house"
 
 
 def test_registered_sections_run_and_a_broken_one_is_contained(monkeypatch):
@@ -59,46 +75,27 @@ def test_registered_sections_run_and_a_broken_one_is_contained(monkeypatch):
     assert "bad check" in sections[-1].render()
 
 
-def test_stores_section(tmp_path, monkeypatch):
-    path = tmp_path / "connectors.yml"
-    path.write_text(
-        """
-connectors:
-  edm.publishing.builds: {factory: "dcpy.connectors.web:WebConnector"}
-  my_drafts: {factory: "dcpy.connectors.web:WebConnector"}
-"""
-    )
-    monkeypatch.setenv("DCPY_CONFIG", str(path))
+def test_stores_section(monkeypatch, clean_registry):
+    clean_registry.register_factory(WebConnector, conn_type="edm.publishing.builds")
+    clean_registry.register_factory(WebConnector, conn_type="my_drafts")
     monkeypatch.setenv("DCPY_DRAFTS_CONNECTOR", "my_drafts")
-    connector_registry.reload()
-    try:
-        section = doctor.stores_section()
-        rendered = section.render(verbose=True)
-        assert section.summary == "2 of 7 registered"
-        assert (
-            "builds.builds: edm.publishing.builds (DCPY_BUILDS_CONNECTOR)" in rendered
-        )
-        assert "builds.drafts: my_drafts (DCPY_DRAFTS_CONNECTOR)" in rendered
-        assert "! builds.plan: edm.publishing.plan isn't registered" in rendered
-        assert "dcpy-lifecycle" in rendered
-    finally:
-        monkeypatch.undo()
-        connector_registry.reload()
+    section = doctor.stores_section()
+    rendered = section.render(verbose=True)
+    assert section.summary == "2 of 7 registered"
+    assert "builds.builds: edm.publishing.builds (DCPY_BUILDS_CONNECTOR)" in rendered
+    assert "builds.drafts: my_drafts (DCPY_DRAFTS_CONNECTOR)" in rendered
+    assert "! builds.plan: edm.publishing.plan isn't registered" in rendered
+    assert "dcpy-lifecycle" in rendered
 
 
-def test_version_schemes_section(tmp_path, monkeypatch):
-    monkeypatch.setenv("DCPY_CONFIG", "")
+def test_version_schemes_section():
+    versions.clear_schemes()
     section = doctor.version_schemes_section()
     assert section.summary == "MajorMinor, Date, SchoolYear"
     assert (
-        "2. date: dcpy.lifecycle.versions:Date (lifecycle default: no version_schemes: in DCPY_CONFIG)"
+        "2. date: dcpy.lifecycle.versions:Date (lifecycle default: no scheme registered)"
         in section.render(verbose=True)
     )
-
-    bad = tmp_path / "bad.yml"
-    bad.write_text("version_schemes: ['dcpy.lifecycle.versions:Nope']")
-    monkeypatch.setenv("DCPY_CONFIG", str(bad))
-    assert "Can't load" in doctor.version_schemes_section().render()
 
 
 def test_connectivity_only_with_network(monkeypatch):
