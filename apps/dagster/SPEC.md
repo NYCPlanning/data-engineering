@@ -25,6 +25,8 @@ them into Dagster as partitions and materializations.
   partitions (e.g. PLUTO 26v1 … 26v4.2, monthly), so a missing version shows. A schedule adds the
   next few versions ahead of time, so partitions are never added by hand. Others gain partitions
   as versions are archived or published.
+- Partitions are only ever added. A version outside the current scheme or cadence keeps its
+  partition and its data, and `dcpy doctor --versions` flags it.
 
 ### Open: cycles
 Much of our data is produced per month or quarter, and products and ingested datasets share
