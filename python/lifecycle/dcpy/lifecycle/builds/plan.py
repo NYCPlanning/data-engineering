@@ -2,7 +2,9 @@ import csv
 import os
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import typer
@@ -20,7 +22,7 @@ from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import dataset_versions, product_versions, products, versions
-from dcpy.lifecycle.builds import config, utils
+from dcpy.lifecycle.builds import config, recipe_config, utils
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
     get_recipes_default_connector,
@@ -189,6 +191,26 @@ def _merge_base_recipe_inputs(
             )
     # stage_config: per stage, the child's entry (if any) replaces the base's
     recipe.stage_config = {**base_recipe.stage_config, **recipe.stage_config}
+    # config: per key, the child's declaration replaces the base's
+    if "config" in base_recipe.model_fields_set:
+        recipe.config = {**base_recipe.config, **recipe.config}
+
+
+def _resolve_config(
+    recipe: Recipe, recipe_path: Path, overrides: Mapping[str, Any] | None
+) -> None:
+    """Resolve the build config into `recipe.resolved_config`. Only a recipe with a
+    `config:` section (its own or its base's) gets one, and gets its dbt vars checked."""
+    if "config" not in recipe.model_fields_set:
+        if overrides:
+            recipe_config.validate_overrides({}, overrides)
+        return
+    dbt_vars = recipe_config.dbt_vars(recipe_path.parent)
+    if dbt_vars is not None:
+        recipe_config.check_dbt_vars(recipe.config, dbt_vars)
+    recipe.resolved_config = recipe_config.resolve(recipe.config, overrides)
+    changed = recipe_config.non_defaults(recipe.config, recipe.resolved_config)
+    logger.info(f"Build config: {len(recipe.config)} key(s), non-default: {changed}")
 
 
 def _resolve_from_index(
@@ -248,6 +270,7 @@ def plan_recipe(
     branch: str | None = None,
     env_vars: dict[str, str] | None = None,
     version_index: VersionIndex | None = None,
+    config_overrides: Mapping[str, Any] | None = None,
 ) -> Recipe:
     """Plan recipe versions and file types for a product.
 
@@ -270,6 +293,8 @@ def plan_recipe(
                  (e.g., BUILD_ENGINE_SCHEMA, BUILD_ENGINE_DB).
         version_index: Optional index of archived versions to resolve recipes inputs from
                  before reading the bucket (see dcpy.lifecycle.builds.version_index).
+        config_overrides: Optional overrides of the recipe's declared build config
+                 (dcpy.lifecycle.builds.recipe_config). Unknown keys and wrong types raise.
     """
     _reject_acl(recipe_path)
     recipe: Recipe = recipe_from_yaml(recipe_path, vars=vars, version=version)
@@ -326,6 +351,7 @@ def plan_recipe(
     os.environ.update(recipe.env)
 
     _merge_base_recipe_inputs(recipe, recipe_path, vars)
+    _resolve_config(recipe, recipe_path, config_overrides)
 
     # Fill in omitted versions
     previous_versions = {}
