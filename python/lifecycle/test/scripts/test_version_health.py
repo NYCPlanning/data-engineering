@@ -185,3 +185,46 @@ def test_doctor_section(store, products, templates):
 def test_doctor_section_is_opt_in():
     section = doctor._version_health(doctor.Options())
     assert section.summary == "skipped: use --versions"
+
+
+class _Published:
+    def __init__(self, listed):
+        self.listed = listed
+
+    def list_versions(self, key):
+        return self.listed.get(key, [])
+
+
+def test_products_published_versions_outside_their_scheme(tmp_path, monkeypatch):
+    md = tmp_path / "metadata" / "products"
+    (md / "pluto").mkdir(parents=True)
+    (md / "pluto" / "metadata.yml").write_text(
+        "id: pluto\nversion_scheme: major_minor\ncadence: {per_year: 4, minors: 2}\n"
+    )
+    published = "test.published"
+    connector_registry.connectors.register(
+        _Published({"pluto": ["26v1", "26v1.1", "26v2.0.1", "20261201"]}),  # type: ignore[arg-type]
+        conn_type=published,
+    )
+    try:
+        [pluto] = version_health.check_product_versions(
+            published, tmp_path / "metadata"
+        )
+    finally:
+        connector_registry.reload()
+    assert pluto.published == 4
+    assert pluto.outside_scheme == ["20261201"]
+    assert pluto.off_grid == ["26v2.0.1"]
+
+    report = version_health.VersionHealthReport(
+        datasets=[], checked=0, missing=[], listings={}, products=[pluto]
+    )
+    text = doctor.version_health_section(report).render(verbose=True)
+    assert (
+        "product pluto [major_minor, 4 a year, 2 minors each]: 4 published; "
+        "off the cadence: 26v2.0.1; outside the scheme: 20261201"
+    ) in text
+    assert (
+        "1 products declare a version scheme, 1 with published versions outside it"
+        in text
+    )

@@ -14,7 +14,13 @@ import dcpy.product_metadata.models.metadata.product as md
 from dcpy.connectors import checks, doctor
 from dcpy.connectors.doctor import Section
 from dcpy.connectors.registry import ConnectorRegistry
-from dcpy.lifecycle import config, connectivity, product_metadata, versions
+from dcpy.lifecycle import (
+    config,
+    connectivity,
+    product_metadata,
+    product_versions,
+    versions,
+)
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.launch import choices
 from dcpy.lifecycle.scripts import version_health
@@ -92,6 +98,23 @@ def version_schemes_section() -> Section:
         name = versions.scheme_name(scheme.scheme)
         section.info(f"{i}. {name}: {scheme.path} ({origin})")
     section.summary = ", ".join(s.scheme.__name__ for s in registered)
+    # products' declared schemes and cadences (their product metadata)
+    try:
+        declared = product_versions.declared()
+    except Exception as e:
+        section.warn(f"product version schemes didn't load: {doctor._first_line(e)}")
+        return section
+    names = {versions.scheme_name(s.scheme) for s in registered}
+    for name, pv in sorted(declared.items()):
+        text = f"product {name}: {pv.label}"
+        if pv.scheme_name not in names:
+            # only that product's planning and publishing fail
+            section.warn(
+                f"{text}: {pv.scheme_name} isn't a registered version scheme; planning "
+                "and publishing it will fail"
+            )
+        else:
+            section.info(text)
     return section
 
 
@@ -213,6 +236,20 @@ def version_health_section(report: version_health.VersionHealthReport) -> Sectio
             section.warn(text)
         else:
             section.info(text)
+    for p in report.products:
+        text = f"product {p.product} [{p.scheme}" + (
+            f", {p.cadence}]" if p.cadence else "]"
+        )
+        if p.error:
+            section.warn(f"{text}: {p.error}")
+            continue
+        text += f": {p.published} published"
+        if p.off_grid:
+            text += f"; off the cadence: {', '.join(p.off_grid)}"
+        if p.outside_scheme:
+            section.warn(f"{text}; outside the scheme: {', '.join(p.outside_scheme)}")
+        else:
+            section.info(text)
     if report.missing:
         section.info(
             f"{len(report.missing)} recipe inputs have no versions in their store: "
@@ -224,6 +261,12 @@ def version_health_section(report: version_health.VersionHealthReport) -> Sectio
         f"{len(report.datasets)} of {report.checked} datasets skip versions or have none "
         f"eligible, {affected} unpinned recipe inputs among them ({listed})"
     )
+    if report.products:
+        outside = sum(bool(p.outside_scheme) for p in report.products)
+        section.summary += (
+            f"; {len(report.products)} products declare a version scheme, {outside} with "
+            "published versions outside it"
+        )
     return section
 
 

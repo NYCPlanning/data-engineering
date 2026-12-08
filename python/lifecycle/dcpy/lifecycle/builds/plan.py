@@ -19,7 +19,7 @@ from jinja2 import (
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
-from dcpy.lifecycle import dataset_versions, products, versions
+from dcpy.lifecycle import dataset_versions, product_versions, products, versions
 from dcpy.lifecycle.builds import config, utils
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
@@ -279,6 +279,9 @@ def plan_recipe(
         recipe.version = version
     elif recipe.version is None:
         recipe.version = resolve_version(recipe)
+    # The version has to be in the product's declared scheme (its product metadata's
+    # version_scheme), whether a strategy produced it or it was given.
+    product_versions.validate_version(recipe.product, recipe.version)
 
     # Add computed environment variables
     recipe.env["VERSION"] = recipe.version

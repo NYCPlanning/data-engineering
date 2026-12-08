@@ -15,7 +15,7 @@ from zipfile import ZipFile
 import pandas as pd
 import yaml
 
-from dcpy.lifecycle import versions
+from dcpy.lifecycle import product_versions, versions
 from dcpy.lifecycle.builds import connector as build_conns
 from dcpy.lifecycle.builds.artifacts.drafts import (
     get_dataset_version_revisions,
@@ -278,6 +278,8 @@ def publish(
         publish_version = validate_or_patch_version(
             product, draft_key.dataset_version, is_patch
         )
+    # Never publish a version outside the product's declared scheme.
+    product_versions.validate_version(product, publish_version)
     logger.info(f"Publishing {draft_key} as version {publish_version}")
 
     _copy_draft_to_published(

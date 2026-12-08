@@ -1,4 +1,9 @@
 id: pluto
+version_scheme: major_minor
+# 4 majors a year (v1 in Q1 .. v4 in Q4), each followed by .1 and .2: one version a month
+cadence:
+  per_year: 4
+  minors: 2
 
 dataset_defaults:
   current_version: {{ current_version_pluto }}
