@@ -1,5 +1,5 @@
 """Factories for DCP's composite connectors (a storage connector wrapped in a datastore), taking
-plain kwargs so a config file can build them."""
+plain kwargs (dcpy.gde.registrations registers them)."""
 
 from dcpy import configuration
 from dcpy.connectors import ingest_datastore as ingest_datastore_

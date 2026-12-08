@@ -106,7 +106,7 @@ field, `request` (dcpy's `IngestRequest` as JSON). Every dataset a template arch
 sensor (running by default) reports archives Dagster didn't write, such as the bulk copy from
 DigitalOcean, from the version catalog's rows first seen since its last tick (without the
 catalog, a listing of 25 datasets per tick). Materialize `version_catalog` after a bulk copy, so
-the catalog, then the sensor, see it. Schedules per ingest group (`ingest_groups:` in `gde.yml`)
+the catalog, then the sensor, see it. Schedules per ingest group (registered by `dcpy.gde.setup()`)
 are stopped by default, until the ingest cutover. Everything runs in the runner's code server, so
 it uses the runner's env.
 
@@ -181,8 +181,9 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `PRIVATE_BUCKET` | plain, optional | defaults to the recipes bucket (there's no `edm-private`) |
 | `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/` |
 | `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role; see `docs/dcpy/README.md` |
-| `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/gde/dcpy/gde/config/gde.yml`. On the runner, append `python/gde/dcpy/gde/config/gde_do.yml` so builds can read recipes still on DigitalOcean (`do.edm.recipes.datasets`); see `docs/dcpy/README.md` |
-| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | secret, with `gde_do.yml` | DigitalOcean read keys for `do.edm.recipes.datasets`; `DO_S3_ENDPOINT` defaults to `https://nyc3.digitaloceanspaces.com` |
+| `DCPY_SETUP` | plain, optional | `module.path:function` lifecycle runs on first use of a registry when nothing has set up; the image sets `dcpy.gde:setup` |
+| `DCPY_SETUP_EXTRA` | plain, optional | `module.path:function` run after `dcpy.gde.setup()`, for a process's own registrations (the local stack's destinations); see `docs/dcpy/README.md` |
+| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | secret, optional | DigitalOcean read keys for `do.edm.recipes.datasets`; `DO_S3_ENDPOINT` defaults to `https://nyc3.digitaloceanspaces.com` |
 | `DCPY_LIFECYCLE_DATA_DIR` | plain, optional | local scratch for runs; defaults to `.lifecycle/` in the working directory |
 | `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/staging/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |
 | `DAGSTER_SENSOR_INTERVAL_SECONDS` | plain, optional | every sensor's tick interval (default 60) |

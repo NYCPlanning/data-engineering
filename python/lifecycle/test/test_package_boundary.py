@@ -13,6 +13,7 @@ def test_cannot_import_services():
 
 def test_cannot_import_gde():
     """dcpy-gde (the house package) sits above dcpy-lifecycle; lifecycle reaches DCP's config
-    only through DCPY_CONFIG, never by import. Only meaningful in an isolated sync."""
+    only through what dcpy.gde.setup() registers, never by import. Only meaningful in an
+    isolated sync."""
     with pytest.raises(ImportError):
         import dcpy.gde  # noqa: F401

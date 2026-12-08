@@ -1,31 +1,24 @@
-"""Ingest groups: templates ingested together on a schedule, from `ingest_groups:` in DCPY_CONFIG.
+"""Ingest groups: templates ingested together on a schedule, registered by a setup function
+(`register_group`; DCP's are in dcpy.gde.setup()).
 
-```yaml
-ingest_groups:
-  open_data:
-    cron: "7 20 * * 6"        # optional: without one, the group is only launched by hand
-    timezone: America/New_York
-    templates: [dpr_parksproperties, lpc_landmarks]
+```python
+register_group(IngestGroup(
+    name="open_data",
+    cron="7 20 * * 6",            # optional: without one, the group is only launched by hand
+    templates=["dpr_parksproperties", "lpc_landmarks"],
+))
 ```
 
 A scheduler launches one ingest per template (an IngestRequest with push) and relies on ingest
-exiting early when the source's version is already archived. A later file's group replaces an
-earlier one of the same name."""
+exiting early when the source's version is already archived. A later group replaces an earlier
+one of the same name."""
 
-from pathlib import Path
+import threading
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
-from dcpy.connectors.registry import (
-    ConnectorConfigError,
-    config_paths_from_env,
-    read_config_section,
-    register_config_section,
-)
+from dcpy.lifecycle import setup
 from dcpy.lifecycle.launch import IngestRequest
-
-INGEST_GROUPS_SECTION = "ingest_groups"
-register_config_section(INGEST_GROUPS_SECTION)
 
 
 class IngestGroup(BaseModel):
@@ -44,23 +37,25 @@ class IngestGroup(BaseModel):
         ]
 
 
-def load_groups(paths: list[Path]) -> dict[str, IngestGroup]:
-    groups: dict[str, IngestGroup] = {}
-    for path, entries in read_config_section(paths, INGEST_GROUPS_SECTION):
-        if not isinstance(entries, dict):
-            raise ConnectorConfigError(
-                f"{path}: {INGEST_GROUPS_SECTION} must map group names to groups"
-            )
-        for name, entry in entries.items():
-            try:
-                groups[name] = IngestGroup.model_validate(
-                    {**(entry or {}), "name": name}
-                )
-            except ValidationError as e:
-                raise ConnectorConfigError(f"{path}: ingest group {name!r}: {e}") from e
-    return groups
+_groups: dict[str, IngestGroup] = {}
+_lock = threading.Lock()
+
+
+def register_group(group: IngestGroup) -> None:
+    setup.ensure()
+    with _lock:
+        _groups[group.name] = group
+
+
+def clear_groups() -> None:
+    setup.ensure()
+    with _lock:
+        _groups.clear()
 
 
 def groups() -> dict[str, IngestGroup]:
-    """The ingest groups in the files in DCPY_CONFIG, by name."""
-    return load_groups(config_paths_from_env())
+    """The registered ingest groups, by name. The first call runs DCPY_SETUP when no setup
+    has run."""
+    setup.ensure()
+    with _lock:
+        return dict(_groups)

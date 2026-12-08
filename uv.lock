@@ -1592,6 +1592,7 @@ dependencies = [
     { name = "beautifulsoup4" },
     { name = "dcpy-connectors" },
     { name = "dcpy-lifecycle" },
+    { name = "dcpy-services" },
     { name = "dcpy-utils" },
     { name = "pandas" },
     { name = "pydantic" },
@@ -1601,6 +1602,7 @@ dependencies = [
 
 [package.optional-dependencies]
 geo = [
+    { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "geopandas" },
 ]
 
@@ -1618,6 +1620,8 @@ requires-dist = [
     { name = "beautifulsoup4" },
     { name = "dcpy-connectors", editable = "python/connectors" },
     { name = "dcpy-lifecycle", editable = "python/lifecycle" },
+    { name = "dcpy-lifecycle", extras = ["geo"], marker = "extra == 'geo'", editable = "python/lifecycle" },
+    { name = "dcpy-services", editable = "python/services" },
     { name = "dcpy-utils", editable = "python/utils" },
     { name = "geopandas", marker = "extra == 'geo'" },
     { name = "pandas" },

@@ -81,7 +81,7 @@ source "${PROJECT_ROOT_PATH}/bash/export_recipe_env.sh" "${LOCKFILE_PATH}"
 
 # Load the recipe
 echo "📥 Loading recipe to database..."
-python3 -m dcpy lifecycle builds load load \
+python3 -m dcpy.gde lifecycle builds load load \
     --recipe-path "${LOCKFILE_PATH}" \
     --cache-schema "${RECIPE_SCHEMA}" \
     --cached-entity-type view

@@ -11,7 +11,6 @@ import pytest
 from moto import mock_aws
 
 from dcpy.connectors.ingest_datastore import DatasetType
-from dcpy.gde import config as gde_config
 from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.builds import plan
 
@@ -63,9 +62,6 @@ def _archive(client, bucket, folder, version, files, timestamp, *, latest=False)
 
 @pytest.fixture
 def two_stores(monkeypatch):
-    monkeypatch.setenv(
-        "DCPY_CONFIG", f"{gde_config.CONNECTORS}:{gde_config.DO_CONNECTORS}"
-    )
     monkeypatch.setenv("AWS_S3_ENDPOINT", AZ_ENDPOINT)
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "az")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "az-secret")

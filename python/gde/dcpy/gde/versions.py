@@ -1,7 +1,7 @@
 """DCP's version schemes: capital budget (`24prelim`, `24exec`, `24adopt`, `24adopt.1`) and
 Geosupport releases (`26a`).
 
-Registered in DCP's config (`version_schemes:` in dcpy.gde.config's gde.yml)."""
+Registered by dcpy.gde.setup() (dcpy.gde.registrations)."""
 
 from __future__ import annotations
 
@@ -21,6 +21,17 @@ class CapitalBudgetRelease(IntEnum):
     prelim = 1
     exec = 2
     adopt = 3
+
+    @property
+    def month(self) -> int:
+        """The month of calendar year Y it's released in, for the budget of fiscal year Y+1
+        (docs/glossary-capital-planning.md): Preliminary in January, Executive in April,
+        Adopted in June."""
+        return {
+            CapitalBudgetRelease.prelim: 1,
+            CapitalBudgetRelease.exec: 4,
+            CapitalBudgetRelease.adopt: 6,
+        }[self]
 
 
 @dataclass
@@ -53,6 +64,11 @@ class CapitalBudget(Version):
     @property
     def release_name(self) -> str:
         return self.release.name
+
+    def cycle(self) -> Cycle | None:
+        """The month it's released in: `26prelim` is 2026-01, `26exec` 2026-04, `26adopt`
+        2026-06 ("26" is the calendar year of release). A patch keeps its release's month."""
+        return Cycle.of_month(self.calendar_year, self.release.month)
 
     @property
     def label(self) -> str:
