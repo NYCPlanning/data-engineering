@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
@@ -85,6 +85,9 @@ class ProductVersionHealth:
     off_grid: list[str] = field(
         default_factory=list
     )  # in the scheme, not on the cadence
+    grid: int | None = (
+        None  # versions on its grid (product_versions.grid); None: no rule
+    )
     error: str | None = None  # the listing failed, or the scheme isn't registered
 
 
@@ -271,10 +274,13 @@ def check(
 
 
 def check_product_versions(
-    store: str | None = None, metadata_dir: Path | None = None
+    store: str | None = None,
+    metadata_dir: Path | None = None,
+    today: date | None = None,
 ) -> list[ProductVersionHealth]:
     """Each product that declares a version_scheme: its published versions (in `store`,
-    default the store builds publish to) outside the scheme, and off its cadence's grid."""
+    default the store builds publish to) outside the scheme, and off its cadence's grid, and
+    how many versions its grid has (as of `today`)."""
     store = store or config.connector_name("builds", "default_published_connector")
     connector: Any = connectors[store]
     checked = []
@@ -291,6 +297,10 @@ def check_product_versions(
             health.published = len(listed)
             health.outside_scheme = pv.outside_scheme(listed)
             health.off_grid = pv.off_grid(listed)
+            try:
+                health.grid = len(pv.grid(listed, today))
+            except ValueError:  # no successor rule, e.g. major_minor without a cadence
+                pass
         except Exception as e:
             health.error = f"{type(e).__name__}: {e}"
     return checked

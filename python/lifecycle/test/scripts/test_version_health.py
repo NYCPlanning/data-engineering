@@ -2,7 +2,7 @@
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -208,20 +208,21 @@ def test_products_published_versions_outside_their_scheme(tmp_path, monkeypatch)
     )
     try:
         [pluto] = version_health.check_product_versions(
-            published, tmp_path / "metadata"
+            published, tmp_path / "metadata", today=date(2026, 12, 8)
         )
     finally:
         connector_registry.reload()
     assert pluto.published == 4
     assert pluto.outside_scheme == ["20261201"]
     assert pluto.off_grid == ["26v2.0.1"]
+    assert pluto.grid == 13  # 26v1 .. 26v4.2, then 27v1
 
     report = version_health.VersionHealthReport(
         datasets=[], checked=0, missing=[], listings={}, products=[pluto]
     )
     text = doctor.version_health_section(report).render(verbose=True)
     assert (
-        "product pluto [major_minor, 4 a year, 2 minors each]: 4 published; "
+        "product pluto [major_minor, 4 a year, 2 minors each]: 4 published, grid 13; "
         "off the cadence: 26v2.0.1; outside the scheme: 20261201"
     ) in text
     assert (

@@ -51,6 +51,7 @@ class ProductAttributes(SortedSerializedBase, extra="forbid"):
 
 
 MONTHS_PER_YEAR = 12
+MAX_AHEAD = 24
 
 
 class Cadence(SortedSerializedBase, extra="forbid"):
@@ -59,7 +60,9 @@ class Cadence(SortedSerializedBase, extra="forbid"):
 
     PLUTO: `{per_year: 4, minors: 2}`: 26v1, 26v1.1, 26v1.2, 26v2, ... one a month. `monthly`
     and `quarterly` are shorthand for `{per_year: 12}` and `{per_year: 4}`. The releases have
-    to tile the year in whole months."""
+    to tile the year in whole months.
+
+    `ahead`: how many versions past today's the product's grid runs (default 1)."""
 
     SHORTHANDS: ClassVar[dict[str, dict[str, int]]] = {
         "monthly": {"per_year": 12},
@@ -68,6 +71,7 @@ class Cadence(SortedSerializedBase, extra="forbid"):
 
     per_year: int = Field(ge=1)
     minors: int = Field(default=0, ge=0)
+    ahead: int = Field(default=1, ge=0, le=MAX_AHEAD)
 
     @model_validator(mode="before")
     @classmethod
@@ -100,14 +104,17 @@ class Cadence(SortedSerializedBase, extra="forbid"):
 
     @property
     def label(self) -> str:
+        ahead = f", {self.ahead} ahead" if self.ahead != 1 else ""
         for name, shorthand in self.SHORTHANDS.items():
             if {"per_year": self.per_year, "minors": self.minors} == {
                 "minors": 0,
                 **shorthand,
             }:
-                return name
-        return f"{self.per_year} a year" + (
-            f", {self.minors} minors each" if self.minors else ""
+                return name + ahead
+        return (
+            f"{self.per_year} a year"
+            + (f", {self.minors} minors each" if self.minors else "")
+            + ahead
         )
 
 
