@@ -13,3 +13,14 @@ storage:
 concurrency:
   runs:
     max_concurrent_runs: 2
+    # Runs for the same product, or the same ingest template, never run at the same time: they
+    # share a build directory and schema. Launchers tag runs with `product` or `template`.
+    tag_concurrency_limits:
+      - key: product
+        value:
+          applyLimitPerUniqueValue: true
+        limit: 1
+      - key: template
+        value:
+          applyLimitPerUniqueValue: true
+        limit: 1
