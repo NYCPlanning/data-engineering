@@ -1,0 +1,339 @@
+"""The product jobs. Each one's config is a single field, `request`, holding dcpy's launch request
+as JSON (dcpy.lifecycle.launch), validated in the job's first op:
+
+    ops:
+      plan:
+        config:
+          request: {product: template}
+
+- `build` (BuildRequest): one op per stage, each a dcpy.lifecycle.builds.run call: plan, load,
+  transform (dbt runs here), package, qa, then upload, which reports the build as a partition
+  of `<product>/builds`. Re-executing from a failed op picks up from the stages before it.
+- `promote` (PromoteRequest): an uploaded build to a new draft revision, reported as a
+  partition of `<product>/drafts`.
+- `publish` (PublishRequest): a draft to its published version, reported as a partition of
+  `<product>/published`, with the approval dcpy recorded.
+- `distribute` (DistributeRequest): to the product metadata's destinations; each one that
+  succeeds is reported as a partition (the version) of `<product>/<dataset>/<destination>`.
+- `published_grid`: adds the versions a product's cadence expects as partitions.
+
+Runs are tagged with their product (launchers set `product`); dagster.yaml runs one at a time
+per product.
+"""
+
+from pathlib import Path
+
+from dagster import (
+    Failure,
+    Field,
+    OpExecutionContext,
+    Out,
+    Permissive,
+    job,
+    op,
+)
+from dcpy.lifecycle.launch import (
+    BuildRequest,
+    DistributeRequest,
+    PromoteRequest,
+    PublishRequest,
+)
+
+from . import reporting
+
+REQUEST_CONFIG = {
+    "request": Field(
+        Permissive(),
+        description="The dcpy.lifecycle.launch request, as JSON "
+        "(`dcpy lifecycle launch schema <job>`)",
+    )
+}
+
+# job name -> (the op taking the request, the request model)
+FIRST_OPS = {
+    "build": ("plan", BuildRequest),
+    "promote": ("promote_build", PromoteRequest),
+    "publish": ("publish_draft", PublishRequest),
+    "distribute": ("distribute_version", DistributeRequest),
+}
+
+
+def run_config(job_name: str, request) -> dict:
+    """A job's run config for a launch request."""
+    op_name, _ = FIRST_OPS[job_name]
+    return {"ops": {op_name: {"config": {"request": request.model_dump()}}}}
+
+
+def _request(context: OpExecutionContext, model):
+    request = model.model_validate(context.op_config["request"])
+    context.log.info(f"Request: {request.model_dump_json()}")
+    return request
+
+
+### build
+def _planned(build: dict):
+    from dcpy.lifecycle.builds.run import PlannedBuild
+
+    return PlannedBuild.model_validate(build)
+
+
+@op(name="plan", config_schema=REQUEST_CONFIG, out=Out(dict))
+def plan_op(context: OpExecutionContext) -> dict:
+    from dcpy.lifecycle.builds import run
+
+    request = _request(context, BuildRequest)
+    build = run.plan(request)
+    context.log.info(f"Build id {build.build_id}, lock file {build.lock_path}")
+    context.add_output_metadata(
+        {
+            "build_id": build.build_id,
+            "version": build.version,
+            "schema": build.schema_name,
+        }
+    )
+    return build.model_dump()
+
+
+@op(name="load", out=Out(dict))
+def load_op(context: OpExecutionContext, build: dict) -> dict:
+    from dcpy.lifecycle.builds import run
+
+    result = run.load(_planned(build))
+    context.add_output_metadata({"datasets": len(result.datasets)})
+    return build
+
+
+@op(name="transform", out=Out(dict))
+def transform_op(context: OpExecutionContext, build: dict) -> dict:
+    """The recipe's build commands (dbt among them), the export and the build metadata."""
+    from dcpy.lifecycle.builds import run
+
+    output = run.transform(_planned(build))
+    context.add_output_metadata({"output": str(output)})
+    return {**build, "output": str(output)}
+
+
+@op(name="package", out=Out(dict))
+def package_op(context: OpExecutionContext, build: dict) -> dict:
+    from dcpy.lifecycle.builds import run
+
+    path = run.package(_planned(_stage_free(build)))
+    return {**build, "package": str(path) if path else None}
+
+
+@op(name="qa", out=Out(dict))
+def qa_op(context: OpExecutionContext, build: dict) -> dict:
+    from dcpy.lifecycle.builds import run
+
+    path = run.qa(_planned(_stage_free(build)))
+    return {**build, "qa": str(path) if path else None}
+
+
+@op(name="upload")
+def upload_op(context: OpExecutionContext, build: dict) -> None:
+    """Upload every stage, then report the build as a partition of `<product>/builds`."""
+    from dcpy.lifecycle.builds import run
+    from dcpy.lifecycle.builds.artifacts import builds as build_artifacts
+
+    planned = _planned(_stage_free(build))
+    uploaded = run.upload(
+        planned,
+        Path(build["output"]),
+        Path(build["package"]) if build.get("package") else None,
+        Path(build["qa"]) if build.get("qa") else None,
+    )
+    md = build_artifacts.get_build_metadata(planned.product, planned.build_id)
+    nodes = md.dbt_nodes or []
+    reporting.report(
+        context,
+        [
+            reporting.build(
+                planned.product,
+                planned.build_id,
+                version=planned.version,
+                stages=sorted(uploaded),
+                path=build_artifacts.build_path(planned.product, planned.build_id),
+                dbt_nodes=len(nodes),
+                dbt_failed=[n.unique_id for n in nodes if n.status not in _DBT_OK],
+                dbt_seconds=round(sum(n.seconds or 0 for n in nodes), 1),
+            )
+        ],
+    )
+
+
+_DBT_OK = {"success", "pass", "skipped", "warn"}
+
+
+def _stage_free(build: dict) -> dict:
+    """The PlannedBuild's fields, without the stage outputs carried alongside."""
+    return {k: v for k, v in build.items() if k not in {"output", "package", "qa"}}
+
+
+@job(
+    name="build",
+    description="Build one product (dcpy.lifecycle.launch.BuildRequest in plan's config): "
+    "plan, load, transform, package, qa, upload.",
+)
+def build_job():
+    upload_op(qa_op(package_op(transform_op(load_op(plan_op())))))
+
+
+### promote
+@op(name="promote_build", config_schema=REQUEST_CONFIG)
+def promote_op(context: OpExecutionContext) -> None:
+    from dcpy.lifecycle.builds import run
+
+    request = _request(context, PromoteRequest)
+    draft = run.promote(request.product, request.build_id, request.summary)
+    context.log.info(f"Promoted to {draft}")
+    reporting.report(
+        context,
+        [
+            reporting.draft(
+                request.product,
+                draft.version,
+                draft.revision,
+                build_id=request.build_id,
+                path=draft.path,
+            )
+        ],
+    )
+
+
+@job(
+    name="promote",
+    description="Promote an uploaded build to a draft (dcpy.lifecycle.launch.PromoteRequest).",
+)
+def promote_job():
+    promote_op()
+
+
+### publish
+@op(name="publish_draft", config_schema=REQUEST_CONFIG)
+def publish_op(context: OpExecutionContext) -> None:
+    from dcpy.lifecycle.stores import publishing
+
+    request = _request(context, PublishRequest)
+    key = publishing.publish_request(request)
+    approval = publishing.get_build_metadata(key).approval
+    context.log.info(f"Published {key}")
+    reporting.report(
+        context,
+        [
+            reporting.published(
+                request.product,
+                key.version,
+                path=key.path,
+                draft_revision=request.draft_revision_num or "latest",
+                **(
+                    {
+                        "approver": approval.approver,
+                        "approved_at": approval.time.isoformat(),
+                        "approval_link": approval.link or "",
+                    }
+                    if approval
+                    else {"approver": "none"}
+                ),
+            )
+        ],
+    )
+
+
+@job(
+    name="publish",
+    description="Publish a draft (dcpy.lifecycle.launch.PublishRequest).",
+)
+def publish_job():
+    publish_op()
+
+
+### distribute
+@op(name="distribute_version", config_schema=REQUEST_CONFIG)
+def distribute_op(context: OpExecutionContext) -> None:
+    from dcpy.lifecycle.scripts import package_and_distribute
+
+    request = _request(context, DistributeRequest)
+    results = package_and_distribute.run_request(request)
+    ok = [r for r in results if r.success and not request.dry_run]
+    reporting.report(
+        context,
+        [
+            reporting.distributed(
+                r.product,
+                r.dataset,
+                r.destination_id,
+                r.version,
+                source=request.source,
+                summary=r.result_summary or "",
+            )
+            for r in ok
+        ],
+    )
+    failed = [r for r in results if not r.success]
+    for r in failed:
+        context.log.error(
+            f"{r.product}.{r.dataset}.{r.destination_id}: {r.result_summary}\n"
+            f"{r.result_details}"
+        )
+    if failed:
+        raise Failure(
+            f"{len(failed)} of {len(results)} destination(s) failed; see the log"
+        )
+
+
+@job(
+    name="distribute",
+    description="Distribute a product's version (dcpy.lifecycle.launch.DistributeRequest).",
+)
+def distribute_job():
+    distribute_op()
+
+
+### the grid
+GRID_AHEAD = 3
+
+
+def grid_keys(product_names: list[str], ahead: int = GRID_AHEAD) -> dict[str, set[str]]:
+    """{published partitions def: the versions each product's cadence expects}: this year's,
+    and the next `ahead` from today. Products without a cadence have none."""
+    from datetime import date
+
+    from dcpy.lifecycle import product_versions
+
+    from . import assets
+
+    declared = product_versions.declared()
+    keys: dict[str, set[str]] = {}
+    for product in product_names:
+        versioning = declared.get(product)
+        if versioning is None or versioning.cadence is None:
+            continue
+        expected = versioning.expected_versions([date.today().year])
+        expected += versioning.upcoming_versions(ahead)
+        keys[assets.partitions_def_name(product, assets.PUBLISHED)] = set(expected)
+    return keys
+
+
+@op(name="add_grid_partitions")
+def grid_op(context: OpExecutionContext) -> None:
+    from . import assets
+
+    keys = grid_keys(assets.buildable_products())
+    requests = reporting.partition_requests(context.instance, keys)
+    for r in requests:
+        context.log.info(f"{r.partitions_def_name}: adding {list(r.partition_keys)}")
+        context.instance.add_dynamic_partitions(
+            r.partitions_def_name, list(r.partition_keys)
+        )
+    context.log.info(
+        f"{len(keys)} product(s) with a cadence; {len(requests)} had versions to add"
+    )
+
+
+@job(
+    name="published_grid",
+    description="Add the versions each product's cadence expects as partitions of "
+    "<product>/published. Only adds.",
+)
+def published_grid_job():
+    grid_op()
