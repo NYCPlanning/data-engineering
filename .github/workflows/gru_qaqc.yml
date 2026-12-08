@@ -1,0 +1,72 @@
+name: GRU - 🔍 QAQC Check
+# The QA app's GRU page reads this run name as "<geosupport version>_<check name>"
+# to match runs to checks. Keep the format if you change it.
+run-name: ${{ inputs.geosupport_version }}_${{ inputs.name }}
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Which check to run (a script name in products/gru/bash, e.g. housing)
+        required: true
+      geosupport_version:
+        description: >-
+          Version of geosupport (i.e. 23.4.1 - see versions here
+          https://hub.docker.com/r/nycplanning/docker-geosupport/tags)
+        required: true
+      publishing_bucket:
+        description: Bucket to push outputs to
+        required: false
+
+jobs:
+  qaqc:
+    name: Run ${{ inputs.name }}
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        shell: bash
+        working-directory: products/gru
+    container:
+      image: nycplanning/build-geosupport:${{ inputs.geosupport_version }}
+    env:
+      # The checks run against a throwaway database in the postgres service below
+      BUILD_ENGINE: postgresql://postgres:postgres@postgres:5432/postgres
+      BUILD_ENGINE_SERVER: postgresql://postgres:postgres@postgres:5432
+      BUILD_ENGINE_DB: postgres
+      BUILD_ENGINE_SCHEMA: public
+      RECIPES_BUCKET: edm-recipes
+      PUBLISHING_BUCKET: ${{ inputs.publishing_bucket || 'edm-publishing' }}
+    services:
+      postgres:
+        image: postgis/postgis:15-3.3-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s
+          --health-retries 5
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Load Secrets
+      uses: 1password/load-secrets-action@v5
+      with:
+        export-env: true
+      env:
+        OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        AWS_S3_ENDPOINT: "op://Data Engineering/DO_keys/AWS_S3_ENDPOINT"
+        AWS_SECRET_ACCESS_KEY: "op://Data Engineering/DO_keys/AWS_SECRET_ACCESS_KEY"
+        AWS_ACCESS_KEY_ID: "op://Data Engineering/DO_keys/AWS_ACCESS_KEY_ID"
+
+    - name: Install AWS CLI
+      run: |
+        python -m pip install awscli
+        aws --version
+
+    - name: Install dcpy
+      working-directory: ./
+      run: ./bash/docker_container_setup.sh
+
+    - name: Initialize
+      run: ./gru.sh init
+
+    - name: Run ${{ inputs.name }}
+      run: ./gru.sh run ${{ inputs.name }} -i -p -e -u
