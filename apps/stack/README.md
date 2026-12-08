@@ -82,9 +82,11 @@ Both Dagster services run the `de-apps:local` image (or `DE_APPS_IMAGE`) with th
 `/app/data-engineering`. The dcpy installs are editable and point there, so a code change only
 needs `docker compose restart de-dagster-runner`. Rebuild the image only when dependencies change.
 
-The runner's `DCPY_CONFIG` is `gde.yml`, `gde_do.yml` and `dcpy_stack.yml`, which registers two
-destinations from existing connector classes: `stack.blob` (`S3Connector`, bucket
-`stack-destination` behind the gateway) and `stack.sftp` (`SFTPConnector`, the `sftp-server`).
+The runner's processes call `dcpy.gde.setup()` (DCP's connectors, including the read-only
+`do.edm.recipes.datasets`), directly or through `DCPY_SETUP`, then `DCPY_SETUP_EXTRA=apps.stack.dcpy_setup:setup`
+([dcpy_setup.py](dcpy_setup.py)), which registers two destinations from existing connector
+classes: `stack.blob` (`S3Connector`, bucket `stack-destination` behind the gateway) and
+`stack.sftp` (`SFTPConnector`, the `sftp-server`). The `dcpy` console script is DCP's CLI.
 `dcpy doctor` should pass on the runner:
 
 ```bash
@@ -165,7 +167,7 @@ until the runner answers, then reloads it on its own.
 
 Every dataset an ingest template archives is an asset, `ingest/<dataset>`; its partitions are
 its archived versions, added as they're archived. Schedules `ingest_open_data` and
-`ingest_arcgis_feature_server` (from `ingest_groups:` in `gde.yml`) launch one `ingest` run per
+`ingest_arcgis_feature_server` (ingest groups registered by `dcpy.gde.setup()`) launch one `ingest` run per
 template; they're stopped by default.
 
 ### Archives Dagster didn't write

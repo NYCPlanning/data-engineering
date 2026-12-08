@@ -1,4 +1,4 @@
-"""One schedule per ingest group with a cron (`ingest_groups:` in DCPY_CONFIG), each launching an
+"""One schedule per ingest group with a cron (registered by dcpy.gde.setup()), each launching an
 `ingest` run per template. dcpy exits early for a version that's already archived, so a run per
 template per tick is cheap. Stopped by default: they start at the ingest cutover."""
 

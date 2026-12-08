@@ -2,7 +2,6 @@ import pytest
 
 from dcpy import configuration
 from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
-from dcpy.gde import config as gde_config
 from dcpy.lifecycle import config, connector_registry
 from dcpy.lifecycle.builds import connector as builds_connector
 from dcpy.lifecycle.ingest import connectors as ingest_connectors
@@ -16,8 +15,6 @@ DO_ENV = {
     "DO_S3_SECRET_ACCESS_KEY": "do-secret",
 }
 
-DCP_AND_DO = f"{gde_config.CONNECTORS}:{gde_config.DO_CONNECTORS}"
-
 ROOT_FOLDER_VARS = [
     "RECIPES_BUCKET_ROOT_FOLDER",
     "PRIVATE_BUCKET",
@@ -28,11 +25,10 @@ ROOT_FOLDER_VARS = [
 
 @pytest.fixture
 def registry(monkeypatch):
-    """Rebuild the registry (DCP's and the DO file) from the current env; restore the defaults
+    """Rebuild the registry (dcpy.gde.setup()'s) from the current env; restore the defaults
     afterwards."""
     for var in [*DO_ENV, *ROOT_FOLDER_VARS, *config.CONNECTOR_ENV_VARS.values()]:
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("DCPY_CONFIG", DCP_AND_DO)
     # a default S3 endpoint and keys, so building a storage connector's client works anywhere
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-id")
@@ -52,15 +48,13 @@ def _s3_client(conn: IngestDatastore | EdmConnector):
     return conn.storage.storage.root_path.client.client
 
 
-def test_do_connector_absent_without_its_file(registry, monkeypatch):
-    monkeypatch.setenv("DCPY_CONFIG", str(gde_config.CONNECTORS))
+def test_do_connector_always_registered(registry):
     names = set(registry().list_registered())
-    assert DO_NAME not in names
-    assert "edm.recipes.datasets" in names
+    assert {DO_NAME, "edm.recipes.datasets"} <= names
 
 
 def test_do_connector_needs_its_own_keys(registry):
-    """Registered from its file, but it never falls back to the AWS_* keys."""
+    """Registered always, but it never falls back to the AWS_* keys."""
     conns = registry()
     assert DO_NAME in conns.list_registered()
     with pytest.raises(Exception, match="DO_S3_ACCESS_KEY_ID isn't set"):
