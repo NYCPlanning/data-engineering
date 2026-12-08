@@ -258,6 +258,8 @@ def version_health_section(report: version_health.VersionHealthReport) -> Sectio
             section.warn(f"{text}: {p.error}")
             continue
         text += f": {p.published} published"
+        if p.grid is not None:
+            text += f", grid {p.grid}"
         if p.off_grid:
             text += f"; off the cadence: {', '.join(p.off_grid)}"
         if p.outside_scheme:

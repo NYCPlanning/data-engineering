@@ -1,5 +1,6 @@
 """A product's declared version scheme and cadence: the grid, cycles, and checks."""
 
+import itertools
 from datetime import date
 
 import pytest
@@ -62,9 +63,16 @@ def test_pluto_published_versions_fit_its_scheme_and_cadence(pluto):
         parsed = versions.MajorMinor.try_parse(v)
         assert parsed is not None
         assert pluto.cycle(v).quarter == parsed.major  # type: ignore[union-attr]
-    # patches are in the scheme, off the grid, in their base version's cycle
-    assert pluto.off_grid(["24v3.0.1", "23v2.1.1"]) == ["23v2.1.1", "24v3.0.1"]
+    # a patch of a grid version is valid: never off the grid; in its base version's cycle
+    assert pluto.off_grid(["24v3.0.1", "23v2.1.1", "26v4.2.3"]) == []
     assert pluto.cycle("24v3.0.1") == pluto.cycle("24v3")
+    # off the cadence (an extra minor, a fifth major) stays off, patched or not
+    assert pluto.off_grid(["26v2.3", "26v5", "26v5.0.1", "26v2.3.1"]) == [
+        "26v2.3",
+        "26v2.3.1",
+        "26v5",
+        "26v5.0.1",
+    ]
 
 
 def test_pluto_grid(pluto):
@@ -87,16 +95,96 @@ def test_pluto_grid(pluto):
     ]
 
 
+def test_pluto_successors(pluto):
+    assert [v.label for v in itertools.islice(pluto.successors("26v2"), 4)] == [
+        "26v2.1",
+        "26v2.2",
+        "26v3",
+        "26v3.1",
+    ]
+    assert pluto.next("26v4.2").label == "27v1"
+    # off the grid: to the first grid version after it
+    assert pluto.next("26v2.1.1").label == "26v2.2"
+    assert pluto.next("26v2.3").label == "26v3"
+    assert pluto.next("26v5").label == "27v1"
+
+
+def test_pluto_grid_from_22v1(pluto):
+    grid = pluto.grid(PLUTO_PUBLISHED, date(2026, 12, 8))
+    # 22v1 .. 26v4.2, a version a month, then one ahead
+    assert len(grid) == 5 * 12 + 1
+    assert grid[:4] == ["22v1", "22v1.1", "22v1.2", "22v2"]
+    assert grid[-3:] == ["26v4.1", "26v4.2", "27v1"]
+    # every published version but the patches is on it
+    assert set(PLUTO_PUBLISHED) <= set(grid)
+    assert product_versions.grid("pluto", PLUTO_PUBLISHED, date(2026, 12, 8)) == grid
+
+
 @pytest.mark.parametrize(
-    "today, upcoming",
+    "today, last",
     [
-        (date(2026, 12, 7), ["26v4.2", "27v1", "27v1.1"]),
-        (date(2026, 4, 1), ["26v2", "26v2.1", "26v2.2"]),
-        (date(2026, 3, 31), ["26v1.2", "26v2", "26v2.1"]),
+        (date(2026, 12, 7), "27v1"),  # today's is 26v4.2
+        (date(2026, 4, 1), "26v2.1"),  # today's is 26v2
+        (date(2026, 3, 31), "26v2"),  # today's is 26v1.2
     ],
 )
-def test_upcoming_versions(today, upcoming):
-    assert product_versions.upcoming_versions("pluto", 3, today) == upcoming
+def test_grid_runs_one_past_today(pluto, today, last):
+    assert pluto.grid(["26v1"], today)[-1] == last
+
+
+def test_grid_ahead(tmp_path):
+    _metadata(
+        tmp_path,
+        "p",
+        "version_scheme: major_minor\ncadence: {per_year: 4, minors: 2, ahead: 3}",
+    )
+    p = product_versions.declared(tmp_path)["p"]
+    assert p.ahead == 3
+    assert p.cadence.label == "4 a year, 2 minors each, 3 ahead"  # type: ignore[union-attr]
+    assert p.grid(["26v4"], date(2026, 12, 7)) == [
+        "26v4",
+        "26v4.1",
+        "26v4.2",
+        "27v1",
+        "27v1.1",
+        "27v1.2",
+    ]
+
+
+def test_grid_edges(pluto):
+    today = date(2026, 12, 7)
+    # nothing published (or nothing in the scheme): no grid
+    assert pluto.grid([], today) == []
+    assert pluto.grid(["20261201", "test"], today) == []
+    # the first in the scheme anchors it; a patch is never on it: a patch first starts the
+    # grid at the version it patches
+    assert pluto.grid(["20261201", "26v4.1.1"], today) == ["26v4.1", "26v4.2", "27v1"]
+    assert pluto.grid(["26v4.1", "26v4.1.1", "26v4.1.2"], today) == [
+        "26v4.1",
+        "26v4.2",
+        "27v1",
+    ]
+    # a first version past today counts toward `ahead`
+    assert pluto.grid(["27v2"], today) == ["27v2"]
+    # undeclared: no grid
+    assert product_versions.ProductVersioning("x").grid(["26v1"], today) == []
+
+
+def test_grid_needs_a_successor_rule(tmp_path):
+    _metadata(tmp_path, "mm", "version_scheme: major_minor")
+    with pytest.raises(ValueError, match="needs a cadence"):
+        product_versions.declared(tmp_path)["mm"].grid(["26v1"], date(2026, 12, 7))
+
+
+@pytest.mark.parametrize("ahead", [-1, 25, "two"])
+def test_ahead_is_validated(ahead):
+    with pytest.raises(ValidationError):
+        Cadence.model_validate({"per_year": 4, "ahead": ahead})
+
+
+def test_ahead_defaults_to_one():
+    assert Cadence.model_validate("monthly").ahead == 1
+    assert product_versions.ProductVersioning("x").ahead == 1
 
 
 @pytest.mark.parametrize(
@@ -175,12 +263,29 @@ def test_date_grids(tmp_path):
         "26Q3",
         "26Q4",
     ]
-    assert declared["quarterly_dates"].upcoming_versions(2, date(2026, 12, 7)) == [
+    assert declared["quarterly_dates"].grid(["26Q2"], date(2026, 12, 7)) == [
+        "26Q2",
+        "26Q3",
         "26Q4",
         "27Q1",
     ]
+    assert declared["monthly_dates"].grid(["2026-10-01"], date(2026, 12, 7)) == [
+        "2026-10-01",
+        "2026-11-01",
+        "2026-12-01",
+        "2027-01-01",
+    ]
+    # a day date needs the cadence's rhythm
+    with pytest.raises(ValueError, match="needs a cadence"):
+        declared["no_cadence"].grid(["2026-12-01"], date(2026, 12, 7))
     assert declared["no_cadence"].expected_versions([2026]) == []
     assert declared["no_cadence"].off_grid(["2026-12-01"]) == []
+    # a date version's patch is valid too; a mid-month date isn't on a monthly grid
+    assert declared["quarterly_dates"].off_grid(["26Q2.1", "26Q3"]) == []
+    assert declared["monthly_dates"].off_grid(["2026-10-01.2", "2026-10-15"]) == [
+        "2026-10-15"
+    ]
+    assert declared["quarterly_dates"].grid(["26Q2.1"], date(2026, 12, 7))[0] == "26Q2"
 
 
 def test_cadence_needs_a_scheme(tmp_path):

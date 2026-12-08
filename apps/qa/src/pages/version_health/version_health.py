@@ -39,8 +39,9 @@ def version_health():
     st.subheader(f"Products with a version scheme ({len(products)})")
     st.caption(
         "Declared in each product's metadata (`version_scheme`, `cadence`). Publishing and "
-        "planning refuse a version outside the scheme; off the cadence (patches, extra "
-        "minors) is allowed."
+        "planning refuse a version outside the scheme; off the cadence (an extra minor, a "
+        "major past the cadence's) is allowed. A patch of a version on the cadence (26v2.1.1) "
+        "isn't off it."
     )
     st.dataframe(products, hide_index=True)
 

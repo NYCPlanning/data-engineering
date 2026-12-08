@@ -120,8 +120,9 @@ ops:
 
 `tests/test_builds.py` runs all of this. The `builds_mirror` sensor reports builds, drafts and
 published versions written outside Dagster (a dcpy CLI build, a copy), and the
-`published_grid` job (schedule `published_grid_daily`) adds the versions a product's cadence
-expects as partitions of `<product>/published`.
+`published_grid` job (schedule `published_grid_daily`) adds each product's grid (from its first
+published version through today's, plus its cadence's `ahead`) as partitions of
+`<product>/published`; `tests/test_grid.py` runs it.
 
 ## Launch from de-tools
 
