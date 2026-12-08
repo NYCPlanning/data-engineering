@@ -1,11 +1,17 @@
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.connectors.hybrid_pathed_storage import (
+    ObjectExistsError,
+    PathedStorageConnector,
+    StorageType,
+)
 from dcpy.lifecycle import products
-from dcpy.lifecycle.builds.artifacts import builds
+from dcpy.lifecycle.builds import connector as build_connector
+from dcpy.lifecycle.builds.artifacts import builds, drafts, published
 from dcpy.lifecycle.stores import connectors, publishing
 from dcpy.lifecycle.stores.models import (
     DIGITALOCEAN_PRODUCT_PREFIXES,
@@ -272,3 +278,118 @@ def test_digitalocean_prefixes_map_to_products():
     for prefix, product in DIGITALOCEAN_PRODUCT_PREFIXES.items():
         assert prefix.startswith("db-")
         assert products.publishing_name(product) == product
+
+
+# Immutability: only builds/ changes
+
+
+def test_publishing_stores_refuse_existing_versions(tmp_path):
+    store = tmp_path / "store"
+    store.mkdir()
+    _, drafts_conn, published_conn, _ = _stores(store)
+    src = _dir(tmp_path, "src", {"build/a.csv": "a"})
+    drafts_conn.push_versioned("pluto", "26v1.1-first", source_path=src)
+    published_conn.push_versioned("pluto", "26v1", source_path=src)
+
+    other = _dir(tmp_path, "other", {"build/a.csv": "b"})
+    with pytest.raises(ObjectExistsError, match="pluto/26v1/draft/1-first"):
+        drafts_conn.push_versioned("pluto", "26v1.1-first", source_path=other)
+    # a single file into an existing version, and a caller's overwrite=True, too
+    with pytest.raises(ObjectExistsError, match="pluto/26v1/published/build/a.csv"):
+        published_conn.push_versioned(
+            "pluto",
+            "26v1",
+            source_path=other / "build/a.csv",
+            target_path="build/a.csv",
+            overwrite=True,
+        )
+    assert (store / "pluto/26v1/published/build/a.csv").read_text() == "a"
+
+
+def test_builds_can_be_rewritten_and_deleted_whole(tmp_path):
+    store = tmp_path / "store"
+    store.mkdir()
+    builds_conn, _, _, plan_conn = _stores(store)
+    lock = _dir(tmp_path, "lock", {"recipe.lock.yml": "x"}) / "recipe.lock.yml"
+    plan_conn.push_versioned(
+        "pluto", BUILD_ID, source_path=lock, target_path="recipe.lock.yml"
+    )
+    plan_conn.push_versioned(
+        "pluto", BUILD_ID, source_path=lock, target_path="recipe.lock.yml"
+    )
+    for content in ("1", "2"):
+        src = _dir(tmp_path, f"src{content}", {"a.csv": content})
+        builds_conn.push_versioned("pluto", BUILD_ID, build_path=src, connector_args={})
+        builds_conn.push_versioned(
+            "pluto", BUILD_ID, build_path=src, connector_args={"merge": True}
+        )
+    assert (store / f"builds/pluto/{BUILD_ID}/build/a.csv").read_text() == "2"
+
+    with pytest.raises(ValueError, match="timestamp"):
+        builds_conn.delete_build("pluto", "20261205T1432")
+    builds_conn.delete_build("pluto", BUILD_ID)
+    assert builds_conn.list_versions("pluto") == []
+
+
+def test_promote_writes_draft_metadata_once(tmp_path):
+    store = tmp_path / "store"
+    _promote(
+        tmp_path,
+        {"build": {"build_metadata.json": '{"version": "26v1"}'}},
+    )
+    md = json.loads(
+        (store / "pluto/26v1/draft/1-first/build/build_metadata.json").read_text()
+    )
+    assert md == {"version": "26v1", "draft_revision_name": "1-first"}
+    # the build's own copy is left as it was
+    assert json.loads(
+        (store / f"builds/pluto/{BUILD_ID}/build/build_metadata.json").read_text()
+    ) == {"version": "26v1"}
+
+
+def _publish(tmp_path, **kwargs):
+    store = tmp_path / "store"
+    builds_conn, drafts_conn, published_conn, _ = _stores(store)
+    with (
+        patch.object(
+            build_connector, "get_drafts_default_connector", return_value=drafts_conn
+        ),
+        patch.object(
+            build_connector,
+            "get_published_default_connector",
+            return_value=published_conn,
+        ),
+        patch.object(
+            published, "get_published_default_connector", return_value=published_conn
+        ),
+        patch.object(drafts, "get_drafts_default_connector", return_value=drafts_conn),
+        patch.object(published.product_versions, "validate_version"),
+    ):
+        return published.publish("pluto", "26v1", **kwargs)
+
+
+def test_a_patch_is_a_new_version(tmp_path):
+    store = tmp_path / "store"
+    store.mkdir()
+    _, drafts_conn, _, _ = _stores(store)
+    src = _dir(
+        tmp_path,
+        "src",
+        {"build/a.csv": "a", "build/build_metadata.json": '{"version": "26v1"}'},
+    )
+    drafts_conn.push_versioned("pluto", "26v1.1-first", source_path=src)
+
+    assert _publish(tmp_path) == PublishKey("pluto", "26v1")
+    with pytest.raises(ValueError, match="already exists"):
+        _publish(tmp_path)
+    with pytest.raises(ValueError, match="already published"):
+        _publish(tmp_path, skip_version_validation=True)
+    assert _publish(tmp_path, is_patch=True) == PublishKey("pluto", "26v1.0.1")
+
+    def md(version):
+        return json.loads(
+            (store / f"pluto/{version}/published/build/build_metadata.json").read_text()
+        )
+
+    assert md("26v1") == {"version": "26v1"}
+    assert md("26v1.0.1") == {"version": "26v1.0.1"}

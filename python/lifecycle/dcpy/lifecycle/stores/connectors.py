@@ -32,6 +32,7 @@ from dcpy.lifecycle.stores.models import (
     PrivateKey,
     ProductKey,
     PublishKey,
+    parse_build_id,
 )
 from dcpy.utils import s3, s3_metadata
 from dcpy.utils.logging import logger
@@ -65,6 +66,12 @@ BUILD_DBS = [
     "db-ztl",
     "kpdb",
 ]
+
+
+def _is_disposable(key: str) -> bool:
+    """Whether `key` is under `builds/`, the one part of the publishing store whose keys may be
+    rewritten or deleted. Everything else is immutable (see PathedStorageConnector.push)."""
+    return key.split("/", 1)[0] == LAYOUT.BUILDS
 
 
 def _map_product_name(product: str) -> str:
@@ -308,16 +315,20 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         )
 
         # Add metadata if available
+        # `overwrite` isn't the caller's to pass: only builds/ keys may change.
         push_kwargs = {
             k: v
             for k, v in kwargs.items()
-            if k not in ["source_path", "target_path", "stage"]
+            if k not in ["source_path", "target_path", "stage", "overwrite"]
         }
         if self._config.metadata_generator and "metadata" not in push_kwargs:
             push_kwargs["metadata"] = self._config.metadata_generator()
 
         result = self.storage.push(
-            key=full_target_key, filepath=source_path, **push_kwargs
+            key=full_target_key,
+            filepath=source_path,
+            overwrite=_is_disposable(full_target_key),
+            **push_kwargs,
         )
         return result
 
@@ -609,6 +620,7 @@ class _BuildsConnector(EdmConnector):
             filepath=str(build_dir),
             metadata=metadata,
             merge=merge,
+            overwrite=_is_disposable(build_path),
         )
 
         return build_key
@@ -625,6 +637,14 @@ class _BuildsConnector(EdmConnector):
             stage=kwargs.get("stage"),
         )
         return asdict(result)
+
+    def delete_build(self, product: str, build_id: str) -> None:
+        """Delete a whole build, every stage. Builds are deleted whole, never in part."""
+        parse_build_id(build_id)  # a whole build id, never a prefix of several
+        build_root = LAYOUT.build_root(_map_product_name(product), build_id)
+        assert _is_disposable(build_root)
+        logger.info(f"Deleting build {build_root}")
+        self.storage.delete(build_root, overwrite=True)
 
     def data_local_sub_path(self, key: str, *, version: str, **kwargs) -> Path:
         # Builds use "builds" (plural) in the path
@@ -692,6 +712,7 @@ class _PlanConnector(EdmConnector):
             key=upload_key,
             filepath=str(plan_dir),
             metadata=metadata,
+            overwrite=_is_disposable(upload_key),
         )
 
         return plan_key

@@ -5,7 +5,6 @@
 # TYPE_CHECKING import below is only for mypy/pyright; it's never evaluated at runtime.
 from __future__ import annotations
 
-import json
 import tempfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,12 +16,10 @@ import yaml
 
 from dcpy.lifecycle import product_versions, versions
 from dcpy.lifecycle.builds import connector as build_conns
+from dcpy.lifecycle.builds.artifacts.builds import set_metadata_field
 from dcpy.lifecycle.builds.artifacts.drafts import (
     get_dataset_version_revisions,
     resolve_full_version,
-)
-from dcpy.lifecycle.builds.artifacts.drafts import (
-    get_metadata as get_draft_metadata,
 )
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
@@ -165,38 +162,14 @@ def validate_or_patch_version(
     return version
 
 
-def patch_metadata(
-    product: str,
-    draft_version_revision: str,
-    patch_version: str,
-    publish_version: str,
-    tmp_dir: Path,
-    published_conn,
-) -> None:
-    """Update metadata with patched version and upload to published."""
-    logger.info(
-        f"Patching metadata version {draft_version_revision} with new version {publish_version}"
-    )
-    md = get_draft_metadata(product, draft_version_revision)
-    md.version = patch_version
-    patched_md_path = tmp_dir / "build_metadata_patched.json"
-    patched_md_path.write_text(json.dumps(md.model_dump(mode="json"), indent=4))
-
-    published_conn.push_versioned(
-        key=product,
-        version=publish_version,
-        source_path=str(patched_md_path),
-        target_path=f"{LAYOUT.CONTENT_STAGE}/build_metadata.json",
-    )
-
-
 def _copy_draft_to_published(
     product: str,
     draft_version_revision: str,
     publish_version: str,
     is_patch: bool = False,
 ) -> None:
-    """Copy all files from draft to published using connectors."""
+    """Copy all files from draft to published using connectors, in one push to a new version.
+    A patch's build_metadata.json gets its version before the push."""
     drafts_conn = build_conns.get_drafts_default_connector()
     published_conn = build_conns.get_published_default_connector()
     with TemporaryDirectory() as tmp_dir_str:
@@ -206,6 +179,15 @@ def _copy_draft_to_published(
         drafts_conn.pull_versioned(
             key=product, version=draft_version_revision, destination_path=tmp_dir
         )
+        if is_patch:
+            logger.info(
+                f"Patching metadata version {draft_version_revision} -> {publish_version}"
+            )
+            set_metadata_field(
+                tmp_dir / LAYOUT.CONTENT_STAGE / BUILD_METADATA_FILE,
+                "version",
+                publish_version,
+            )
 
         # Push entire folder to published
         published_conn.push_versioned(
@@ -214,18 +196,6 @@ def _copy_draft_to_published(
         logger.info(
             f"Copied draft {product}/{draft_version_revision} to published {product}/{publish_version}"
         )
-        if is_patch:
-            logger.info(
-                f"Also patching published metadata versions: {draft_version_revision} -> {publish_version}"
-            )
-            patch_metadata(
-                product=product,
-                draft_version_revision=draft_version_revision,
-                patch_version=publish_version,
-                publish_version=publish_version,
-                tmp_dir=tmp_dir,
-                published_conn=published_conn,
-            )
 
 
 def publish(
@@ -245,7 +215,9 @@ def publish(
         draft_revision_num: Draft revision number to publish (if 0, uses latest)
         is_patch: Whether to create a patched version if version already exists
         metadata_file_dir: dir to download metadata after publishing
-        skip_version_validation: Skip validation against existing versions (useful when published folder has old/invalid versions)
+        skip_version_validation: Publish the draft's version as is, without parsing the
+            published versions (useful when the published folder has old/invalid versions).
+            An already-published version is still refused.
 
     Returns:
         PublishKey: The key for the published version
@@ -274,6 +246,11 @@ def publish(
     if skip_version_validation:
         publish_version = draft_key.dataset_version
         logger.info(f"Skipping version validation, using: {publish_version}")
+        if publish_version in get_versions(product):
+            raise ValueError(
+                f"Version '{publish_version}' of {product} is already published. "
+                "Published versions are immutable: publish a patch (is_patch) instead."
+            )
     else:
         publish_version = validate_or_patch_version(
             product, draft_key.dataset_version, is_patch
