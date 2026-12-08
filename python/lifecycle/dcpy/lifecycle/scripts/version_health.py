@@ -1,7 +1,7 @@
 """Datasets with versions `latest` and `freshest` skip (see versions.eligibility), recipe inputs
 first: which versions, why, and which recipes would resolve the dataset's freshest version. And
 each product that declares a version_scheme in its product metadata: its published versions
-outside the scheme, and those off its cadence's grid.
+outside the scheme, and those off its cadence's grid (a patch of a grid version isn't).
 
 Archived versions come from one listing per store: the connector's, or one an installed package
 provides through the `dcpy.lifecycle.version_listings` entry point group (dcpy-services' catalog,
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
@@ -84,7 +84,10 @@ class ProductVersionHealth:
     outside_scheme: list[str] = field(default_factory=list)
     off_grid: list[str] = field(
         default_factory=list
-    )  # in the scheme, not on the cadence
+    )  # in the scheme, not on the cadence, nor a patch of a version on it
+    grid: int | None = (
+        None  # versions on its grid (product_versions.grid); None: no rule
+    )
     error: str | None = None  # the listing failed, or the scheme isn't registered
 
 
@@ -271,10 +274,13 @@ def check(
 
 
 def check_product_versions(
-    store: str | None = None, metadata_dir: Path | None = None
+    store: str | None = None,
+    metadata_dir: Path | None = None,
+    today: date | None = None,
 ) -> list[ProductVersionHealth]:
     """Each product that declares a version_scheme: its published versions (in `store`,
-    default the store builds publish to) outside the scheme, and off its cadence's grid."""
+    default the store builds publish to) outside the scheme, and off its cadence's grid, and
+    how many versions its grid has (as of `today`)."""
     store = store or config.connector_name("builds", "default_published_connector")
     connector: Any = connectors[store]
     checked = []
@@ -291,6 +297,10 @@ def check_product_versions(
             health.published = len(listed)
             health.outside_scheme = pv.outside_scheme(listed)
             health.off_grid = pv.off_grid(listed)
+            try:
+                health.grid = len(pv.grid(listed, today))
+            except ValueError:  # no successor rule, e.g. major_minor without a cadence
+                pass
         except Exception as e:
             health.error = f"{type(e).__name__}: {e}"
     return checked

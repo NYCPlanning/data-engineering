@@ -59,6 +59,7 @@ dcpy-data = { workspace = true }
 [dependency-groups]
 dev = [
     "pytest",
+    "hypothesis",
     "moto",
     "faker",
     "pandas-stubs",

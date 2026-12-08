@@ -1,3 +1,7 @@
+from datetime import date
+
+from dcpy.lifecycle import connector_registry
+from dcpy.lifecycle.scripts import version_health
 from dcpy.lifecycle.scripts.version_health import (
     DatasetVersionHealth,
     ProductVersionHealth,
@@ -59,7 +63,7 @@ def test_products_frame():
                 "4 a year, 2 minors each",
                 published=4,
                 outside_scheme=["20261201"],
-                off_grid=["26v2.0.1"],
+                off_grid=["26v2.3"],
             )
         ],
     )
@@ -71,6 +75,39 @@ def test_products_frame():
         "cadence": "4 a year, 2 minors each",
         "published": 4,
         "outside the scheme": "20261201",
-        "off the cadence": "26v2.0.1",
+        "off the cadence": "26v2.3",
         "error": "",
     }
+
+
+class _Published:
+    def __init__(self, listed):
+        self.listed = listed
+
+    def list_versions(self, key):
+        return self.listed.get(key, [])
+
+
+def test_products_frame_doesnt_report_patches_of_grid_versions(tmp_path):
+    """26v2.1.1 and 26v2.0.1 patch grid versions: valid, so not off the cadence."""
+    md = tmp_path / "products" / "pluto"
+    md.mkdir(parents=True)
+    (md / "metadata.yml").write_text(
+        "id: pluto\nversion_scheme: major_minor\ncadence: {per_year: 4, minors: 2}\n"
+    )
+    connector_registry.connectors.register(
+        _Published({"pluto": ["26v2", "26v2.0.1", "26v2.1", "26v2.1.1", "26v5"]}),  # type: ignore[arg-type]
+        conn_type="test.published",
+    )
+    try:
+        products = version_health.check_product_versions(
+            "test.published", tmp_path, today=date(2026, 12, 8)
+        )
+    finally:
+        connector_registry.reload()
+    frame = helpers.products_frame(
+        VersionHealthReport(
+            datasets=[], checked=0, missing=[], listings={}, products=products
+        )
+    )
+    assert frame.iloc[0]["off the cadence"] == "26v5"

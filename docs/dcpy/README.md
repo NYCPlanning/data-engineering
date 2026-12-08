@@ -143,6 +143,12 @@ GeosupportRelease  # 26a .. 26d (dcpy.gde.versions)
   `26b` is 2026 Q2; `26prelim` is 2026-01, `26exec` 2026-04 and `26adopt` 2026-06 (the capital
   budget's releases in calendar year 2026, for fiscal year 2027; see
   [the capital planning glossary](../glossary-capital-planning.md)).
+- A scheme's `next(cadence)` is the version after one (`versions.successors` iterates): `26b`
+  -> `26c` -> `26d` -> `27a`; `26prelim` -> `26exec` -> `26adopt` -> `27prelim`; `24Q4` -> `25Q1`.
+  `major_minor` and day dates (`2026-05-01`) take their rhythm from the product's `cadence`
+  (PLUTO's `{per_year: 4, minors: 2}`: `26v4.1` -> `26v4.2` -> `27v1`) and raise without one.
+  `dcpy.lifecycle.product_versions.grid` is a product's versions from its first published one
+  through today's, plus the cadence's `ahead` (default 1).
 - Each scheme has a name (`major_minor`, `date`, `school_year`, `capital_budget`,
   `geosupport_release`; `dcpy doctor -v` lists them).
 - A scheme implements `try_parse` (return `None` for a string that isn't one of its versions),

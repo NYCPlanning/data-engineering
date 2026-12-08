@@ -20,18 +20,27 @@ class ProductArtifacts:
     published: list[str] = field(default_factory=list)  # versions
 
 
+def list_published(product: str) -> list[str]:
+    """`product`'s published versions."""
+    published = connector.get_published_default_connector()
+    return sorted(
+        v
+        for v in LAYOUT.list_published(
+            products.publishing_name(product), published.storage
+        )
+        if v != "latest"
+    )
+
+
 def list_product(product: str) -> ProductArtifacts:
     name = products.publishing_name(product)
     builds = connector.get_builds_default_connector()
     drafts = connector.get_drafts_default_connector()
-    published = connector.get_published_default_connector()
     return ProductArtifacts(
         product=product,
         builds=sorted(LAYOUT.list_builds(name, builds.storage)),
         drafts=sorted(LAYOUT.list_drafts(name, drafts.storage)),
-        published=sorted(
-            v for v in LAYOUT.list_published(name, published.storage) if v != "latest"
-        ),
+        published=list_published(product),
     )
 
 

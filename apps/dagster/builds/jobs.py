@@ -15,13 +15,15 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   `<product>/published`, with the approval dcpy recorded.
 - `distribute` (DistributeRequest): to the product metadata's destinations; each one that
   succeeds is reported as a partition (the version) of `<product>/<dataset>/<destination>`.
-- `published_grid`: adds the versions a product's cadence expects as partitions.
+- `published_grid`: adds each product's grid (dcpy.lifecycle.product_versions.grid) as
+  partitions of `<product>/published`.
 
 Runs are tagged with their product (launchers set `product`); dagster.yaml runs one at a time
 per product.
 """
 
 from pathlib import Path
+from typing import Callable
 
 from dagster import (
     Failure,
@@ -290,15 +292,14 @@ def distribute_job():
 
 
 ### the grid
-GRID_AHEAD = 3
-
-
-def grid_keys(product_names: list[str], ahead: int = GRID_AHEAD) -> dict[str, set[str]]:
-    """{published partitions def: the versions each product's cadence expects}: this year's,
-    and the next `ahead` from today. Products without a cadence have none."""
-    from datetime import date
-
+def grid_keys(
+    product_names: list[str], log: Callable[[str], None] = lambda _: None
+) -> dict[str, set[str]]:
+    """{published partitions def: each product's grid}: its versions from the first published
+    one through today's, plus its cadence's `ahead` (dcpy.lifecycle.product_versions.grid).
+    Products without a version scheme, a published version, or a successor rule have none."""
     from dcpy.lifecycle import product_versions
+    from dcpy.lifecycle.builds.artifacts import listing
 
     from . import assets
 
@@ -306,11 +307,16 @@ def grid_keys(product_names: list[str], ahead: int = GRID_AHEAD) -> dict[str, se
     keys: dict[str, set[str]] = {}
     for product in product_names:
         versioning = declared.get(product)
-        if versioning is None or versioning.cadence is None:
+        if versioning is None or not versioning.declared:
             continue
-        expected = versioning.expected_versions([date.today().year])
-        expected += versioning.upcoming_versions(ahead)
-        keys[assets.partitions_def_name(product, assets.PUBLISHED)] = set(expected)
+        try:
+            grid = versioning.grid(listing.list_published(product))
+        except ValueError as e:
+            log(f"{product}: no grid: {e}")
+            continue
+        if grid:
+            log(f"{product}: {len(grid)} versions, {grid[0]} .. {grid[-1]}")
+            keys[assets.partitions_def_name(product, assets.PUBLISHED)] = set(grid)
     return keys
 
 
@@ -318,7 +324,7 @@ def grid_keys(product_names: list[str], ahead: int = GRID_AHEAD) -> dict[str, se
 def grid_op(context: OpExecutionContext) -> None:
     from . import assets
 
-    keys = grid_keys(assets.buildable_products())
+    keys = grid_keys(assets.buildable_products(), context.log.info)
     requests = reporting.partition_requests(context.instance, keys)
     for r in requests:
         context.log.info(f"{r.partitions_def_name}: adding {list(r.partition_keys)}")
@@ -326,14 +332,14 @@ def grid_op(context: OpExecutionContext) -> None:
             r.partitions_def_name, list(r.partition_keys)
         )
     context.log.info(
-        f"{len(keys)} product(s) with a cadence; {len(requests)} had versions to add"
+        f"{len(keys)} product(s) with a grid; {len(requests)} had versions to add"
     )
 
 
 @job(
     name="published_grid",
-    description="Add the versions each product's cadence expects as partitions of "
-    "<product>/published. Only adds.",
+    description="Add each product's grid (its versions from the first published one through "
+    "today's, plus its cadence's `ahead`) as partitions of <product>/published. Only adds.",
 )
 def published_grid_job():
     grid_op()

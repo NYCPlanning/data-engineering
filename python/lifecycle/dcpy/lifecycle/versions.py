@@ -9,17 +9,20 @@ from __future__ import annotations
 import re
 import threading
 from abc import abstractmethod
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from datetime import date, datetime, timezone
 from enum import StrEnum
 from functools import total_ordering
-from typing import Callable, ClassVar, Iterable, Mapping
+from typing import TYPE_CHECKING, Callable, ClassVar, Iterable, Iterator, Mapping
 
 from dateutil.relativedelta import relativedelta
 from pydantic import BaseModel
 
 from dcpy.lifecycle import setup
 from dcpy.utils.logging import logger
+
+if TYPE_CHECKING:
+    from dcpy.product_metadata.models.metadata.org import Cadence
 
 
 class DateVersionFormat(StrEnum):
@@ -137,6 +140,24 @@ class Version:
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> Version:
         raise ValueError(f"Unsupported version format {self}")
 
+    @property
+    def base(self) -> Version:
+        """The release this version patches (26v2.1.1 -> 26v2.1, 24Q3.1 -> 24Q3), or itself
+        when it isn't a patch."""
+        if getattr(self, "patch", 0) and is_dataclass(self):
+            return replace(self, patch=0)  # type: ignore[call-arg]
+        return self
+
+    @property
+    def is_patch(self) -> bool:
+        return self.base is not self
+
+    def next(self, cadence: Cadence | None = None) -> Version:
+        """The version after this one: the next release, never a patch. Greater than this one,
+        and in the same scheme. Schemes whose release rhythm isn't in the string (major_minor,
+        day dates) take it from the product's `cadence`, and raise ValueError without one."""
+        raise ValueError(f"{type(self).__name__} versions have no successor rule")
+
     def __lt__(self, other) -> bool:
         raise NotImplementedError("Version is an abstract class")
 
@@ -188,14 +209,34 @@ class MajorMinor(Version):
             case _:
                 raise ValueError(f"Unsupported version format {self}")
 
+    def next(self, cadence: Cadence | None = None) -> MajorMinor:
+        """The next version on the cadence's grid: with 4 a year and 2 minors each, 26v2 ->
+        26v2.1 -> 26v2.2 -> 26v3, and 26v4.2 -> 27v1. A version off the grid (a patch, 26v2.3,
+        26v5) goes to the first grid version after it."""
+        if cadence is None:
+            raise ValueError(
+                f"{self.label}: a major_minor version's successor needs a cadence"
+            )
+        if self.major < 1:
+            nxt = MajorMinor(year=self.year, major=1)
+        elif self.major <= cadence.per_year and self.minor < cadence.minors:
+            nxt = MajorMinor(year=self.year, major=self.major, minor=self.minor + 1)
+        elif self.major < cadence.per_year:
+            nxt = MajorMinor(year=self.year, major=self.major + 1)
+        else:
+            nxt = MajorMinor(year=self.year + 1, major=1)
+        if nxt.year > 99:
+            raise ValueError(f"{self.label}: no two-digit year after it")
+        return nxt
+
     @property
     def label(self) -> str:
         if self.minor == 0 and self.patch == 0:
-            return f"{self.year}v{self.major}"
+            return f"{self.year:02d}v{self.major}"
         elif self.minor != 0 and self.patch == 0:
-            return f"{self.year}v{self.major}.{self.minor}"
+            return f"{self.year:02d}v{self.major}.{self.minor}"
         else:
-            return f"{self.year}v{self.major}.{self.minor}.{self.patch}"
+            return f"{self.year:02d}v{self.major}.{self.minor}.{self.patch}"
 
     def __lt__(self, other) -> bool:
         match other:
@@ -355,6 +396,35 @@ class Date(Version):
                     f"Version subtype {bump_type} not applicable for Date versions"
                 )
 
+    # how many months a release spans when the format alone says
+    _FORMAT_MONTHS: ClassVar[dict[DateVersionFormat, int]] = {
+        DateVersionFormat.fiscal_year: 12,
+        DateVersionFormat.year: 12,
+        DateVersionFormat.quarter: 3,
+        DateVersionFormat.month: 1,
+        DateVersionFormat.compact_month: 1,
+    }
+
+    def next(self, cadence: Cadence | None = None) -> Date:
+        """The first day of the next release's span, in the same format. A year, a quarter or
+        a month spans what it says; a day date (2026-05-01, 20260501) spans the cadence's
+        months (monthly: 2026-05-01 -> 2026-06-01; quarterly: 2026-05-14 -> 2026-07-01).
+        A cadence that doesn't fit the format (a monthly quarter) is a ValueError."""
+        span = self._FORMAT_MONTHS.get(self.format)
+        months = cadence.months_per_release if cadence else span
+        if months is None:
+            raise ValueError(
+                f"{self.label}: a day date's successor needs a cadence (monthly, quarterly)"
+            )
+        if span is not None and months != span and not (span == 3 and months % 3 == 0):
+            raise ValueError(
+                f"{self.label}: a {self.format} version can't be released every "
+                f"{months} month(s)"
+            )
+        # the start of the span this date falls in, then the next one
+        index = (self.date.year * 12 + self.date.month - 1) // months * months + months
+        return Date(date(index // 12, index % 12 + 1, 1), format=self.format)
+
     @property
     def label(self) -> str:
         match self.format:
@@ -456,6 +526,9 @@ class SchoolYear(Version):
         if bump_type not in (None, VersionSubType.major):
             raise ValueError(f"School year {self.label} can't take a {bump_type} bump")
         return SchoolYear(start_year=self.start_year + bump_by, long=self.long)
+
+    def next(self, cadence: Cadence | None = None) -> SchoolYear:
+        return SchoolYear(start_year=self.start_year + 1, long=self.long)
 
     def __lt__(self, other) -> bool:
         match other:
@@ -872,6 +945,16 @@ def bump(
     if not isinstance(previous_version, Version):
         raise ValueError(f"Unsupported version format {previous_version}")
     return previous_version.bump(bump_type, bump_by or 1)
+
+
+def successors(
+    version: str | Version, cadence: Cadence | None = None
+) -> Iterator[Version]:
+    """The versions after `version`, in order, without end (see Version.next)."""
+    v = parse(version) if isinstance(version, str) else version
+    while True:
+        v = v.next(cadence)
+        yield v
 
 
 @dataclass(order=True)

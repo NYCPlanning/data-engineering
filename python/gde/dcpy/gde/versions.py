@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import TYPE_CHECKING
 
 from dcpy.lifecycle.versions import (
     Cycle,
@@ -15,6 +16,9 @@ from dcpy.lifecycle.versions import (
     Version,
     VersionSubType,
 )
+
+if TYPE_CHECKING:
+    from dcpy.product_metadata.models.metadata.org import Cadence
 
 
 class CapitalBudgetRelease(IntEnum):
@@ -73,9 +77,9 @@ class CapitalBudget(Version):
     @property
     def label(self) -> str:
         if self.patch == 0:
-            return f"{self.year}{self.release_name}"
+            return f"{self.year:02d}{self.release_name}"
         else:
-            return f"{self.year}{self.release_name}.{self.patch}"
+            return f"{self.year:02d}{self.release_name}.{self.patch}"
 
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> CapitalBudget:
         match bump_type:
@@ -92,6 +96,13 @@ class CapitalBudget(Version):
                 )
             case _:
                 raise ValueError(f"Unsupported version format {self}")
+
+    def next(self, cadence: Cadence | None = None) -> CapitalBudget:
+        """prelim -> exec -> adopt -> next year's prelim. A patch goes to the next release."""
+        nxt = self.bump(None, 1)
+        if nxt.year > 99:
+            raise ValueError(f"{self.label}: no two-digit year after it")
+        return nxt
 
     def __lt__(self, other) -> bool:
         match other:
@@ -156,6 +167,15 @@ class GeosupportRelease(Version):
 
     def bump(self, bump_type: VersionSubType | None, bump_by: int) -> GeosupportRelease:
         raise ValueError(f"Geosupport release {self.label} can't be bumped")
+
+    def next(self, cadence: Cadence | None = None) -> GeosupportRelease:
+        """26a -> 26b -> 26c -> 26d -> 27a, a release a quarter. A release past d (off the
+        quarterly grid) goes to the next year's a."""
+        if self.release < "d":
+            return GeosupportRelease(year=self.year, release=chr(ord(self.release) + 1))
+        if self.year >= 99:
+            raise ValueError(f"{self.label}: no two-digit year after it")
+        return GeosupportRelease(year=self.year + 1, release="a")
 
     def __lt__(self, other) -> bool:
         match other:
