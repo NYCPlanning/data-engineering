@@ -134,8 +134,11 @@ Ingest, build, publish and distribute are forms generated from dcpy's launch req
 (build, promote and publish offer only products with a folder under `products/`). On the build
 page pick product `template` and Launch: the page links to the run and disables the button while
 it's queued or running, for anyone who opens the page with the same request. The promote page
-lists a product's latest builds, newest first; pick one, give the draft revision a short
-description, and Submit. Each page lists the product's (or template's) recent runs.
+lists a product's latest builds, newest first; pick one, describe the draft revision (sent as a
+slug, shown as you type), and Submit. Ingest archives unless Dry run is checked, and offers the
+template's modes when it has any. Distribute takes its filters from the product's metadata, shows
+which destinations they resolve to, and offers the product's published versions in Dagster. Each
+page lists the product's (or template's) recent runs.
 
 Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
 `launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It
@@ -146,7 +149,7 @@ returns that run. `launch.py` and `launch_ingest.py` need the repo's venv.
 `tests/test_de_tools.py` drives the page headless (Streamlit's AppTest) inside the de-tools
 container: one launch from the page starts one run, and a second page and a direct launch of the
 same request get that run back. It cancels the run afterwards. It also seeds a template build
-(files only) and promotes it from the promote tab, then checks the draft landed.
+(files only) and promotes it from the promote page, then checks the draft landed.
 
 ## Services
 
