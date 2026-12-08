@@ -16,7 +16,7 @@ from dcpy.lifecycle.ingest import groups
 
 def test_setup_registers_dcps_config():
     names = connector_registry.connectors.list_registered()
-    assert len(names) == 26
+    assert len(names) == 27
     assert {"edm.recipes.datasets", "do.edm.recipes.datasets", "ginger"} <= set(names)
     assert [s.scheme for s in versions.schemes()] == list(registrations.VERSION_SCHEMES)
     assert set(groups.groups()) == {
@@ -97,7 +97,7 @@ print(len(connectors.list_registered()), setup.describe(), len(versions.schemes(
 def test_dcpy_setup_configures_a_fresh_process_on_first_lookup():
     result = _fresh(FIRST_LOOKUP, DCPY_SETUP="dcpy.gde:setup")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "26 ['dcpy.gde via DCPY_SETUP'] 5"
+    assert result.stdout.strip() == "27 ['dcpy.gde via DCPY_SETUP'] 5"
 
 
 def test_without_dcpy_setup_only_base_registrations():
@@ -126,4 +126,4 @@ print(len(calls), setup.describe(), len(connectors.list_registered()))
 """
     result = _fresh(code, DCPY_SETUP="dcpy.gde:setup")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "1 ['dcpy.gde'] 26"
+    assert result.stdout.strip() == "1 ['dcpy.gde'] 27"
