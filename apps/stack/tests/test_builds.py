@@ -21,6 +21,8 @@ DESTINATION = "stack-destination"
 APPROVER = "stack-test"
 # Seconds to wait for the approvals sensor to launch publish and the run to finish.
 PUBLISH_TIMEOUT = 300
+# A few of the stack's sensor intervals (DAGSTER_SENSOR_INTERVAL_SECONDS=5), plus a tick.
+MIRROR_SETTLE_SECONDS = 20
 
 ASSETS = {
     "builds": [PRODUCT, "builds"],
@@ -52,14 +54,15 @@ BUILD_FILES = {
 
 # Pull a file back through the connector that pushed it, and print it. The act, not a check.
 _PULL = """
-import sys, tempfile
+import contextlib, sys, tempfile
 from pathlib import Path
 import dcpy.gde
 from dcpy.lifecycle.connector_registry import connectors
 dcpy.gde.setup()
 name, key = sys.argv[1:3]
 path = Path(tempfile.mkdtemp()) / Path(key).name
-connectors[name].pull(key, destination_path=path)
+with contextlib.redirect_stdout(sys.stderr):  # progress bars
+    connectors[name].pull(key, destination_path=path)
 sys.stdout.write(path.read_text())
 """
 
@@ -84,6 +87,16 @@ def _materialized(stack: Stack, asset: str) -> list[str]:
     return [r[0] for r in rows]
 
 
+def _publish_runs(stack: Stack) -> list[list[str]]:
+    """Statuses of the publish runs the approvals sensor launched for the draft."""
+    return stack.sql(
+        "dagster",
+        "select r.status from runs r join run_tags t on t.run_id = r.run_id "
+        "where t.key = 'dagster/run_key' "
+        f"and t.value = 'publish:{PRODUCT}/{VERSION}/{REVISION}'",
+    )
+
+
 def _metadata(stack: Stack, prefix: str) -> dict:
     return json.loads(
         stack.read_blob(PUBLISHING, f"{prefix}/build/build_metadata.json")
@@ -98,12 +111,22 @@ def cleared(stack: Stack) -> Stack:
     stack.clear_blob(DESTINATION, f"{PRODUCT}/")
     stack.clear_blob(DESTINATION, f"approvals/{PRODUCT}/")
     stack.exec("sftp-server", "rm", "-rf", f"/home/dedev/upload/{PRODUCT}")
+    # A mirror tick that listed the store before it was cleared would report what was there
+    # after the wipe below: let in-flight ticks finish first.
+    time.sleep(MIRROR_SETTLE_SECONDS)
     stack.dagster(
         "asset", "wipe", "--noprompt", *("/".join(k) for k in ASSETS.values())
     )
     stack.sql(
         "dagster",
         f"delete from dynamic_partitions where partitions_def_name like '{PRODUCT}\\_\\_%'",
+    )
+    # Runs left in flight by an earlier, interrupted test hold template's slot (one run per
+    # product at a time, dagster.yaml), so a queued publish would never start.
+    stack.sql(
+        "dagster",
+        "delete from runs where status in ('QUEUED', 'STARTING', 'STARTED') and run_id in "
+        f"(select run_id from run_tags where key = 'product' and value = '{PRODUCT}')",
     )
     # The approvals sensor launches publish once per run key; forget earlier ones.
     stack.sql(
@@ -119,7 +142,9 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
 
     # build: every stage, uploaded and reported as a partition of template/builds
     _execute(stack, "build", "plan", {"product": PRODUCT})
-    builds = {k.split("/")[2] for k in stack.list_blob(PUBLISHING, f"builds/{PRODUCT}/")}
+    builds = {
+        k.split("/")[2] for k in stack.list_blob(PUBLISHING, f"builds/{PRODUCT}/")
+    }
     assert len(builds) == 1, builds
     build_id = builds.pop()
     assert build_id.endswith(f"-{VERSION}")
@@ -127,7 +152,9 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     assert {
         k.removeprefix(prefix) for k in stack.list_blob(PUBLISHING, prefix)
     } == BUILD_FILES
-    assert _materialized(stack, "builds") == [build_id]
+    # `in`, not ==: a mirror tick that listed before the fixture cleared the store can still
+    # report an earlier build after the wipe
+    assert build_id in _materialized(stack, "builds")
     # dbt's per-node results are in the build metadata
     nodes = _metadata(stack, f"builds/{PRODUCT}/{build_id}")["dbt_nodes"]
     assert any(n["unique_id"].startswith("model.") for n in nodes)
@@ -141,7 +168,7 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     assert f"{draft}/build/dataset_files/templatedb.csv" in stack.list_blob(
         PUBLISHING, f"{draft}/"
     )
-    assert _materialized(stack, "drafts") == [f"{VERSION}/{REVISION}"]
+    assert f"{VERSION}/{REVISION}" in _materialized(stack, "drafts")
 
     # approve: the approvals sensor launches publish, which records the approval
     stack.dcpy(
@@ -150,16 +177,10 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     )  # fmt: skip
     published = f"{PRODUCT}/{VERSION}/published"
     deadline = time.time() + PUBLISH_TIMEOUT
-    while time.time() < deadline and _materialized(stack, "published") != [VERSION]:
+    while time.time() < deadline and _publish_runs(stack) != [["SUCCESS"]]:
         time.sleep(5)
-    assert _materialized(stack, "published") == [VERSION]
-    runs = stack.sql(
-        "dagster",
-        "select r.status from runs r join run_tags t on t.run_id = r.run_id "
-        "where t.key = 'dagster/run_key' "
-        f"and t.value = 'publish:{PRODUCT}/{VERSION}/{REVISION}'",
-    )
-    assert runs == [["SUCCESS"]]
+    assert _publish_runs(stack) == [["SUCCESS"]]
+    assert VERSION in _materialized(stack, "published")
     approval = _metadata(stack, published)["approval"]
     assert approval["approver"] == APPROVER
     assert (approval["product"], approval["version"], approval["revision"]) == (
