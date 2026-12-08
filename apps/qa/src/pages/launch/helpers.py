@@ -512,3 +512,42 @@ def draft_summaries(product: str, n: int) -> list[DraftSummary]:
             )
         )
     return out
+
+
+def declared_config(product: str, recipe_file: str) -> dict:
+    """The build config a product's recipe declares (its base recipe's merged in), as plain
+    dicts ({type, default, description, options}) by key. {} for a recipe without config."""
+    from dcpy.configuration import PRODUCTS_DIR
+    from dcpy.lifecycle.builds import plan
+
+    path = PRODUCTS_DIR / product / f"{recipe_file}.yml"
+    if not path.is_file():
+        return {}
+    declared = plan.declared_config(path) or {}
+    return {k: d.model_dump(mode="json") for k, d in declared.items()}
+
+
+def _same_value(a, b) -> bool:
+    return type(a) is type(b) and a == b
+
+
+def config_overrides(declared: dict, values: dict) -> dict:
+    """The values that differ from their declared default, in declaration order: what a build
+    request's config carries."""
+    return {
+        k: values[k]
+        for k, d in declared.items()
+        if k in values and not _same_value(values[k], d["default"])
+    }
+
+
+def config_summary(overrides: dict) -> str:
+    """One line on a build's config: `All defaults`, `2 flags on: a, b`, or for other values
+    `2 non-default: a, n=3`."""
+    if not overrides:
+        return "All defaults"
+    n = len(overrides)
+    if all(v is True for v in overrides.values()):
+        return f"{n} flag{'s' if n > 1 else ''} on: {', '.join(overrides)}"
+    shown = [k if v is True else f"{k}={v!r}" for k, v in overrides.items()]
+    return f"{n} non-default: {', '.join(shown)}"

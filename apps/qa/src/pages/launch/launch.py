@@ -207,9 +207,15 @@ def _form_tab(job: str, client) -> None:
     if job == "distribute" and subject_value:
         _resolved_destinations(subject_value, entered)
 
+    config: dict = {}
+    if job == "build" and subject_value:
+        config = _config_section(subject_value, entered.get("recipe_file") or "recipe")
+
     request = None
     error: Exception | str | None = None
     values = helpers.request_values(fields, entered)
+    if config:
+        values["config"] = config
     missing = [f.label for f in fields if f.required and f.name not in values]
     try:
         request = dg.validate(job, values)
@@ -240,6 +246,9 @@ def _form_tab(job: str, client) -> None:
     elif active is None and error is not None and subject_value:
         st.caption(f"Not launchable yet: {error}")
 
+    if job == "build" and subject_value and _has_config(subject_value, entered):
+        st.markdown(f"**Config:** {helpers.config_summary(config)}")
+
     if st.button(
         "Launch",
         type="primary",
@@ -256,6 +265,74 @@ def _form_tab(job: str, client) -> None:
 
     _show_launched(job, client)
     _recent_runs(client, job, helpers.subject(job, entered))
+
+
+def _has_config(product: str, entered: dict) -> bool:
+    import streamlit as st
+
+    recipe_file = entered.get("recipe_file") or "recipe"
+    prefix = _config_key(product, recipe_file, "")
+    return any(k.startswith(prefix) for k in st.session_state)
+
+
+def _config_key(product: str, recipe_file: str, key: str) -> str:
+    return f"{KEY}_build_config_{product}_{recipe_file}_{key}"
+
+
+def _config_section(product: str, recipe_file: str) -> dict:
+    """The recipe's build config, a control per key; returns the non-default values (what the
+    request sends). Nothing for a recipe without config."""
+    import streamlit as st
+
+    from . import helpers
+
+    @st.cache_data(ttl=60, show_spinner=False)
+    def declared_config(product: str, recipe_file: str) -> dict:
+        return helpers.declared_config(product, recipe_file)
+
+    try:
+        declared = declared_config(product, recipe_file)
+    except Exception as e:  # a recipe this can't read: launch without config
+        st.warning(f"Couldn't read {product}'s build config: {e}")
+        return {}
+    if not declared:
+        return {}
+
+    keys = {k: _config_key(product, recipe_file, k) for k in declared}
+    for k, d in declared.items():  # first time: the defaults
+        st.session_state.setdefault(keys[k], d["default"])
+
+    def reset() -> None:
+        for k, d in declared.items():
+            st.session_state[keys[k]] = d["default"]
+
+    values = {k: st.session_state[keys[k]] for k in declared}
+    changed = helpers.config_overrides(declared, values)
+    with st.expander(f"Config ({len(declared)})", expanded=bool(changed)):
+        st.caption(
+            "The recipe's build config. Changed values are marked; only they are sent."
+        )
+        st.button("Reset to defaults", key=f"{KEY}_build_config_reset", on_click=reset)
+        columns = st.columns(2)
+        for i, (k, d) in enumerate(declared.items()):
+            default = d["default"]
+            is_changed = k in changed
+            label = f":orange[**{k}**] · default `{default!r}`" if is_changed else k
+            help = f"{d['description']} Default: `{default!r}`."
+            with columns[i % 2]:
+                match d["type"]:
+                    case "bool":
+                        st.checkbox(label, key=keys[k], help=help)
+                    case "int":
+                        st.number_input(label, step=1, key=keys[k], help=help)
+                    case "float":
+                        st.number_input(label, key=keys[k], help=help, format="%g")
+                    case "choice":
+                        st.selectbox(label, d["options"], key=keys[k], help=help)
+                    case _:
+                        st.text_input(label, key=keys[k], help=help)
+    values = {k: st.session_state[keys[k]] for k in declared}
+    return helpers.config_overrides(declared, values)
 
 
 def _published_versions(client, product: str) -> tuple[list[str] | None, str | None]:
@@ -711,6 +788,12 @@ def _runs_table(client, job: str, who: tuple[str, str]) -> None:
                     "run": r.url,
                     "job": r.job,
                     "status": helpers.status_text(r.status, steps.get(r.run_id)),
+                    # Dagster tags a build with non-default config config=custom.
+                    **(
+                        {"config": "custom" if r.tags.get("config") == "custom" else ""}
+                        if job == "build"
+                        else {}
+                    ),
                     "created": _when(r.created),
                     "ended": _when(r.ended),
                 }

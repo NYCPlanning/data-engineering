@@ -695,6 +695,159 @@ def test_published_drafts_follow_patches(fake):
     assert helpers.revision_num("3") == 3
 
 
+FAKE_CONFIG = {
+    "fix_a": {
+        "type": "bool",
+        "default": False,
+        "description": "Fix A",
+        "options": None,
+    },
+    "fix_b": {
+        "type": "bool",
+        "default": False,
+        "description": "Fix B",
+        "options": None,
+    },
+    "keep_c": {
+        "type": "bool",
+        "default": True,
+        "description": "Keep C",
+        "options": None,
+    },
+    "limit": {"type": "int", "default": 10, "description": "A limit", "options": None},
+    "ratio": {
+        "type": "float",
+        "default": 0.5,
+        "description": "A ratio",
+        "options": None,
+    },
+    "mode": {
+        "type": "choice",
+        "default": "fast",
+        "description": "How",
+        "options": ["fast", "slow"],
+    },
+}
+
+
+def _config_widget(at: AppTest, key: str, kind: str):
+    return getattr(at, kind)(key=f"launch_build_config_template_recipe_{key}")
+
+
+def _build_request(run: dict) -> dict:
+    return run["config"]["ops"]["plan"]["config"]["request"]
+
+
+def _config_summary(at: AppTest) -> str:
+    return next(m.value for m in at.markdown if m.value.startswith("**Config:**"))
+
+
+def test_build_config_section(fake, monkeypatch):
+    monkeypatch.setattr(
+        helpers,
+        "declared_config",
+        lambda product, recipe_file: FAKE_CONFIG if product == "template" else {},
+    )
+    # Validating the request's config reads the recipe: not here.
+    from dcpy.lifecycle.builds import plan
+
+    monkeypatch.setattr(plan, "check_request_config", lambda request, *a: None)
+    monkeypatch.setattr(plan, "request_config_is_custom", lambda request, *a: True)
+    monkeypatch.setattr(plan, "normalize_request_config", lambda request, *a: request)
+
+    at = _filled("build")
+    # Every key, a control of its type, at its default; collapsed while nothing's changed.
+    assert [e.label for e in at.expander][0] == "Config (6)"
+    assert not at.expander[0].proto.expanded
+    assert _config_widget(at, "fix_a", "checkbox").value is False
+    assert _config_widget(at, "keep_c", "checkbox").value is True
+    assert _config_widget(at, "limit", "number_input").value == 10
+    assert _config_widget(at, "ratio", "number_input").value == 0.5
+    assert _config_widget(at, "mode", "selectbox").value == "fast"
+    assert _config_widget(at, "fix_a", "checkbox").help.startswith("Fix A")
+    assert _config_summary(at) == "**Config:** All defaults"
+
+    # Change some: marked, summarized, open; only they are sent.
+    _config_widget(at, "fix_b", "checkbox").check().run()
+    _config_widget(at, "fix_a", "checkbox").check().run()
+    assert _config_summary(at) == "**Config:** 2 flags on: fix_a, fix_b"
+    assert at.expander[0].proto.expanded
+    assert "default `False`" in _config_widget(at, "fix_a", "checkbox").label
+    assert _config_widget(at, "fix_a", "checkbox").label.startswith(":orange[")
+    assert not _config_widget(at, "keep_c", "checkbox").label.startswith(":orange[")
+    _config_widget(at, "limit", "number_input").set_value(3).run()
+    _config_widget(at, "mode", "selectbox").set_value("slow").run()
+    assert _config_summary(at) == (
+        "**Config:** 4 non-default: fix_a, fix_b, limit=3, mode='slow'"
+    )
+    _launch_button(at, "build").click().run()
+    assert not at.exception
+    assert _build_request(fake.runs[-1])["config"] == {
+        "fix_a": True,
+        "fix_b": True,
+        "limit": 3,
+        "mode": "slow",
+    }
+
+    # Reset: every key back to its default, nothing sent.
+    at.button(key="launch_build_config_reset").click().run()
+    assert _config_summary(at) == "**Config:** All defaults"
+    assert _config_widget(at, "fix_a", "checkbox").value is False
+    assert _config_widget(at, "mode", "selectbox").value == "fast"
+    fake.runs[-1]["status"] = "SUCCESS"
+    at.run()
+    _launch_button(at, "build").click().run()
+    assert (
+        "config" not in _build_request(fake.runs[-1])
+        or not _build_request(fake.runs[-1])["config"]
+    )
+
+
+def test_build_without_config_shows_nothing(fake, monkeypatch):
+    monkeypatch.setattr(helpers, "declared_config", lambda product, recipe_file: {})
+    at = _filled("build")
+    assert not [e for e in at.expander if e.label.startswith("Config")]
+    assert not [m for m in at.markdown if m.value.startswith("**Config:**")]
+
+
+def test_cscl_recipe_config_is_22_flags_all_off(fake):
+    """The real products/cscl recipe, through dcpy's declared_config."""
+    declared = helpers.declared_config("cscl", "recipe")
+    assert len(declared) == 22
+    assert all(d["type"] == "bool" and d["default"] is False for d in declared.values())
+    assert all(d["description"] for d in declared.values())
+
+    monkeypatch_products = pytest.MonkeyPatch()
+    monkeypatch_products.setattr(choices, "product_folders", lambda: ["cscl"])
+    try:
+        at = _page("build").run()
+        at.selectbox(key="launch_build_product").set_value("cscl").run()
+        assert not at.exception
+        boxes = [
+            c
+            for c in at.checkbox
+            if c.key.startswith("launch_build_config_cscl_recipe_")
+        ]
+        assert len(boxes) == 22
+        assert not any(c.value for c in boxes)
+        assert _config_summary(at) == "**Config:** All defaults"
+    finally:
+        monkeypatch_products.undo()
+
+
+def test_config_summary():
+    assert helpers.config_summary({}) == "All defaults"
+    assert helpers.config_summary({"a": True}) == "1 flag on: a"
+    assert helpers.config_summary({"a": True, "n": 2}) == "2 non-default: a, n=2"
+    declared = {"a": {"default": False}, "n": {"default": 1}, "f": {"default": 1.0}}
+    # A value equal to its default isn't sent; types are strict (True isn't 1).
+    assert helpers.config_overrides(declared, {"a": False, "n": 1, "f": 1.0}) == {}
+    assert helpers.config_overrides(declared, {"a": True, "n": True}) == {
+        "a": True,
+        "n": True,
+    }
+
+
 def test_summarize_build():
     summary = helpers.summarize_build(
         "20261208T1200-26v1",
