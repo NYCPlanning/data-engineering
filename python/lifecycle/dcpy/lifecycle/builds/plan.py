@@ -28,6 +28,7 @@ from dcpy.lifecycle.builds.connector import (
     get_recipes_default_connector,
 )
 from dcpy.lifecycle.builds.models import (
+    ConfigDeclaration,
     InputDataset,
     InputDatasetDefaults,
     Recipe,
@@ -654,6 +655,7 @@ def plan(
     env_vars: dict[str, str] | None = None,
     output_path: Path | None = None,
     version_index: VersionIndex | None = None,
+    config_overrides: Mapping[str, Any] | None = None,
 ) -> Path:
     logger.info(f"Planning recipe from {recipe_file}")
     recipe = plan_recipe(
@@ -663,6 +665,7 @@ def plan(
         branch=branch,
         env_vars=env_vars,
         version_index=version_index,
+        config_overrides=config_overrides,
     )
     lock_file = generate_lock_file(recipe_file, recipe, output_path=output_path)
     return lock_file
@@ -688,7 +691,68 @@ def plan_request(
         request.version,
         output_path=output_path,
         version_index=version_index,
+        config_overrides=request.config,
     )
+
+
+def declared_config(recipe_path: Path) -> dict[str, ConfigDeclaration] | None:
+    """The recipe's build config declarations, its base recipe's merged in (the child's
+    winning). None when neither has a `config:` section.
+
+    Read without planning, e.g. by a launcher: template variables render empty, and only
+    `base_recipe` and `config` are read."""
+    # Jinja's default Undefined renders as "", so no variables are needed.
+    rendered = Environment().from_string(recipe_path.read_text(encoding="utf-8"))
+    data = yaml.safe_load(rendered.render()) or {}
+    declared = None
+    if data.get("base_recipe"):
+        declared = declared_config(recipe_path.parent / data["base_recipe"])
+    if "config" in data:
+        own = {
+            key: ConfigDeclaration.model_validate(value)
+            for key, value in (data["config"] or {}).items()
+        }
+        declared = {**(declared or {}), **own}
+    return declared
+
+
+def check_request_config(
+    request: BuildRequest, products_dir: Path | None = None
+) -> dict[str, ConfigDeclaration] | None:
+    """Validate a build request's config against its recipe (recipe_config.ConfigError on an
+    unknown key or a wrong type). Returns the recipe's declarations, or None when the recipe
+    file isn't here to check against: then planning is the first to validate it."""
+    recipe_path = request_recipe_path(request, products_dir or PRODUCTS_DIR)
+    if not recipe_path.exists():
+        return None
+    declared = declared_config(recipe_path) or {}
+    recipe_config.validate_overrides(declared, request.config)
+    return declared
+
+
+def normalize_request_config(
+    request: BuildRequest, products_dir: Path | None = None
+) -> BuildRequest:
+    """The request with its config as the recipe declares it: each value as its declared type,
+    and values equal to their default dropped, so `{}` and a spelled-out default are the same
+    request. As given when the recipe isn't here to read."""
+    if not request.config:
+        return request
+    declared = check_request_config(request, products_dir)
+    if declared is None:
+        return request
+    config = recipe_config.non_defaults(
+        declared, recipe_config.coerce(declared, request.config)
+    )
+    return request.model_copy(update={"config": config})
+
+
+def request_config_is_custom(
+    request: BuildRequest, products_dir: Path | None = None
+) -> bool:
+    """Whether the request sets any config key to other than its default. Without the
+    recipe to compare against, any config counts."""
+    return bool(normalize_request_config(request, products_dir).config)
 
 
 def write_source_data_versions(recipe_file: Path):
@@ -828,14 +892,30 @@ def _cli_wrapper_plan_recipe(
         "-o",
         help="Path to write recipe.lock.yml (default: auto-determined based on build_name)",
     ),
+    config_pairs: list[str] = typer.Option(
+        [],
+        "--config",
+        "-c",
+        help="Override a key of the recipe's build config, as key=value. Repeatable.",
+    ),
 ):
     # The recipe's directory is the product, wherever the recipe lives.
     request = BuildRequest(
         product=recipe_path.resolve().parent.name,
         version=version,
         recipe_file=recipe_path.name.removesuffix(".yml"),
+        config=recipe_config.parse_overrides(
+            declared_config(recipe_path) or {}, config_pairs
+        )
+        if config_pairs
+        else {},
     )
-    plan(recipe_path, request.version, output_path=output_path)
+    plan(
+        recipe_path,
+        request.version,
+        output_path=output_path,
+        config_overrides=request.config,
+    )
 
 
 @app.command("repeat")

@@ -81,16 +81,23 @@ def _planned(build: dict):
 
 @op(name="plan", config_schema=REQUEST_CONFIG, out=Out(dict))
 def plan_op(context: OpExecutionContext) -> dict:
-    from dcpy.lifecycle.builds import run
+    from dcpy.lifecycle.builds import recipe_config, run
+    from dcpy.lifecycle.launch.dagster import CONFIG_TAG
 
     request = _request(context, BuildRequest)
     build = run.plan(request)
     context.log.info(f"Build id {build.build_id}, lock file {build.lock_path}")
+    custom = recipe_config.custom(build.recipe())
+    if custom:
+        # Launchers tag it up front; this covers runs started some other way.
+        context.log.info(f"Non-default build config: {custom}")
+        context.instance.add_run_tags(context.run_id, dict([CONFIG_TAG]))
     context.add_output_metadata(
         {
             "build_id": build.build_id,
             "version": build.version,
             "schema": build.schema_name,
+            "config": custom,
         }
     )
     return build.model_dump()

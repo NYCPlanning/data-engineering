@@ -70,6 +70,11 @@ class BuildRequest(_Request):
     recipe_file: str = Field(
         "recipe", description="Recipe file in the product directory, without .yml"
     )
+    config: dict[str, bool | int | float | str] = Field(
+        default_factory=dict,
+        description="Overrides of the recipe's build config (its `config:` section), by "
+        "key. Empty: every key's default.",
+    )
     # readOnly: forms show it but don't offer it until builds can run from a ref.
     git_ref: str | None = Field(
         default=None,
