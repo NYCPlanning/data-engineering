@@ -1,4 +1,5 @@
-"""Approvals from GitHub issues: a draft is approved when its QA issue gets the approval label.
+"""Approvals from GitHub issues: a draft is approved when its QA issue gets the approval label,
+`approved` as dcpy.gde.setup() registers it (GDE_APPROVAL_LABEL overrides it).
 
 Promoting a build to a draft opens a QA issue (.github/ISSUE_TEMPLATE/product_qa.md) titled
 `<product> <version> QA Draft <revision>`, labeled `QA`. Adding `label` to it approves that draft
