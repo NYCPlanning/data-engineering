@@ -22,6 +22,23 @@ FacDB helps the city meet section 204(d) of the [New York City Charter](https://
 
 GDE maintains two datasets to meet these requirements: City Owned and Leased Properties (COLP) and FacDB. The [Capital Projects Portal](https://capitalprojects.nycplanningdigital.com/) is the map.
 
+## Facility condition scores
+
+FacDB publishes facility condition scores (FCS) from OMB's Asset Information Management System (AIMS). AIMS surveys city buildings and scores each one overall, for its architecture, and for its systems. The scores come from the `omb_aims_buildings` source, which the omb-aims repo produces. Grades are AIMS's public grades, which show an F as a D.
+
+Each surveyed building is also a FacDB record of its own, so a building no other source lists still appears. Where an AIMS building shares a BIN with records from other sources, the records at that BIN decide which ones carry the scores:
+
+| AIMS buildings : other records at a BIN | Result |
+|---|---|
+| 1 : none, or only program records | The AIMS record stays, with its scores. |
+| 1 : one or more facility records | Each facility record gets the building's scores. The AIMS record is dropped. |
+| Several : any | Each AIMS building keeps its own record and scores. The other records at the BIN stay unscored. |
+| No BIN | The AIMS record stays, placed by its BBL, its address, or its footprint. |
+
+Program records never get scores. FacDB leaves out AIMS's shelters, non-shelters, and juvenile justice buildings, so their locations aren't published.
+
+The build's `qc_agency_identifiers` export lists AIMS buildings whose BIN or BBL disagrees with Geosupport or PLUTO, alongside the other agency facility lists. Use its `uid` to fix one in `facdb/data/manual_corrections.csv`.
+
 ## Important files
 
 ```bash

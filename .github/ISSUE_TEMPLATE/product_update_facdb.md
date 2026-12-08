@@ -105,6 +105,7 @@ The source datasets don't currently provide an API or export option on their web
 - [ ] dohmh_facilities (DOHMH's buildings from AIMS, uploaded to edm-private)
 - [ ] dot_facilities (DOT's facilities portfolio, uploaded to edm-private)
 - [ ] hra_facilities (HRA's buildings from AIMS, uploaded to edm-private)
+- [ ] omb_aims_buildings (`buildings.csv` from the omb-aims repo, with condition scores, uploaded to edm-private)
 - [ ] dot_bridgehouses (only used for bridge house locations)
 - [ ] doe_universalprek (https://maps.nyc.gov/prek/data/pka/pka.csv)
 - [ ] dsny_facilities (DSNY's agency facility inventory, uploaded to edm-private)

@@ -1,0 +1,33 @@
+class_name,factype,facsubgrp
+PRIMARY SCHOOLS,Public School Building,Public K-12 Schools
+INTERMEDIATE/JUNIOR HIGH SCHOOLS,Public School Building,Public K-12 Schools
+HIGH SCHOOLS,Public School Building,Public K-12 Schools
+DAY CARE CENTERS,Day Care Center Building,Day Care
+COMMUNITY COLLEGE BUILDINGS,Community College Building,Colleges or Universities
+PARK FACILITIES,Park Building,Parks
+STADIUM FACILITIES,Stadium,Recreation and Waterfront Sites
+LIBRARIES,Public Library,Public Libraries
+CULTURAL FACILITIES,Cultural Facility,Other Cultural Institutions
+MUSEUM/GALLERY FACILITIES,Museum or Gallery,Museums
+FIREHOUSES,Firehouse,Fire Services
+FIRE DEPARTMENT BUILDINGS,Fire Department Building,Fire Services
+PRECINCT HOUSES,Police Station,Police Services
+POLICE BUILDINGS NON-PRECINCT,Police Department Building,Other Public Safety
+COURT BUILDINGS,Court Building,Courthouses and Judicial
+CORRECTION FACILITIES,Correctional Facility,Detention and Correctional
+RIKERS ISLAND FACILITIES,Correctional Facility,Detention and Correctional
+HOSPITAL BUILDINGS,Hospital Building,Hospitals and Clinics
+CLINICS/LABS. CLASSROOMS,Clinic or Laboratory,Hospitals and Clinics
+OCME FACILITIES,Medical Examiner Facility,Other Health Care
+ANIMAL SHELTERS,Animal Shelter,Other Public Safety
+SENIOR CENTER,Senior Center,Senior Services
+PUBLIC OFFICE BUILDINGS,City Office Building,City Government Offices
+ADMINISTRATIVE BUILDINGS,City Office Building,City Government Offices
+VEHICLE MAINT./STORAGE FACILITIES,Vehicle Maintenance or Storage,Maintenance and Garages
+HIGHWAY FACILITIES,Highway Facility,Maintenance and Garages
+PARKING GARAGES,Parking Garage,Parking Lots and Garages
+TERMINALS/MARKETS,Terminal or Market,Wholesale Markets
+FERRY TERMINAL FACILITIES,Ferry Terminal,Ports and Ferry Landings
+PIER FACILITIES,Pier,Ports and Ferry Landings
+TRANSFER STATIONS,Transfer Station,Solid Waste Transfer and Carting
+FRESH KILLS FACILITIES,Fresh Kills Facility,Solid Waste Processing

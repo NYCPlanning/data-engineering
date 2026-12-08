@@ -19,6 +19,9 @@ WHERE uid IN (
                 ORDER BY uid
             ) AS rownum
         FROM facdb
+        -- AIMS lists each asset once, and separate buildings can share a name and a
+        -- location, like a park's comfort stations placed at the park's lot
+        WHERE datasource <> 'omb_aims_buildings'
     ) AS a
     WHERE rownum > 1
 );

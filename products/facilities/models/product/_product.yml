@@ -16,9 +16,86 @@ models:
           - not_null
           - many_to_one:
               parent_column: facility_subgroup
+          # Each factype should resolve to a single overlevel/optype; mixed factypes
+          # warn (not error) because they can't be cleanly classified at factype
+          # grain.
+          - many_to_one:
+              parent_column: oversight_agency_level
+              config:
+                severity: warn
+          - many_to_one:
+              parent_column: operator_type
+              config:
+                severity: warn
       - name: facility_subgroup
         tests: [ not_null ]
+      - name: oversight_agency_level
+        tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: operator_type
+        tests:
+          - not_null:
+              config:
+                severity: warn
       - name: operating_entity_name
         tests:
           - not_null_if_other_not_null:
               other_column_name: operating_entity_abbreviation
+      - name: record_type
+        description: >
+          Whether the record is a facility (a place dedicated to the service,
+          whoever operates it), a program (a service offered in a place that
+          isn't dedicated to it, such as a home or a shared building), or other.
+          Each subgroup has a default in lookup_classification, and
+          factype_rectype_overrides sets it for facility types that differ.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['facility', 'program', 'other']
+      # asset_id and the fcs_* columns come from omb_aims_buildings. Records
+      # from AIMS carry their own asset's values. Where a BIN has one AIMS
+      # asset, the other sources' facility records there carry it too. All are
+      # NULL otherwise.
+      - name: asset_id
+        description: >
+          The AIMS asset number of the surveyed building the record's scores
+          come from. NULL for records with no scores.
+      - name: fcs_score_total
+        description: >
+          The building's facility condition score (FCS) from AIMS, 1-100, higher
+          is better: 70% the architectural score and 30% the systems score.
+      - name: fcs_letter_grade_total
+        description: >
+          Letter grade for fcs_score_total (A 85-100, B 70-84, C 55-69, D 0-54).
+        tests:
+          - accepted_values:
+              values: ['A', 'B', 'C', 'D']
+      - name: fcs_score_architectural
+        description: The building's architectural FCS from AIMS, 1-100.
+      - name: fcs_letter_grade_architectural
+        description: >
+          Letter grade for fcs_score_architectural, with the same bands as
+          fcs_letter_grade_total.
+        tests:
+          - accepted_values:
+              values: ['A', 'B', 'C', 'D']
+      - name: fcs_score_systems
+        description: The building's systems FCS from AIMS, 1-100.
+      - name: fcs_letter_grade_systems
+        description: >
+          Letter grade for fcs_score_systems, with the same bands as
+          fcs_letter_grade_total.
+        tests:
+          - accepted_values:
+              values: ['A', 'B', 'C', 'D']
+      - name: fcs_assessment_year
+        description: Year AIMS last surveyed the building.
+      - name: fcs_assessment_month
+        description: Month (1-12) AIMS last surveyed the building.
+        tests:
+          - accepted_values:
+              values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      - name: fcs_assessment_date
+        description: Date AIMS last surveyed the building.

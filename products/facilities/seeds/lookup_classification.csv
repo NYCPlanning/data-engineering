@@ -1,82 +1,82 @@
-facsubgrp,facgroup,facdomain,servarea,priority,priority_label
-Camps,Camps,"Education, Child Welfare, and Youth",Local,3,Low
-Day Care,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,1,High
-DOE Universal Pre-Kindergarten,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,1,High
-Dual Child Care and Universal Pre-K,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,3,Low
-Preschools for Students with Disabilities,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,3,Low
-Child Nutrition,Child Services and Welfare,"Education, Child Welfare, and Youth",Local,3,Low
-School-Based Food Services,Child Services and Welfare,"Education, Child Welfare, and Youth",Local,3,Low
-Foster Care Services and Residential Care,Child Services and Welfare,"Education, Child Welfare, and Youth",Regional,2,Medium
-"Preventative Care, Evaluation Services, and Respite",Child Services and Welfare,"Education, Child Welfare, and Youth",Local,3,Low
-Colleges or Universities,Higher Education,"Education, Child Welfare, and Youth",Regional,2,Medium
-Non-Public K-12 Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,3,Low
-Other Schools Serving Students with Disabilities,Schools (K-12),"Education, Child Welfare, and Youth",Local,2,Medium
-Public and Private Special Education Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,1,High
-Charter K-12 Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,1,High
-Public K-12 Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,1,High
-Proprietary Schools,Vocational and Proprietary Schools,"Education, Child Welfare, and Youth",Local,3,Low
-GED and Alternative High School Equivalency,Schools (K-12),"Education, Child Welfare, and Youth",Local,2,Medium
-After-School Programs,Youth Services,"Education, Child Welfare, and Youth",Local,3,Low
-"Youth Centers, Literacy Programs, and Job Training Services",Youth Services,"Education, Child Welfare, and Youth",Local,2,Medium
-Adult and Immigrant Literacy,Adult Services,"Education, Child Welfare, and Youth",Local,3,Low
-Historical Sites,Historical Sites,"Parks, Gardens, and Historical Sites",Local,3,Low
-Cemeteries,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,3,Low
-Gardens,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,3,Low
-Privately Owned Public Space,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium
-Parks,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,1,High
-Undeveloped,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium
-Preserves and Conservation Areas,Parks and Plazas,"Parks, Gardens, and Historical Sites",Regional,2,Medium
-Recreation and Waterfront Sites,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium
-"Streetscapes, Plazas, and Malls",Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium
-Historical Societies,Cultural Institutions,Libraries and Cultural Programs,Regional,1,High
-Museums,Cultural Institutions,Libraries and Cultural Programs,Regional,1,High
-Other Cultural Institutions,Cultural Institutions,Libraries and Cultural Programs,Regional,1,High
-Academic and Special Libraries,Libraries,Libraries and Cultural Programs,Regional,2,Medium
-Public Libraries,Libraries,Libraries and Cultural Programs,Local,1,High
-Fire Services,Emergency Services,"Public Safety, Emergency Services, and Administration of Justice",Local,1,High
-Other Emergency Services,Emergency Services,"Public Safety, Emergency Services, and Administration of Justice",Local,1,High
-Courthouses and Judicial,Justice and Corrections,"Public Safety, Emergency Services, and Administration of Justice",Regional,1,High
-Detention and Correctional,Justice and Corrections,"Public Safety, Emergency Services, and Administration of Justice",Regional,1,High
-Other Public Safety,Public Safety,"Public Safety, Emergency Services, and Administration of Justice",Local,2,Medium
-Police Services,Public Safety,"Public Safety, Emergency Services, and Administration of Justice",Local,1,High
-School-Based Safety Program,Public Safety,"Public Safety, Emergency Services, and Administration of Justice",Local,3,Low
-Substance Use Disorder Treatment Programs,Health Care,Health and Human Services,Regional,3,Low
-Health Promotion and Disease Prevention,Health Care,Health and Human Services,Regional,2,Medium
-Hospitals and Clinics,Health Care,Health and Human Services,Regional,1,High
-Mental Health,Health Care,Health and Human Services,Regional,2,Medium
-Other Health Care,Health Care,Health and Human Services,Regional,2,Medium
-Residential Health Care,Health Care,Health and Human Services,Regional,2,Medium
-Community Centers and Community Programs,Human Services,Health and Human Services,Local,2,Medium
-Financial Assistance and Social Services,Human Services,Health and Human Services,Local,3,Low
-Legal and Intervention Services,Human Services,Health and Human Services,Local,3,Low
-Non-residential Housing and Homeless Services,Human Services,Health and Human Services,Local,2,Medium
-Programs for People with Disabilities,Human Services,Health and Human Services,Local,3,Low
-Senior Services,Human Services,Health and Human Services,Local,2,Medium
-Shelters and Transitional Housing,Human Services,Health and Human Services,Regional,2,Medium
-Soup Kitchens and Food Pantries,Human Services,Health and Human Services,Local,3,Low
-Workforce Development,Human Services,Health and Human Services,Local,3,Low
-Public or Affordable Housing,Human Services,Health and Human Services,Regional,2,Medium
-Immigrant Services,Human Services,Health and Human Services,Local,2,Medium
-Material Supplies,Material Supplies and Markets,Core Infrastructure and Transportation,Regional,2,Medium
-Wholesale Markets,Material Supplies and Markets,Core Infrastructure and Transportation,Regional,3,Low
-Solid Waste Processing,Solid Waste,Core Infrastructure and Transportation,Regional,2,Medium
-Solid Waste Transfer and Carting,Solid Waste,Core Infrastructure and Transportation,Regional,1,High
-DSNY Drop-off Facility,Solid Waste,Core Infrastructure and Transportation,Regional,3,Low
-Telecommunications,Telecommunications,Core Infrastructure and Transportation,Regional,1,High
-Airports and Heliports,Transportation,Core Infrastructure and Transportation,Regional,2,Medium
-Bus Depots and Terminals,Transportation,Core Infrastructure and Transportation,Regional,1,High
-Other Transportation,Transportation,Core Infrastructure and Transportation,Regional,1,High
-Parking Lots and Garages,Transportation,Core Infrastructure and Transportation,Local,1,High
-Ports and Ferry Landings,Transportation,Core Infrastructure and Transportation,Regional,1,High
-Rail Yards and Maintenance,Transportation,Core Infrastructure and Transportation,Regional,3,Low
-Wastewater and Pollution Control,Water and Wastewater,Core Infrastructure and Transportation,Regional,2,Medium
-Water Supply,Water and Wastewater,Core Infrastructure and Transportation,Regional,2,Medium
-City Agency Parking,"City Agency Parking, Maintenance, and Storage",Administration of Government,Local,2,Medium
-Custodial,"City Agency Parking, Maintenance, and Storage",Administration of Government,Local,2,Medium
-Maintenance and Garages,"City Agency Parking, Maintenance, and Storage",Administration of Government,Regional,1,High
-Storage,"City Agency Parking, Maintenance, and Storage",Administration of Government,Regional,1,High
-City Government Offices,"Offices, Training, and Testing",Administration of Government,Regional,1,High
-Training and Testing,"Offices, Training, and Testing",Administration of Government,Regional,1,High
-Miscellaneous Use,Other Property,Administration of Government,Regional,2,Medium
-Properties Leased or Licensed to Non-public Entities,Other Property,Administration of Government,Regional,2,Medium
-Head Start,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,3,Low
+facsubgrp,facgroup,facdomain,servarea,priority,priority_label,rectype
+Camps,Camps,"Education, Child Welfare, and Youth",Local,3,Low,program
+Day Care,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,1,High,facility
+DOE Universal Pre-Kindergarten,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,1,High,program
+Dual Child Care and Universal Pre-K,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,3,Low,
+Preschools for Students with Disabilities,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,3,Low,facility
+Child Nutrition,Child Services and Welfare,"Education, Child Welfare, and Youth",Local,3,Low,program
+School-Based Food Services,Child Services and Welfare,"Education, Child Welfare, and Youth",Local,3,Low,
+Foster Care Services and Residential Care,Child Services and Welfare,"Education, Child Welfare, and Youth",Regional,2,Medium,
+"Preventative Care, Evaluation Services, and Respite",Child Services and Welfare,"Education, Child Welfare, and Youth",Local,3,Low,
+Colleges or Universities,Higher Education,"Education, Child Welfare, and Youth",Regional,2,Medium,program
+Non-Public K-12 Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,3,Low,facility
+Other Schools Serving Students with Disabilities,Schools (K-12),"Education, Child Welfare, and Youth",Local,2,Medium,
+Public and Private Special Education Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,1,High,facility
+Charter K-12 Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,1,High,facility
+Public K-12 Schools,Schools (K-12),"Education, Child Welfare, and Youth",Local,1,High,facility
+Proprietary Schools,Vocational and Proprietary Schools,"Education, Child Welfare, and Youth",Local,3,Low,facility
+GED and Alternative High School Equivalency,Schools (K-12),"Education, Child Welfare, and Youth",Local,2,Medium,program
+After-School Programs,Youth Services,"Education, Child Welfare, and Youth",Local,3,Low,program
+"Youth Centers, Literacy Programs, and Job Training Services",Youth Services,"Education, Child Welfare, and Youth",Local,2,Medium,program
+Adult and Immigrant Literacy,Adult Services,"Education, Child Welfare, and Youth",Local,3,Low,facility
+Historical Sites,Historical Sites,"Parks, Gardens, and Historical Sites",Local,3,Low,program
+Cemeteries,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,3,Low,facility
+Gardens,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,3,Low,facility
+Privately Owned Public Space,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium,program
+Parks,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,1,High,facility
+Undeveloped,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium,facility
+Preserves and Conservation Areas,Parks and Plazas,"Parks, Gardens, and Historical Sites",Regional,2,Medium,facility
+Recreation and Waterfront Sites,Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium,facility
+"Streetscapes, Plazas, and Malls",Parks and Plazas,"Parks, Gardens, and Historical Sites",Local,2,Medium,facility
+Historical Societies,Cultural Institutions,Libraries and Cultural Programs,Regional,1,High,program
+Museums,Cultural Institutions,Libraries and Cultural Programs,Regional,1,High,program
+Other Cultural Institutions,Cultural Institutions,Libraries and Cultural Programs,Regional,1,High,program
+Academic and Special Libraries,Libraries,Libraries and Cultural Programs,Regional,2,Medium,facility
+Public Libraries,Libraries,Libraries and Cultural Programs,Local,1,High,facility
+Fire Services,Emergency Services,"Public Safety, Emergency Services, and Administration of Justice",Local,1,High,facility
+Other Emergency Services,Emergency Services,"Public Safety, Emergency Services, and Administration of Justice",Local,1,High,facility
+Courthouses and Judicial,Justice and Corrections,"Public Safety, Emergency Services, and Administration of Justice",Regional,1,High,facility
+Detention and Correctional,Justice and Corrections,"Public Safety, Emergency Services, and Administration of Justice",Regional,1,High,facility
+Other Public Safety,Public Safety,"Public Safety, Emergency Services, and Administration of Justice",Local,2,Medium,facility
+Police Services,Public Safety,"Public Safety, Emergency Services, and Administration of Justice",Local,1,High,facility
+School-Based Safety Program,Public Safety,"Public Safety, Emergency Services, and Administration of Justice",Local,3,Low,
+Substance Use Disorder Treatment Programs,Health Care,Health and Human Services,Regional,3,Low,program
+Health Promotion and Disease Prevention,Health Care,Health and Human Services,Regional,2,Medium,program
+Hospitals and Clinics,Health Care,Health and Human Services,Regional,1,High,facility
+Mental Health,Health Care,Health and Human Services,Regional,2,Medium,facility
+Other Health Care,Health Care,Health and Human Services,Regional,2,Medium,program
+Residential Health Care,Health Care,Health and Human Services,Regional,2,Medium,facility
+Community Centers and Community Programs,Human Services,Health and Human Services,Local,2,Medium,facility
+Financial Assistance and Social Services,Human Services,Health and Human Services,Local,3,Low,facility
+Legal and Intervention Services,Human Services,Health and Human Services,Local,3,Low,program
+Non-residential Housing and Homeless Services,Human Services,Health and Human Services,Local,2,Medium,program
+Programs for People with Disabilities,Human Services,Health and Human Services,Local,3,Low,program
+Senior Services,Human Services,Health and Human Services,Local,2,Medium,facility
+Shelters and Transitional Housing,Human Services,Health and Human Services,Regional,2,Medium,
+Soup Kitchens and Food Pantries,Human Services,Health and Human Services,Local,3,Low,facility
+Workforce Development,Human Services,Health and Human Services,Local,3,Low,facility
+Public or Affordable Housing,Human Services,Health and Human Services,Regional,2,Medium,
+Immigrant Services,Human Services,Health and Human Services,Local,2,Medium,program
+Material Supplies,Material Supplies and Markets,Core Infrastructure and Transportation,Regional,2,Medium,facility
+Wholesale Markets,Material Supplies and Markets,Core Infrastructure and Transportation,Regional,3,Low,facility
+Solid Waste Processing,Solid Waste,Core Infrastructure and Transportation,Regional,2,Medium,program
+Solid Waste Transfer and Carting,Solid Waste,Core Infrastructure and Transportation,Regional,1,High,program
+DSNY Drop-off Facility,Solid Waste,Core Infrastructure and Transportation,Regional,3,Low,program
+Telecommunications,Telecommunications,Core Infrastructure and Transportation,Regional,1,High,facility
+Airports and Heliports,Transportation,Core Infrastructure and Transportation,Regional,2,Medium,facility
+Bus Depots and Terminals,Transportation,Core Infrastructure and Transportation,Regional,1,High,facility
+Other Transportation,Transportation,Core Infrastructure and Transportation,Regional,1,High,facility
+Parking Lots and Garages,Transportation,Core Infrastructure and Transportation,Local,1,High,facility
+Ports and Ferry Landings,Transportation,Core Infrastructure and Transportation,Regional,1,High,facility
+Rail Yards and Maintenance,Transportation,Core Infrastructure and Transportation,Regional,3,Low,facility
+Wastewater and Pollution Control,Water and Wastewater,Core Infrastructure and Transportation,Regional,2,Medium,facility
+Water Supply,Water and Wastewater,Core Infrastructure and Transportation,Regional,2,Medium,
+City Agency Parking,"City Agency Parking, Maintenance, and Storage",Administration of Government,Local,2,Medium,facility
+Custodial,"City Agency Parking, Maintenance, and Storage",Administration of Government,Local,2,Medium,facility
+Maintenance and Garages,"City Agency Parking, Maintenance, and Storage",Administration of Government,Regional,1,High,facility
+Storage,"City Agency Parking, Maintenance, and Storage",Administration of Government,Regional,1,High,facility
+City Government Offices,"Offices, Training, and Testing",Administration of Government,Regional,1,High,facility
+Training and Testing,"Offices, Training, and Testing",Administration of Government,Regional,1,High,facility
+Miscellaneous Use,Other Property,Administration of Government,Regional,2,Medium,facility
+Properties Leased or Licensed to Non-public Entities,Other Property,Administration of Government,Regional,2,Medium,
+Head Start,Day Care and Pre-Kindergarten,"Education, Child Welfare, and Youth",Local,3,Low,

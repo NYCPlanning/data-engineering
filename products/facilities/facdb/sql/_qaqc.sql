@@ -310,7 +310,8 @@ GROUP BY facsubgrp
 ORDER BY count_repeat_bin DESC;
 
 -- Rows in agency facility lists whose BIN or BBL disagrees with PLUTO or the address,
--- to send back to the agency. FacDB places these records by the agency's identifiers.
+-- to send back to the agency or fix in manual_corrections. FacDB places these records by
+-- the agency's identifiers.
 DROP TABLE IF EXISTS qc_agency_identifiers;
 WITH agency_lists AS (
     SELECT
@@ -382,10 +383,25 @@ WITH agency_lists AS (
         geo_bn,
         geo_1b_address
     FROM acs_facilities
+    UNION ALL
+    SELECT
+        uid,
+        source,
+        asset_name AS facname,
+        address,
+        bin,
+        bbl,
+        bbl_listed,
+        coalesce(ownership_type, '') != 'leased' AS city_owned,
+        -- AIMS's geocodes load as text, where the other lists' load as json
+        geo_bn::json,
+        geo_1b_address
+    FROM omb_aims_buildings
 ),
 
 agency AS (
     SELECT
+        uid,
         source AS datasource,
         facname,
         address,
@@ -432,11 +448,13 @@ checked AS (
 )
 
 SELECT
+    uid,
     datasource,
     facname,
     address,
     bin,
     bbl,
+    bbl_listed,
     address_bbl,
     pluto_address,
     pluto_owner,

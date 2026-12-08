@@ -1,5 +1,6 @@
 import pandas as pd
 
+from dcpy.lifecycle.stores import publishing
 from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import read_csv_cached
 
@@ -53,4 +54,10 @@ def get_latest_data(
             "type": "table",
         },
     }
+    # Older builds don't export it
+    if publishing.file_exists(product_key, "qc_agency_identifiers.csv"):
+        qc_tables["Agency BINs and BBLs that disagree with Geosupport or PLUTO"] = {
+            "dataframe": read_csv("qc_agency_identifiers"),
+            "type": "dataframe",
+        }
     return qc_tables, qc_diff, qc_mapped
