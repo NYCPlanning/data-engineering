@@ -20,10 +20,13 @@ os.environ["BUILD_ENGINE_SERVER"] = "postgresql://postgis"
 os.environ["PGUSER"] = "postgres"
 os.environ["PGPASSWORD"] = "postgres"
 
-from dcpy.gde import config as gde_config  # noqa: E402
+# DCP's registrations only, whatever the shell has: tests look connectors up by name.
+os.environ.pop("DCPY_SETUP", None)
+os.environ.pop("DCPY_SETUP_EXTRA", None)
 
-# DCP's connectors, whatever the shell has: tests look them up by name.
-os.environ["DCPY_CONFIG"] = str(gde_config.CONNECTORS)
+import dcpy.gde  # noqa: E402
+
+dcpy.gde.setup()
 
 
 # Add incremental pytest. Docs here: https://docs.pytest.org/en/latest/example/simple.html#incremental-testing-test-steps

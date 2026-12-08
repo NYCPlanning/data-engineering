@@ -2,11 +2,16 @@
 later.
 
 Served by the runner (apps/docker/entrypoints/dagster-runner.sh); workspace.yaml loads it for
-local use."""
+local use. DCP's setup runs first: the ingest definitions read the registered ingest groups, and
+every run process loads this module."""
 
-from catalog import version_catalog, version_catalog_daily
-from dagster import Definitions
-from ingest.definitions import defs as ingest_defs
+import dcpy.gde
+
+dcpy.gde.setup()
+
+from catalog import version_catalog, version_catalog_daily  # noqa: E402
+from dagster import Definitions  # noqa: E402
+from ingest.definitions import defs as ingest_defs  # noqa: E402
 
 defs = Definitions.merge(
     ingest_defs,

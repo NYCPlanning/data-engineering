@@ -1,6 +1,6 @@
 """`dcpy doctor`: one health report for this process's config, made of sections.
 
-Config and Connectors come from dcpy-connectors' generic report. Other packages add theirs with
+Setup and Connectors come from dcpy-connectors' generic report. Other packages add theirs with
 `register_section`, called at import of a module the CLI imports."""
 
 import importlib.metadata
@@ -19,6 +19,7 @@ from dcpy.lifecycle import (
     connectivity,
     product_metadata,
     product_versions,
+    setup,
     versions,
 )
 from dcpy.lifecycle.connector_registry import connectors
@@ -45,7 +46,19 @@ def register_section(fn: SectionFn) -> SectionFn:
     return fn
 
 
-register_section(lambda _: doctor.config_section())
+def setup_section() -> Section:
+    """The setups that ran, running DCPY_SETUP first if none has (as any registry's first use
+    would)."""
+    try:
+        setup.ensure()
+    except setup.SetupError as e:
+        section = doctor.setup_section(setup.describe(), setup.HINT)
+        section.fail(str(e))
+        return section
+    return doctor.setup_section(setup.describe(), setup.HINT)
+
+
+register_section(lambda _: setup_section())
 register_section(lambda _: doctor.connectors_section(connectors))
 
 
@@ -80,8 +93,8 @@ register_section(lambda _: stores_section())
 
 
 def version_schemes_section() -> Section:
-    """The schemes version strings are parsed with, in the order they're tried, and the
-    DCPY_CONFIG file each came from."""
+    """The schemes version strings are parsed with, in the order they're tried, and the setup
+    that registered each."""
     section = Section("Version schemes")
     try:
         registered = versions.schemes()
@@ -89,11 +102,7 @@ def version_schemes_section() -> Section:
         section.fail(f"{type(e).__name__}: {e}")
         return section
     for i, scheme in enumerate(registered, 1):
-        origin = (
-            doctor._display_path(scheme.source)
-            if scheme.source
-            else f"lifecycle default: no {versions.VERSION_SCHEMES_SECTION}: in DCPY_CONFIG"
-        )
+        origin = scheme.origin or "lifecycle default: no scheme registered"
         # the name is what an ingest template's version_scheme: uses
         name = versions.scheme_name(scheme.scheme)
         section.info(f"{i}. {name}: {scheme.path} ({origin})")

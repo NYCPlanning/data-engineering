@@ -151,3 +151,24 @@ def test_group_versions_by_base():
 def test_geosupport_release_cycle(version, cycle):
     assert GeosupportRelease.try_parse(version).cycle().label == cycle  # type: ignore[union-attr]
     assert GeosupportRelease.try_parse("26e").cycle() is None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    "version, cycle",
+    [
+        ("26prelim", "2026-01"),
+        ("26exec", "2026-04"),
+        ("26adopt", "2026-06"),
+        ("26adopt.1", "2026-06"),  # a patch keeps its release's month
+        ("05prelim", "2005-01"),
+    ],
+)
+def test_capital_budget_cycle(version, cycle):
+    """'26' is the calendar year of release (the budget is for fiscal year 2027)."""
+    assert CapitalBudget.try_parse(version).cycle().label == cycle  # type: ignore[union-attr]
+
+
+def test_capital_budget_cycles_follow_release_order():
+    releases = [CapitalBudget.try_parse(f"26{r.name}") for r in CapitalBudgetRelease]
+    starts = [r.cycle().start for r in releases]  # type: ignore[union-attr]
+    assert starts == sorted(starts) and len(set(starts)) == 3

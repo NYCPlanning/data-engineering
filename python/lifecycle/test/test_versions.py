@@ -3,7 +3,6 @@ from unittest import TestCase
 
 import pytest
 
-from dcpy.connectors.registry import ConnectorConfigError
 from dcpy.lifecycle import versions
 
 
@@ -217,16 +216,21 @@ class TestVersions(TestCase):
             )
 
 
-def _config(tmp_path, name: str, text: str):
-    path = tmp_path / name
-    path.write_text(text)
-    return path
+@pytest.fixture
+def no_schemes():
+    versions.clear_schemes()
+    yield
+    versions.clear_schemes()
 
 
-def test_default_schemes_without_config(monkeypatch):
-    monkeypatch.setenv("DCPY_CONFIG", "")
-    assert [s.path for s in versions.schemes()] == list(versions.DEFAULT_SCHEMES)
-    assert all(s.source is None for s in versions.schemes())
+def test_default_schemes_when_none_registered(no_schemes):
+    assert [s.scheme for s in versions.schemes()] == list(versions.DEFAULT_SCHEMES)
+    assert [s.path for s in versions.schemes()] == [
+        "dcpy.lifecycle.versions:MajorMinor",
+        "dcpy.lifecycle.versions:Date",
+        "dcpy.lifecycle.versions:SchoolYear",
+    ]
+    assert all(s.origin is None for s in versions.schemes())
 
 
 class Calver(versions.Version):
@@ -253,43 +257,25 @@ class Calver(versions.Version):
         return isinstance(other, Calver) and self.year == other.year
 
 
-def test_schemes_from_config_in_order(tmp_path, monkeypatch):
-    a = _config(
-        tmp_path,
-        "a.yml",
-        "version_schemes: ['dcpy.lifecycle.versions:Date']\nconnectors: {}\n",
-    )
-    b = _config(
-        tmp_path,
-        "b.yml",
-        f"version_schemes: ['{__name__}:Calver', 'dcpy.lifecycle.versions:Date']\n",
-    )
-    monkeypatch.setenv("DCPY_CONFIG", f"{a}:{b}")
+def test_registered_schemes_in_order(no_schemes):
+    versions.register_scheme(versions.Date, origin="a")
+    versions.register_scheme(Calver, origin="b")
+    versions.register_scheme(versions.Date, origin="b")  # again: no change
     registered = versions.schemes()
-    assert [(s.scheme, s.source) for s in registered] == [
-        (versions.Date, a),
-        (Calver, b),
+    assert [(s.scheme, s.origin) for s in registered] == [
+        (versions.Date, "a"),
+        (Calver, "b"),
     ]
     assert versions.parse("cal-2024") == Calver(2024)
     assert versions.bump("cal-2024").label == "cal-2025"
     assert versions.parse("2024-01-01").label == "2024-01-01"
     with pytest.raises(ValueError, match=r"any version scheme \(Date, Calver\)"):
-        versions.parse("24v1")  # MajorMinor isn't listed
+        versions.parse("24v1")  # MajorMinor isn't registered
 
 
-@pytest.mark.parametrize(
-    "text, error",
-    [
-        ("version_schemes: 'dcpy.lifecycle.versions:Date'", "must be a list"),
-        ("version_schemes: ['dcpy.lifecycle.versions:Nope']", "Can't load"),
-        ("version_schemes: ['dcpy.lifecycle.versions:parse']", "isn't a Version"),
-        ("version_schemes: ['dcpy.lifecycle.versions']", "import path"),
-    ],
-)
-def test_bad_scheme_config(tmp_path, monkeypatch, text, error):
-    monkeypatch.setenv("DCPY_CONFIG", str(_config(tmp_path, "bad.yml", text)))
-    with pytest.raises(ConnectorConfigError, match=error):
-        versions.schemes()
+def test_register_scheme_needs_a_version_class(no_schemes):
+    with pytest.raises(TypeError, match="isn't a Version subclass"):
+        versions.register_scheme(versions.parse)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(

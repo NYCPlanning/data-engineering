@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from dcpy.connectors.registry import ConnectorConfigError
 from dcpy.lifecycle import dataset_versions
 from dcpy.lifecycle.ingest import connectors, groups
 
@@ -113,31 +113,29 @@ def test_cursor_keeps_the_newest_time(monkeypatch):
 
 
 class TestGroups:
-    def test_load(self, tmp_path):
-        config = tmp_path / "groups.yml"
-        config.write_text(
-            "ingest_groups:\n"
-            "  weekly:\n"
-            "    cron: '7 20 * * 6'\n"
-            "    templates: [a, b]\n"
-            "  by_hand:\n"
-            "    templates: [c]\n"
+    @pytest.fixture(autouse=True)
+    def _clean(self):
+        groups.clear_groups()
+        yield
+        groups.clear_groups()
+
+    def test_register(self):
+        groups.register_group(
+            groups.IngestGroup(name="weekly", cron="7 20 * * 6", templates=["a", "b"])
         )
-        found = groups.load_groups([config])
+        groups.register_group(groups.IngestGroup(name="by_hand", templates=["c"]))
+        found = groups.groups()
         assert found["weekly"].cron == "7 20 * * 6"
         assert found["weekly"].timezone == "America/New_York"
         assert found["by_hand"].cron is None
         assert [r.template for r in found["weekly"].requests()] == ["a", "b"]
         assert all(r.push and not r.version for r in found["weekly"].requests())
 
-    def test_later_file_replaces_a_group(self, tmp_path):
-        one, two = tmp_path / "1.yml", tmp_path / "2.yml"
-        one.write_text("ingest_groups:\n  g:\n    templates: [a]\n")
-        two.write_text("ingest_groups:\n  g:\n    templates: [b]\n")
-        assert groups.load_groups([one, two])["g"].templates == ["b"]
+    def test_later_registration_replaces_a_group(self):
+        groups.register_group(groups.IngestGroup(name="g", templates=["a"]))
+        groups.register_group(groups.IngestGroup(name="g", templates=["b"]))
+        assert groups.groups()["g"].templates == ["b"]
 
-    def test_invalid(self, tmp_path):
-        config = tmp_path / "groups.yml"
-        config.write_text("ingest_groups:\n  g:\n    templates: []\n")
-        with pytest.raises(ConnectorConfigError, match="ingest group 'g'"):
-            groups.load_groups([config])
+    def test_invalid(self):
+        with pytest.raises(ValidationError, match="templates"):
+            groups.IngestGroup(name="g", templates=[])

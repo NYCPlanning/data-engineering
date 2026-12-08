@@ -1,0 +1,315 @@
+"""DCP's registrations: connectors (the edm.* stores, sources, SFTP hosts), version schemes and
+ingest groups. `dcpy.gde.setup()` runs `register` once per process.
+
+The edm.* stores are S3 buckets reached through the AWS_* environment: Azure Blob, through the
+versitygw S3 gateway. Connectors are built on first lookup, and their env vars are read then, so
+an unset one only matters to the connector that uses it."""
+
+import os
+from collections.abc import Callable
+from typing import Any
+
+from dcpy.connectors.esri.arcgis_feature_service import ArcGISFeatureServiceConnector
+from dcpy.connectors.filesystem import Connector as LocalFileConnector
+from dcpy.connectors.registry import ConnectorConfigError
+from dcpy.connectors.s3 import S3Connector
+from dcpy.connectors.sftp import SFTPConnector
+from dcpy.connectors.socrata.connector import SocrataConnector
+from dcpy.connectors.web import WebConnector
+from dcpy.gde import factories
+from dcpy.gde import versions as gde_versions
+from dcpy.gde.connectors.bytes import BytesConnector
+from dcpy.gde.connectors.checkbook_nyc import CheckbookNYCConnector
+from dcpy.gde.connectors.gis import GisDatasetsConnector
+from dcpy.gde.connectors.open_data_nyc import OpenDataConnector
+from dcpy.gde.connectors.usfws_wetlands import USFWSWetlandsConnector
+from dcpy.gde.connectors.web_scrapers.doe_lcgms import DOELCGMSConnector
+from dcpy.gde.connectors.web_scrapers.foodbankny import FoodBankNYConnector
+from dcpy.gde.connectors.web_scrapers.myschools_nyc import MySchoolsNYCConnector
+from dcpy.gde.connectors.web_scrapers.nycdoc import NYCDOCConnector
+from dcpy.gde.connectors.web_scrapers.usps import USPSLocationsConnector
+from dcpy.lifecycle import versions
+from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.ingest.groups import IngestGroup, register_group
+from dcpy.lifecycle.stores.connectors import (
+    BuildsConnector,
+    DraftsConnector,
+    PlanConnector,
+    PublishedConnector,
+)
+
+ORIGIN = "dcpy.gde"
+
+
+### Environment
+def env(name: str, default: str = "") -> str:
+    """`name`, or `default` when it's unset or empty."""
+    return os.environ.get(name) or default
+
+
+def env_if_unset(name: str, default: str) -> str:
+    """`name`, or `default` only when it's unset: set and empty stays empty."""
+    value = os.environ.get(name)
+    return default if value is None else value
+
+
+def require(name: str) -> str:
+    """`name`; a ConnectorConfigError when it's unset."""
+    value = os.environ.get(name)
+    if value is None:
+        raise ConnectorConfigError(f"Environment variable {name} isn't set")
+    return value
+
+
+def recipes_bucket() -> str:
+    return env("RECIPES_BUCKET", "edm-recipes")
+
+
+def recipes_root_folder() -> str:
+    """Ingest's datasets/ and raw/ sit under it; `ingest` unless set (set it empty for the
+    bucket root)."""
+    return env_if_unset("RECIPES_BUCKET_ROOT_FOLDER", "ingest")
+
+
+### Connectors
+def _register(
+    name: str,
+    factory: Callable[..., Any],
+    kwargs: Callable[[], dict[str, Any]] | None = None,
+):
+    connectors.register_factory(factory, conn_type=name, kwargs=kwargs, origin=ORIGIN)
+
+
+def register_connectors():
+    # ingest's archive, in the recipes bucket under RECIPES_BUCKET_ROOT_FOLDER
+    _register(
+        "edm.recipes.datasets",
+        factories.ingest_datastore,
+        lambda: dict(
+            conn_type="edm.recipes.datasets",
+            bucket=recipes_bucket(),
+            folder="datasets",
+            root_folder=recipes_root_folder(),
+        ),
+    )
+    _register(
+        "edm.recipes.raw_datasets",
+        factories.ingest_datastore,
+        lambda: dict(
+            conn_type="edm.recipes.raw_datasets",
+            bucket=recipes_bucket(),
+            folder="raw",
+            root_folder=recipes_root_folder(),
+        ),
+    )
+    # private datasets: the recipes bucket's datasets/ unless PRIVATE_BUCKET says otherwise
+    _register(
+        "edm.private",
+        factories.private_datastore,
+        lambda: dict(
+            conn_type="edm.private",
+            bucket=env("PRIVATE_BUCKET", recipes_bucket()),
+            root_folder=recipes_root_folder(),
+        ),
+    )
+    # DigitalOcean's edm-recipes, read-only, for builds that still pin inputs archived there
+    # (`source: do.edm.recipes.datasets` on a recipe input). Its own endpoint and keys (DO_S3_*),
+    # never the AWS_* ones, and exempt from DCPY_S3_ENDPOINT_DENYLIST, so a process can deny
+    # DigitalOcean everywhere else. DigitalOcean's layout: datasets/ at the bucket root.
+    _register(
+        "do.edm.recipes.datasets",
+        factories.ingest_datastore,
+        lambda: dict(
+            conn_type="do.edm.recipes.datasets",
+            s3_endpoint_url=env(
+                "DO_S3_ENDPOINT", "https://nyc3.digitaloceanspaces.com"
+            ),
+            s3_access_key_id=require("DO_S3_ACCESS_KEY_ID"),
+            s3_secret_access_key=require("DO_S3_SECRET_ACCESS_KEY"),
+            s3_denylist_exempt=True,
+            read_only=True,
+            bucket=env("DO_RECIPES_BUCKET", "edm-recipes"),
+            folder="datasets",
+            root_folder="",
+        ),
+    )
+
+    # edm-publishing (PUBLISHING_BUCKET)
+    _register("edm.publishing.builds", BuildsConnector.create)
+    _register("edm.publishing.drafts", DraftsConnector.create)
+    _register("edm.publishing.published", PublishedConnector.create)
+    _register("edm.publishing.plan", PlanConnector.create)
+    _register("edm.publishing.gis", GisDatasetsConnector.create)
+
+    # sources
+    for name, cls in {
+        "bytes": BytesConnector,
+        "socrata": SocrataConnector,
+        "checkbook_nyc": CheckbookNYCConnector,
+        "open_data": OpenDataConnector,
+        "arcgis_feature_server": ArcGISFeatureServiceConnector,
+        "file_download": WebConnector,
+        "api": WebConnector,
+        "nycdoc": NYCDOCConnector,
+        "doe_lcgms": DOELCGMSConnector,
+        "foodbankny": FoodBankNYConnector,
+        "myschools_nyc": MySchoolsNYCConnector,
+        "usps_locations": USPSLocationsConnector,
+        "usfws_wetlands": USFWSWetlandsConnector,
+        "local_file": LocalFileConnector,
+        "s3": S3Connector,
+    }.items():
+        _register(name, cls)
+
+    # SFTP hosts. Unset credentials fail when the connector connects, not when it's built.
+    _register(
+        "ginger",
+        SFTPConnector,
+        lambda: dict(
+            hostname=env("SFTP_HOST"),
+            username=env("SFTP_USER"),
+            port=env("SFTP_PORT", "22"),
+            private_key_path=env("SFTP_PRIVATE_KEY_PATH"),
+        ),
+    )
+    # DOF's Axway SecureTransport: PLUTO input files (PTS_Propmast.gz, CAMA.zip)
+    _register(
+        "axway",
+        SFTPConnector,
+        lambda: dict(
+            hostname=env("AXWAY_SFTP_HOST", "securetransport.nyc.gov"),
+            username=env("AXWAY_SFTP_USER"),
+            port=env("AXWAY_SFTP_PORT", "22"),
+            password=env("AXWAY_SFTP_PASSWORD"),
+        ),
+    )
+
+
+### Version schemes: how version strings parse, order and bump, tried in this order.
+VERSION_SCHEMES: tuple[type[versions.Version], ...] = (
+    versions.MajorMinor,
+    versions.Date,
+    versions.SchoolYear,
+    gde_versions.CapitalBudget,
+    gde_versions.GeosupportRelease,
+)
+
+
+def register_version_schemes():
+    for scheme in VERSION_SCHEMES:
+        versions.register_scheme(scheme, origin=ORIGIN)
+
+
+### Ingest groups: templates ingested together. An orchestrator schedules one ingest per
+# template on `cron`; ingest exits early when the source's version is archived already. From the
+# GitHub Actions ingest workflows of the same names.
+INGEST_GROUPS = [
+    IngestGroup(
+        name="open_data",
+        cron="7 20 * * 6",  # Saturdays, 8:07pm
+        templates=[
+            "dcp_edesignation_csv",
+            "doitt_buildingfootprints",
+            "doitt_buildingfootprints_historical",
+            "dot_projects_intersections",
+            "dot_projects_streets",
+            "dpr_forever_wild",
+            "dpr_greenthumb",
+            "dpr_park_access_zone",
+            "dpr_parksproperties",
+            "dpr_schoolyard_to_playgrounds",
+            "dsny_frequencies",
+            "dsny_garages",
+            "fdny_firehouses",
+            "lpc_historic_districts",
+            "lpc_historic_district_areas",
+            "lpc_landmarks",
+            "lpc_scenic_landmarks",
+            "mta_rail_stations",
+            "mta_subway_entrances",
+            "mta_subway_service_lines",
+            "mta_subway_stations",
+        ],
+    ),
+    IngestGroup(
+        name="arcgis_feature_server",
+        cron="37 20 * * 6",  # Saturdays, 8:37pm
+        templates=[
+            "dcp_cscl_commonplace",
+            "dcp_cscl_complex",
+            "dcp_waterfront_access_map_wpaa",
+            "dcp_waterfront_access_map_pow",
+            "dcp_wrp_recognized_ecological_complexes",
+            "dcp_wrp_special_natural_waterfront_areas",
+            "nysdec_lands",
+            "nysdec_natural_heritage_communities",
+            "nysdec_priority_lakes",
+            "nysdec_priority_shorelines",
+            "nysdec_priority_estuaries",
+            "nysdec_priority_streams",
+            "nysdec_state_facility_permits",
+            "nysdec_tidal_wetlands",
+            "nysdec_title_v_facility_permits",
+            "nysparks_historicplaces",
+            "nysparks_parks",
+            "nysshpo_historic_buildings_points",
+            "nysshpo_historic_buildings_polygons",
+            "nysshpo_archaeological_buffer_areas",
+            "usnps_parks",
+        ],
+    ),
+    # No cron: each template takes the quarter's version ({{ version }}), so it's launched by hand.
+    IngestGroup(
+        name="bytes_quarterly",
+        templates=[
+            "dcp_atomicpolygons",
+            "dcp_boroboundaries",
+            "dcp_boroboundaries_wi",
+            "dcp_cb2010",
+            "dcp_cb2010_wi",
+            "dcp_cb2020",
+            "dcp_cb2020_wi",
+            "dcp_cdboundaries",
+            "dcp_cdboundaries_wi",
+            "dcp_cdta2020",
+            "dcp_congressionaldistricts",
+            "dcp_congressionaldistricts_wi",
+            "dcp_councildistricts",
+            "dcp_councildistricts_wi",
+            "dcp_ct2010",
+            "dcp_ct2010_wi",
+            "dcp_ct2020",
+            "dcp_ct2020_wi",
+            "dcp_electiondistricts",
+            "dcp_electiondistricts_wi",
+            "dcp_firecompanies",
+            "dcp_healthareas",
+            "dcp_healthcenters",
+            "dcp_lion",
+            "dcp_municipalcourtdistricts",
+            "dcp_municipalcourtdistricts_wi",
+            "dcp_nta2010",
+            "dcp_nta2020",
+            "dcp_pad",
+            "dcp_policeprecincts",
+            "dcp_school_districts",
+            "dcp_stateassemblydistricts",
+            "dcp_stateassemblydistricts_wi",
+            "dcp_statesenatedistricts",
+            "dcp_statesenatedistricts_wi",
+        ],
+    ),
+]
+
+
+def register_ingest_groups():
+    for group in INGEST_GROUPS:
+        register_group(group)
+
+
+def register():
+    """Everything above. Each piece replaces (or skips) what's registered under its name, so
+    calling it again re-registers the same things."""
+    register_connectors()
+    register_version_schemes()
+    register_ingest_groups()

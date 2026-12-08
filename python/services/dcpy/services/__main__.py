@@ -1,5 +1,6 @@
-"""`python -m dcpy.services ...`: its own entry point rather than a group under `python -m dcpy`,
-whose root CLI lives in dcpy-lifecycle, which mustn't depend on dcpy-services."""
+"""`python -m dcpy.services ...`: services' own CLI, with base registrations only. DCP's CLI mounts
+it as `python -m dcpy.gde services ...` after dcpy.gde.setup(); use that for commands that read
+DCP's stores."""
 
 from dcpy.services._cli import app
 

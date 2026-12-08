@@ -57,7 +57,7 @@ echo ""
 
 # Plan the build
 echo "📋 Planning recipe..."
-python3 -m dcpy.lifecycle.builds.plan recipe
+python3 -m dcpy.gde lifecycle builds plan recipe
 
 # Determine lockfile path - plan.py writes to BUILD_ENV_OUTPUT_DIR when it's set,
 # falling back to the product directory otherwise
@@ -75,7 +75,7 @@ fi
 
 # Load the recipe
 echo "📥 Loading recipe to database..."
-python3 -m dcpy lifecycle builds load load \
+python3 -m dcpy.gde lifecycle builds load load \
     --recipe-path "${LOCKFILE_PATH}" \
     --cache-schema "${RECIPE_SCHEMA}" \
     --cached-entity-type view

@@ -60,7 +60,9 @@ for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Pref
 _PUSH = """
 import sys, tempfile
 from pathlib import Path
+import dcpy.gde
 from dcpy.lifecycle.connector_registry import connectors
+dcpy.gde.setup()
 name, key, content = sys.argv[1:4]
 path = Path(tempfile.mkdtemp()) / Path(key).name
 path.write_text(content)
@@ -94,7 +96,9 @@ class Stack:
         return self.exec(RUNNER, "dagster", *args, workdir=DAGSTER_DIR, **kwargs)
 
     def dcpy(self, *args: str, **kwargs) -> subprocess.CompletedProcess:
-        return self.exec(RUNNER, "dcpy", *args, **kwargs)
+        # DCP's CLI by module, not the `dcpy` console script: an image's console scripts are
+        # fixed when it's built, and these tests run the mounted repo on an older image too.
+        return self.exec(RUNNER, "python", "-m", "dcpy.gde", *args, **kwargs)
 
     def push(self, connector: str, key: str, content: str) -> None:
         self.exec(RUNNER, "python", "-c", _PUSH, connector, key, content)
