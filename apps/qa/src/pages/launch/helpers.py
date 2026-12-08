@@ -1,0 +1,131 @@
+"""The launch page's logic, kept out of streamlit: form fields from a request model's JSON schema,
+the request from what was entered, and which field a run's product or template comes from."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from dcpy.lifecycle.launch import choices
+from dcpy.lifecycle.launch.models import REQUESTS
+
+JOBS = list(REQUESTS)
+
+# The field naming what a run is for, per job: its runs are tagged with it (dcpy's launch helper),
+# so it's also what recent runs are listed by.
+SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JOBS}
+
+# How many of a product's builds the promote tab lists, newest first.
+PROMOTE_BUILDS_SHOWN = 10
+
+# Defaults that differ from the model's on this page. An ingest launched from here archives
+# unless told not to, as the stack's and DCP's ingest launchers do.
+FORM_DEFAULTS = {("ingest", "push"): True}
+
+
+@dataclass(frozen=True)
+class FormField:
+    name: str
+    kind: str  # text, int, bool, list, choice, multichoice
+    label: str
+    help: str
+    required: bool
+    default: object
+    disabled: bool = False
+    options: tuple[str, ...] = ()
+
+
+def _type(prop: dict) -> tuple[str, bool]:
+    """(JSON type, nullable) of a schema property."""
+    if "anyOf" in prop:
+        types = [t.get("type") for t in prop["anyOf"]]
+        nullable = "null" in types
+        return next(t for t in types if t != "null"), nullable
+    return prop.get("type", "string"), False
+
+
+def _options(job: str, name: str, product: str | None) -> list[str] | None:
+    """Choices for a field, from dcpy; None when the field is free text."""
+    if name == "template":
+        return choices.ingest_templates()
+    if name == "product":
+        # Distribute also takes products built elsewhere (product metadata only); the rest
+        # act on builds and drafts, so only products with a folder under products/.
+        return choices.products() if job == "distribute" else choices.product_folders()
+    if not product:
+        return None
+    if name == "recipe_file":
+        return choices.recipe_files(product)
+    if job == "distribute" and name == "destination_ids":
+        return choices.destinations(product)
+    if job == "distribute" and name == "datasets":
+        return choices.datasets(product)
+    return None
+
+
+def form_fields(
+    job: str,
+    product: str | None = None,
+    options: Callable[[str, str, str | None], list[str] | None] = _options,
+) -> list[FormField]:
+    """The job's request as form fields, in the model's order. `product` (once picked) fills
+    the product-specific dropdowns."""
+    schema = REQUESTS[job].model_json_schema()
+    required = set(schema.get("required", []))
+    fields = []
+    for name, prop in schema["properties"].items():
+        json_type, _ = _type(prop)
+        default = FORM_DEFAULTS.get((job, name), prop.get("default"))
+        opts = options(job, name, product)
+        if json_type == "boolean":
+            kind = "bool"
+        elif json_type == "integer":
+            kind = "int"
+        elif json_type == "array":
+            kind = "multichoice" if opts is not None else "list"
+        else:
+            kind = "choice" if opts is not None else "text"
+        fields.append(
+            FormField(
+                name=name,
+                kind=kind,
+                label=prop.get("title", name),
+                help=prop.get("description", ""),
+                required=name in required,
+                default=default,
+                disabled=bool(prop.get("readOnly")),
+                options=tuple(opts or ()),
+            )
+        )
+    return fields
+
+
+def request_values(fields: list[FormField], entered: dict) -> dict:
+    """The request's fields from what was entered: blanks dropped (the model's default then
+    applies), ints parsed, comma-separated lists split, disabled fields left out."""
+    out: dict = {}
+    for f in fields:
+        if f.disabled:
+            continue
+        value = entered.get(f.name)
+        if isinstance(value, str):
+            value = value.strip()
+        if value in (None, "", []):
+            continue
+        if f.kind == "int":
+            value = int(value)
+        elif f.kind == "list" and isinstance(value, str):
+            value = [v.strip() for v in value.split(",") if v.strip()]
+        out[f.name] = value
+    return out
+
+
+def subject(job: str, values: dict) -> tuple[str, str] | None:
+    """(tag key, value) the job's runs for these values are tagged with."""
+    key = SUBJECT_FIELD[job]
+    return (key, values[key]) if values.get(key) else None
+
+
+def latest_builds(product: str, n: int) -> list[str]:
+    """A product's n latest build ids, newest first: what promote can take."""
+    from dcpy.lifecycle.builds.artifacts import builds
+
+    return builds.list_builds(product)[:n]

@@ -23,6 +23,19 @@ def products(
     ]
 
 
+def product_folders(
+    products_dir: Path = PRODUCTS_DIR, org_md: OrgMetadata | None = None
+) -> list[str]:
+    """Products with a folder under products/: the ones built, promoted and published here.
+    Leaves out products that only have metadata (built elsewhere, only distributed)."""
+    org_md = org_md or product_metadata.load()
+    return [
+        p.name
+        for p in _products.list_products(products_dir, org_md.metadata.products)
+        if p.folder is not None
+    ]
+
+
 def recipe_files(product: str, products_dir: Path = PRODUCTS_DIR) -> list[str]:
     """Recipe files (without .yml) in a product's directory, e.g. recipe, recipe-minor."""
     product_dir = products_dir / product
