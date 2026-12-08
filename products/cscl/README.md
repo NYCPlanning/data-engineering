@@ -361,6 +361,12 @@ accounts for the difference only with the fix on: with it off, a diff on that fi
 unaccounted, since the build should match prod. Every build logs what the fix would change,
 whether it is on or not, so it isn't lost.
 
+Each flag is also declared in `recipe.yml`'s `config:` section, with the same default and a
+one-line description, so a build can turn it on without a code change (a build request's
+`config`, or `--config key=value`). The build passes the values to dbt as
+`--vars "$DBT_VARS"`; a plain `dbt run` uses `dbt_project.yml`'s defaults. A new flag goes in
+both places, and planning (and `tests/test_recipe_config.py`) fails if the defaults differ.
+
 | var | default | fixes | logged as |
 |---|---|---|---|
 | `fix_boe_lgc_pointer` | `false` | CSCL-LION-04: prod writes BOE LGC pointer 1 whenever the BOE-preferred LGC is above 9 (LION L10, LION gdb `BOE_LGC`) | CSCL-LOG-OURS-06: a count in `log.csv` (saying whether the fix is on), records in `log_boe_lgc_pointer.csv` |
