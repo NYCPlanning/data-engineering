@@ -42,6 +42,7 @@ def _set_default_conf():
                 "default_drafts_connector": "edm.publishing.drafts",
                 "default_published_connector": "edm.publishing.published",
                 "default_plan_connector": "edm.publishing.plan",
+                "default_approvals_connector": "approvals",
                 "local_data_path": "builds",
                 "stages": {
                     "plan": {"local_data_path": "plan"},
@@ -100,6 +101,7 @@ CONNECTOR_ENV_VARS = {
     ("builds", "default_drafts_connector"): "DCPY_DRAFTS_CONNECTOR",
     ("builds", "default_published_connector"): "DCPY_PUBLISHED_CONNECTOR",
     ("builds", "default_plan_connector"): "DCPY_PLAN_CONNECTOR",
+    ("builds", "default_approvals_connector"): "DCPY_APPROVALS_CONNECTOR",
     ("ingest", "default_raw_connector"): "DCPY_INGEST_RAW_CONNECTOR",
     ("ingest", "default_datasets_connector"): "DCPY_INGEST_DATASETS_CONNECTOR",
 }

@@ -21,6 +21,7 @@ from dcpy.gde import versions as gde_versions
 from dcpy.gde.connectors.bytes import BytesConnector
 from dcpy.gde.connectors.checkbook_nyc import CheckbookNYCConnector
 from dcpy.gde.connectors.gis import GisDatasetsConnector
+from dcpy.gde.connectors.github_approvals import GitHubIssueApprovals
 from dcpy.gde.connectors.open_data_nyc import OpenDataConnector
 from dcpy.gde.connectors.usfws_wetlands import USFWSWetlandsConnector
 from dcpy.gde.connectors.web_scrapers.doe_lcgms import DOELCGMSConnector
@@ -140,6 +141,14 @@ def register_connectors():
     _register("edm.publishing.published", PublishedConnector.create)
     _register("edm.publishing.plan", PlanConnector.create)
     _register("edm.publishing.gis", GisDatasetsConnector.create)
+
+    # approvals of drafts (dcpy.lifecycle.approvals): the approval label on a draft's QA issue.
+    # GDE_APPROVAL_LABEL names the label; GHP_TOKEN is read when approvals are listed.
+    _register(
+        "approvals",
+        GitHubIssueApprovals,
+        lambda: dict(conn_type="approvals", label=require("GDE_APPROVAL_LABEL")),
+    )
 
     # sources
     for name, cls in {

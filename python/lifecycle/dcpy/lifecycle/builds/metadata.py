@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytz
 
-from dcpy.lifecycle.builds.models import BuildMetadata, LoadResult, Recipe
+from dcpy.lifecycle.builds.models import (
+    BuildMetadata,
+    DbtNodeResult,
+    LoadResult,
+    Recipe,
+)
 from dcpy.utils import git
 from dcpy.utils.logging import logger
 
@@ -34,7 +39,10 @@ def build_tests_name(build_name: str) -> str:
 
 
 def write_build_metadata(
-    recipe: Recipe, output_folder: Path, load_result: LoadResult | None = None
+    recipe: Recipe,
+    output_folder: Path,
+    load_result: LoadResult | None = None,
+    dbt_nodes: list[DbtNodeResult] | None = None,
 ):
     if not output_folder.exists():
         output_folder.mkdir(parents=True, exist_ok=True)
@@ -54,6 +62,7 @@ def write_build_metadata(
         run_url=run_url,
         recipe=recipe,
         load_result=load_result,
+        dbt_nodes=dbt_nodes,
     )
     with open(output_file, "w", encoding="utf-8") as f:
         logger.info(f"Writing build metadata to {str(output_file.absolute())}")

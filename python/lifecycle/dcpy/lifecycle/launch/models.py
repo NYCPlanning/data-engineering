@@ -1,4 +1,4 @@
-"""One request model per job a person can launch: ingest, build, publish, distribute.
+"""One request model per job a person can launch: ingest, build, promote, publish, distribute.
 
 Every launcher (the CLI, an orchestrator's job config, a web form built from the JSON schema)
 builds one of these, so the same validation runs no matter where a run starts. Fields stay
@@ -87,6 +87,20 @@ class BuildRequest(_Request):
         return v
 
 
+class PromoteRequest(_Request):
+    """Promote one uploaded build to a new draft revision of its version."""
+
+    product: str = Field(description="Product, e.g. pluto")
+    build_id: str = Field(
+        description="Build id, `{timestamp}-{version}` (e.g. 20261205T1432-26v1)"
+    )
+    summary: str = Field(
+        "",
+        max_length=50,
+        description="Draft revision summary: part of the revision's name, e.g. 2-fixes",
+    )
+
+
 class PublishRequest(_Request):
     """Publish one draft: copy it to the published folder."""
 
@@ -108,6 +122,11 @@ class DistributeRequest(_Request):
 
     product: str = Field(description="Product, e.g. pluto")
     source: str = Field(description="Package source id, e.g. bytes")
+    version: str | None = Field(
+        None,
+        description="Version to distribute. Blank: each dataset's current_version in "
+        "product metadata.",
+    )
     destination_ids: list[str] = Field(
         default_factory=list, description="Destination ids. Empty: no filter."
     )
@@ -136,6 +155,7 @@ class DistributeRequest(_Request):
 REQUESTS: dict[str, type[_Request]] = {
     "ingest": IngestRequest,
     "build": BuildRequest,
+    "promote": PromoteRequest,
     "publish": PublishRequest,
     "distribute": DistributeRequest,
 }

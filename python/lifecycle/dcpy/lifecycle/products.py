@@ -60,6 +60,11 @@ def publishing_name(product: str) -> str:
     return _PUBLISHING_NAMES.get(product, product)
 
 
+def product_name(name: str) -> str:
+    """The product a publishing name is for. A product name passes through."""
+    return {v: k for k, v in _PUBLISHING_NAMES.items()}.get(name, name)
+
+
 def _metadata_names() -> list[str]:
     from dcpy.lifecycle import product_metadata
 
