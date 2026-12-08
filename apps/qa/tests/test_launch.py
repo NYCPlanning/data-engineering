@@ -284,10 +284,11 @@ def test_page_launches_once_and_disables(fake):
     assert not at.exception
     assert len(fake.runs) == 1
     run_id = fake.runs[0]["runId"]
-    # The run is queued: the button is off, and the page links to it.
+    # The run is queued: the button is off, and the page links to it as launched, not as
+    # someone else's matching run.
     assert _launch_button(at, "build").disabled
-    assert any(run_id in i.value for i in at.info)
     assert any(f"Launched: build [{run_id}]" in s.value for s in at.success)
+    assert not at.info
     # Recent runs lists it.
     assert run_id in at.dataframe[0].value["run"].iloc[0]
 
@@ -343,6 +344,46 @@ def test_a_failing_choice_warns(fake, monkeypatch):
     assert any("bad template" in w.value for w in at.warning)
     assert not [s for s in at.selectbox if s.key == "launch_ingest_mode"]
     assert not _launch_button(at, "ingest").disabled
+
+
+# What each form page needs filled in to launch.
+FILL = {
+    "ingest": [("selectbox", "template", "dcp_template")],
+    "build": [("selectbox", "product", "template")],
+    "publish": [
+        ("selectbox", "product", "template"),
+        ("text_input", "version", "25v1"),
+    ],
+    "distribute": [
+        ("selectbox", "product", "template"),
+        ("text_input", "source", "bytes"),
+    ],
+}
+
+
+def _filled(job: str) -> AppTest:
+    at = _page(job).run()
+    for kind, name, value in FILL[job]:
+        getattr(at, kind)(key=f"launch_{job}_{name}").set_value(value).run()
+    assert not at.exception
+    return at
+
+
+@pytest.mark.parametrize("job", list(FILL))
+def test_own_launch_reads_launched_not_matching(fake, job):
+    at = _filled(job)
+    assert not _launch_button(at, job).disabled
+    _launch_button(at, job).click().run()
+    assert not at.exception
+    run_id = fake.runs[-1]["runId"]
+    assert any(f"Launched: {job} [{run_id}]" in s.value for s in at.success)
+    assert not [i for i in at.info if "already" in i.value]
+
+    # Someone else opening the page with the same request sees the run as a matching one.
+    other = _filled(job)
+    assert _launch_button(other, job).disabled
+    assert any(run_id in i.value and "already queued" in i.value for i in other.info)
+    assert not other.success
 
 
 def _promote(at: AppTest, build_id: str, summary: str) -> AppTest:

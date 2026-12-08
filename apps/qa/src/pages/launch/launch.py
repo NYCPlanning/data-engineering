@@ -193,11 +193,16 @@ def _form_tab(job: str, client) -> None:
         except Exception as e:  # Dagster down: say so, don't break the page
             st.warning(f"Couldn't check Dagster for a matching run: {e}")
 
-    if active:
+    # Our own launch is reported by _show_launched ("Launched: ..."). The matching-run note is
+    # for an in-flight run of the same request that this session didn't just start.
+    last = st.session_state.get(f"{KEY}_{job}_last")
+    ours = active is not None and last is not None and last.run_id == active.run_id
+    if active and not ours:
         st.info(
-            f"A matching run is {active.status.lower()}: [{active.run_id}]({active.url})"
+            f"A run with these exact settings is already {active.status.lower()}: "
+            f"[{active.run_id}]({active.url}). Launching again would give you that run."
         )
-    elif error is not None and subject_value:
+    elif active is None and error is not None and subject_value:
         st.caption(f"Not launchable yet: {error}")
 
     if st.button(
