@@ -219,8 +219,8 @@ def _form_tab(job: str, client) -> None:
 
 
 def _published_versions(client, product: str) -> list[str] | None:
-    """The product's versions in Dagster (its published partitions), newest first. None, and
-    the version is typed, when Dagster can't say or has none."""
+    """The product's published versions in Dagster (its materialized published partitions),
+    newest first. None, and the version is typed, when Dagster can't say or has none."""
     import streamlit as st
 
     @st.cache_data(ttl=60, show_spinner=False)

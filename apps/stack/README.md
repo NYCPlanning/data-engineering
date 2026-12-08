@@ -137,8 +137,9 @@ it's queued or running, for anyone who opens the page with the same request. The
 lists a product's latest builds, newest first; pick one, describe the draft revision (sent as a
 slug, shown as you type), and Submit. Ingest archives unless Dry run is checked, and offers the
 template's modes when it has any. Distribute takes its filters from the product's metadata, shows
-which destinations they resolve to, and offers the product's published versions in Dagster. Each
-page lists the product's (or template's) recent runs.
+which destinations they resolve to, and offers the product's published versions in Dagster
+(materialized partitions only, not the grid's expected ones). Each page lists the product's (or
+template's) recent runs.
 
 Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
 `launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It

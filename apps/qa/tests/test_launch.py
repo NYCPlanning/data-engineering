@@ -148,6 +148,7 @@ class FakeDagster:
     def __init__(self):
         self.runs: list[dict] = []
         self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
+        self.materialized: dict[tuple[str, ...], list[str]] = {}  # of those keys
         self.partitions_down = False
 
     def __call__(self, url, query, variables):
@@ -159,7 +160,14 @@ class FakeDagster:
             if keys is None:
                 return {"assetNodeOrError": {"__typename": "AssetNotFoundError"}}
             return {
-                "assetNodeOrError": {"__typename": "AssetNode", "partitionKeys": keys}
+                "assetNodeOrError": {
+                    "__typename": "AssetNode",
+                    "partitionKeys": keys,
+                    "assetPartitionStatuses": {
+                        "__typename": "DefaultPartitionStatuses",
+                        "materializedPartitions": self.materialized.get(path, []),
+                    },
+                }
             }
         if "launchRun" in query:
             params = variables["params"]
@@ -416,7 +424,10 @@ def _destinations_shown(at: AppTest) -> list[str]:
 
 
 def test_distribute_filters_from_metadata(fake):
-    fake.partitions = {("template", "published"): ["25v1", "25v2", "26v1"]}
+    published = ("template", "published")
+    # The grid's partitions: 26v2 and 26v3 are expected, ahead of today, never materialized.
+    fake.partitions = {published: ["25v1", "25v2", "26v1", "26v2", "26v3"]}
+    fake.materialized = {published: ["26v1", "25v1", "25v2"]}
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
     assert not at.exception
@@ -426,7 +437,8 @@ def test_distribute_filters_from_metadata(fake):
     assert ms["launch_distribute_destination_tags"].options == ["prod"]
     assert ms["launch_distribute_destination_types"].options == ["bytes", "open_data"]
 
-    # Version: the product's published partitions in Dagster, newest first. Optional.
+    # Version: the product's materialized published partitions in Dagster, newest first.
+    # Optional.
     version = at.selectbox(key="launch_distribute_version")
     assert version.options == ["26v1", "25v2", "25v1"]
     assert version.value is None
@@ -454,7 +466,8 @@ def test_distribute_filters_from_metadata(fake):
 
 
 def test_distribute_version_is_typed_without_dagster_versions(fake):
-    fake.partitions = {("template", "published"): []}
+    # Only grid partitions, none materialized: nothing published to pick.
+    fake.partitions = {("template", "published"): ["26v1", "26v2"]}
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
     assert not at.exception

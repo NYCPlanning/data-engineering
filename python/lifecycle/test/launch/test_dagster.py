@@ -22,6 +22,7 @@ class FakeDagster:
         self.launches: list[dict] = []
         self.calls: list[tuple[str, dict]] = []
         self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
+        self.materialized: dict[tuple[str, ...], list[str]] = {}  # of those keys
 
     def __call__(self, url: str, query: str, variables: dict) -> dict:
         assert url == URL
@@ -64,7 +65,17 @@ class FakeDagster:
         path = tuple(variables["assetKey"]["path"])
         if path not in self.partitions:
             return {"__typename": "AssetNotFoundError", "message": f"{path} not found"}
-        return {"__typename": "AssetNode", "partitionKeys": self.partitions[path]}
+        keys = self.partitions[path]
+        done = self.materialized.get(path, [])
+        return {
+            "__typename": "AssetNode",
+            "partitionKeys": keys,
+            "assetPartitionStatuses": {
+                "__typename": "DefaultPartitionStatuses",
+                # Dagster doesn't promise partition order here.
+                "materializedPartitions": sorted(done, reverse=True),
+            },
+        }
 
     def _runOrError(self, variables: dict) -> dict:
         for r in self.runs:
@@ -385,13 +396,38 @@ def test_cli_run_config_is_for_builds(monkeypatch, fake, products_dir):
         _cli._config("publish", {"product": "cfg", "version": "1"}, ["a=1"])
 
 
-def test_published_versions(fake, client):
+def test_published_versions_are_materialized_partitions(fake, client):
+    # The grid adds partitions for expected versions, 26v2 and 26v3 ahead of today: never
+    # materialized, so never published.
+    pluto = ("pluto", "published")
     fake.partitions = {
-        ("pluto", "published"): ["25v1", "25v2"],
-        ("zoning", "published"): [],
+        pluto: ["25v1", "25v2", "26v1", "26v2", "26v3"],
+        ("zoning", "published"): ["2026-01-01"],
     }
-    assert client.published_versions("pluto") == ["25v1", "25v2"]
-    assert client.published_versions("zoning") == []
-    assert client.partition_keys(["pluto", "published"]) == ["25v1", "25v2"]
+    fake.materialized = {pluto: ["26v1", "25v1", "25v2"]}
+    assert client.published_versions("pluto") == ["25v1", "25v2", "26v1"]
+    assert client.published_versions("zoning") == []  # grid only
+    assert client.partition_keys(list(pluto)) == [
+        "25v1",
+        "25v2",
+        "26v1",
+        "26v2",
+        "26v3",
+    ]
     with pytest.raises(dagster.LaunchError, match="nope/published"):
         client.published_versions("nope")
+
+
+def test_materialized_partitions_need_default_statuses(client):
+    def transport(url, query, variables):
+        return {
+            "assetNodeOrError": {
+                "__typename": "AssetNode",
+                "partitionKeys": ["2026-01-01"],
+                "assetPartitionStatuses": {"__typename": "TimePartitionStatuses"},
+            }
+        }
+
+    client._transport = transport
+    with pytest.raises(dagster.LaunchError, match="TimePartitionStatuses"):
+        client.materialized_partition_keys(["x", "published"])

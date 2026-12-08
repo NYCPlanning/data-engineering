@@ -97,14 +97,21 @@ PARTITION_KEYS = """
 query($assetKey: AssetKeyInput!) {
   assetNodeOrError(assetKey: $assetKey) {
     __typename
-    ... on AssetNode { partitionKeys }
+    ... on AssetNode {
+      partitionKeys
+      assetPartitionStatuses {
+        __typename
+        ... on DefaultPartitionStatuses { materializedPartitions }
+      }
+    }
     ... on AssetNotFoundError { message }
   }
 }
 """
 
-# A product's published versions are the partitions of its `<product>/published` asset (see
-# apps/dagster/builds/assets.py).
+# A product's published versions are the materialized partitions of its `<product>/published`
+# asset (see apps/dagster/builds/assets.py). The grid adds partitions for versions expected but
+# not yet published, so a partition alone doesn't mean a published version.
 PUBLISHED_ASSET = "published"
 
 
@@ -264,18 +271,35 @@ class DagsterClient:
             raise LaunchError(f"Run {run_id}: {out}")
         return self._run(out)
 
-    def partition_keys(self, asset_key: list[str]) -> list[str]:
-        """An asset's partition keys, in Dagster's order. Raises LaunchError for an unknown asset."""
+    def _asset_partitions(self, asset_key: list[str]) -> dict:
         out = self._gql(PARTITION_KEYS, {"assetKey": {"path": asset_key}})[
             "assetNodeOrError"
         ]
         if out["__typename"] != "AssetNode":
             raise LaunchError(f"Asset {'/'.join(asset_key)}: {out}")
-        return list(out["partitionKeys"])
+        return out
+
+    def partition_keys(self, asset_key: list[str]) -> list[str]:
+        """An asset's partition keys, in Dagster's order. Raises LaunchError for an unknown asset."""
+        return list(self._asset_partitions(asset_key)["partitionKeys"])
+
+    def materialized_partition_keys(self, asset_key: list[str]) -> list[str]:
+        """An asset's materialized partition keys, in Dagster's partition order. Only for
+        assets with dynamic or static partitions (Dagster's DefaultPartitionStatuses)."""
+        out = self._asset_partitions(asset_key)
+        statuses = out.get("assetPartitionStatuses") or {}
+        if statuses.get("__typename") != "DefaultPartitionStatuses":
+            raise LaunchError(
+                f"Asset {'/'.join(asset_key)}: no materialized partitions to read "
+                f"({statuses.get('__typename')})"
+            )
+        materialized = set(statuses["materializedPartitions"])
+        return [k for k in out["partitionKeys"] if k in materialized]
 
     def published_versions(self, product: str) -> list[str]:
-        """The product's versions as Dagster knows them: its published asset's partitions."""
-        return self.partition_keys([product, PUBLISHED_ASSET])
+        """The product's published versions as Dagster knows them: its published asset's
+        materialized partitions, oldest first."""
+        return self.materialized_partition_keys([product, PUBLISHED_ASSET])
 
     def active_run(self, job: str, request: BaseModel | dict) -> Run | None:
         """The queued or running run of this exact request, if there is one."""
