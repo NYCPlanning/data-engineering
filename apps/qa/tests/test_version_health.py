@@ -1,5 +1,6 @@
 from dcpy.lifecycle.scripts.version_health import (
     DatasetVersionHealth,
+    ProductVersionHealth,
     VersionHealthReport,
 )
 from pages.version_health import helpers
@@ -43,3 +44,33 @@ def test_frames_split_recipe_inputs_from_the_rest():
     }
     assert list(others["dataset"]) == ["nysed_nonpublicenrollment"]
     assert others.iloc[0]["scheme"] == "school_year (declared)"
+
+
+def test_products_frame():
+    report = VersionHealthReport(
+        datasets=[],
+        checked=0,
+        missing=[],
+        listings={},
+        products=[
+            ProductVersionHealth(
+                "pluto",
+                "major_minor",
+                "4 a year, 2 minors each",
+                published=4,
+                outside_scheme=["20261201"],
+                off_grid=["26v2.0.1"],
+            )
+        ],
+    )
+    frame = helpers.products_frame(report)
+    assert list(frame.columns) == helpers.PRODUCT_COLUMNS
+    assert frame.iloc[0].to_dict() == {
+        "product": "pluto",
+        "scheme": "major_minor",
+        "cadence": "4 a year, 2 minors each",
+        "published": 4,
+        "outside the scheme": "20261201",
+        "off the cadence": "26v2.0.1",
+        "error": "",
+    }

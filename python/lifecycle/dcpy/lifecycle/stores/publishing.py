@@ -44,7 +44,7 @@ from dcpy.configuration import (
     PUBLISHING_BUCKET,
 )
 from dcpy.connectors.registry import GenericConnector, VersionedConnector
-from dcpy.lifecycle import products, versions
+from dcpy.lifecycle import product_versions, products, versions
 from dcpy.lifecycle.builds.models import BuildMetadata
 from dcpy.lifecycle.launch import PublishRequest
 from dcpy.lifecycle.stores.models import (
@@ -403,6 +403,8 @@ def publish(
     bucket = _bucket()
     version = get_version(draft_key)
     new_version = validate_or_patch_version(draft_key.product, version, is_patch)
+    # Never publish a version outside the product's declared scheme.
+    product_versions.validate_version(draft_key.product, new_version)
 
     logger.info(f"Publishing {draft_key.path} as version {new_version}")
     # if it's patch, update version in metadata

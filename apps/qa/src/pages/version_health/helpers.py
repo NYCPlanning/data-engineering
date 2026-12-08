@@ -2,6 +2,7 @@ import pandas as pd
 
 from dcpy.lifecycle.scripts.version_health import (
     DatasetVersionHealth,
+    ProductVersionHealth,
     VersionHealthReport,
 )
 
@@ -35,3 +36,33 @@ def frames(report: VersionHealthReport) -> tuple[pd.DataFrame, pd.DataFrame]:
     inputs = [_row(d) for d in report.datasets if d.is_recipe_input]
     others = [_row(d) for d in report.datasets if not d.is_recipe_input]
     return pd.DataFrame(inputs, columns=COLUMNS), pd.DataFrame(others, columns=COLUMNS)
+
+
+PRODUCT_COLUMNS = [
+    "product",
+    "scheme",
+    "cadence",
+    "published",
+    "outside the scheme",
+    "off the cadence",
+    "error",
+]
+
+
+def _product_row(p: ProductVersionHealth) -> dict:
+    return {
+        "product": p.product,
+        "scheme": p.scheme,
+        "cadence": p.cadence or "",
+        "published": p.published,
+        "outside the scheme": ", ".join(p.outside_scheme),
+        "off the cadence": ", ".join(p.off_grid),
+        "error": p.error or "",
+    }
+
+
+def products_frame(report: VersionHealthReport) -> pd.DataFrame:
+    """Products that declare a version_scheme, and their published versions."""
+    return pd.DataFrame(
+        [_product_row(p) for p in report.products], columns=PRODUCT_COLUMNS
+    )
