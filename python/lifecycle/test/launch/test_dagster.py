@@ -322,5 +322,11 @@ def test_cli_run_config_is_for_builds(monkeypatch, fake, products_dir):
     result = CliRunner().invoke(
         app, ["run", "publish", '{"product": "cfg", "version": "1"}', "-c", "a=1"]
     )
-    assert result.exit_code != 0
-    assert "--config is for build requests" in result.output
+    assert result.exit_code == 2  # a usage error, before anything is sent
+    assert fake.calls == []
+    import typer
+
+    from dcpy.lifecycle.launch import _cli
+
+    with pytest.raises(typer.BadParameter, match="--config is for build requests"):
+        _cli._config("publish", {"product": "cfg", "version": "1"}, ["a=1"])
