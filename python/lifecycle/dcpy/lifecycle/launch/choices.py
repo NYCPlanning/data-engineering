@@ -9,7 +9,8 @@ from dcpy.configuration import INGEST_DEF_DIR, PRODUCTS_DIR
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle import products as _products
 from dcpy.lifecycle.ingest import groups
-from dcpy.lifecycle.ingest.plan import get_jinja_vars
+from dcpy.lifecycle.ingest.models import DatasetDefinition
+from dcpy.lifecycle.ingest.plan import get_jinja_vars, read_definition_file
 from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
 
@@ -81,6 +82,21 @@ def templates_taking_version(template_dir: Path = INGEST_DEF_DIR) -> list[str]:
         for t in ingest_templates(template_dir)
         if template_takes_version(t, template_dir)
     ]
+
+
+def template_modes(template: str, template_dir: Path = INGEST_DEF_DIR) -> list[str]:
+    """Preprocessing modes a template's processing steps declare (an ingest's `mode`): a step
+    with a mode only runs when the ingest names it. Empty when the template has none."""
+    # Any version renders the template: modes don't depend on it. A string, since some
+    # templates slice it.
+    definition = read_definition_file(template_dir / f"{template}.yml", version="")
+    if isinstance(definition, DatasetDefinition):
+        steps = definition.ingestion.processing_steps
+    else:
+        steps = list(definition.dataset_defaults.processing_steps or [])
+        for ds in definition.datasets:
+            steps += ds.processing_steps
+    return sorted({s.mode for s in steps if s.mode})
 
 
 def ingest_groups() -> dict[str, list[str]]:

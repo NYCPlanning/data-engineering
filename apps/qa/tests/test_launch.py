@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from dcpy.lifecycle.launch import choices, dagster
@@ -66,12 +67,33 @@ def test_product_choices_per_job(monkeypatch):
     assert helpers._options("distribute", "product", None) == ["pluto", "zoning"]
     # Ingest: templates only.
     assert helpers._options("ingest", "template", None) == ["dcp_mappluto"]
-    assert helpers._options("ingest", "product", None) == [
-        "pluto"
-    ]  # not an ingest field
+    assert helpers._options("ingest", "product", None) is None  # not an ingest field
     assert "product" not in {
         f.name for f in helpers.form_fields("ingest", options=_no_choices)
     }
+
+
+def test_ingest_mode_only_with_choices(monkeypatch):
+    modes = {"dcp_pop_acs2010_housing": ["append", "update_column"], "dcp_mappluto": []}
+    monkeypatch.setattr(choices, "template_modes", lambda template: modes[template])
+    monkeypatch.setattr(choices, "ingest_templates", lambda: sorted(modes))
+    assert helpers._options("ingest", "mode", "dcp_pop_acs2010_housing") == [
+        "append",
+        "update_column",
+    ]
+
+    def names(template):
+        return [f.name for f in helpers.form_fields("ingest", template)]
+
+    fields = {
+        f.name: f for f in helpers.form_fields("ingest", "dcp_pop_acs2010_housing")
+    }
+    assert fields["mode"].kind == "choice"
+    assert fields["mode"].options == ("append", "update_column")
+    assert not fields["mode"].required
+    # Hidden for a template without modes, and before a template is picked.
+    assert "mode" not in names("dcp_mappluto")
+    assert "mode" not in names(None)
 
 
 def test_request_values():
@@ -129,10 +151,18 @@ class FakeDagster:
 @pytest.fixture
 def fake(monkeypatch) -> FakeDagster:
     fake = FakeDagster()
+    st.cache_data.clear()  # the page caches choices across runs, so across tests too
     monkeypatch.setenv("DAGSTER_URL", "http://dagster.test")
     monkeypatch.setattr(dagster, "http_transport", fake)
     # The dropdowns read the repo, and ingest_templates/ is relative to the working directory.
-    monkeypatch.setattr(choices, "ingest_templates", lambda: ["dcp_template"])
+    monkeypatch.setattr(
+        choices, "ingest_templates", lambda: ["dcp_moded", "dcp_template"]
+    )
+    monkeypatch.setattr(
+        choices,
+        "template_modes",
+        lambda template: ["append", "update_column"] if template == "dcp_moded" else [],
+    )
     monkeypatch.setattr(choices, "templates_taking_version", lambda: [])
     monkeypatch.setattr(choices, "products", lambda: ["template"])
     monkeypatch.setattr(choices, "product_folders", lambda: ["template"])
@@ -153,7 +183,10 @@ def test_job_pages_start_empty(fake):
     at = _page("ingest").run()
     assert not at.exception
     assert [t.value for t in at.title] == ["Ingest"]
-    assert at.selectbox(key="launch_ingest_template").options == ["dcp_template"]
+    assert at.selectbox(key="launch_ingest_template").options == [
+        "dcp_moded",
+        "dcp_template",
+    ]
     for job in ["build", "publish", "distribute"]:
         at = _page(job).run()
         assert not at.exception
@@ -201,6 +234,35 @@ def test_ingest_dry_run(fake):
     assert not at.exception
     assert len(fake.runs) == 2  # a different request: not the queued run
     assert _ingest_request(fake.runs[-1])["push"] is False
+
+
+def test_ingest_mode(fake):
+    at = _page("ingest").run()
+    assert not [s for s in at.selectbox if s.key == "launch_ingest_mode"]
+    at.selectbox(key="launch_ingest_template").set_value("dcp_template").run()
+    assert not [s for s in at.selectbox if s.key == "launch_ingest_mode"]  # no modes
+
+    at.selectbox(key="launch_ingest_template").set_value("dcp_moded").run()
+    mode = at.selectbox(key="launch_ingest_mode")
+    assert mode.options == ["append", "update_column"]
+    assert mode.value is None  # optional: no mode runs only the steps without one
+    mode.set_value("update_column").run()
+    _launch_button(at, "ingest").click().run()
+    assert not at.exception
+    assert _ingest_request(fake.runs[-1])["mode"] == "update_column"
+
+
+def test_a_failing_choice_warns(fake, monkeypatch):
+    def broken(template):
+        raise ValueError("bad template")
+
+    monkeypatch.setattr(choices, "template_modes", broken)
+    at = _page("ingest").run()
+    at.selectbox(key="launch_ingest_template").set_value("dcp_moded").run()
+    assert not at.exception
+    assert any("bad template" in w.value for w in at.warning)
+    assert not [s for s in at.selectbox if s.key == "launch_ingest_mode"]
+    assert not _launch_button(at, "ingest").disabled
 
 
 def _promote(at: AppTest, build_id: str, summary: str) -> AppTest:

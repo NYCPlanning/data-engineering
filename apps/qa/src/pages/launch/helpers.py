@@ -13,8 +13,11 @@ JOBS = list(REQUESTS)
 # so it's also what recent runs are listed by.
 SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JOBS}
 
-# How many of a product's builds the promote tab lists, newest first.
+# How many of a product's builds the promote page lists, newest first.
 PROMOTE_BUILDS_SHOWN = 10
+
+# Fields only shown when they have choices: a template's preprocessing mode, when it has any.
+HIDDEN_WITHOUT_CHOICES = {("ingest", "mode")}
 
 # Request fields this page asks for as their opposite: (job, field) -> the checkbox shown instead.
 # An ingest launched from here archives unless it's a dry run, as the stack's and DCP's ingest
@@ -52,14 +55,20 @@ def _type(prop: dict) -> tuple[str, bool]:
     return prop.get("type", "string"), False
 
 
-def _options(job: str, name: str, product: str | None) -> list[str] | None:
-    """Choices for a field, from dcpy; None when the field is free text."""
+def _options(job: str, name: str, subject: str | None) -> list[str] | None:
+    """Choices for a field, from dcpy; None when the field is free text. `subject` is the
+    product picked (the template, for ingest)."""
     if name == "template":
         return choices.ingest_templates()
+    if job == "ingest":
+        if name == "mode" and subject:
+            return choices.template_modes(subject)
+        return None
     if name == "product":
         # Distribute also takes products built elsewhere (product metadata only); the rest
         # act on builds and drafts, so only products with a folder under products/.
         return choices.products() if job == "distribute" else choices.product_folders()
+    product = subject
     if not product:
         return None
     if name == "recipe_file":
@@ -73,11 +82,11 @@ def _options(job: str, name: str, product: str | None) -> list[str] | None:
 
 def form_fields(
     job: str,
-    product: str | None = None,
+    subject: str | None = None,
     options: Callable[[str, str, str | None], list[str] | None] = _options,
 ) -> list[FormField]:
-    """The job's request as form fields, in the model's order. `product` (once picked) fills
-    the product-specific dropdowns."""
+    """The job's request as form fields, in the model's order. `subject` (the product, or the
+    ingest template, once picked) fills the dropdowns that depend on it."""
     schema = REQUESTS[job].model_json_schema()
     required = set(schema.get("required", []))
     fields = []
@@ -100,7 +109,9 @@ def form_fields(
             )
             continue
         default = prop.get("default")
-        opts = options(job, name, product)
+        opts = options(job, name, subject)
+        if (job, name) in HIDDEN_WITHOUT_CHOICES and not opts:
+            continue
         if json_type == "boolean":
             kind = "bool"
         elif json_type == "integer":

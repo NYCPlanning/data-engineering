@@ -70,16 +70,20 @@ def job_page(job: str) -> None:
         _form_tab(job, client)
 
 
-def _options(job: str, name: str, product: str | None) -> list[str] | None:
+def _options(job: str, name: str, subject: str | None) -> list[str] | None:
     import streamlit as st
 
     from . import helpers
 
     @st.cache_data(ttl=600, show_spinner=False)
-    def cached(job: str, name: str, product: str | None) -> list[str] | None:
-        return helpers._options(job, name, product)
+    def cached(job: str, name: str, subject: str | None) -> list[str] | None:
+        return helpers._options(job, name, subject)
 
-    return cached(job, name, product)
+    try:
+        return cached(job, name, subject)
+    except Exception as e:  # a bad template or metadata file: say so, keep the page up
+        st.warning(f"Couldn't list the choices for {name}: {e}")
+        return None
 
 
 def _launched(job: str, run) -> None:
@@ -126,12 +130,11 @@ def _form_tab(job: str, client) -> None:
         key=f"{KEY}_{job}_{subject_field}",
     )
     entered[subject_field] = subject_value
-    product = subject_value if subject_field == "product" else None
     if job == "ingest" and subject_value:
         if subject_value in needs_version():
             st.caption(f"`{subject_value}` needs a version.")
 
-    fields = helpers.form_fields(job, product, options=_options)
+    fields = helpers.form_fields(job, subject_value, options=_options)
     for f in fields:
         if f.name == subject_field:
             continue
