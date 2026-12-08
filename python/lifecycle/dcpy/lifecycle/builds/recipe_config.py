@@ -149,6 +149,11 @@ def parse_overrides(
     return overrides
 
 
+def custom(recipe: Recipe) -> dict[str, ConfigValue]:
+    """A planned recipe's config values that differ from their defaults."""
+    return non_defaults(recipe.config, recipe.resolved_config or {})
+
+
 def env(recipe: Recipe) -> dict[str, str]:
     """`DBT_VARS` for a planned recipe's commands, when it declares config."""
     if recipe.resolved_config is None:

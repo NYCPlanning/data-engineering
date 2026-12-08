@@ -73,6 +73,8 @@ def form_fields(
     fields = []
     for name, prop in schema["properties"].items():
         json_type, _ = _type(prop)
+        if json_type == "object":
+            continue  # e.g. a build's config: not a single control
         default = FORM_DEFAULTS.get((job, name), prop.get("default"))
         opts = options(job, name, product)
         if json_type == "boolean":

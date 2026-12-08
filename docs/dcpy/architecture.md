@@ -110,6 +110,12 @@ overrides (an unknown key or a wrong type raises) into the lock file's `resolved
 `build_metadata.json` carries too. The build's commands get it as JSON in `DBT_VARS`; pass it on
 with `dbt run --vars "$DBT_VARS"`.
 
+A launch's overrides are `BuildRequest.config`. Launchers check them against the recipe when
+it's there to read, and tag a run with non-default values `config=custom`. The request hash
+drops values equal to their default when the recipe is there, so `{}` and a spelled-out default
+dedupe. On the command line: `--config key=value` (repeatable) on `builds plan recipe` and
+`launch run build`.
+
 dbt_project.yml keeps its `vars:` defaults so a plain `dbt run` works. Planning fails if a
 declared key's default differs from its dbt var, in type or value. dbt vars the recipe doesn't
 declare are ignored. See `dcpy.lifecycle.builds.recipe_config`.

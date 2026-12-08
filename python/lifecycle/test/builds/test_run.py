@@ -95,3 +95,43 @@ def test_plan_starts_from_an_empty_build_dir(products_dir: Path):
     second = run.plan(request, products_dir=products_dir)
     assert Path(second.lock_path).is_file()
     assert not stale.exists()
+
+
+def test_plan_applies_the_requests_config(products_dir: Path):
+    import json
+
+    from dcpy.lifecycle.builds import recipe_config
+
+    recipe = products_dir / "test_product" / "recipe.yml"
+    recipe.write_text(
+        RECIPE
+        + """
+config:
+  fix: {type: bool, default: false, description: Fix it}
+  n: {type: int, default: 1, description: How many}
+"""
+    )
+    planned = run.plan(
+        BuildRequest(
+            product="test_product",
+            version=None,
+            recipe_file="recipe",
+            config={"fix": True},
+        ),
+        products_dir=products_dir,
+    )
+    locked = planned.recipe()
+    assert locked.resolved_config == {"fix": True, "n": 1}
+    assert recipe_config.custom(locked) == {"fix": True}
+    assert json.loads(run.stage_env(planned)["DBT_VARS"]) == {"fix": True, "n": 1}
+
+    with pytest.raises(recipe_config.ConfigError, match="'n' must be a int"):
+        run.plan(
+            BuildRequest(
+                product="test_product",
+                version=None,
+                recipe_file="recipe",
+                config={"n": "2"},
+            ),
+            products_dir=products_dir,
+        )
