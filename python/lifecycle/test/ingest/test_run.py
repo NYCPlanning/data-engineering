@@ -237,6 +237,25 @@ class TestIngest:
         assert not again.already_archived
         assert len(again.archived) == 2
 
+    def test_overwrite_replaces_and_emits(self, run_ingest, tmp_path, monkeypatch):
+        """--overwrite is the explicit way to change an archived version: it rewrites it
+        and still tells the catalog."""
+        seen: list = []
+        monkeypatch.setattr(events, "_handlers", [("fake", seen.append)])
+        run.ingest(
+            dataset_id=DATASOURCE,
+            version=FAKE_VERSION,
+            push=True,
+            overwrite_okay=True,
+            staging_dir=tmp_path / ".staging",
+            definition_dir=INGEST_DEF_DIR,
+        )
+        [event] = seen
+        assert {(d.key, d.version) for d in event.datasets} == {
+            (DATASET, FAKE_VERSION),
+            ("downstream_dataset_2", FAKE_VERSION),
+        }
+
     def test_partly_archived_runs(self, run_ingest, tmp_path):
         """A version only some datasets have isn't an early exit."""
         datastore = connectors.get_processed_datastore_connector()

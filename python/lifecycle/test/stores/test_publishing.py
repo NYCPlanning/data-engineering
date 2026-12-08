@@ -510,3 +510,22 @@ def test_promote_to_draft_refuses_failed_build(
     )
     with pytest.raises(ValueError, match="can't be promoted"):
         publishing.promote_to_draft(build_key=build_key)
+
+
+def test_promote_to_draft_refuses_an_existing_revision(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    draft_key = publishing.promote_to_draft(build_key=build_key)
+    before = s3.get_metadata(
+        PUBLISHING_BUCKET, f"{draft_key.path}/build/build_metadata.json"
+    ).last_modified
+    # as if a second promote raced the first to the same revision number
+    with patch.object(publishing, "get_draft_version_revisions", return_value=[]):
+        with pytest.raises(FileExistsError, match="already exists"):
+            publishing.promote_to_draft(build_key=build_key)
+    after = s3.get_metadata(
+        PUBLISHING_BUCKET, f"{draft_key.path}/build/build_metadata.json"
+    ).last_modified
+    assert before == after
