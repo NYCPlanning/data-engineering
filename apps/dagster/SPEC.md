@@ -110,6 +110,8 @@ forms from the model's schema and launches through Dagster's API. The CLI takes 
 requests.
 
 - Anyone with de-tools access can launch any job; no per-user permissions.
+- A launch identical to a queued or running run returns that run instead of starting another;
+  runs for the same product or template never run at the same time.
 - de-tools has a connectors page: every configured connector and every source host, with a
   button to check connectivity from inside the VNet (`dcpy doctor --network`).
 
