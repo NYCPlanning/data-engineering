@@ -1,7 +1,7 @@
 import pytest
 
 from dcpy.gde.connectors.bytes import _sitemap
-from dcpy.gde.connectors.bytes._connector import _parse_latest_version
+from dcpy.gde.connectors.bytes._connector import BytesConnector, _parse_latest_version
 
 
 def test_facilities_urls():
@@ -105,3 +105,37 @@ def test_developments_file_urls(dataset, file_id, path):
     ) == (
         "https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/" + path
     )
+
+
+@pytest.mark.parametrize(
+    "key, expected",
+    [
+        ("lion", ("lion", "lion")),
+        ("cscl.atomic_polygons", ("cscl", "atomic_polygons")),
+        # a destination key: distribute and the version catalog name Bytes destinations so
+        ("pluto.pluto.bytes", ("pluto", "pluto")),
+    ],
+)
+def test_key_to_product_dataset(key, expected):
+    assert BytesConnector()._key_to_product_dataset(key) == expected
+
+
+def test_key_with_too_many_parts():
+    with pytest.raises(AssertionError):
+        BytesConnector()._key_to_product_dataset("a.b.c.d")
+
+
+def test_stated_latest_version(monkeypatch):
+    bytes_ = BytesConnector()
+    monkeypatch.setattr(
+        BytesConnector, "_parse_most_recent_version_from_html", lambda *_: "25v4"
+    )
+    assert bytes_.stated_latest_version("pluto.pluto.bytes") == "25v4"
+
+    def unlabeled(*_):
+        raise AssertionError("None of the labels was found")
+
+    monkeypatch.setattr(
+        BytesConnector, "_parse_most_recent_version_from_html", unlabeled
+    )
+    assert bytes_.stated_latest_version("pluto.pluto.bytes") is None

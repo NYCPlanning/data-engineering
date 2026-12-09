@@ -42,6 +42,30 @@ class DatasetsArchived(Event):
     datasets: tuple[ArchivedVersion, ...]
 
 
+@dataclass(frozen=True)
+class DatasetDistributed(Event):
+    """Distribute pushed a dataset to a destination and the connector reported success. With
+    `published` false (e.g. a Socrata revision left open), what's live may not have changed."""
+
+    # registry name of the destination's connector, e.g. open_data
+    store: str
+    product: str
+    dataset: str
+    destination_id: str
+    version: str
+    published: bool
+
+
+@dataclass(frozen=True)
+class VersionPublished(Event):
+    """A draft of a product was published as `version`."""
+
+    # registry name of the published connector
+    store: str
+    product: str
+    version: str
+
+
 Handler = Callable[[Event], None]
 
 # Loaded on first emit. Tests replace it to inject handlers without real entry points.
@@ -66,6 +90,7 @@ def handlers() -> list[tuple[str, Handler]]:
 
 
 def emit(event: Event) -> None:
+    logger.info(f"Lifecycle event: {event}")
     for name, handle in handlers():
         try:
             handle(event)
