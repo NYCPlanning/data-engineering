@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from dcpy.lifecycle import product_metadata
+from dcpy.lifecycle import events, product_metadata
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.distribute import storage
 from dcpy.lifecycle.models import DistributeResult
@@ -106,6 +106,17 @@ def to_dataset_destination(
                 dataset_package_path=package_path,
                 publish=publish,
                 metadata_only=metadata_only,
+            )
+            # Storage destinations aren't in the version catalog: nothing listens for them.
+            events.emit(
+                events.DatasetDistributed(
+                    store=dest_type,
+                    product=product,
+                    dataset=dataset,
+                    destination_id=destination_id,
+                    version=version,
+                    published=publish,
+                )
             )
         return dist_result(
             success=True,

@@ -1,4 +1,6 @@
 """version_catalog: refreshes the `ingest` rows of the version catalog from the datasets store.
+destination_versions: refreshes its `destination` and `published` rows (what's live on each
+product's destinations, e.g. Open Data and Bytes, and published versions).
 
 The catalog (dcpy.services.catalog, in the database DCPY_CATALOG_PG_URL points at) is
 what build planning and the ingest mirror sensor read instead of listing the store. Ingests write
@@ -89,6 +91,44 @@ version_catalog_daily = ScheduleDefinition(
     name="version_catalog_daily",
     target=version_catalog,
     cron_schedule="0 6 * * *",
+    execution_timezone="America/New_York",
+    default_status=DefaultScheduleStatus.RUNNING,
+)
+
+
+@asset(
+    name="destination_versions",
+    group_name="catalog",
+    description=(
+        "What's live on each product's destinations (e.g. Open Data, Bytes) and each product's "
+        "published versions, in the version catalog's catalog.versions table."
+    ),
+)
+def destination_versions(context: AssetExecutionContext) -> MaterializeResult:
+    from dcpy.services import catalog
+    from dcpy.services.catalog import destination_versions as dv
+
+    if not catalog.is_configured():
+        raise Failure(f"{catalog.CATALOG_PG_URL_ENV_VAR} isn't set on the runner")
+    catalog.migrate()
+    results = dv.refresh()
+    metadata = {
+        domain: {
+            "listed": r.listed,
+            "added": r.counts.added,
+            "updated": r.counts.updated,
+            "errors": len(r.errors),
+            "seconds": round(r.seconds, 1),
+        }
+        for domain, r in results.items()
+    }
+    return MaterializeResult(metadata=metadata)
+
+
+destination_versions_nightly = ScheduleDefinition(
+    name="destination_versions_nightly",
+    target=destination_versions,
+    cron_schedule="0 2 * * *",
     execution_timezone="America/New_York",
     default_status=DefaultScheduleStatus.RUNNING,
 )
