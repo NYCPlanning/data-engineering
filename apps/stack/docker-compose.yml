@@ -205,6 +205,8 @@ services:
       DCPY_LIFECYCLE_DATA_DIR: /tmp/dcpy-lifecycle
       # The version catalog, in our own database, not Dagster's (see postgres-init/).
       DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
+      # Stores the version_catalog asset sweeps, so planning answers do.* inputs from the catalog.
+      DCPY_CATALOG_STORES: edm.recipes.datasets,do.edm.recipes.datasets
       # The build engine.
       BUILD_ENGINE_SERVER: postgresql://de_build:de_build@postgres:5432
       BUILD_ENGINE_DB: de_build
