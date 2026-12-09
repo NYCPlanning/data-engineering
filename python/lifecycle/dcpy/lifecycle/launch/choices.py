@@ -3,6 +3,9 @@
 Every request names a product by the same name (dcpy.lifecycle.products): its products/
 folder, its product metadata and its publishing prefix."""
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from dcpy.configuration import INGEST_DEF_DIR, PRODUCTS_DIR
@@ -173,3 +176,54 @@ def published_versions(product: str) -> list[str]:
     from dcpy.lifecycle.builds.artifacts import listing
 
     return newest_first(product, listing.list_published(product))
+
+
+@dataclass(frozen=True)
+class GridVersions:
+    """An ingest template's grid versions, for picking the version to archive."""
+
+    versions: list[str]  # newest first
+    archived: frozenset[str]  # those every dataset with a grid has archived
+    default: str  # the newest not yet archived whose cycle has started, else the newest
+
+
+def _archived_versions(dataset: str) -> list[str]:
+    from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
+
+    return get_processed_datastore_connector().list_versions(dataset)
+
+
+def ingest_grid_versions(
+    template: str,
+    *,
+    template_dir: Path = INGEST_DEF_DIR,
+    archived: Callable[[str], list[str]] = _archived_versions,
+    today: date | None = None,
+) -> GridVersions | None:
+    """The grid (dcpy.lifecycle.dataset_versions.grid, the rule the product grid follows) of
+    the datasets `template` archives, from their archived versions in the ingest datasets
+    store. None when none of them has a grid: no declared version_scheme, nothing archived in
+    it, or no successor rule. A template's version_scheme covers all its datasets."""
+    from dcpy.lifecycle import dataset_versions
+
+    datasets = dataset_versions.datasets_of(template, template_dir)
+    versioning = None
+    grid: set[str] = set()
+    listed: list[set[str]] = []
+    for ds in datasets:
+        versioning = dataset_versions.versioning(ds, template_dir)
+        if not versioning.declared:
+            return None
+        ds_archived = archived(ds)
+        try:
+            grid |= set(versioning.grid(ds_archived, today))
+        except ValueError:
+            return None
+        listed.append(set(ds_archived))
+    if versioning is None or not grid:
+        return None
+    newest_first = sorted(grid, key=versioning.parse, reverse=True)
+    done = frozenset(v for v in newest_first if all(v in a for a in listed))
+    missing = [v for v in newest_first if v not in done]
+    started = [v for v in missing if not versioning.upcoming(v, today)]
+    return GridVersions(newest_first, done, (started or missing or newest_first)[0])
