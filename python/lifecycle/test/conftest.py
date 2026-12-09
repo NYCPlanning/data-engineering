@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from hypothesis import settings
 
 # Must be set before dcpy.configuration is imported anywhere in this test run: it
 # otherwise defaults BUILD_ENGINE_SCHEMA to the sanitized git branch name, which makes
@@ -18,6 +19,13 @@ os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
 # Unconfigured, whatever the shell has: tests register what they use.
 os.environ.pop("DCPY_SETUP", None)
 os.environ.pop("DCPY_SETUP_EXTRA", None)
+
+# Generated (hypothesis) tests: modest example counts so the suite stays fast, and no deadline,
+# so a slow first example (imports, a cold cache) isn't a failure. HYPOTHESIS_PROFILE=thorough
+# searches harder.
+settings.register_profile("dcpy", max_examples=50, deadline=None)
+settings.register_profile("thorough", max_examples=2000, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dcpy"))
 
 
 from dcpy.lifecycle import versions
