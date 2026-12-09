@@ -27,3 +27,26 @@ cf61a69e3aca7c81c9d3cfe559688d3e,remove,,,nycdoc_corrections Anna M. Kross Cente
 5e6318a8f441361dfabfce81ed34fd93,remove,,,nycdoc_corrections North Infirmary Command (NIC): closed and transferred to DCAS (FACDB-06)
 78a9984dee8a2f82bf32ffebc729b369,borough_code,3,4,acs_facilities 88-11 165th Street: ACS's Boro and City columns say Queens
 62cfd31253c23b1b997e442d1ac02d6c,address,320 Schemerhorn Street,320 Schermerhorn Street,acs_facilities: misspelled street name
+7846e056ac38f78703bce397f55f99da,bbl,4122040103,4122040099,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 117-05 SUTPHIN BOULEVARD
+7846e056ac38f78703bce397f55f99da,bin,,4264849,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 117-05 SUTPHIN BOULEVARD
+ccc037caad08bd8adacb1011b6980b02,bbl,4017750071,4017750077,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 38-23 104 STREET
+ccc037caad08bd8adacb1011b6980b02,bin,,4044596,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 38-23 104 STREET
+3f13331ae74a3bc786c75c60b309b7c8,bbl,4105320020,4105320120,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 205-07 HILLSIDE AVENUE
+3f13331ae74a3bc786c75c60b309b7c8,bin,,4224387,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 205-07 HILLSIDE AVENUE
+02daa0c7593234032a72b0f78977e09d,remove,,,omb_aims_buildings: remove (demolished): Original 1952 Inwood Library at 4790 Broadway demolished May 2021; replaced by new branch in The Eliza (opened June 2024). AIMS survey from 2017; no BIN in AIMS
+4d87da9c56997a39e3cacaeadae03baf,remove,,,omb_aims_buildings: remove (demolished): Demolished 2024 for Manhattan borough-based jail at 124-125 White St; no BIN in AIMS
+7ec24f9bb17ab7c2697b5d7756c7106e,bbl,4032070026,4032070022,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 98-27 METROPOLITAN AVENUE
+7ec24f9bb17ab7c2697b5d7756c7106e,bin,,4076687,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 98-27 METROPOLITAN AVENUE
+2f95023d242e456b4577a7675d97f61d,bbl,4082760020,4082760657,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 57-04 MARATHON PARKWAY
+2f95023d242e456b4577a7675d97f61d,bin,,4171760,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 57-04 MARATHON PARKWAY
+bc86da67bf21f98863e47c289cf2edc8,bbl,4161350001,4161350013,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 92-25 ROCKAWAY BEACH BLVD
+bc86da67bf21f98863e47c289cf2edc8,bin,,4303629,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 92-25 ROCKAWAY BEACH BLVD
+d391c8bcc66e77395b1f445ed6991343,remove,,,"omb_aims_buildings: remove (demolished): 126-02 82nd Ave, Kew Gardens; demolished for Queens borough-based jail, due 2031; no BIN in AIMS"
+f26bf7a2c4a41e2d7f34633345f41ac9,remove,,,"omb_aims_buildings: remove (demolished): 91-41 63rd Dr; existing branch being demolished and replaced with new 18,000 sf library (groundbreaking Dec 2025, completion expected end of 2028). Confirm demolition is complete"
+628d317f1afcaaba0809939615082d8b,bbl,4169480008,4117500057,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 128-16 ROCKAWAY BOULEVARD
+628d317f1afcaaba0809939615082d8b,bin,,4254814,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 128-16 ROCKAWAY BOULEVARD
+da1f1380ebde078305b2673b36b3ae4d,remove,,,omb_aims_buildings: remove (demolished): Demolished 2024 for Manhattan borough-based jail at 124-125 White St
+6253ac3734c90bf592e6bc6672326db7,facname,40 PRECINCT,PATROL BOROUGH BRONX SOUTH (FORMER 40TH PRECINCT),omb_aims_buildings: correct (repurposed): 40th Precinct moved to new station house at 567 E 149th St in Nov 2024; NYPD restaffed this building in 2026 as Bronx Patrol Borough South HQ
+2433500859aa16987b2e9c167b19716e,remove,,,"omb_aims_buildings: remove (demolished): 275 Atlantic Ave; demolished 2024 for Brooklyn borough-based jail, due spring 2029; no BIN in AIMS"
+7759f4f7e385e178dacb5aa3ea62ef83,remove,,,omb_aims_buildings: remove (demolished): Jail barge at Hunts Point decommissioned 2023; towed away for scrap Nov 3 2025; no BIN in AIMS
+9b075e305e2072ba9cf8461c71116771,remove,,,"qpl_libraries: remove (demolished): 249-01 Northern Blvd; DDC project to demolish 1962 branch and build new library (construction began July 2026, reopening summer 2030). Confirm demolition is complete"
