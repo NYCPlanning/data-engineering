@@ -543,6 +543,24 @@ class _Approvals(approvals.ApprovalSource):
         return [a for a in self.given if product in (None, a.product)]
 
 
+@pytest.fixture
+def publishing_connectors(create_buckets, monkeypatch):
+    """publish_request goes through the drafts and published connectors
+    (dcpy.lifecycle.builds.run.publish): these, over the bucket the tests write to."""
+    from dcpy.lifecycle.stores import connectors
+
+    for kind, create in [
+        ("drafts", connectors.create_drafts_connector),
+        ("published", connectors.create_published_connector),
+    ]:
+        name = f"test.publishing.{kind}"
+        connector_registry.connectors.register(
+            create(conn_type=name, s3_bucket=PUBLISHING_BUCKET), conn_type=name
+        )
+        monkeypatch.setenv(f"DCPY_{kind.upper()}_CONNECTOR", name)
+
+
+@pytest.mark.usefixtures("publishing_connectors")
 def test_publish_request_records_the_drafts_approval(
     create_buckets, create_temp_filesystem, mock_data_constants
 ):
@@ -570,6 +588,7 @@ def test_publish_request_records_the_drafts_approval(
     assert md.approval == approval
 
 
+@pytest.mark.usefixtures("publishing_connectors")
 def test_publish_request_without_an_approvals_connector(
     create_buckets, create_temp_filesystem, mock_data_constants
 ):

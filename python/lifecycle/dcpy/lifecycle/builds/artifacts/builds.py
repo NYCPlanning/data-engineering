@@ -9,7 +9,7 @@ import json
 import tempfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from zipfile import ZipFile
 
 import pandas as pd
@@ -31,7 +31,7 @@ from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
 
 
-def set_metadata_field(md_path: Path, field: str, value: str) -> str:
+def set_metadata_field(md_path: Path, field: str, value: Any) -> str:
     """Set one field of a local build_metadata.json, before it's pushed: metadata is written
     once, with the files, never rewritten in place. Returns the new text."""
     md = json.loads(md_path.read_text())
