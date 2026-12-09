@@ -1,5 +1,5 @@
-"""DCP's registrations: connectors (the edm.* stores, sources, SFTP hosts), version schemes and
-ingest groups. `dcpy.gde.setup()` runs `register` once per process.
+"""DCP's registrations: connectors (the edm.* stores, sources, SFTP hosts), version schemes,
+ingest groups and the run backend. `dcpy.gde.setup()` runs `register` once per process.
 
 The edm.* stores are S3 buckets reached through the AWS_* environment: Azure Blob, through the
 versitygw S3 gateway. Connectors are built on first lookup, and their env vars are read then, so
@@ -32,6 +32,8 @@ from dcpy.gde.connectors.web_scrapers.usps import USPSLocationsConnector
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.ingest.groups import IngestGroup, register_group
+from dcpy.lifecycle.launch import runs as launch_runs
+from dcpy.lifecycle.launch.runs import RunBackend
 from dcpy.lifecycle.stores.connectors import (
     BuildsConnector,
     DraftsConnector,
@@ -318,9 +320,22 @@ def register_ingest_groups():
         register_group(group)
 
 
+### Run backend: Dagster (dcpy.gde.dagster), built on each lookup from DAGSTER_URL, so
+# registering it reads no env and makes no calls.
+def _dagster_backend() -> RunBackend:
+    from dcpy.gde.dagster import DagsterClient
+
+    return DagsterClient()
+
+
+def register_run_backend():
+    launch_runs.register_backend(_dagster_backend, origin=ORIGIN)
+
+
 def register():
     """Everything above. Each piece replaces (or skips) what's registered under its name, so
     calling it again re-registers the same things."""
     register_connectors()
     register_version_schemes()
     register_ingest_groups()
+    register_run_backend()

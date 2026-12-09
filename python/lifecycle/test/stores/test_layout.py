@@ -340,7 +340,11 @@ def test_promote_writes_draft_metadata_once(tmp_path):
     md = json.loads(
         (store / "pluto/26v1/draft/1-first/build/build_metadata.json").read_text()
     )
-    assert md == {"version": "26v1", "draft_revision_name": "1-first"}
+    assert md == {
+        "version": "26v1",
+        "draft_revision_name": "1-first",
+        "build_id": BUILD_ID,
+    }
     # the build's own copy is left as it was
     assert json.loads(
         (store / f"builds/pluto/{BUILD_ID}/build/build_metadata.json").read_text()
