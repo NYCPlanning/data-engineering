@@ -143,7 +143,8 @@ def resolve_full_version(
             revision_label=get_revision_label(product, dataset_version, revision_num),
         )
     else:
-        revision_parts = full_revision.rsplit("-", maxsplit=1)
+        # "2-fixes-bad-bbls": the number, then the summary (which may have dashes)
+        revision_parts = full_revision.split("-", maxsplit=1)
         return _FullDraftKey(
             product=product,
             dataset_version=dataset_version,

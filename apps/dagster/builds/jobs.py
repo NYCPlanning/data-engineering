@@ -220,11 +220,17 @@ def promote_job():
 ### publish
 @op(name="publish_draft", config_schema=REQUEST_CONFIG)
 def publish_op(context: OpExecutionContext) -> None:
-    from dcpy.lifecycle.stores import publishing
+    from dcpy.lifecycle.builds import run
+    from dcpy.lifecycle.builds.artifacts import published
 
     request = _request(context, PublishRequest)
-    key = publishing.publish_request(request)
-    approval = publishing.get_build_metadata(key).approval
+    key = run.publish(
+        request.product,
+        request.version,
+        draft_revision_num=request.draft_revision_num,
+        is_patch=request.is_patch,
+    )
+    approval = published.get_metadata(request.product, key.version).approval
     context.log.info(f"Published {key}")
     reporting.report(
         context,
