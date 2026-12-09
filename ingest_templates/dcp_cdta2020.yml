@@ -1,5 +1,6 @@
 id: dcp_cdta2020
 version_schedule: geosupport_quarterly
+version_scheme: geosupport_release
 
 attributes:
   name: DCP Community District Tabulation Area Boundaries 2020
