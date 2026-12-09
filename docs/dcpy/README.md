@@ -400,6 +400,28 @@ it exists. Callers wire it in:
   the catalog's rows first seen since the cursor, every dataset in one query. Without it (or
   with the catalog unset or down), each call lists the store for the next 25 datasets,
   round-robin.
+- **Destination and published versions**: `dcpy.lifecycle.destination_versions` answers which
+  version of a product's dataset a store has (`latest_versions(store, refs)`), and
+  `compare(product, dataset, source_store, dest_store)` whether two stores probably agree
+  (`FuzzyVersion`, so `24q2` matches `202406`). A store is a destination's connector (its product
+  metadata `type`, e.g. `open_data`, `bytes`) or the published connector. dcpy-services
+  registers an index under the `dcpy.lifecycle.destination_version_indexes` entry point group
+  that answers from the catalog's `destination` and `published` rows; whatever it can't answer,
+  and everything when the catalog is unset or down, is listed live from the connector.
+  `scripts/version_compare.py` (Bytes vs Open Data) reads through it.
+  - **Refresh**: `catalog.destination_versions.refresh` (nightly, the Dagster
+    `destination_versions` asset; by hand `catalog refresh-destinations [--product <name>]`)
+    asks each non-storage destination in product metadata, and the published connector for each
+    product, for its versions. A store that lists one version (Open Data: what's live) makes it
+    latest and keeps earlier ones, not latest, as a history. A store that lists many makes latest
+    the version the store itself states, when its connector has `stated_latest_version` (Bytes:
+    the page's "Latest Release"), else the newest by the product's `version_scheme`, never the
+    one seen last; none is latest if the scheme can't tell. An empty listing (an Open Data description
+    without a version) clears latest; a failed one leaves the rows alone.
+  - **After a distribute**, a successful push to a connector destination emits
+    `DatasetDistributed`; the services handler re-lists that destination and updates its rows.
+  - **After a publish**, `builds.run.publish` emits `VersionPublished(store, product, version)`;
+    the services handler re-lists that product's published versions.
 
 The catalog is a cache of the stores, keyed by `(domain, store, key, version)`, where `store` is
 the connector's registry name. A row counts only if its location is where that connector reads
@@ -411,11 +433,17 @@ changing its lock file. Its schema is the numbered SQL files in
 `python/services/dcpy/services/catalog/migrations/`, shipped as package data and applied by
 `migrate`.
 
+Rows by domain: `ingest` (key = dataset, location = its folder); `destination` (key =
+`product.dataset.destination_id`, details `product`, `dataset`, `destination_id`, `uid` (the
+Socrata four-four), `url`); `published` (key = product, details `product`). An expression index
+on those details keys serves the destination lookups.
+
 ```bash
 python -m dcpy.services catalog migrate
 python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
 # refresh needs the stores registered: use DCP's CLI
 python -m dcpy.gde services catalog refresh --store do.edm.recipes.datasets
+python -m dcpy.gde services catalog refresh-destinations --product pluto
 ```
 
 The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client and

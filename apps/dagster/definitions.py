@@ -11,12 +11,20 @@ dcpy.gde.setup()
 
 from builds import definitions as builds  # noqa: E402
 
-from catalog import version_catalog, version_catalog_daily  # noqa: E402
+from catalog import (  # noqa: E402
+    destination_versions,
+    destination_versions_nightly,
+    version_catalog,
+    version_catalog_daily,
+)
 from dagster import Definitions  # noqa: E402
 from ingest import definitions as ingest  # noqa: E402
 
 defs = Definitions.merge(
     ingest.defs,
     builds.defs,
-    Definitions(assets=[version_catalog], schedules=[version_catalog_daily]),
+    Definitions(
+        assets=[version_catalog, destination_versions],
+        schedules=[version_catalog_daily, destination_versions_nightly],
+    ),
 )
