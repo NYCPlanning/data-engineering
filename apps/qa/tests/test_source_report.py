@@ -2,9 +2,7 @@
 import pandas as pd
 import pytest
 
-from app_globals import QAQC_DB, QAQC_DB_SCHEMA_SOURCE_DATA
 from dcpy.lifecycle.stores.models import PublishKey
-from dcpy.utils.postgres import PostgresClient
 from shared.constants import DATASET_NAMES
 from shared.utils.source_report import (
     compare_source_data_columns,
@@ -13,72 +11,69 @@ from shared.utils.source_report import (
     get_source_dataset_ids,
 )
 
-pytestmark = pytest.mark.skip(
-    reason="reads DigitalOcean data at the old layout; re-point to seeded stack data"
-)
+RELEASE = PublishKey(DATASET_NAMES["ztl"], "2023-04-01")
+SOURCE = "dcp_zoningmapamendments"
 
 
-REFERENCE_VESION = "2023-04-01"
-
-TEST_DATASET_NAME = DATASET_NAMES["ztl"]
-TEST_DATASET_REFERENCE_VERSION = REFERENCE_VESION
-TEST_DATA_SOURCE_NAME = "dcp_zoningmapamendments"
-TEST_DATA_SOURCE_VERSION_REFERENCE = "20230404"
-TEST_DATA_SOURCE_VERSION_LATEST = "20230724"
-TEST_DATA_SOURCE_NAMES = [
-    "dcp_commercialoverlay",
-    "dcp_limitedheight",
-    "dcp_specialpurpose",
-    "dcp_specialpurposesubdistricts",
-    "dcp_zoningdistricts",
-    "dcp_zoningmapamendments",
-    "dcp_zoningmapindex",
-    "dof_dtm",
-]
-TEST_SOURCE_REPORT_RESULTS = {
-    TEST_DATA_SOURCE_NAME: {
-        "version_reference": "20230306",
-        "version_latest": "20230404",
-    }
-}
-
-
-def test_get_source_data_versions_from_build():
-    source_data_versions = get_source_data_versions(
-        PublishKey(TEST_DATASET_NAME, TEST_DATASET_REFERENCE_VERSION)
+@pytest.fixture
+def ztl_release(published_store):
+    published_store(
+        RELEASE, {"source_data_versions.csv": "zoningtaxlots_source_data_versions.csv"}
     )
+
+
+def test_get_source_data_versions(ztl_release):
+    source_data_versions = get_source_data_versions(RELEASE)
     assert isinstance(source_data_versions, pd.DataFrame)
-    assert (
-        source_data_versions.loc[TEST_DATA_SOURCE_NAME, "version"]
-        == TEST_DATA_SOURCE_VERSION_REFERENCE
-    )
+    assert source_data_versions.loc[SOURCE, "version"] == "20230404"
 
 
-def test_get_source_dataset_names():
-    source_dataset_names = get_source_dataset_ids(
-        PublishKey(TEST_DATASET_NAME, REFERENCE_VESION)
-    )
-    assert source_dataset_names == TEST_DATA_SOURCE_NAMES
+def test_get_source_dataset_ids(ztl_release):
+    assert get_source_dataset_ids(RELEASE) == [
+        "dcp_zoningdistricts",
+        "dcp_zoningmapamendments",
+        "dof_dtm",
+    ]
 
 
-def test_compare_source_data_columns():
-    pg_client = PostgresClient(database=QAQC_DB, schema=QAQC_DB_SCHEMA_SOURCE_DATA)
-    source_report_results = compare_source_data_columns(
-        TEST_SOURCE_REPORT_RESULTS, pg_client=pg_client
-    )
-    assert isinstance(
-        source_report_results[TEST_DATA_SOURCE_NAME]["same_columns"], bool
-    )
-    assert source_report_results[TEST_DATA_SOURCE_NAME]["same_columns"] is True
+class _Tables:
+    """The two methods the comparisons call on a PostgresClient, over in-memory tables."""
+
+    def __init__(self, tables: dict[str, tuple[list[str], int]]):
+        self.tables = tables
+
+    def get_table_columns(self, table_name):
+        return self.tables[table_name][0]
+
+    def get_table_row_count(self, table_name):
+        return self.tables[table_name][1]
 
 
-@pytest.mark.skip(reason="requires mock data")
-def test_compare_source_data_row_count():
-    pg_client = PostgresClient(database=QAQC_DB, schema=QAQC_DB_SCHEMA_SOURCE_DATA)
-    source_report_results = compare_source_data_row_count(
-        TEST_SOURCE_REPORT_RESULTS, pg_client=pg_client
+def _results():
+    return {SOURCE: {"version_reference": "20230306", "version_latest": "20230404"}}
+
+
+@pytest.mark.parametrize(
+    "latest_columns, same", [(["id", "geom"], True), (["id", "geom", "x"], False)]
+)
+def test_compare_source_data_columns(latest_columns, same):
+    pg_client = _Tables(
+        {
+            f"{SOURCE}_20230306": (["id", "geom"], 1),
+            f"{SOURCE}_20230404": (latest_columns, 1),
+        }
     )
-    assert isinstance(
-        source_report_results[TEST_DATA_SOURCE_NAME]["same_row_count"], bool
+    results = compare_source_data_columns(_results(), pg_client=pg_client)
+    assert results[SOURCE]["same_columns"] is same
+
+
+@pytest.mark.parametrize("latest_rows, same", [(10, True), (11, False)])
+def test_compare_source_data_row_count(latest_rows, same):
+    pg_client = _Tables(
+        {
+            f"{SOURCE}_20230306": (["id"], 10),
+            f"{SOURCE}_20230404": (["id"], latest_rows),
+        }
     )
-    assert source_report_results[TEST_DATA_SOURCE_NAME]["same_row_count"] is False
+    results = compare_source_data_row_count(_results(), pg_client=pg_client)
+    assert results[SOURCE]["same_row_count"] is same
