@@ -31,14 +31,14 @@ Run `uv run admin/ops/build_standards.py write` to update it.
 | developments | scaffold | postgres | - | load | y |
 | edde | - | file | - | load, build, upload | - |
 | facilities | partial | postgres | - | load | y |
-| factfinder | - | - | - | none | - |
+| factfinder | - | postgres | - | none | - |
 | green_fast_track | full | duckdb | y | all | - |
 | gru | - | - | - | - | - |
 | knownprojects | scaffold | postgres | - | load | - |
 | lift | full | duckdb | y | all | y |
 | melissa | - | duckdb | - | - | - |
 | pluto | partial | postgres | - | load | - |
-| template | full | postgres | y | load, export, upload | - |
-| zap-opendata | scaffold | - | - | - | - |
+| template | full | postgres | y | none | - |
+| zap | scaffold | - | - | - | - |
 | zoningtaxlots | full | postgres | - | load | - |
 <!-- build-standards:end -->
