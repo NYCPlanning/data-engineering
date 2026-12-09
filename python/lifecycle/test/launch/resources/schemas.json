@@ -162,6 +162,12 @@
         "maxLength": 50,
         "title": "Summary",
         "type": "string"
+      },
+      "request_review": {
+        "default": true,
+        "description": "Ask the approvals source for a review of the new draft, where it's approved (e.g. a QA issue)",
+        "title": "Request Review",
+        "type": "boolean"
       }
     },
     "required": [

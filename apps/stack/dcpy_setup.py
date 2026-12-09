@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dcpy.connectors.s3 import S3Connector
 from dcpy.connectors.sftp import SFTPConnector
-from dcpy.lifecycle.approvals import Approval, ApprovalSource
+from dcpy.lifecycle.approvals import Approval, ApprovalSource, ReviewRequest
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.ingest.groups import IngestGroup, register_group
 from dcpy.utils import s3
@@ -26,10 +26,12 @@ SFTP_KEYS = Path("/stack/sftp")
 
 class BlobApprovals(ApprovalSource):
     """Approvals as marker objects in a bucket: `approvals/<product>/<version>/<revision>.json`,
-    holding the approver and time. `approve` writes one."""
+    holding the approver and time. `approve` writes one. A review request is a marker too,
+    `reviews/<product>/<version>/<revision>.json`, holding the request: the stack's QA issue."""
 
     bucket: str
     prefix: str = "approvals"
+    reviews_prefix: str = "reviews"
 
     def _key(self, product: str, version: str, revision: str) -> str:
         return f"{self.prefix}/{product}/{version}/{revision}.json"
@@ -79,6 +81,16 @@ class BlobApprovals(ApprovalSource):
             time=time,
             link=f"s3://{self.bucket}/{key}",
         )
+
+    def request_review(self, request: ReviewRequest) -> str | None:
+        key = f"{self.reviews_prefix}/{request.product}/{request.version}/{request.revision}.json"
+        client = s3.client()
+        if client.list_objects_v2(Bucket=self.bucket, Prefix=key).get("KeyCount"):
+            return f"s3://{self.bucket}/{key}"
+        client.put_object(
+            Bucket=self.bucket, Key=key, Body=request.model_dump_json().encode()
+        )
+        return f"s3://{self.bucket}/{key}"
 
 
 def setup():

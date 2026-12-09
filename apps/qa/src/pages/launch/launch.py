@@ -530,6 +530,7 @@ def _open_promote(product: str, build_id: str) -> None:
     st.session_state[f"{KEY}_promote_open"] = (product, build_id)
     st.session_state.pop(f"{KEY}_promote_sent", None)
     st.session_state.pop(f"{KEY}_promote_summary", None)
+    st.session_state.pop(f"{KEY}_promote_request_review", None)
 
 
 def _promote_dialog(client, product: str, build_id: str) -> None:
@@ -567,6 +568,14 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
                 f"Slug: `{summary}`" if summary else "Slug: none",
                 help="What's submitted: lowercase, dashes for anything but letters and digits.",
             )
+        request_review = st.checkbox(
+            "Open a QA issue",
+            value=True,
+            help="Requests the draft's review: opens its QA issue on GitHub, a sub-issue of "
+            "the version's data update issue when there's one. Approve the draft by "
+            "labeling that issue.",
+            key=f"{KEY}_{job}_request_review",
+        )
         if st.session_state.get(sent_key) is None and st.button(
             "Submit", type="primary", key=f"{KEY}_{job}_submit"
         ):
@@ -577,6 +586,7 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
                         "product": product,
                         "build_id": build_id,
                         "summary": summary,
+                        "request_review": request_review,
                     },
                 )
                 run = lc.launch(job, request, client)

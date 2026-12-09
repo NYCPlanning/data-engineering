@@ -1,5 +1,5 @@
 """Builds -> distribute, per apps/dagster/SPEC.md: template's `build` job uploads a build and
-reports it, `promote` makes it a draft, an approval through the stack's approvals source makes
+reports it, `promote` makes it a draft and requests its review, an approval through the stack's approvals source makes
 the approvals sensor launch `publish`, and `distribute` writes the published version to the
 stack's blob storage and SFTP server.
 
@@ -110,6 +110,7 @@ def cleared(stack: Stack) -> Stack:
     stack.clear_blob(PUBLISHING, f"{PRODUCT}/")
     stack.clear_blob(DESTINATION, f"{PRODUCT}/")
     stack.clear_blob(DESTINATION, f"approvals/{PRODUCT}/")
+    stack.clear_blob(DESTINATION, f"reviews/{PRODUCT}/")
     stack.exec("sftp-server", "rm", "-rf", f"/home/dedev/upload/{PRODUCT}")
     # A mirror tick that listed the store before it was cleared would report what was there
     # after the wipe below: let in-flight ticks finish first.
@@ -169,6 +170,12 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         PUBLISHING, f"{draft}/"
     )
     assert f"{VERSION}/{REVISION}" in _materialized(stack, "drafts")
+    # and its review requested from the stack's approvals source (GitHub's QA issue at DCP)
+    review = json.loads(
+        stack.read_blob(DESTINATION, f"reviews/{PRODUCT}/{VERSION}/{REVISION}.json")
+    )
+    assert review["location"] == f"{PUBLISHING}/{draft}/"
+    assert review["build_id"] == build_id
 
     # approve: the approvals sensor launches publish, which records the approval
     stack.dcpy(

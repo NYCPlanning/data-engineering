@@ -1,0 +1,101 @@
+name: 📝 Create QA Issue
+run-name: "📝 Create QA Issue: ${{ inputs.product }} ${{ inputs.version }} draft ${{ inputs.draft }}"
+
+# Opens the QA issue for a new draft revision, as promote_to_draft.yml's last steps do. Promote
+# dispatches it (dcpy.gde.connectors.github_approvals). Adding the `approved` label to the issue
+# approves the draft.
+
+on:
+  workflow_dispatch:
+    inputs:
+      product:
+        description: "Product, e.g. pluto"
+        type: string
+        required: true
+      version:
+        description: "Draft version, e.g. 26v4"
+        type: string
+        required: true
+      draft:
+        description: "Draft revision, e.g. 2-fixes"
+        type: string
+        required: true
+      draft_path:
+        description: "Where the draft is, e.g. edm-publishing/pluto/26v4/draft/2-fixes/"
+        type: string
+        required: true
+      promote_url:
+        description: "The run that promoted the draft. Blank: this run."
+        type: string
+        required: false
+        default: ''
+      data_update_issue:
+        description: "Data update issue number. The QA issue becomes its sub-issue."
+        type: string
+        required: false
+        default: ''
+
+jobs:
+  create_qa_issue:
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+
+      - name: Check for an existing QA issue
+        id: existing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: "${{ inputs.product }} ${{ inputs.version }} QA Draft ${{ inputs.draft }}"
+        run: |
+          number=$(gh issue list --repo "${{ github.repository }}" --state all --label QA \
+            --search "\"$TITLE\" in:title" --json number,title \
+            | jq -r --arg t "$TITLE" '[.[] | select(.title == $t)][0].number // empty')
+          if [ -n "$number" ]; then
+            echo "QA issue #$number already exists for $TITLE"
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Create Github Issue for QA
+        id: qa_issue
+        if: ${{ steps.existing.outputs.number == '' }}
+        uses: JasonEtco/create-an-issue@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROMOTE_TO_DRAFT_URL: ${{ inputs.promote_url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+          DRAFT_PATH: ${{ inputs.draft_path }}
+          PRODUCT: ${{ inputs.product }}
+          VERSION: ${{ inputs.version }}
+          DRAFT: ${{ inputs.draft }}
+        with:
+          filename: .github/ISSUE_TEMPLATE/product_qa.md
+          update_existing: false
+
+      - name: Make the QA issue a sub-issue of the data update issue
+        if: ${{ steps.existing.outputs.number == '' && inputs.data_update_issue != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          QA_ISSUE: ${{ steps.qa_issue.outputs.number }}
+          DATA_UPDATE_ISSUE: ${{ inputs.data_update_issue }}
+        run: |
+          parent="${DATA_UPDATE_ISSUE#\#}"
+          if ! [[ "$parent" =~ ^[0-9]+$ ]]; then
+            echo "::error::data_update_issue should be an issue number, got '$DATA_UPDATE_ISSUE'"
+            exit 1
+          fi
+          api() {
+            curl --silent --show-error --fail-with-body \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$@"
+          }
+          # The sub-issues API takes the issue's id, not its number
+          qa_issue_id=$(api "https://api.github.com/repos/$REPO/issues/$QA_ISSUE" | jq -r .id)
+          api -X POST "https://api.github.com/repos/$REPO/issues/$parent/sub_issues" \
+            -d "{\"sub_issue_id\": $qa_issue_id}" > /dev/null
+          echo "QA issue #$QA_ISSUE is now a sub-issue of #$parent"

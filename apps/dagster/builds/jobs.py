@@ -10,7 +10,8 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   transform (dbt runs here), package, qa, then upload, which reports the build as a partition
   of `<product>/builds`. Re-executing from a failed op picks up from the stages before it.
 - `promote` (PromoteRequest): an uploaded build to a new draft revision, reported as a
-  partition of `<product>/drafts`.
+  partition of `<product>/drafts`, then (unless `request_review` is off) a review of it
+  requested from the approvals source, in its own op.
 - `publish` (PublishRequest): a draft to its published version, reported as a partition of
   `<product>/published`, with the approval dcpy recorded.
 - `distribute` (DistributeRequest): to the product metadata's destinations; each one that
@@ -22,6 +23,7 @@ Runs are tagged with their product (launchers set `product`); dagster.yaml runs 
 per product.
 """
 
+import os
 from pathlib import Path
 from typing import Callable
 
@@ -188,11 +190,15 @@ def build_job():
 
 
 ### promote
-@op(name="promote_build", config_schema=REQUEST_CONFIG)
-def promote_op(context: OpExecutionContext) -> None:
+@op(name="promote_build", config_schema=REQUEST_CONFIG, out=Out(dict))
+def promote_op(context: OpExecutionContext) -> dict:
+    from dcpy.lifecycle import approvals
     from dcpy.lifecycle.builds import run
 
     request = _request(context, PromoteRequest)
+    if request.request_review:
+        # before copying anything, so a source missing its token fails a promote outright
+        approvals.check_review_requests()
     draft = run.promote(request.product, request.build_id, request.summary)
     context.log.info(f"Promoted to {draft}")
     reporting.report(
@@ -207,14 +213,51 @@ def promote_op(context: OpExecutionContext) -> None:
             )
         ],
     )
+    return {
+        "product": draft.product,
+        "version": draft.version,
+        "revision": draft.revision,
+        "build_id": request.build_id,
+        "request_review": request.request_review,
+    }
+
+
+def _run_link(context: OpExecutionContext) -> str | None:
+    """This run in the Dagster UI, when DAGSTER_PUBLIC_URL says where that is."""
+    url = os.environ.get("DAGSTER_PUBLIC_URL")
+    return f"{url.rstrip('/')}/runs/{context.run_id}" if url else None
+
+
+@op(name="request_review")
+def request_review_op(context: OpExecutionContext, promoted: dict) -> None:
+    """Asks the approvals source for a review of the new draft (dcpy.lifecycle.approvals). Its
+    own op, so a failed request re-executes without promoting again."""
+    from dcpy.lifecycle.builds import run
+    from dcpy.lifecycle.stores.models import DraftKey
+
+    draft = DraftKey(promoted["product"], promoted["version"], promoted["revision"])
+    if not promoted["request_review"]:
+        context.log.info(f"No review requested for {draft} (request_review is off)")
+        return
+    try:
+        where = run.request_review(
+            draft, build_id=promoted["build_id"], link=_run_link(context)
+        )
+    except Exception as e:
+        raise Failure(
+            f"{draft.product} {draft.version}/{draft.revision} was promoted, but its review "
+            f"wasn't requested: {e}. Re-execute this op to request it."
+        ) from e
+    context.log.info(f"Review of {draft} requested: {where or 'nothing to request'}")
 
 
 @job(
     name="promote",
-    description="Promote an uploaded build to a draft (dcpy.lifecycle.launch.PromoteRequest).",
+    description="Promote an uploaded build to a draft and request its review "
+    "(dcpy.lifecycle.launch.PromoteRequest).",
 )
 def promote_job():
-    promote_op()
+    request_review_op(promote_op())
 
 
 ### publish

@@ -134,6 +134,14 @@ def test_request_hash_ignores_spelled_out_defaults():
     )
     assert short == long
     assert short != launch.request_hash("build", {"product": "pluto"})
+    # A promote's review request is on by default, so spelling it out is the same request.
+    promote = {"product": "template", "build_id": "20261205T1432-2025"}
+    assert launch.request_hash("promote", promote) == launch.request_hash(
+        "promote", {**promote, "request_review": True}
+    )
+    assert launch.request_hash("promote", promote) != launch.request_hash(
+        "promote", {**promote, "request_review": False}
+    )
     # Same request, different job: different runs.
     assert short != launch.request_hash(
         "publish", {"product": "template", "version": "x"}
