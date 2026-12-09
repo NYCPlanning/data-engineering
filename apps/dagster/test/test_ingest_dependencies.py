@@ -32,6 +32,10 @@ def templates(tmp_path, monkeypatch):
 
     def write(**found: str) -> None:
         for id, body in found.items():
+            if body.startswith("depends_on: [") and "source:" not in body:
+                # a child reads its first parent, unless the test says otherwise
+                parent = body.removeprefix("depends_on: [").split(",")[0].split("]")[0]
+                body += f"source: {{type: edm.recipes.datasets, key: {parent}}}\n"
             (tmp_path / f"{id}.yml").write_text(f"id: {id}\n{body}")
 
     yield write
@@ -103,6 +107,7 @@ def test_an_automation_sensor_per_child_tags_runs_with_its_template(templates):
         "depends_on: [a]\nversion_scheme: date\n",  # not its parent's
         "depends_on: [nope]\n",
         "depends_on: [child]\n",
+        "depends_on: [a]\nsource: {type: api, key: a}\n",  # not a read of the parent
     ],
 )
 def test_invalid_dependencies_leave_a_reported_asset_without_automation(
