@@ -1,7 +1,8 @@
 """The catalog's Postgres table: connect, migrate, write and query rows.
 
 One table, `catalog.versions`, keyed by (domain, store, key, version). `domain` says what kind of
-asset a row is (`ingest` for processed ingest datasets; builds, drafts and published later),
+asset a row is (`ingest` for processed ingest datasets, `destination` for what's live on a
+product's destinations, `published` for published product versions),
 `store` is the registry name of the connector it lives behind, so rows for two stores holding the
 same datasets sit side by side.
 
@@ -13,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Iterable, Iterator, Mapping
 
 import psycopg2
 from psycopg2.extras import Json, execute_values
@@ -240,6 +241,36 @@ def set_latest(
             return cur.fetchone() is not None
 
 
+def record_listings(
+    rows: Iterable[VersionRow],
+    latest: Mapping[tuple[str, str, str], str | None],
+    *,
+    conn_url: str | None = None,
+) -> WriteCounts:
+    """Upsert rows, and make each listed (domain, store, key)'s is_latest the version `latest`
+    names, and no other, in one transaction. None clears it: no version of the key is latest.
+    Rows for versions no longer listed are kept, as history."""
+    rows = list(rows)
+    with connect(conn_url) as conn:
+        with conn, conn.cursor() as cur:
+            counts = _upsert(cur, rows)
+            if latest:
+                execute_values(
+                    cur,
+                    f"""UPDATE {SCHEMA}.versions v
+                    SET is_latest = (v.version IS NOT DISTINCT FROM l.latest),
+                        refreshed_at = now()
+                    FROM (VALUES %s) AS l(domain, store, key, latest)
+                    WHERE v.domain = l.domain AND v.store = l.store AND v.key = l.key
+                        AND v.is_latest IS DISTINCT FROM
+                            (v.version IS NOT DISTINCT FROM l.latest)""",
+                    [(d, st, k, v) for (d, st, k), v in latest.items()],
+                    template="(%s, %s, %s, %s::text)",
+                    page_size=1000,
+                )
+            return counts
+
+
 def sync_store(
     domain: str,
     store: str,
@@ -302,18 +333,24 @@ def sync_store(
 
 
 def query(
-    domain: str,
+    domain: str | Iterable[str],
     *,
     store: str | None = None,
     keys: Iterable[str] | None = None,
     latest_only: bool = False,
     first_seen_after: datetime | None = None,
+    products: Iterable[str] | None = None,
     conn_url: str | None = None,
 ) -> list[VersionRow]:
-    """Rows for `domain`, optionally narrowed to one store, some keys, latest versions, or
-    rows first seen after a time."""
-    where = ["domain = %s"]
-    params: list = [domain]
+    """Rows for `domain` (or any of several), optionally narrowed to one store, some keys,
+    latest versions, rows first seen after a time, or rows whose details name one of
+    `products`."""
+    if isinstance(domain, str):
+        where = ["domain = %s"]
+        params: list = [domain]
+    else:
+        where = ["domain = ANY(%s)"]
+        params = [list(domain)]
     if store is not None:
         where.append("store = %s")
         params.append(store)
@@ -325,6 +362,9 @@ def query(
     if first_seen_after is not None:
         where.append("first_seen_at > %s")
         params.append(first_seen_after)
+    if products is not None:
+        where.append("details ->> 'product' = ANY(%s)")
+        params.append(list(products))
     with connect(conn_url) as conn:
         with conn, conn.cursor() as cur:
             cur.execute(
