@@ -75,7 +75,9 @@ def test_resolving_and_loading_recipes(tmp_path, pg_client: postgres.PostgresCli
         if ds.destination_type == InputDatasetDestination.postgres
     }
 
-    source_data_versions = pd.read_csv(temp_dir / "source_data_versions.csv", dtype=str)
+    source_data_versions = pd.read_csv(
+        lock_path.parent / "source_data_versions.csv", dtype=str
+    )
     assert source_data_versions.columns.to_list() == [
         "schema_name",
         "dataset_name",
