@@ -11,12 +11,13 @@ config.json changed since the last refresh.
 """
 
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Sequence
 
 from dcpy.connectors.ingest_datastore import (
     LEGACY_POINTER_FOLDER,
@@ -31,6 +32,9 @@ from dcpy.utils.logging import logger
 from .db import VersionRow, WriteCounts, query, sync_store, upsert
 
 DOMAIN = "ingest"
+# Comma-separated registry names of the ingest datastores a full refresh sweeps, e.g. the one
+# ingest writes to plus any read-only store builds still read inputs from.
+STORES_ENV_VAR = "DCPY_CATALOG_STORES"
 # Concurrent config.json reads during a refresh.
 MAX_WORKERS = 16
 
@@ -272,6 +276,12 @@ def mark_latest(rows: list[VersionRow]) -> None:
 def _aware(dt: datetime | None) -> datetime:
     assert dt is not None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def stores(default: Sequence[str]) -> list[str]:
+    """The stores a full refresh sweeps: DCPY_CATALOG_STORES when set, else `default`."""
+    names = [n.strip() for n in os.environ.get(STORES_ENV_VAR, "").split(",")]
+    return [n for n in names if n] or list(default)
 
 
 @dataclass
