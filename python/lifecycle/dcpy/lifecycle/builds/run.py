@@ -222,7 +222,7 @@ def publish(
     draft's build id and revision name carry over from promote. `metadata_file_dir`: where to
     download the published build_metadata.json (the old publishing CLI's
     --download-metadata)."""
-    from dcpy.lifecycle import products
+    from dcpy.lifecycle import destination_versions, events, products
     from dcpy.lifecycle.builds.artifacts import drafts, published
 
     if draft_revision_num is None:
@@ -243,6 +243,13 @@ def publish(
         is_patch=is_patch,
         metadata_file_dir=metadata_file_dir,
         approval=find_approval(product, version, draft.revision),
+    )
+    events.emit(
+        events.VersionPublished(
+            store=destination_versions.published_store(),
+            product=product,
+            version=key.version,
+        )
     )
     return PublishKey(products.publishing_name(product), key.version)
 

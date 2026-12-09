@@ -6,6 +6,8 @@ to turn it on; unset, nothing reads or writes it.
 
 - `db`: the `catalog.versions` table (connect, migrate, upsert, query).
 - `ingest_versions`: `ingest` rows, built from an ingest datastore's listing (refresh_store).
+- `destination_versions`: `destination` and `published` rows (refresh), and the index that
+  answers dcpy.lifecycle.destination_versions from them.
 - `lifecycle_events.handle`: writes through what ingest archives. Registered as a
   `dcpy.lifecycle.event_handlers` entry point, so any process with dcpy-services installed and
   the catalog configured records ingests, whoever runs them.
@@ -16,7 +18,7 @@ to turn it on; unset, nothing reads or writes it.
     python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
 """
 
-from . import ingest_versions, lifecycle_events
+from . import destination_versions, ingest_versions, lifecycle_events
 from .db import (
     CATALOG_PG_URL_ENV_VAR,
     CatalogNotConfigured,
@@ -39,6 +41,7 @@ __all__ = [
     "VersionRow",
     "WriteCounts",
     "connect",
+    "destination_versions",
     "ingest_versions",
     "lifecycle_events",
     "is_configured",

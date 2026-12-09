@@ -37,6 +37,21 @@ def _cli_refresh(
         ingest_versions.refresh_store(connectors[name, IngestDatastore], name)
 
 
+@app.command("refresh-destinations")
+def _cli_refresh_destinations(
+    product: list[str] = typer.Option(
+        None, "--product", "-p", help="Repeatable. Default: every product"
+    ),
+):
+    """Record what's live on products' destinations (e.g. Open Data, Bytes) and their
+    published versions."""
+    from . import destination_versions
+
+    results = destination_versions.refresh(product or None)
+    if any(r.errors for r in results.values()):
+        raise typer.Exit(1)
+
+
 @app.command("show")
 def _cli_show(
     domain: str = typer.Option("ingest", "--domain", "-d"),

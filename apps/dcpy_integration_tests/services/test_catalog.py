@@ -153,3 +153,63 @@ def test_sync_store_refuses_empty_listing(db):
         catalog.sync_store("ingest", STORE, [], allow_empty=True, conn_url=db).removed
         == 1
     )
+
+
+def _dest_row(key, version, is_latest=False, product="pluto"):
+    dataset, destination_id = key.split(".")[1:]
+    return VersionRow(
+        domain="destination",
+        store="open_data",
+        key=key,
+        version=version,
+        is_latest=is_latest,
+        details={
+            "product": product,
+            "dataset": dataset,
+            "destination_id": destination_id,
+        },
+    )
+
+
+def test_record_listings_keeps_history_and_moves_latest(db):
+    key = "pluto.pluto.socrata"
+    other = "pluto.mappluto.socrata"
+    catalog.db.record_listings(
+        [_dest_row(key, "25v3", True), _dest_row(other, "25v3", True)],
+        {("destination", "open_data", key): "25v3"},
+        conn_url=db,
+    )
+    catalog.db.record_listings(
+        [_dest_row(key, "25v4", True)],
+        {("destination", "open_data", key): "25v4"},
+        conn_url=db,
+    )
+    latest = {
+        (r.key, r.version): r.is_latest
+        for r in catalog.query("destination", store="open_data", conn_url=db)
+    }
+    assert latest == {(key, "25v3"): False, (key, "25v4"): True, (other, "25v3"): True}
+
+    # a listing with no version clears latest for that key only
+    catalog.db.record_listings(
+        [], {("destination", "open_data", key): None}, conn_url=db
+    )
+    rows = catalog.query(
+        ["destination", "published"],
+        latest_only=True,
+        products=["pluto"],
+        conn_url=db,
+    )
+    assert [(r.key, r.version) for r in rows] == [(other, "25v3")]
+    assert catalog.query("destination", products=["other"], conn_url=db) == []
+
+
+def test_details_index_exists(db):
+    conn = psycopg2.connect(db)
+    with conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT 1 FROM pg_indexes WHERE schemaname = 'catalog' "
+            "AND indexname = 'versions_details_destination_idx'"
+        )
+        assert cur.fetchone()
+    conn.close()

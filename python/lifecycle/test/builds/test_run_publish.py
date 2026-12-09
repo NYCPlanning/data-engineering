@@ -171,3 +171,22 @@ def test_the_old_cli_is_a_shim(stores, tmp_path, monkeypatch):
     wrapped.assert_called_once()
     assert published.list_versions(PRODUCT) == [VERSION]
     assert list(tmp_path.rglob("build_metadata.json"))
+
+
+def test_emits_version_published_on_success_only(stores, tmp_path, monkeypatch):
+    from dcpy.lifecycle import events
+
+    seen: list = []
+    monkeypatch.setattr(events, "_handlers", [("test", seen.append)])
+    drafts, _ = stores
+    _draft(drafts, tmp_path, "1-first")
+
+    run.publish(PRODUCT, VERSION)
+    with pytest.raises(ValueError, match="already exists"):
+        run.publish(PRODUCT, VERSION)
+    run.publish(PRODUCT, VERSION, is_patch=True)
+
+    assert seen == [
+        events.VersionPublished(store=PUBLISHED, product=PRODUCT, version=VERSION),
+        events.VersionPublished(store=PUBLISHED, product=PRODUCT, version="24v2.0.1"),
+    ]
