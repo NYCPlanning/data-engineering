@@ -247,14 +247,14 @@ class MajorMinor(Version):
                     other.minor,
                     other.patch,
                 )
-            case Date():
-                self_year = self.year + 2000
-                if self_year != other.date.year:
-                    return self_year < other.date.year
-                else:
-                    raise ValueError(
-                        "Cannot compare Date and MajorMinor versions of the same year"
-                    )
+            # By calendar year, as the other schemes compare, so a < b and b > a agree.
+            case Version() if (other_year := other.calendar_year) is not None:
+                if self.calendar_year != other_year:
+                    return self.calendar_year < other_year
+                raise ValueError(
+                    f"Cannot compare MajorMinor and {type(other).__name__} versions of the "
+                    "same year"
+                )
             case _:
                 raise TypeError(f"Cannot compare Version with type '{type(other)}'")
 
@@ -282,19 +282,17 @@ class Date(Version):
     def try_parse(cls, v: str) -> Date | None:
         match RegexSpmMatch(v):
             case r"^FY(\d{4})$" as m:
-                return Date(
-                    date(int(m[1]), 1, 1),
-                    format=DateVersionFormat.fiscal_year,
-                )
+                return Date._checked(int(m[1]), 1, 1, DateVersionFormat.fiscal_year)
             case r"^(\d{2})Q(\d)$" as m:
-                return Date(
-                    date(2000 + int(m[1]), int(m[2]) * 3 - 2, 1),
-                    format=DateVersionFormat.quarter,
+                return Date._checked(
+                    2000 + int(m[1]), int(m[2]) * 3 - 2, 1, DateVersionFormat.quarter
                 )
             case r"^(\d{2})Q(\d)\.(\d+)$" as m:
-                return Date(
-                    date(2000 + int(m[1]), int(m[2]) * 3 - 2, 1),
-                    format=DateVersionFormat.quarter,
+                return Date._checked(
+                    2000 + int(m[1]),
+                    int(m[2]) * 3 - 2,
+                    1,
+                    DateVersionFormat.quarter,
                     patch=int(m[3]),
                 )
             case r"^(\d{4})-(\d{2})-(\d{2})$" as m:
@@ -326,7 +324,7 @@ class Date(Version):
                     int(m[1]), int(m[2]), 1, DateVersionFormat.compact_month
                 )
             case r"^(\d{4})$" as m:
-                return Date(date(int(m[1]), 1, 1), format=DateVersionFormat.year)
+                return Date._checked(int(m[1]), 1, 1, DateVersionFormat.year)
             # A month that isn't one (2019-20) isn't a Date: it may be a SchoolYear.
             case r"^(\d{4})-(\d{2})$" as m:
                 return Date._checked(int(m[1]), int(m[2]), 1, DateVersionFormat.month)
@@ -341,7 +339,8 @@ class Date(Version):
     def _checked(
         cls, year: int, month: int, day: int, format: DateVersionFormat, patch: int = 0
     ) -> Date | None:
-        """A date that isn't a real one (e.g. 20241399, 2019-20) isn't a Date version."""
+        """A date that isn't a real one (e.g. 20241399, 2019-20, 24Q5, 0000) isn't a Date
+        version."""
         try:
             return Date(date(year, month, day), format=format, patch=patch)
         except ValueError:
