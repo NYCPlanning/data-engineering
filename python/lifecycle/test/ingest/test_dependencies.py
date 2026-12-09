@@ -3,6 +3,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from dcpy.connectors import ingest_datastore
+from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.ingest import dependencies, run
 from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
 from dcpy.lifecycle.ingest.dependencies import DependencyError, Template
@@ -12,12 +15,24 @@ from .shared import TEST_DATA_DIR
 REPO_TEMPLATES = Path(__file__).resolve().parents[4] / "ingest_templates"
 
 
-def t(id: str, *depends_on: str, scheme: str | None = None, datasets=None):
+def t(
+    id: str,
+    *depends_on: str,
+    scheme: str | None = None,
+    datasets=None,
+    source: tuple[str, str] | None = None,
+):
+    """A template; a child's source reads its first parent unless given."""
+    source_type, source_key = source or (
+        ("edm.recipes.datasets", depends_on[0]) if depends_on else ("local_file", "x")
+    )
     return Template(
         id=id,
         datasets=tuple(datasets or [id]),
         depends_on=tuple(depends_on),
         version_scheme=scheme,
+        source_type=source_type,
+        source_key=source_key,
     )
 
 
@@ -123,7 +138,9 @@ def test_child_inherits_and_may_restate_its_parents_scheme():
 
 def test_check_raises_with_every_reason(tmp_path):
     (tmp_path / "a.yml").write_text("id: a\ndepends_on: [b]\n")
-    (tmp_path / "c.yml").write_text("id: c\ndepends_on: [c]\n")
+    (tmp_path / "c.yml").write_text(
+        "id: c\ndepends_on: [c]\nsource: {type: edm.recipes.datasets, key: c}\n"
+    )
     with pytest.raises(DependencyError, match=r"(?s)- a: .*b.*- c: .*cycle"):
         dependencies.check(tmp_path)
 
@@ -132,7 +149,7 @@ def test_load_reads_templates(tmp_path):
     (tmp_path / "parent.yml").write_text("id: parent\nversion_scheme: school_year\n")
     (tmp_path / "child.yml").write_text(
         "id: child\ndepends_on:\n  - parent\n"
-        "ingestion:\n  source:\n    key: parent/{{ version }}\n"
+        "ingestion:\n  source:\n    type: edm.recipes.datasets\n    key: parent\n"
     )
     deps = dependencies.load(tmp_path)
     assert deps.parents("child") == ["parent"]
@@ -187,6 +204,88 @@ def test_child_ingested_at_a_version_reads_the_parent_at_that_version(tmp_path):
 
 
 def test_a_parent_named_by_template_is_all_its_datasets():
-    deps = graph(t("source", datasets=["layer_a", "layer_b"]), t("child", "source"))
+    deps = graph(
+        t("source", datasets=["layer_a", "layer_b"]),
+        t("child", "source", source=("edm.recipes.datasets", "layer_a")),
+    )
     assert deps.errors == {}
     assert deps.parents("child") == ["layer_a", "layer_b"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        ("edm.recipes.datasets", "unrelated"),  # not a parent
+        ("api", "a"),  # not a read of the archive
+    ],
+)
+def test_child_source_must_read_a_parent(source):
+    deps = graph(t("a"), t("unrelated"), t("child", "a", source=source))
+    assert "must be a edm.recipes.datasets read" in deps.errors["child"]
+    assert deps.dependents() == []
+
+
+def test_child_source_may_read_any_of_its_parents():
+    deps = graph(
+        t("a"), t("b"), t("child", "a", "b", source=("edm.recipes.datasets", "b"))
+    )
+    assert deps.errors == {}
+
+
+def test_load_reads_a_multi_dataset_templates_source(tmp_path):
+    (tmp_path / "parent.yml").write_text("id: parent\n")
+    (tmp_path / "child.yml").write_text(
+        "id: child\ndepends_on: [parent]\n"
+        "source: {type: edm.recipes.datasets, key: parent}\n"
+        "datasets: [{id: layer}]\n"
+    )
+    deps = dependencies.load(tmp_path)
+    assert deps.errors == {}
+    assert deps.parents("child") == ["parent"]
+
+
+def test_child_reads_its_parent_from_the_store_ingest_archives_to(
+    tmp_path, monkeypatch
+):
+    """The child names edm.recipes.datasets, but ingest archives elsewhere
+    (DCPY_INGEST_DATASETS_CONNECTOR): it reads the parent from there."""
+    store = ingest_datastore.Connector(
+        storage=PathedStorageConnector.from_storage_kwargs(
+            conn_type="ingest_storage",
+            storage_backend=StorageType.LOCAL,
+            local_dir=tmp_path / "elsewhere",
+            _mkdir=True,
+        )
+    )
+    connector_registry.connectors.register(store, conn_type="test.elsewhere")
+    monkeypatch.setenv("DCPY_INGEST_DATASETS_CONNECTOR", "test.elsewhere")
+    defs = tmp_path / "definitions"
+    defs.mkdir()
+    (defs / "parent.yml").write_text(
+        "id: parent\nattributes: {name: parent}\n"
+        "ingestion:\n  source:\n    type: local_file\n"
+        f"    key: {TEST_DATA_DIR / 'test.csv'}\n"
+        "  file_format: {type: csv}\n"
+    )
+    (defs / "child.yml").write_text(
+        "id: child\ndepends_on: [parent]\nattributes: {name: child}\n"
+        "ingestion:\n  source:\n    type: edm.recipes.datasets\n    key: parent\n"
+        "  file_format: {type: parquet}\n"
+    )
+    for template in ("parent", "child"):
+        run.ingest(
+            template,
+            "v1",
+            push=True,
+            staging_dir=tmp_path / template,
+            definition_dir=defs,
+        )
+
+    root = tmp_path / "elsewhere"
+    assert not (
+        connector_registry.connectors["edm.recipes.datasets"].storage.storage.root_path
+        / "parent"
+    ).exists()
+    assert pd.read_parquet(root / "child" / "v1" / "child.parquet").equals(
+        pd.read_parquet(root / "parent" / "v1" / "parent.parquet")
+    )

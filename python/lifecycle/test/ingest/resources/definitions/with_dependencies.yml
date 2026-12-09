@@ -8,8 +8,8 @@ attributes:
 
 ingestion:
   source:
-    type: local_file
-    endpoint: dummy.csv
+    type: edm.recipes.datasets
+    key: simple
   file_format:
     type: csv
   processing_steps:

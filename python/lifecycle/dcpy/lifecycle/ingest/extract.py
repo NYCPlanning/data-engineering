@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from dcpy.connectors.registry import Pull
 from dcpy.lifecycle.ingest.connectors import get_source_connectors
 from dcpy.lifecycle.ingest.models import (
     ArchivedDataSource,
@@ -10,12 +11,15 @@ from dcpy.utils.metadata import RunDetails
 
 
 def extract_source(
-    config: ResolvedDataSource, run_details: RunDetails, dir: Path
+    config: ResolvedDataSource,
+    run_details: RunDetails,
+    dir: Path,
+    connector: Pull | None = None,  # default: the connector the source's type names
 ) -> ArchivedDataSource:
     source = config.source
     logger.info(f"Extracting {source} from source to staging folder")
 
-    connector = get_source_connectors()[source.type]
+    connector = connector or get_source_connectors()[source.type]
     file = connector.pull(
         destination_path=dir, version=config.version, **source.model_dump()
     )["path"]
