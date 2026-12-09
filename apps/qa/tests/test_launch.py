@@ -267,7 +267,14 @@ def fake(monkeypatch) -> FakeBackend:
     monkeypatch.setattr(launch.runs, "_factory", lambda: fake)
     # The dropdowns read the repo, and ingest_templates/ is relative to the working directory.
     monkeypatch.setattr(
-        choices, "ingest_templates", lambda: ["dcp_moded", "dcp_template"]
+        choices,
+        "ingest_templates",
+        lambda: ["dcp_gridded", "dcp_moded", "dcp_template"],
+    )
+    monkeypatch.setattr(
+        choices,
+        "ingest_grid_versions",
+        lambda template: GRID if template == "dcp_gridded" else None,
     )
     monkeypatch.setattr(
         choices,
@@ -361,6 +368,7 @@ def test_job_pages_start_empty(fake):
     assert not at.exception
     assert [t.value for t in at.title] == ["Ingest"]
     assert at.selectbox(key="launch_ingest_template").options == [
+        "dcp_gridded",
         "dcp_moded",
         "dcp_template",
     ]
@@ -428,6 +436,54 @@ def test_ingest_mode(fake):
     _launch_button(at, "ingest").click().run()
     assert not at.exception
     assert _ingest_request(fake.launched[-1])["mode"] == "update_column"
+
+
+GRID = choices.GridVersions(
+    versions=["27a", "26d", "26c", "26b"],
+    archived=frozenset({"26b", "26c"}),
+    default="26d",
+)
+
+
+def test_ingest_version_from_the_grid(fake):
+    at = _page("ingest").run()
+    at.selectbox(key="launch_ingest_template").set_value("dcp_gridded").run()
+    assert not at.exception
+    version = at.selectbox(key="launch_ingest_version_dcp_gridded")
+    assert version.label == "Version (optional)"
+    assert version.options == ["27a", "26d", "26c (archived)", "26b (archived)"]
+    assert version.value == "26d"  # the newest not yet archived
+    _launch_button(at, "ingest").click().run()
+    assert not at.exception
+    assert _ingest_request(fake.launched[-1])["version"] == "26d"
+
+    at.selectbox(key="launch_ingest_version_dcp_gridded").set_value("27a").run()
+    _launch_button(at, "ingest").click().run()
+    assert _ingest_request(fake.launched[-1])["version"] == "27a"
+
+
+def test_ingest_version_is_typed_without_a_grid(fake):
+    at = _page("ingest").run()
+    at.selectbox(key="launch_ingest_template").set_value("dcp_template").run()
+    assert not at.exception
+    assert not [s for s in at.selectbox if s.key.startswith("launch_ingest_version")]
+    assert at.text_input(key="launch_ingest_version").value == ""
+    _launch_button(at, "ingest").click().run()
+    assert _ingest_request(fake.launched[-1])["version"] is None
+
+
+def test_ingest_version_is_typed_when_the_grid_cant_be_read(fake, monkeypatch):
+    def down(template):
+        raise ConnectionError("the recipes store is down")
+
+    monkeypatch.setattr(choices, "ingest_grid_versions", down)
+    at = _page("ingest").run()
+    at.selectbox(key="launch_ingest_template").set_value("dcp_gridded").run()
+    assert not at.exception
+    assert any("the recipes store is down" in c.value for c in at.caption)
+    at.text_input(key="launch_ingest_version").set_value("26d").run()
+    _launch_button(at, "ingest").click().run()
+    assert _ingest_request(fake.launched[-1])["version"] == "26d"
 
 
 def test_a_failing_choice_warns(fake, monkeypatch):
