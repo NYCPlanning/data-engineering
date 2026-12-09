@@ -1,5 +1,6 @@
 id: dcp_cb2010_wi
 version_schedule: geosupport_quarterly
+version_scheme: geosupport_release
 
 attributes:
   name: Census Blocks for the 2010 US Census (**Water included**)

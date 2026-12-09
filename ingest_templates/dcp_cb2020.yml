@@ -1,5 +1,6 @@
 id: dcp_cb2020
 version_schedule: geosupport_quarterly
+version_scheme: geosupport_release
 
 attributes:
   name: Census Blocks for the 2020 US Census (Clipped to shoreline)
