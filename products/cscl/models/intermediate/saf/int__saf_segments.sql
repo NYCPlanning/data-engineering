@@ -38,10 +38,12 @@ WITH saf_segment_records AS (
         security_level::int AS security_level
     FROM {{ source('recipe_sources', 'dcp_cscl_commonplace_gdb') }}
     WHERE
-        saftype IN ('G', 'N', 'X') AND b7sc IS NOT NULL -- TODO staging table
-        {%- if var('fix_security_level_3_commonplaces') %}
-        AND security_level::int IS DISTINCT FROM 3
-        {%- endif %}
+        -- TODO staging table
+        saftype IN ('G', 'N', 'X')
+        {% if var('fix_security_level_3_commonplaces') %}
+            AND security_level::int IS DISTINCT FROM 3
+        {% endif %}
+        AND b7sc IS NOT NULL
 ),
 -- A roadbed with several RPL rows takes only the first (lowest ogc_fid), as legacy GetRow does
 roadbed_pointer_list AS (
