@@ -21,7 +21,7 @@ import functools
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from importlib.metadata import entry_points
 from pathlib import Path
 
@@ -46,6 +46,12 @@ def template_dataset_ids(template: dict) -> list[str]:
     if "datasets" in template:
         return [d["id"] for d in template["datasets"] if "id" in d]
     return [template["id"]] if "id" in template else []
+
+
+def datasets_of(template: str, template_dir: Path | None = None) -> list[str]:
+    """The datasets ingest template `template` archives."""
+    template_dir = template_dir or connectivity.template_directory()
+    return template_dataset_ids(_read_template(template_dir / f"{template}.yml"))
 
 
 def template_datasets(template_dir: Path | None = None) -> dict[str, list[str]]:
@@ -87,6 +93,29 @@ def declared_schemes(template_dir: Path | None = None) -> dict[str, str]:
 
 def declared_scheme(dataset_id: str, template_dir: Path | None = None) -> str | None:
     return declared_schemes(template_dir).get(dataset_id)
+
+
+def versioning(
+    dataset_id: str, template_dir: Path | None = None
+) -> product_versions.ProductVersioning:
+    """`dataset_id`'s versioning: its template's declared version_scheme, no cadence.
+    Undeclared when the template names none."""
+    return product_versions.ProductVersioning(
+        dataset_id, scheme_name=declared_scheme(dataset_id, template_dir)
+    )
+
+
+def grid(
+    dataset_id: str,
+    archived: Sequence[str],
+    today: date | None = None,
+    template_dir: Path | None = None,
+) -> list[str]:
+    """`dataset_id`'s grid, the versions it's expected to have, oldest first: from its first
+    archived version in its template's version_scheme through today's, plus one ahead (the
+    product grid's rule, ProductVersioning.grid). Empty without a declared scheme or an
+    archived version in it. ValueError when the scheme has no successor rule."""
+    return versioning(dataset_id, template_dir).grid(archived, today)
 
 
 def eligibility(

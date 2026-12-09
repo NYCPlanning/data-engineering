@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -172,3 +173,75 @@ def test_published_versions_newest_first(monkeypatch):
         listing, "list_published", lambda product: ["25v1", "26v1", "25v2", "odd"]
     )
     assert choices.published_versions("pluto") == ["26v1", "25v2", "25v1", "odd"]
+
+
+TODAY = date(2026, 12, 9)
+
+
+@pytest.fixture
+def grid_templates(tmp_path: Path) -> Path:
+    d = tmp_path / "grid_templates"
+    d.mkdir()
+    (d / "enrollment.yml").write_text(
+        "id: enrollment\nversion_scheme: school_year\n"
+        "source: {key: 'x_{{ version }}'}\n"
+    )
+    (d / "pair.yml").write_text(
+        "version_scheme: school_year\ndatasets:\n- id: pair_a\n- id: pair_b\n"
+    )
+    (d / "plain.yml").write_text("id: plain\nsource: {key: 'x_{{ version }}'}\n")
+    return d
+
+
+def _grid(template, template_dir, archived: dict[str, list[str]]):
+    return choices.ingest_grid_versions(
+        template,
+        template_dir=template_dir,
+        archived=lambda ds: archived.get(ds, []),
+        today=TODAY,
+    )
+
+
+def test_ingest_grid_versions(grid_templates):
+    g = _grid("enrollment", grid_templates, {"enrollment": ["2022-23", "2024-25"]})
+    assert g is not None
+    # from the first archived through today's (2026-27), plus one ahead, newest first
+    assert g.versions == [
+        "2027-28",
+        "2026-27",
+        "2025-26",
+        "2024-25",
+        "2023-24",
+        "2022-23",
+    ]
+    assert g.archived == {"2022-23", "2024-25"}
+    assert g.default == "2026-27"  # the newest missing one that's started
+
+
+def test_ingest_grid_default_runs_ahead_then_newest(grid_templates):
+    archived = ["2024-25", "2025-26", "2026-27"]
+    g = _grid("enrollment", grid_templates, {"enrollment": archived})
+    assert g is not None and g.default == "2027-28"  # everything started is archived
+
+    g = _grid("enrollment", grid_templates, {"enrollment": [*archived, "2027-28"]})
+    assert g is not None and g.default == "2027-28"  # all archived: the newest
+
+
+def test_ingest_grid_versions_of_a_multi_dataset_template(grid_templates):
+    g = _grid(
+        "pair",
+        grid_templates,
+        {"pair_a": ["2025-26", "2026-27"], "pair_b": ["2025-26"]},
+    )
+    assert g is not None
+    assert g.versions == ["2027-28", "2026-27", "2025-26"]
+    assert g.archived == {"2025-26"}  # only what both have
+    assert g.default == "2026-27"
+
+
+def test_no_ingest_grid(grid_templates):
+    # no version_scheme
+    assert _grid("plain", grid_templates, {"plain": ["2025-26"]}) is None
+    # nothing archived in the scheme
+    assert _grid("enrollment", grid_templates, {"enrollment": ["odd"]}) is None
+    assert _grid("enrollment", grid_templates, {}) is None
