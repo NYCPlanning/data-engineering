@@ -144,8 +144,13 @@ def _form_tab(job: str, client) -> None:
     options = _options
     blocked = None  # why the page won't launch, whatever's entered
     versions: list[str] | None = None
+    grid = None  # an ingest template's grid versions, when its datasets have one
     if job == "distribute" and subject_value:
         versions, blocked = _published_versions(subject_value)
+    if job == "ingest" and subject_value:
+        grid = _grid_versions(subject_value)
+        versions = grid.versions if grid else None
+    if versions is not None:
 
         def options(j: str, name: str, subject: str | None) -> list[str] | None:
             if name == "version":
@@ -162,12 +167,20 @@ def _form_tab(job: str, client) -> None:
             else f
             for f in fields
         ]
+    if grid:
+        # The template's next version to archive unless another is picked.
+        fields = [
+            replace(f, default=grid.default) if f.name == "version" else f
+            for f in fields
+        ]
     for f in fields:
         if f.name == subject_field:
             continue
         key = f"{KEY}_{job}_{f.name}"
         if job == "distribute" and f.name == "version" and f.kind == "text":
             key += "_text"  # typed, when the published versions can't be listed
+        if grid and f.name == "version":
+            key += f"_{subject_value}"  # each template's grid starts at its own default
         label = f.label + ("" if f.required else " (optional)")
         if f.kind == "bool":
             entered[f.name] = st.checkbox(
@@ -176,8 +189,15 @@ def _form_tab(job: str, client) -> None:
         elif f.kind == "choice":
             opts = list(f.options)
             index = opts.index(f.default) if f.default in opts else None
+            archived = grid.archived if grid and f.name == "version" else frozenset()
             entered[f.name] = st.selectbox(
-                label, opts, index=index, help=f.help, key=key, disabled=f.disabled
+                label,
+                opts,
+                index=index,
+                help=f.help,
+                key=key,
+                disabled=f.disabled,
+                format_func=lambda v, a=archived: f"{v} (archived)" if v in a else v,
             )
         elif f.kind == "multichoice":
             entered[f.name] = st.multiselect(
@@ -344,6 +364,24 @@ def _published_versions(product: str) -> tuple[list[str] | None, str | None]:
     if not versions:
         return [], f"There are no published versions of {product} to distribute."
     return versions, None
+
+
+def _grid_versions(template: str):
+    """The template's grid versions (choices.ingest_grid_versions), or None when it has no
+    grid or the store can't be read: the version is typed then."""
+    import streamlit as st
+
+    from dcpy.lifecycle.launch import choices
+
+    @st.cache_data(ttl=60, show_spinner=False)
+    def cached(template: str):
+        return choices.ingest_grid_versions(template)
+
+    try:
+        return cached(template)
+    except Exception as e:  # the store can't be read: type the version instead
+        st.caption(f"Couldn't list {template}'s grid versions ({e}); type one.")
+        return None
 
 
 def _resolved_destinations(product: str, entered: dict) -> None:
