@@ -20,6 +20,7 @@ PARTITIONS_DEF = f"ingest__{PARENT}"
 CHILD_TIMEOUT = 240
 # Ticks to wait for a second run that shouldn't come.
 SETTLE_SECONDS = 30
+SENSOR = f"ingest_after_parents__{CHILD}"
 
 
 def _datasets_prefix(dataset: str) -> str:
@@ -41,15 +42,16 @@ def _ingest_parent(stack: Stack, version: str) -> None:
     )  # fmt: skip
 
 
-def _child_runs(stack: Stack) -> list[tuple[str, str]]:
-    """(partition, status) of the runs tagged with the child template, oldest first."""
+def _child_runs(stack: Stack, after: int = 0) -> list[tuple[str, str]]:
+    """(partition, status) of the runs tagged with the child template since run id `after`,
+    oldest first."""
     rows = stack.sql(
         "dagster",
         "select coalesce(p.value, ''), r.status from runs r "
         "join run_tags t on t.run_id = r.run_id and t.key = 'template' "
         f"and t.value = '{CHILD}' "
         "left join run_tags p on p.run_id = r.run_id and p.key = 'dagster/partition' "
-        "order by r.id",
+        f"where r.id > {after} order by r.id",
     )
     return [(r[0], r[1]) for r in rows]
 
@@ -66,10 +68,15 @@ def _child_materializations(stack: Stack) -> list[tuple[str, str]]:
     return [(r[0], r[1]) for r in rows]
 
 
+def _sensor(stack: Stack, action: str) -> None:
+    stack.dagster("sensor", action, "-m", "definitions", "-a", "defs", SENSOR)
+
+
 def _wait_for_child_runs_to_finish(stack: Stack) -> None:
-    """Child runs launched by an earlier test (test_ingest archives the parent) mustn't write
-    while this one runs."""
+    """Child runs launched earlier (test_ingest archives the parent) mustn't write while this
+    test runs. With the sensor stopped, wait out the ones in flight."""
     deadline = time.time() + CHILD_TIMEOUT
+    time.sleep(10)  # a tick already under way submits its runs
     while time.time() < deadline:
         if not any(
             s in ("QUEUED", "NOT_STARTED", "STARTING", "STARTED")
@@ -81,33 +88,39 @@ def _wait_for_child_runs_to_finish(stack: Stack) -> None:
 
 
 @pytest.fixture
-def cleared(stack: Stack) -> Stack:
-    """Nothing archived, catalogued or reported for the parent or the child, and no child runs."""
-    _wait_for_child_runs_to_finish(stack)
-    for template in (PARENT, CHILD):
-        stack.clear_blob(BUCKET, _datasets_prefix(template))
-        stack.clear_blob(BUCKET, _raw_prefix(template))
-        stack.sql("de_apps", f"delete from catalog.versions where key = '{template}'")
-        stack.exec(
-            RUNNER, "dagster", "asset", "wipe", "--noprompt", f"ingest/{template}",
-            workdir="/app/data-engineering/apps/dagster",
-        )  # fmt: skip
-    stack.sql(
-        "dagster",
-        f"delete from dynamic_partitions where partitions_def_name = '{PARTITIONS_DEF}'",
-    )
-    stack.sql(
-        "dagster",
-        "delete from runs where run_id in (select run_id from run_tags "
-        f"where key = 'template' and value = '{CHILD}')",
-    )
-    assert stack.list_blob(BUCKET, _datasets_prefix(CHILD)) == []
-    assert _child_runs(stack) == []
-    return stack
+def cleared(stack: Stack):
+    """Nothing archived, catalogued or reported for the parent or the child, no child runs in
+    flight, and the child's runs from here on. Yields the last run id before the test."""
+    _sensor(stack, "stop")
+    try:
+        _wait_for_child_runs_to_finish(stack)
+        for template in (PARENT, CHILD):
+            stack.clear_blob(BUCKET, _datasets_prefix(template))
+            stack.clear_blob(BUCKET, _raw_prefix(template))
+            stack.sql(
+                "de_apps", f"delete from catalog.versions where key = '{template}'"
+            )
+            stack.exec(
+                RUNNER, "dagster", "asset", "wipe", "--noprompt", f"ingest/{template}",
+                workdir="/app/data-engineering/apps/dagster",
+            )  # fmt: skip
+        stack.sql(
+            "dagster",
+            "delete from dynamic_partitions "
+            f"where partitions_def_name = '{PARTITIONS_DEF}'",
+        )
+        assert stack.list_blob(BUCKET, _datasets_prefix(CHILD)) == []
+        assert _child_materializations(stack) == []
+        last_run = int(
+            stack.sql("dagster", "select coalesce(max(id), 0) from runs")[0][0]
+        )
+    finally:
+        _sensor(stack, "start")
+    yield last_run
 
 
-def test_parent_archive_ingests_the_child_at_its_version(cleared: Stack):
-    stack = cleared
+def test_parent_archive_ingests_the_child_at_its_version(stack: Stack, cleared: int):
+    after = cleared
 
     _ingest_parent(stack, V1)
 
@@ -117,14 +130,14 @@ def test_parent_archive_ingests_the_child_at_its_version(cleared: Stack):
     deadline = time.time() + CHILD_TIMEOUT
     while stack.list_blob(BUCKET, child) != expected and time.time() < deadline:
         time.sleep(3)
-    assert stack.list_blob(BUCKET, child) == expected, _child_runs(stack)
+    assert stack.list_blob(BUCKET, child) == expected, _child_runs(stack, after)
     config = json.loads(stack.read_blob(BUCKET, f"{child}{V1}/config.json"))
     assert config["version"] == V1
     assert config["source"]["source"]["key"] == PARENT
 
-    while _child_runs(stack) != [(V1, "SUCCESS")] and time.time() < deadline:
+    while _child_runs(stack, after) != [(V1, "SUCCESS")] and time.time() < deadline:
         time.sleep(2)
-    assert _child_runs(stack) == [(V1, "SUCCESS")]
+    assert _child_runs(stack, after) == [(V1, "SUCCESS")]
     # The run reported it (the mirror may have too, if it listed the archive first).
     reported = _child_materializations(stack)
     assert {p for p, _ in reported} == {V1}, reported
@@ -132,5 +145,5 @@ def test_parent_archive_ingests_the_child_at_its_version(cleared: Stack):
 
     # Once per version: later ticks launch nothing more.
     time.sleep(SETTLE_SECONDS)
-    assert _child_runs(stack) == [(V1, "SUCCESS")]
+    assert _child_runs(stack, after) == [(V1, "SUCCESS")]
     assert stack.list_blob(BUCKET, child) == expected
