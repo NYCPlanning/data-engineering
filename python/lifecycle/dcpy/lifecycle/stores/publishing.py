@@ -44,7 +44,7 @@ from dcpy.configuration import (
     PUBLISHING_BUCKET,
 )
 from dcpy.connectors.registry import GenericConnector, VersionedConnector
-from dcpy.lifecycle import approvals, product_versions, products, versions
+from dcpy.lifecycle import product_versions, versions
 from dcpy.lifecycle.approvals import Approval
 from dcpy.lifecycle.builds.models import BuildMetadata
 from dcpy.lifecycle.launch import PublishRequest
@@ -825,41 +825,19 @@ def _cli_wrapper_publish(
 def publish_request(
     request: PublishRequest, download_metadata: bool = False
 ) -> PublishKey:
-    """Publish the draft a launch request names: its revision, or the latest one.
-    `download_metadata` is the CLI's alone: launched runs don't download anything."""
-    product = products.publishing_name(request.product)
-    if request.draft_revision_num is not None:
-        draft_revision_label = get_draft_revision_label(
-            product, request.version, request.draft_revision_num
-        )
-    else:
-        draft_revision_label = get_draft_version_revisions(product, request.version)[0]
-    draft_key = DraftKey(
-        product=product,
-        version=request.version,
-        revision=draft_revision_label,
-    )
-    return publish(
-        draft_key=draft_key,
+    """Publish the draft a launch request names: a shim over dcpy.lifecycle.builds.run.publish,
+    which goes through the published connector (DCPY_PUBLISHED_CONNECTOR). `download_metadata`
+    is the CLI's alone (the retired GitHub Actions workflows pass it): it downloads the
+    published build_metadata.json to the working directory."""
+    from dcpy.lifecycle.builds import run
+
+    return run.publish(
+        request.product,
+        request.version,
+        draft_revision_num=request.draft_revision_num,
         is_patch=request.is_patch,
-        download_metadata=download_metadata,
-        approval=_find_approval(request.product, request.version, draft_revision_label),
+        metadata_file_dir=Path(".") if download_metadata else None,
     )
-
-
-def _find_approval(product: str, version: str, revision: str) -> Approval | None:
-    """The draft's approval, to record when publishing it. Publishing doesn't require one:
-    without it (or without an approvals connector) the version is published unapproved."""
-    try:
-        found = approvals.approval_for(product, version, revision)
-    except Exception as e:
-        logger.warning(f"Couldn't look up approvals for {product} {version}: {e}")
-        return None
-    if found:
-        logger.info(f"Approved by {found.approver} at {found.time}: {found.link}")
-    else:
-        logger.warning(f"No approval of {product} {version}/{revision} found")
-    return found
 
 
 @app.command("validate_or_patch_version")

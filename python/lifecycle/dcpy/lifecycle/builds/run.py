@@ -1,5 +1,5 @@
 """A build, one stage at a time, for a launch request: plan, load, transform, package, QA,
-upload, then (separately) promote to a draft.
+upload, then (separately) promote to a draft and publish it.
 
 Each stage is its own call, so an orchestrator can run them as separate steps, in separate
 processes, and re-run from the one that failed. `plan` returns a `PlannedBuild`; every later
@@ -13,6 +13,7 @@ directory, and the build engine schema and dbt's target follow from the build id
     run.qa(build)
     run.upload(build, output)
     run.promote(build.product, build.build_id)
+    run.publish(build.product, build.version)
 """
 
 import os
@@ -30,7 +31,7 @@ from dcpy.lifecycle.builds import plan as build_plan
 from dcpy.lifecycle.builds.models import LoadResult, Recipe
 from dcpy.lifecycle.builds.version_index import VersionIndex
 from dcpy.lifecycle.launch import BuildRequest
-from dcpy.lifecycle.stores.models import BuildStage, DraftKey
+from dcpy.lifecycle.stores.models import BuildStage, DraftKey, PublishKey
 from dcpy.utils.logging import logger
 
 LOCK_FILE = "recipe.lock.yml"
@@ -202,3 +203,62 @@ def promote(product: str, build_id: str, summary: str = "") -> DraftKey:
     return builds.promote_to_draft(
         product=product, build=build_id, draft_revision_summary=summary
     )
+
+
+def publish(
+    product: str,
+    version: str,
+    draft_revision_num: int | None = None,
+    is_patch: bool = False,
+    metadata_file_dir: Path | None = None,
+) -> PublishKey:
+    """Publish a draft of `version`: revision `draft_revision_num`, or the latest. A
+    PublishRequest's fields. Through the published connector (DCPY_PUBLISHED_CONNECTOR), like
+    promote through the drafts one.
+
+    Published versions are immutable: an already-published version raises unless `is_patch`,
+    which publishes the next patch version (its build_metadata.json gets that version). The
+    draft's approval, if it has one, is recorded in the published build_metadata.json; the
+    draft's build id and revision name carry over from promote. `metadata_file_dir`: where to
+    download the published build_metadata.json (the old publishing CLI's
+    --download-metadata)."""
+    from dcpy.lifecycle import products
+    from dcpy.lifecycle.builds.artifacts import drafts, published
+
+    if draft_revision_num is None:
+        revisions = drafts.get_dataset_version_revisions(product, version)
+        if not revisions:
+            raise FileNotFoundError(f"{product} has no drafts of {version}")
+        draft = drafts.resolve_full_version(
+            product, version, full_revision=revisions[0]
+        )
+    else:
+        draft = drafts.resolve_full_version(
+            product, version, revision_num=draft_revision_num
+        )
+    key = published.publish(
+        product,
+        version,
+        draft_revision_num=draft.revision_num,
+        is_patch=is_patch,
+        metadata_file_dir=metadata_file_dir,
+        approval=find_approval(product, version, draft.revision),
+    )
+    return PublishKey(products.publishing_name(product), key.version)
+
+
+def find_approval(product: str, version: str, revision: str):
+    """The draft's approval, to record when publishing it. Publishing doesn't require one:
+    without it (or without an approvals connector) the version is published unapproved."""
+    from dcpy.lifecycle import approvals
+
+    try:
+        found = approvals.approval_for(product, version, revision)
+    except Exception as e:
+        logger.warning(f"Couldn't look up approvals for {product} {version}: {e}")
+        return None
+    if found:
+        logger.info(f"Approved by {found.approver} at {found.time}: {found.link}")
+    else:
+        logger.warning(f"No approval of {product} {version}/{revision} found")
+    return found

@@ -15,6 +15,7 @@ import pandas as pd
 import yaml
 
 from dcpy.lifecycle import product_versions, versions
+from dcpy.lifecycle.approvals import Approval
 from dcpy.lifecycle.builds import connector as build_conns
 from dcpy.lifecycle.builds.artifacts.builds import set_metadata_field
 from dcpy.lifecycle.builds.artifacts.drafts import (
@@ -167,9 +168,11 @@ def _copy_draft_to_published(
     draft_version_revision: str,
     publish_version: str,
     is_patch: bool = False,
+    approval: Approval | None = None,
 ) -> None:
     """Copy all files from draft to published using connectors, in one push to a new version.
-    A patch's build_metadata.json gets its version before the push."""
+    Before the push, a patch's build_metadata.json gets its version, and `approval` (the
+    draft's) when there is one, so it's written once, with the files."""
     drafts_conn = build_conns.get_drafts_default_connector()
     published_conn = build_conns.get_published_default_connector()
     with TemporaryDirectory() as tmp_dir_str:
@@ -188,6 +191,12 @@ def _copy_draft_to_published(
                 "version",
                 publish_version,
             )
+        if approval:
+            set_metadata_field(
+                tmp_dir / LAYOUT.CONTENT_STAGE / BUILD_METADATA_FILE,
+                "approval",
+                approval.model_dump(mode="json"),
+            )
 
         # Push entire folder to published
         published_conn.push_versioned(
@@ -205,6 +214,7 @@ def publish(
     is_patch: bool = False,
     metadata_file_dir: Path | None = None,
     skip_version_validation: bool = False,
+    approval: Approval | None = None,
 ) -> PublishKey:
     """
     Publishes a draft to the published datastore using connectors.
@@ -218,6 +228,7 @@ def publish(
         skip_version_validation: Publish the draft's version as is, without parsing the
             published versions (useful when the published folder has old/invalid versions).
             An already-published version is still refused.
+        approval: The draft's approval, recorded in the published build_metadata.json.
 
     Returns:
         PublishKey: The key for the published version
@@ -264,6 +275,7 @@ def publish(
         draft_version_revision=f"{draft_key.dataset_version}.{draft_key.revision}",
         publish_version=publish_version,
         is_patch=(version != publish_version),
+        approval=approval,
     )
 
     # Download metadata if requested
