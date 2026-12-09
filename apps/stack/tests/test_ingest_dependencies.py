@@ -56,14 +56,15 @@ def _child_runs(stack: Stack, after: int = 0) -> list[tuple[str, str]]:
     return [(r[0], r[1]) for r in rows]
 
 
-def _child_materializations(stack: Stack) -> list[tuple[str, str]]:
-    """(partition, run id or 'runless') of the child asset's materializations."""
+def _child_materializations(stack: Stack, after: int) -> list[tuple[str, str]]:
+    """(partition, run id or 'runless') of the child asset's materializations since event id
+    `after`. A wipe keeps the events, only marking the asset wiped."""
     asset_key = json.dumps(["ingest", CHILD])
     rows = stack.sql(
         "dagster",
         "select partition, coalesce(nullif(run_id, ''), 'runless') from event_logs "
         "where dagster_event_type = 'ASSET_MATERIALIZATION' "
-        f"and asset_key = '{asset_key}' order by id",
+        f"and asset_key = '{asset_key}' and id > {after} order by id",
     )
     return [(r[0], r[1]) for r in rows]
 
@@ -90,7 +91,7 @@ def _wait_for_child_runs_to_finish(stack: Stack) -> None:
 @pytest.fixture
 def cleared(stack: Stack):
     """Nothing archived, catalogued or reported for the parent or the child, no child runs in
-    flight, and the child's runs from here on. Yields the last run id before the test."""
+    flight. Yields the last run and event ids before the test."""
     _sensor(stack, "stop")
     try:
         _wait_for_child_runs_to_finish(stack)
@@ -110,17 +111,19 @@ def cleared(stack: Stack):
             f"where partitions_def_name = '{PARTITIONS_DEF}'",
         )
         assert stack.list_blob(BUCKET, _datasets_prefix(CHILD)) == []
-        assert _child_materializations(stack) == []
-        last_run = int(
-            stack.sql("dagster", "select coalesce(max(id), 0) from runs")[0][0]
+        last_run, last_event = (
+            int(stack.sql("dagster", f"select coalesce(max(id), 0) from {table}")[0][0])
+            for table in ("runs", "event_logs")
         )
     finally:
         _sensor(stack, "start")
-    yield last_run
+    yield last_run, last_event
 
 
-def test_parent_archive_ingests_the_child_at_its_version(stack: Stack, cleared: int):
-    after = cleared
+def test_parent_archive_ingests_the_child_at_its_version(
+    stack: Stack, cleared: tuple[int, int]
+):
+    after, after_event = cleared
 
     _ingest_parent(stack, V1)
 
@@ -139,7 +142,7 @@ def test_parent_archive_ingests_the_child_at_its_version(stack: Stack, cleared: 
         time.sleep(2)
     assert _child_runs(stack, after) == [(V1, "SUCCESS")]
     # The run reported it (the mirror may have too, if it listed the archive first).
-    reported = _child_materializations(stack)
+    reported = _child_materializations(stack, after_event)
     assert {p for p, _ in reported} == {V1}, reported
     assert [p for p, source in reported if source != "runless"] == [V1], reported
 
