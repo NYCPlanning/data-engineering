@@ -484,8 +484,10 @@ class TestRepeat(TestCase):
 
             def mock_pull(key, version, destination_path, filepath=None, **kw):
                 if filepath == "build_metadata.json":
-                    shutil.copy(test_file, destination_path)
-                    return {"path": destination_path}
+                    # like the connector: a suffixless destination is a directory
+                    pulled = Path(destination_path) / filepath
+                    shutil.copy(test_file, pulled)
+                    return {"path": pulled}
                 raise FileNotFoundError()
 
             set_mock_published_connector(
