@@ -70,6 +70,8 @@ silent change in outputs fails the test.
   has both partitions.
 - Ingest v2 again: dcpy exits early; no files rewritten, no new materialization.
 - Archive v3 with the dcpy CLI, outside Dagster: the mirror sensor adds its partition.
+- Dependencies: a child of the inbox template. Ingest the parent at v1: the child is archived at
+  v1 from the parent's v1, by one run, and later ticks launch no more.
 
 ### Builds → distribute
 - template_db, its inputs seeded in recipes storage.
@@ -84,6 +86,16 @@ Ingest is one unpartitioned job: it runs dcpy's ingest for a template, at a vers
 template takes one, and reports the versions it archived as partitions of the dataset assets.
 Schedules launch it per template group; dcpy exits early when the source's version is already
 archived. A sensor mirrors archives that arrive any other way.
+
+A template with `depends_on` (a child) is ingested at each version of its parents, its source
+reading them at that version. dcpy owns the graph (`dcpy.lifecycle.ingest.dependencies`): a
+child's versions are its parents', so its parents must share a version scheme and the child may
+only restate it; unknown parents and cycles are errors too, and CI fails on any of them. In
+Dagster a child's dataset asset is a real asset depending on its parents' assets, sharing their
+partitions (one partitions definition per family, named after its root). Its automation
+condition is eager: once every parent has v, partition v is materialized once, which ingests the
+child at v. A sensor per child launches those runs, tagged with the template. A child with
+invalid dependencies is logged and left as a reported asset, without parents or automation.
 
 ## Product builds
 

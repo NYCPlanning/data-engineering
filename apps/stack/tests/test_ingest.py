@@ -104,10 +104,12 @@ def test_ingest(cleared: Stack):
     assert {p for p, source in reported if source != "runless"} == {V1, V2}
 
     # v2 again: dcpy exits early. Nothing rewritten, nothing reported.
-    before = stack.list_blob_times(BUCKET, "ingest/")
+    # (Its own files only: the child template, bpl_libraries_inbox_test_child, is ingested
+    # after it, by its automation sensor.)
+    before = stack.list_blob_times(BUCKET, DATASETS_PREFIX)
     raw_before = stack.list_blob(BUCKET, RAW_PREFIX)
     _ingest(stack, V2)
-    assert stack.list_blob_times(BUCKET, "ingest/") == before
+    assert stack.list_blob_times(BUCKET, DATASETS_PREFIX) == before
     assert stack.list_blob(BUCKET, RAW_PREFIX) == raw_before
     assert _materializations(stack) == reported
 

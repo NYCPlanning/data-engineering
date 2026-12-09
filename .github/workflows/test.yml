@@ -50,8 +50,15 @@ jobs:
               - apps/docker/**
               - apps/stack/**
               - products/template/**
+              - ingest_templates/**
               - .github/workflows/test.yml
               - .github/workflows/stack_test.yml
+            dagster:
+              - uv.lock
+              - python/**
+              - apps/dagster/**
+              - ingest_templates/**
+              - .github/workflows/data/pytest.yml
             admin_ops:
               - uv.lock
               - admin/ops/**
