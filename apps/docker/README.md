@@ -60,7 +60,7 @@ Use `/_stcore/health` on port 8501 for the health probe.
 `RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes` (see the runner's env table
 below).
 
-The launcher at `/lifecycle` starts runs on Dagster through its GraphQL API (`dcpy.lifecycle.launch.dagster`):
+The launcher at `/lifecycle` (a page per job, `/lifecycle-<job>`) starts runs on Dagster through its GraphQL API: the run backend `dcpy.gde.setup()` registers (`dcpy.gde.dagster`), behind `dcpy.lifecycle.launch`.
 set `DAGSTER_URL` to the webserver as de-tools reaches it (inside the environment,
 `http://de-dagster`) and `DAGSTER_PUBLIC_URL` to the address people open
 (`https://de-dagster.itd-data.dcp.nycnet`), which run links point at. Unset, the page says so.

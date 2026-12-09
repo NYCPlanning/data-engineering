@@ -80,8 +80,8 @@ def _copy_to_draft(
     metadata_file_dir: Path | None = None,
 ) -> None:
     """Copy all files from build to draft using connectors, in one push to a new revision.
-    The draft's build_metadata.json gets its revision name before the push, so it's written
-    once, with the files.
+    The draft's build_metadata.json gets its revision name and the build's id before the push,
+    so it's written once, with the files.
 
     Note: draft_version is in the form of {dataset version}.{revision num and label}
     e.g. 24v1.1-my-build, where 24v1 is dataset version, and 1-my-build is the
@@ -100,9 +100,8 @@ def _copy_to_draft(
         )
 
         md_path = temp_path / LAYOUT.CONTENT_STAGE / "build_metadata.json"
-        md_text = set_metadata_field(
-            md_path, "draft_revision_name", draft_revision_label
-        )
+        set_metadata_field(md_path, "draft_revision_name", draft_revision_label)
+        md_text = set_metadata_field(md_path, "build_id", build)
         if metadata_file_dir:
             (metadata_file_dir / "build_metadata.json").write_text(md_text)
 
