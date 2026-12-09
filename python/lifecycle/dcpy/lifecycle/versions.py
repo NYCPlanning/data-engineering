@@ -426,38 +426,25 @@ class Date(Version):
 
     @property
     def label(self) -> str:
+        # Not strftime: %Y doesn't zero-pad years before 1000 on every platform.
+        d = self.date
+        year, month, day = f"{d.year:04d}", f"{d.month:02d}", f"{d.day:02d}"
+        patch = f".{self.patch}" if self.patch else ""
         match self.format:
             case DateVersionFormat.fiscal_year:
-                if self.patch == 0:
-                    return f"FY{self.date.strftime('%Y')}"
-                else:
-                    return f"FY{self.date.strftime('%Y')}.{self.patch}"
+                return f"FY{year}{patch}"
             case DateVersionFormat.quarter:
-                if self.patch == 0:
-                    return (
-                        f"{self.date.strftime('%y')}Q{int((self.date.month + 2) / 3)}"
-                    )
-                else:
-                    return f"{self.date.strftime('%y')}Q{int((self.date.month + 2) / 3)}.{self.patch}"
+                return f"{d.year % 100:02d}Q{(d.month + 2) // 3}{patch}"
             case DateVersionFormat.month:
-                if self.patch == 0:
-                    return self.date.strftime("%Y-%m")
-                else:
-                    return f"{self.date.strftime('%Y-%m')}.{self.patch}"
+                return f"{year}-{month}{patch}"
             case DateVersionFormat.date:
-                if self.patch == 0:
-                    return self.date.strftime("%Y-%m-%d")
-                else:
-                    return f"{self.date.strftime('%Y-%m-%d')}.{self.patch}"
+                return f"{year}-{month}-{day}{patch}"
             case DateVersionFormat.compact_date:
-                if self.patch == 0:
-                    return self.date.strftime("%Y%m%d")
-                else:
-                    return f"{self.date.strftime('%Y%m%d')}.{self.patch}"
+                return f"{year}{month}{day}{patch}"
             case DateVersionFormat.compact_month:
-                return self.date.strftime("%Y%m")
+                return f"{year}{month}"
             case DateVersionFormat.year:
-                return self.date.strftime("%Y")
+                return year
             case _:
                 raise ValueError(f"Unsupported DateVersionFormat '{self.format}'")
 
