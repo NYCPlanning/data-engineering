@@ -92,6 +92,26 @@ def get_branches(repo: str, branches_blacklist: List[str] | None = None):
     return [b for b in all_branches if b not in branches_blacklist]
 
 
+def list_all_branches(repo: str) -> list[str]:
+    """Every branch of the repo, across all pages (get_branches reads only the first 100)."""
+    names: list[str] = []
+    page = 1
+    while True:
+        response = requests.get(
+            f"{BASE_URL}/{repo}/branches",
+            params={"per_page": 100, "page": page},
+            headers=get_headers(),
+            timeout=30,
+        )
+        _check_auth(response)
+        response.raise_for_status()
+        batch = [branch_info["name"] for branch_info in response.json()]
+        names += batch
+        if len(batch) < 100:
+            return names
+        page += 1
+
+
 def get_pull_requests(repo: str) -> list[str]:
     url = (
         f"https://api.github.com/repos/nycplanning/{repo}/pulls?state=open&per_page=100"

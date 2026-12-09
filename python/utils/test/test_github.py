@@ -39,3 +39,14 @@ def test_check_auth_401_message():
     with pytest.raises(Exception, match="401 Unauthorized"):
         github._check_auth(response)
     github._check_auth(MagicMock(status_code=200))
+
+
+def test_list_all_branches_pages(monkeypatch):
+    monkeypatch.setenv("GHP_TOKEN", "abc")
+    first, second = MagicMock(status_code=200), MagicMock(status_code=200)
+    first.json.return_value = [{"name": f"b{i}"} for i in range(100)]
+    second.json.return_value = [{"name": "last"}]
+    with patch.object(github.requests, "get", side_effect=[first, second]) as get:
+        branches = github.list_all_branches("repo")
+    assert len(branches) == 101 and branches[-1] == "last"
+    assert [c.kwargs["params"]["page"] for c in get.call_args_list] == [1, 2]

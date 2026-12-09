@@ -50,4 +50,4 @@ include = ["dcpy*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-dcpy = ["gde/connectors/bytes/site_map.json"]
+dcpy = ["gde/connectors/bytes/site_map.json", "gde/postgres_schemas.yml"]
