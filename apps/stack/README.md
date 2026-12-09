@@ -127,17 +127,27 @@ published version through today's, plus its cadence's `ahead`) as partitions of
 ## Launch from de-tools
 
 The stack runs de-tools (`apps/qa`) at http://127.0.0.1:8501, pointed at the stack's Dagster and
-gateway. The QA app is at `/`; launching runs is at http://127.0.0.1:8501/lifecycle, a tab per job.
+gateway. The QA app is at `/`; launching runs is at http://127.0.0.1:8501/lifecycle, with a page
+per job at `/lifecycle-<job>` (ingest, build, promote, publish, distribute) in its sidebar.
 Ingest, build, publish and distribute are forms generated from dcpy's launch request
 (`dcpy lifecycle launch schema <job>`), with dropdowns from `dcpy lifecycle launch choices`
 (build, promote and publish offer only products with a folder under `products/`). On the build
-tab pick product `template` and Launch: the page links to the run and disables the button while
-it's queued or running, for anyone who opens the page with the same request. The promote tab
-lists a product's latest builds, newest first; pick one, give the draft revision a short
-description, and Submit. Each tab lists the product's (or template's) recent runs.
+page pick product `template` and Launch: the page links to the run and disables the button while
+it's queued or running, for anyone who opens the page with the same request. Promote to Draft
+lists a product's latest builds, newest first; a build already promoted shows its draft (each
+draft's build_metadata records its `build_id`), the others get Promote: describe the draft
+revision (sent as a slug, shown as you type) and Submit. Publish lists the drafts with their
+build, QA approval and whether they're published; Publish on an unpublished one is a manual
+override of the approval sensor. Ingest archives unless Dry run is checked, and offers the
+template's modes when it has any. Distribute takes its filters from the product's metadata, shows
+which destinations they resolve to, and requires a version: the product's published versions in
+the publishing store (what the mirror reports as Dagster's published partitions), newest first. Each page
+lists its job's recent runs for the product (or template), a running one with its current step.
 
-Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
-`launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It
+Every launcher goes through `dcpy.lifecycle.launch` and the run backend `dcpy.gde.setup()`
+registers, the Dagster GraphQL client `dcpy.gde.dagster` (it reads `DAGSTER_URL` and
+`DAGSTER_PUBLIC_URL`): the page, `launch.py`, `launch_ingest.py` and
+`dcpy lifecycle launch run <job> '<request>'`. Lifecycle's launch helper
 tags each run with its `product` or `template` (one run at a time per value, `dagster.yaml`) and
 a hash of the request, `request_hash`; launching a request identical to a queued or running run
 returns that run. `launch.py` and `launch_ingest.py` need the repo's venv.
@@ -145,7 +155,7 @@ returns that run. `launch.py` and `launch_ingest.py` need the repo's venv.
 `tests/test_de_tools.py` drives the page headless (Streamlit's AppTest) inside the de-tools
 container: one launch from the page starts one run, and a second page and a direct launch of the
 same request get that run back. It cancels the run afterwards. It also seeds a template build
-(files only) and promotes it from the promote tab, then checks the draft landed.
+(files only) and promotes it from the promote page, then checks the draft landed.
 
 ## Services
 

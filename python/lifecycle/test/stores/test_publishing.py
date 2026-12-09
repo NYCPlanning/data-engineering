@@ -435,6 +435,8 @@ def test_promote_to_draft_updates_metadata(
     build_metadata = publishing.get_build_metadata(product_key=draft_key)
 
     assert build_metadata.draft_revision_name == draft_revision_label
+    # the build it came from
+    assert build_metadata.build_id == build_key.build_id
 
 
 def test_promote_to_draft_revison_versioning(

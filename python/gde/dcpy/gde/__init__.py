@@ -5,8 +5,9 @@ scripts) call it before using lifecycle."""
 
 
 def setup() -> None:
-    """Register DCP's connectors, version schemes and ingest groups (dcpy.gde.registrations),
-    then run DCPY_SETUP_EXTRA's function, if set. Idempotent: later calls do nothing."""
+    """Register DCP's connectors, version schemes, ingest groups and run backend
+    (dcpy.gde.registrations), then run DCPY_SETUP_EXTRA's function, if set. Idempotent: later
+    calls do nothing."""
     from dcpy.gde import registrations
     from dcpy.lifecycle import setup as lifecycle_setup
 
