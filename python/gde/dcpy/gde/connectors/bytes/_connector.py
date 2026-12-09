@@ -174,6 +174,14 @@ class BytesConnector(VersionedConnector):
             *self._key_to_product_dataset(key)
         )
 
+    def stated_latest_version(self, key: str) -> str | None:
+        """The version the dataset's Bytes page says is its latest release, or None when the
+        page doesn't say. What the version catalog marks latest, over the newest by scheme."""
+        try:
+            return self.get_latest_version(key)
+        except AssertionError:  # no "Latest Release:" on the page
+            return None
+
     def get_page_url(self, key: str) -> str | None:
         try:
             return _sitemap.get_page_url(*self._key_to_product_dataset(key))

@@ -413,12 +413,15 @@ it exists. Callers wire it in:
     `destination_versions` asset; by hand `catalog refresh-destinations [--product <name>]`)
     asks each non-storage destination in product metadata, and the published connector for each
     product, for its versions. A store that lists one version (Open Data: what's live) makes it
-    latest and keeps earlier ones, not latest, as a history. A store that lists many (Bytes,
-    published) makes the newest by the product's `version_scheme` latest, never the one seen
-    last; none is latest if the scheme can't tell. An empty listing (an Open Data description
+    latest and keeps earlier ones, not latest, as a history. A store that lists many makes latest
+    the version the store itself states, when its connector has `stated_latest_version` (Bytes:
+    the page's "Latest Release"), else the newest by the product's `version_scheme`, never the
+    one seen last; none is latest if the scheme can't tell. An empty listing (an Open Data description
     without a version) clears latest; a failed one leaves the rows alone.
   - **After a distribute**, a successful push to a connector destination emits
     `DatasetDistributed`; the services handler re-lists that destination and updates its rows.
+  - **After a publish**, `builds.run.publish` emits `VersionPublished(store, product, version)`;
+    the services handler re-lists that product's published versions.
 
 The catalog is a cache of the stores, keyed by `(domain, store, key, version)`, where `store` is
 the connector's registry name. A row counts only if its location is where that connector reads

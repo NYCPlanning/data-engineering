@@ -53,6 +53,17 @@ class MultiVersion:
         return f"https://bytes/{key}"
 
 
+class StatedLatest(MultiVersion):
+    """Bytes: every version, and the page's own "Latest Release" (None: the page doesn't say)."""
+
+    def __init__(self, listed, stated):
+        super().__init__(listed)
+        self.stated = stated
+
+    def stated_latest_version(self, key):
+        return self.stated.get(key)
+
+
 def _dest(id, type, four_four=None):
     return SimpleNamespace(
         id=id, type=type, custom={"four_four": four_four} if four_four else {}
@@ -288,3 +299,32 @@ def test_distributed_event_ignored_when_unconfigured(table, stores, monkeypatch)
         events.DatasetDistributed("open_data", "pluto", "pluto", "socrata", "1", True)
     )
     assert table.rows == {}
+
+
+@pytest.mark.parametrize(
+    "stated, latest",
+    [
+        ("25v2", "25v2"),  # the page wins over the scheme's newest (25v10)
+        (None, "25v10"),  # the page doesn't say: by scheme
+        ("26v1", "25v10"),  # not a listed version: by scheme
+    ],
+)
+def test_stated_latest_wins_over_scheme(table, stores, stated, latest):
+    stores["bytes"] = StatedLatest(
+        {"pluto.pluto.bytes": ["25v1", "25v2", "25v10"], "lion.lion.bytes": ["25d"]},
+        {"pluto.pluto.bytes": stated},
+    )
+    dv.refresh()
+    assert table.versions("bytes", "pluto.pluto.bytes") == ["25v1", "25v10", "25v2"]
+    assert table.latest("bytes", "pluto.pluto.bytes") == [latest]
+
+
+def test_version_published_event_relists_the_product(table, stores):
+    dv.refresh()
+    stores[PUBLISHED_STORE].listed["pluto"].append("26v1")
+    stores[PUBLISHED_STORE].asked.clear()
+    lifecycle_events.handle(
+        events.VersionPublished(store=PUBLISHED_STORE, product="pluto", version="26v1")
+    )
+    assert stores[PUBLISHED_STORE].asked == ["pluto"]
+    assert table.latest(PUBLISHED_STORE, "pluto") == ["26v1"]

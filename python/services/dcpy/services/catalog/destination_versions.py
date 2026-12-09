@@ -11,9 +11,10 @@ the product, details {product}.
 
 A refresh asks each connector for its versions (`list_versions`). A store that lists one version
 (Open Data: what's live) makes it latest; earlier ones stay, not latest, as a history of what was
-live. A store that lists many (Bytes, published) makes the newest by the product's version scheme
-latest (dcpy.lifecycle.versions, product_versions), never the one seen last; none is latest when
-the scheme can't tell. A listing that comes back empty (e.g. an Open Data description without a
+live. A store that lists many makes latest the one the store itself states, when its connector
+has `stated_latest_version(key)` and that returns a listed version (Bytes: the page's "Latest
+Release"); else the newest by the product's version scheme (dcpy.lifecycle.versions,
+product_versions), never the one seen last; none is latest when the scheme can't tell. A listing that comes back empty (e.g. an Open Data description without a
 version) clears latest; one that fails leaves the rows alone.
 """
 
@@ -102,6 +103,19 @@ def pick_latest(product: str, listed: Sequence[str]) -> str | None:
         return None
 
 
+def _stated_latest(connector: Any, key: str, listed: Sequence[str]) -> str | None:
+    """The latest version the store states for `key`, if its connector says and it's listed."""
+    stated = getattr(connector, "stated_latest_version", None)
+    if stated is None:
+        return None
+    try:
+        version = stated(key)
+    except Exception as e:
+        logger.warning(f"Catalog: can't read the stated latest version of {key}: {e}")
+        return None
+    return version if version in listed else None
+
+
 def _listed(connector: Any, key: str) -> list[str]:
     return list(dict.fromkeys(v for v in connector.list_versions(key) if v))
 
@@ -136,7 +150,9 @@ def _listing(
         UID: dest.uid,
         URL: _page_url(connector, dest.key),
     }
-    latest = pick_latest(dest.product, listed)
+    latest = _stated_latest(connector, dest.key, listed) or pick_latest(
+        dest.product, listed
+    )
     rows = [
         db.VersionRow(
             domain=DESTINATION,
@@ -189,12 +205,13 @@ def refresh_published(
     products: Iterable[str] | None = None,
     *,
     metadata: Any = None,
+    store: str | None = None,
     conn_url: str | None = None,
 ) -> RefreshResult:
     """Record the published versions of `products` (default every product in product metadata)
-    from the connector builds publish to."""
+    from `store` (default the connector builds publish to)."""
     start = time.monotonic()
-    store = published_store()
+    store = store or published_store()
     connector: Any = connectors[store]
     if products is None:
         metadata = metadata or product_metadata.load(version="dummy")

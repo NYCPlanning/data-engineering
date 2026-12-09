@@ -1,7 +1,8 @@
 """The catalog's dcpy.lifecycle.events handler (entry point `dcpy.lifecycle.event_handlers`).
 
 On DatasetsArchived, re-reads what's archived for those datasets and updates their rows. On
-DatasetDistributed, re-reads what's live on that destination and updates its rows. Does nothing
+DatasetDistributed, re-reads what's live on that destination and updates its rows. On
+VersionPublished, re-lists that product's published versions. Does nothing
 when the catalog isn't configured. Lifecycle logs anything raised here as a warning, and the next
 full refresh (ingest_versions.refresh_store, destination_versions.refresh) picks up whatever was
 missed.
@@ -55,6 +56,13 @@ def record_distributed(
     return result
 
 
+def record_published(
+    event: events.VersionPublished,
+) -> destination_versions.RefreshResult:
+    """Re-list the product's published versions from the store the event names."""
+    return destination_versions.refresh_published([event.product], store=event.store)
+
+
 def handle(event: events.Event) -> None:
     if not db.is_configured():
         return
@@ -62,3 +70,5 @@ def handle(event: events.Event) -> None:
         record_archived(event)
     elif isinstance(event, events.DatasetDistributed):
         record_distributed(event)
+    elif isinstance(event, events.VersionPublished):
+        record_published(event)

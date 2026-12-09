@@ -56,6 +56,16 @@ class DatasetDistributed(Event):
     published: bool
 
 
+@dataclass(frozen=True)
+class VersionPublished(Event):
+    """A draft of a product was published as `version`."""
+
+    # registry name of the published connector
+    store: str
+    product: str
+    version: str
+
+
 Handler = Callable[[Event], None]
 
 # Loaded on first emit. Tests replace it to inject handlers without real entry points.

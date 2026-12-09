@@ -123,3 +123,19 @@ def test_key_to_product_dataset(key, expected):
 def test_key_with_too_many_parts():
     with pytest.raises(AssertionError):
         BytesConnector()._key_to_product_dataset("a.b.c.d")
+
+
+def test_stated_latest_version(monkeypatch):
+    bytes_ = BytesConnector()
+    monkeypatch.setattr(
+        BytesConnector, "_parse_most_recent_version_from_html", lambda *_: "25v4"
+    )
+    assert bytes_.stated_latest_version("pluto.pluto.bytes") == "25v4"
+
+    def unlabeled(*_):
+        raise AssertionError("None of the labels was found")
+
+    monkeypatch.setattr(
+        BytesConnector, "_parse_most_recent_version_from_html", unlabeled
+    )
+    assert bytes_.stated_latest_version("pluto.pluto.bytes") is None
