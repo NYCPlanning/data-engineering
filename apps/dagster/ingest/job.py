@@ -18,6 +18,7 @@ import shutil
 from dagster import Field, OpExecutionContext, Permissive, job, op
 from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle.ingest import run
+from dcpy.lifecycle.ingest.run import IngestResult
 from dcpy.lifecycle.launch import IngestRequest
 from dcpy.lifecycle.scripts import ingest as ingest_script
 
@@ -52,6 +53,23 @@ def _keep_staging() -> bool:
 )
 def ingest_op(context: OpExecutionContext) -> None:
     request = IngestRequest.model_validate(context.op_config["request"])
+    result = run_request(context, request)
+    if result.already_archived:
+        return
+
+    archives = [reporting.Archive(a.key, a.version) for a in result.archived]
+    reporting.add_partitions(context.instance, archives)
+    store = lifecycle_config.connector_name("ingest", "default_datasets_connector")
+    for archive in archives:
+        context.log_event(
+            reporting.materialization(
+                archive, template=request.template, store=store, run_id=context.run_id
+            )
+        )
+
+
+def run_request(context: OpExecutionContext, request: IngestRequest) -> IngestResult:
+    """dcpy's ingest for the request, staged in a directory of the run's own."""
     context.log.info(f"Request: {request.model_dump_json()}")
 
     # One staging dir per run: two runs on the runner at once mustn't share one.
@@ -69,20 +87,12 @@ def ingest_op(context: OpExecutionContext) -> None:
         context.log.info(
             f"{request.template} {result.version} is already archived; nothing to do"
         )
-        return
-
-    archives = [reporting.Archive(a.key, a.version) for a in result.archived]
-    reporting.add_partitions(context.instance, archives)
-    store = lifecycle_config.connector_name("ingest", "default_datasets_connector")
-    for archive in archives:
-        context.log_event(
-            reporting.materialization(
-                archive, template=request.template, store=store, run_id=context.run_id
-            )
+    else:
+        context.log.info(
+            "Archived "
+            + (", ".join(f"{a.key} {a.version}" for a in result.archived) or "nothing")
         )
-    context.log.info(
-        f"Archived {', '.join(f'{a.dataset} {a.version}' for a in archives) or 'nothing'}"
-    )
+    return result
 
 
 @job(

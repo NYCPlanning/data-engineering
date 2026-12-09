@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from dcpy.data import compare
 from dcpy.geospatial import parquet
 from dcpy.lifecycle import versions
-from dcpy.lifecycle.ingest import connectors, plan, transform
+from dcpy.lifecycle.ingest import connectors, dependencies, plan, transform
 from dcpy.lifecycle.ingest.models import (
     ProcessingStep,
     ResolvedDataSource,
@@ -211,6 +211,10 @@ def find_definition_folder_validation_errors(
         )
         if file_errors:
             errors[file_path.name] = file_errors
+
+    # Between templates: depends_on names known datasets, no cycles, one version scheme.
+    for template, why in dependencies.load(folder_path).errors.items():
+        errors.setdefault(f"{template}.yml", {})["depends_on"] = why
 
     return errors
 
