@@ -109,3 +109,41 @@ def test_no_index_or_failing_index_reads_the_bucket(recipe_path, bucket, index):
         "pinned",
         "unknown",
     }
+
+
+def test_index_is_asked_per_ingest_source(tmp_path):
+    """Any ingest datastore's inputs go to the index under that source's name, one batch per
+    source; inputs from other connectors are never asked about."""
+    path = tmp_path / "recipe.yml"
+    path.write_text(
+        RECIPE
+        + "  - name: elsewhere\n    source: another.datasets\n"
+        + "  - name: not_ingest\n    source: some.other.connector\n    version: v9\n"
+    )
+
+    def ingest(name):
+        c = mock.Mock(spec=ingest_datastore.Connector, conn_type=name)
+        c.list_versions.side_effect = lambda key: ["2026"]
+        c.get_name.side_effect = lambda key, version: f"{key} from {name}"
+        c.get_preferred_file_type.return_value = DatasetType.csv
+        c.get_archive_date.return_value = None
+        c.get_url.return_value = None
+        return c
+
+    other = mock.Mock(conn_type="some.other.connector")
+    registry = {
+        "edm.recipes.datasets": ingest("edm.recipes.datasets"),
+        "another.datasets": ingest("another.datasets"),
+        "some.other.connector": other,
+    }
+    index = FakeIndex({InputRequest("elsewhere", "freshest"): INDEXED})
+    with mock.patch.object(plan, "connectors", registry):
+        planned = _by_id(plan.plan_recipe(path, version_index=index))
+
+    assert [(source, [i.key for i in inputs]) for source, inputs in index.calls] == [
+        ("edm.recipes.datasets", ["indexed", "pinned", "unknown"]),
+        ("another.datasets", ["elsewhere"]),
+    ]
+    assert planned["elsewhere"].name == "indexed name"
+    registry["another.datasets"].get_preferred_file_type.assert_not_called()
+    assert planned["not_ingest"].version == "v9"
