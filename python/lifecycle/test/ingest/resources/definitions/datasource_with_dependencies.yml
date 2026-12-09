@@ -6,8 +6,8 @@ attributes:
   name: DataSource with Dependencies
 
 source:
-  type: local_file
-  key: python/lifecycle/test/ingest/resources/test_data/test.gdb.zip
+  type: edm.recipes.datasets
+  key: simple
 
 dataset_defaults:
   file_format:

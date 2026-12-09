@@ -2,15 +2,18 @@
 
 A template that depends on other datasets is ingested once per version of its parents: its
 source reads a parent (`source: {type: edm.recipes.datasets, key: <parent>}`) at the version it's
-ingested at. So a child's versions are its parents' versions, in their scheme:
+ingested at. Ingest reads it from the store it archives to (DCPY_INGEST_DATASETS_CONNECTOR),
+whatever connector the source names. So a child's versions are its parents' versions, in their
+scheme:
 
+- a child's source must be an edm.recipes.datasets read of one of its parents;
 - every parent of a child must have the same version scheme (declared, or inherited from its
   own parents), and a child that declares a scheme must declare that one;
 - a child is ready at a version when every parent has that version archived;
 - datasets linked by dependencies share one grid of versions, named by their family's root.
 
 `load` reads every template and never raises over a bad one: a template with an unknown parent,
-in a cycle, with mixed schemes, or below such a template, is left out of the graph and its reason
+a source other than a parent, in a cycle, with mixed schemes, or below such a template, is left out of the graph and its reason
 is in `errors`. `check` raises with every reason, for CI.
 """
 
@@ -20,9 +23,14 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from dcpy.lifecycle import connectivity, dataset_versions
+from dcpy.lifecycle.ingest.models import Source
 
 DEPENDS_ON_FIELD = "depends_on"
+# The source type a child reads its parent through.
+PARENT_SOURCE_TYPE = "edm.recipes.datasets"
 
 
 @dataclass(frozen=True)
@@ -33,6 +41,8 @@ class Template:
         str, ...
     ] = ()  # parent dataset ids (or template ids: all its datasets)
     version_scheme: str | None = None  # as declared
+    source_type: str | None = None
+    source_key: str | None = None
 
 
 class DependencyError(ValueError):
@@ -95,14 +105,32 @@ def _read_templates(template_dir: Path) -> dict[str, Template]:
     templates = {}
     for path in sorted(template_dir.glob("*.yml")):
         raw = dataset_versions._read_template(path)
-        depends_on = raw.get(DEPENDS_ON_FIELD) or []
+        parents = raw.get(DEPENDS_ON_FIELD) or []
+        source = _source(raw)
         templates[path.stem] = Template(
             id=path.stem,
             datasets=tuple(dataset_versions.template_dataset_ids(raw)),
-            depends_on=tuple(depends_on) if isinstance(depends_on, list) else (),
+            depends_on=tuple(parents) if isinstance(parents, list) else (),
             version_scheme=raw.get(dataset_versions.VERSION_SCHEME_FIELD),
+            source_type=source.type if source else None,
+            source_key=source.key if source else None,
         )
     return templates
+
+
+def depends_on(template_path: Path) -> list[str]:
+    """The template's `depends_on`, as written."""
+    found = dataset_versions._read_template(template_path).get(DEPENDS_ON_FIELD)
+    return list(found) if isinstance(found, list) else []
+
+
+def _source(raw: dict) -> Source | None:
+    """A template's source: `ingestion.source`, or `source` for a multi-dataset template."""
+    found = raw.get("source") or (raw.get("ingestion") or {}).get("source")
+    try:
+        return Source.model_validate(found)
+    except ValidationError:
+        return None
 
 
 def _cycles(edges: Mapping[str, Collection[str]]) -> set[str]:
@@ -167,6 +195,13 @@ def build(templates: Mapping[str, Template]) -> IngestDependencies:
         if unknown:
             errors[t.id] = (
                 f"depends_on {', '.join(unknown)}, which no ingest template archives"
+            )
+        elif t.depends_on and (
+            t.source_type != PARENT_SOURCE_TYPE or t.source_key not in t.depends_on
+        ):
+            errors[t.id] = (
+                f"its source must be a {PARENT_SOURCE_TYPE} read of one of its parents "
+                f"({', '.join(t.depends_on)}), not {t.source_type} {t.source_key}"
             )
         parent_templates[t.id] = sorted(
             {archived_by[p] for p in t.depends_on if p in archived_by}

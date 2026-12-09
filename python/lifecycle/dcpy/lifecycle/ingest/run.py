@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from dcpy.configuration import INGEST_DEF_DIR
+from dcpy.connectors.registry import Pull
 from dcpy.lifecycle import config, connectivity, dataset_versions, events
 from dcpy.lifecycle.ingest.connectors import (
     get_processed_datastore_connector,
@@ -18,7 +19,7 @@ from dcpy.lifecycle.ingest.models import (
 from dcpy.utils import metadata
 from dcpy.utils.logging import logger
 
-from . import extract, plan, transform, validate
+from . import dependencies, extract, plan, transform, validate
 
 LIFECYCLE_STAGE = "ingest"
 INGEST_DIR = config.local_data_path_for_stage(LIFECYCLE_STAGE)
@@ -59,6 +60,7 @@ def extract_and_archive_raw_dataset(
     push: bool = False,
     run_details: metadata.RunDetails | None = None,
     setup_staging_dir: bool = False,
+    source_connector: Pull | None = None,
 ) -> ArchivedDataSource:
     """
     Given a resolved data source configuration, extract the raw dataset from its source
@@ -74,9 +76,7 @@ def extract_and_archive_raw_dataset(
     run_details = run_details or metadata.get_run_details()
 
     datasource_details = extract.extract_source(
-        resolved_definition,
-        run_details,
-        staging_dir,
+        resolved_definition, run_details, staging_dir, source_connector
     )
 
     datasource_details.dump_json(staging_dir / DATASOURCE_DETAILS_FILENAME)
@@ -361,6 +361,10 @@ def ingest(
         push=push,
         run_details=run_details,
         setup_staging_dir=False,
+        # A child reads its parents from the store ingest archives to (see dependencies).
+        source_connector=get_processed_datastore_connector()
+        if dependencies.depends_on(definition_dir / f"{dataset_id}.yml")
+        else None,
     )
 
     datasets = process_datasets(
