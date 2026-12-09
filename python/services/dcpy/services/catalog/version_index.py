@@ -1,27 +1,38 @@
 """Build planning's inputs from the catalog, as a dcpy.lifecycle.builds.version_index.VersionIndex.
 
-One query for every input. Any input the catalog can't answer for exactly (no row, a row from a
-different bucket or root folder, a row whose config.json couldn't be read) is left to the bucket,
-and so is everything when the catalog is unreachable.
+Answers for any ingest datastore it has rows for, by the connector's registry name (the input's
+`source`). One query per store. Any input the catalog can't answer for exactly (no row, a row
+from a different bucket or root folder than the connector reads now, a row whose config.json
+couldn't be read) is left to the bucket, and so is everything when the catalog is unreachable or
+the store isn't a registered ingest datastore.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from dcpy import configuration
+from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import dataset_versions, versions
 from dcpy.lifecycle.builds.version_index import InputRequest, ResolvedInput
-from dcpy.lifecycle.stores import recipes
+from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils.logging import logger
 
 from . import db, ingest_versions
 from .db import VersionRow
 
 
-def _expected_location(key: str, version: str) -> str:
-    """Where dcpy.lifecycle.stores.recipes looks for this version, as a catalog location."""
-    return f"s3://{configuration.RECIPES_BUCKET}/{recipes.s3_folder_path(recipes.DatasetKey(id=key, version=version))}/"
+def _location_check(store: str) -> Callable[[VersionRow], bool] | None:
+    """Whether a row is for the folder `store`'s connector reads now (its bucket and root
+    folder), as ingest_versions.location writes it. None when `store` isn't a registered
+    ingest datastore: then no row counts."""
+    try:
+        datastore = connectors[store]
+    except Exception as e:
+        logger.warning(f"Catalog: can't look up {store}, leaving it to the bucket: {e}")
+        return None
+    if not isinstance(datastore, IngestDatastore):
+        return None
+    return lambda r: r.location == ingest_versions.location(datastore, r.key, r.version)
 
 
 def _resolved(
@@ -60,16 +71,16 @@ class CatalogVersionIndex:
 
     @staticmethod
     def from_rows(
+        store: str,
         rows: Sequence[VersionRow],
         inputs: Sequence[InputRequest],
         preferences: Sequence[DatasetType],
     ) -> list[ResolvedInput | None]:
         # Only rows for the folder the bucket path would read.
-        by_version = {
-            (r.key, r.version): r
-            for r in rows
-            if r.location == _expected_location(r.key, r.version)
-        }
+        in_place = _location_check(store)
+        if in_place is None:
+            return [None] * len(inputs)
+        by_version = {(r.key, r.version): r for r in rows if in_place(r)}
         archived: dict[str, dict[str, datetime | None]] = {}
         for r in by_version.values():
             archived.setdefault(r.key, {})[r.version] = r.archived_at
@@ -113,7 +124,7 @@ class CatalogVersionIndex:
                 f"Catalog unavailable, resolving inputs from the bucket: {e}"
             )
             return [None] * len(inputs)
-        return self.from_rows(rows, inputs, file_type_preference)
+        return self.from_rows(source, rows, inputs, file_type_preference)
 
 
 def archived_versions(store: str) -> dict[str, dict[str, datetime | None]] | None:
@@ -128,9 +139,12 @@ def archived_versions(store: str) -> dict[str, dict[str, datetime | None]] | Non
     except Exception as e:
         logger.warning(f"Catalog unavailable, listing {store} instead: {e}")
         return None
+    in_place = _location_check(store)
+    if in_place is None:
+        return None
     archived: dict[str, dict[str, datetime | None]] = {}
     for r in rows:
-        if r.location == _expected_location(r.key, r.version):
+        if in_place(r):
             archived.setdefault(r.key, {})[r.version] = r.archived_at
     return archived or None
 
@@ -152,11 +166,14 @@ def archived_since(
     except Exception as e:
         logger.warning(f"Catalog unavailable, listing {store} instead: {e}")
         return None
+    in_place = _location_check(store)
+    if in_place is None:
+        return None
     archived: dict[str, dict[str, datetime | None]] = {}
     newest: datetime | None = None
     for r in rows:
         if r.first_seen_at and (newest is None or r.first_seen_at > newest):
             newest = r.first_seen_at
-        if r.location == _expected_location(r.key, r.version):
+        if in_place(r):
             archived.setdefault(r.key, {})[r.version] = r.archived_at
     return archived, newest

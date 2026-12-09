@@ -45,8 +45,7 @@ from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey, make_bu
 from dcpy.utils.logging import logger
 
 DEFAULT_RECIPE = "recipe.yml"
-# The source whose inputs get file type, name, archive date and url resolved at plan time.
-RECIPES_DATASETS_SOURCE = "edm.recipes.datasets"
+# File types an ingest input resolves to at plan time, most preferred first.
 RECIPE_FILE_TYPE_PREFERENCE = [
     DatasetType.pg_dump,
     DatasetType.parquet,
@@ -217,38 +216,51 @@ def _resolve_config(
 def _resolve_from_index(
     version_index: VersionIndex | None, datasets: list[InputDataset]
 ) -> dict[int, ResolvedInput]:
-    """Recipes inputs the index can answer for, keyed by id() of the input. Empty without an
-    index, or when it fails: then everything is read from the bucket."""
+    """Inputs from ingest datastores that the index can answer for, keyed by id() of the input.
+    The index is asked once per source (the connector's registry name); a source it has nothing
+    for, or fails on, is read from the bucket. Empty without an index."""
     if version_index is None:
         return {}
-    inputs = [
-        ds for ds in datasets if ds.source == RECIPES_DATASETS_SOURCE and ds.version
-    ]
-    if not inputs:
-        return {}
-    started = time.monotonic()
-    try:
-        results = version_index.resolve(
-            RECIPES_DATASETS_SOURCE,
-            [
-                InputRequest(key=ds.id, version=ds.version)
-                for ds in inputs
-                if ds.version
-            ],
-            RECIPE_FILE_TYPE_PREFERENCE,
+    by_source: dict[str, list[InputDataset]] = {}
+    for ds in datasets:
+        if ds.source and ds.version and _is_ingest_datastore(ds.source):
+            by_source.setdefault(ds.source, []).append(ds)
+    resolved: dict[int, ResolvedInput] = {}
+    for source, inputs in by_source.items():
+        started = time.monotonic()
+        try:
+            results = version_index.resolve(
+                source,
+                [
+                    InputRequest(key=ds.id, version=ds.version)
+                    for ds in inputs
+                    if ds.version
+                ],
+                RECIPE_FILE_TYPE_PREFERENCE,
+            )
+        except Exception as e:
+            logger.warning(
+                f"Version index unavailable for {source}, resolving its inputs from the "
+                f"bucket: {e}"
+            )
+            continue
+        assert len(results) == len(inputs), "The version index must answer every input"
+        found = {id(ds): r for ds, r in zip(inputs, results, strict=True) if r}
+        resolved.update(found)
+        logger.info(
+            f"Resolved {len(found)} of {len(inputs)} {source} input(s) from the version "
+            f"index in {time.monotonic() - started:.2f}s, the rest from the bucket"
         )
-    except Exception as e:
-        logger.warning(
-            f"Version index unavailable, resolving inputs from the bucket: {e}"
-        )
-        return {}
-    assert len(results) == len(inputs), "The version index must answer every input"
-    resolved = {id(ds): r for ds, r in zip(inputs, results, strict=True) if r}
-    logger.info(
-        f"Resolved {len(resolved)} of {len(inputs)} input(s) from the version index in "
-        f"{time.monotonic() - started:.2f}s, the rest from the bucket"
-    )
     return resolved
+
+
+def _is_ingest_datastore(source: str) -> bool:
+    """Only ingest archives have what the index answers (file type, name, archive date, url).
+    An unknown source is left to the bucket path, which raises the usual error."""
+    try:
+        return isinstance(connectors[source], ingest_datastore.Connector)
+    except Exception:
+        return False
 
 
 def _reject_acl(recipe_path: Path) -> None:
