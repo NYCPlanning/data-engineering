@@ -18,3 +18,6 @@
 - name: admin_ops
   working-directory: admin/ops
   calls: [ "tests -v" ]
+- name: dagster
+  working-directory: apps/dagster
+  calls: [ "test -v" ]
