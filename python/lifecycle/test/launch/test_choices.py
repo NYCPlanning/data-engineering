@@ -163,3 +163,12 @@ def test_distribute_destinations():
     assert dests(datasets=["colp"]) == every
     assert dests(datasets=["not_a_dataset"]) == []
     assert dests(destination_tags=["nope"]) == []
+
+
+def test_published_versions_newest_first(monkeypatch):
+    from dcpy.lifecycle.builds.artifacts import listing
+
+    monkeypatch.setattr(
+        listing, "list_published", lambda product: ["25v1", "26v1", "25v2", "odd"]
+    )
+    assert choices.published_versions("pluto") == ["26v1", "25v2", "25v1", "odd"]

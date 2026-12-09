@@ -40,17 +40,18 @@ def index_page() -> None:
 def job_page(job: str) -> None:
     import streamlit as st
 
-    from dcpy.lifecycle.launch import dagster as dg
+    from dcpy.lifecycle import launch as lc
 
     from . import routes
 
     st.title(routes.JOBS[job].title)
     st.markdown(INTRO)
 
+    # The run backend dcpy.gde.setup() registered (Dagster).
     try:
-        client = dg.DagsterClient()
-    except dg.LaunchError as e:
-        st.error(f"Can't reach Dagster: {e}")
+        client = lc.get_backend()
+    except lc.LaunchError as e:
+        st.error(f"Can't launch runs: {e}")
         return
 
     if job == "promote":
@@ -85,7 +86,7 @@ def _launched(job: str, run) -> None:
 
 
 def _show_launched(job: str, client) -> None:
-    """The job's last launch from this session, with its status as Dagster has it now."""
+    """The job's last launch from this session, with its status as the backend has it now."""
     import streamlit as st
 
     last = st.session_state.get(f"{KEY}_{job}_last")
@@ -93,26 +94,15 @@ def _show_launched(job: str, client) -> None:
         st.success(_launch_message(last, _live_status(client, last)))
 
 
-def _steps(client, runs) -> dict[str, str | None]:
-    """The current step of each running run, in one query; {} when Dagster can't say."""
-    running = [r.run_id for r in runs if r.status == "STARTED"]
-    if not running:
-        return {}
-    try:
-        return client.current_steps(running)
-    except Exception:  # Dagster down, or an older dcpy: the status alone will do
-        return {}
-
-
 def _live_status(client, run) -> str:
-    """The run's status in words, re-read from Dagster (as launched, if it can't be)."""
+    """The run's status in words, re-read from the backend (as launched, if it can't be)."""
     from . import helpers
 
     try:
         run = client.run(run.run_id)
     except Exception:
         pass
-    return helpers.status_text(run.status, _steps(client, [run]).get(run.run_id))
+    return helpers.status_text(run.status, run.current_step)
 
 
 def _launch_message(run, status: str | None = None) -> str:
@@ -127,8 +117,8 @@ def _form_tab(job: str, client) -> None:
     import streamlit as st
     from pydantic import ValidationError
 
+    from dcpy.lifecycle import launch as lc
     from dcpy.lifecycle.launch import choices
-    from dcpy.lifecycle.launch import dagster as dg
 
     from . import helpers
 
@@ -155,7 +145,7 @@ def _form_tab(job: str, client) -> None:
     blocked = None  # why the page won't launch, whatever's entered
     versions: list[str] | None = None
     if job == "distribute" and subject_value:
-        versions, blocked = _published_versions(client, subject_value)
+        versions, blocked = _published_versions(subject_value)
 
         def options(j: str, name: str, subject: str | None) -> list[str] | None:
             if name == "version":
@@ -177,7 +167,7 @@ def _form_tab(job: str, client) -> None:
             continue
         key = f"{KEY}_{job}_{f.name}"
         if job == "distribute" and f.name == "version" and f.kind == "text":
-            key += "_text"  # typed, when Dagster has no versions to pick from
+            key += "_text"  # typed, when the published versions can't be listed
         label = f.label + ("" if f.required else " (optional)")
         if f.kind == "bool":
             entered[f.name] = st.checkbox(
@@ -218,7 +208,7 @@ def _form_tab(job: str, client) -> None:
         values["config"] = config
     missing = [f.label for f in fields if f.required and f.name not in values]
     try:
-        request = dg.validate(job, values)
+        request = lc.validate(job, values)
     except (ValidationError, ValueError) as e:
         error = e
     if missing and request is not None:
@@ -230,9 +220,9 @@ def _form_tab(job: str, client) -> None:
     active = None
     if request is not None:
         try:
-            active = client.active_run(job, request)
-        except Exception as e:  # Dagster down: say so, don't break the page
-            st.warning(f"Couldn't check Dagster for a matching run: {e}")
+            active = lc.active_run(job, request, client)
+        except Exception as e:  # the backend's down: say so, don't break the page
+            st.warning(f"Couldn't check for a matching run: {e}")
 
     # Our own launch is reported by _show_launched ("Launched: ..."). The matching-run note is
     # for an in-flight run of the same request that this session didn't just start.
@@ -256,7 +246,7 @@ def _form_tab(job: str, client) -> None:
         key=f"{KEY}_{job}_go",
     ):
         try:
-            run = client.launch(job, request)
+            run = lc.launch(job, request, client)
         except Exception as e:
             st.error(f"Launch failed: {e}")
         else:
@@ -335,27 +325,24 @@ def _config_section(product: str, recipe_file: str) -> dict:
     return helpers.config_overrides(declared, values)
 
 
-def _published_versions(client, product: str) -> tuple[list[str] | None, str | None]:
-    """The product's published versions in Dagster (its materialized published partitions),
-    newest first, and why there are none. (None, None) when Dagster can't be reached: the
-    version is typed then."""
+def _published_versions(product: str) -> tuple[list[str] | None, str | None]:
+    """The product's published versions in the publishing store, newest first, and why there
+    are none. (None, None) when the store can't be read: the version is typed then."""
     import streamlit as st
 
-    from dcpy.lifecycle.launch import dagster as dg
+    from dcpy.lifecycle.launch import choices
 
     @st.cache_data(ttl=60, show_spinner=False)
-    def cached(_client, product: str) -> list[str]:
-        return list(reversed(_client.published_versions(product)))
+    def cached(product: str) -> list[str]:
+        return choices.published_versions(product)
 
     try:
-        versions = cached(client, product)
-    except dg.LaunchError as e:  # Dagster answered: no published asset for the product
-        return [], f"Dagster has no published versions of {product} ({e})."
-    except Exception as e:  # Dagster down: type the version instead
-        st.caption(f"Couldn't list {product}'s versions from Dagster ({e}); type one.")
+        versions = cached(product)
+    except Exception as e:  # the store can't be read: type the version instead
+        st.caption(f"Couldn't list {product}'s published versions ({e}); type one.")
         return None, None
     if not versions:
-        return [], f"Dagster has no published versions of {product} to distribute."
+        return [], f"There are no published versions of {product} to distribute."
     return versions, None
 
 
@@ -511,7 +498,7 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
     import streamlit as st
     from pydantic import ValidationError
 
-    from dcpy.lifecycle.launch import dagster as dg
+    from dcpy.lifecycle import launch as lc
 
     from . import helpers
 
@@ -546,7 +533,7 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
             "Submit", type="primary", key=f"{KEY}_{job}_submit"
         ):
             try:
-                request = dg.validate(
+                request = lc.validate(
                     job,
                     {
                         "product": product,
@@ -554,7 +541,7 @@ def _promote_dialog(client, product: str, build_id: str) -> None:
                         "summary": summary,
                     },
                 )
-                run = client.launch(job, request)
+                run = lc.launch(job, request, client)
             except (ValidationError, ValueError) as e:
                 st.error(f"Not launchable: {e}")
             except Exception as e:
@@ -684,7 +671,7 @@ def _publish_dialog(
     import streamlit as st
     from pydantic import ValidationError
 
-    from dcpy.lifecycle.launch import dagster as dg
+    from dcpy.lifecycle import launch as lc
 
     from . import helpers
 
@@ -725,7 +712,7 @@ def _publish_dialog(
         ):
             try:
                 values = {**fixed, **helpers.request_values(fields, entered)}
-                run = client.launch(job, dg.validate(job, values))
+                run = lc.launch(job, lc.validate(job, values), client)
             except (ValidationError, ValueError) as e:
                 st.error(f"Not launchable: {e}")
             except Exception as e:
@@ -780,15 +767,14 @@ def _runs_table(client, job: str, who: tuple[str, str]) -> None:
     if not runs:
         st.caption("No runs yet.")
         return
-    steps = _steps(client, runs)
     st.dataframe(
         pd.DataFrame(
             [
                 {
                     "run": r.url,
                     "job": r.job,
-                    "status": helpers.status_text(r.status, steps.get(r.run_id)),
-                    # Dagster tags a build with non-default config config=custom.
+                    "status": helpers.status_text(r.status, r.current_step),
+                    # A build with non-default config is tagged config=custom.
                     **(
                         {"config": "custom" if r.tags.get("config") == "custom" else ""}
                         if job == "build"

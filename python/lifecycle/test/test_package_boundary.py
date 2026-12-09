@@ -17,3 +17,25 @@ def test_cannot_import_gde():
     isolated sync."""
     with pytest.raises(ImportError):
         import dcpy.gde  # noqa: F401
+
+
+def test_lifecycle_doesnt_name_an_orchestrator():
+    """Lifecycle defines what a run backend does (dcpy.lifecycle.launch.runs); which one runs
+    the jobs is the house package's choice (dcpy.gde.setup() registers DCP's). So nothing
+    under dcpy/lifecycle names one: not a module, an identifier, a docstring or an env var."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "dcpy"
+    named = [
+        f"{path.relative_to(root)}:{n}"
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and path.suffix in {".py", ".sql", ".yml", ".yaml", ".md"}
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "dagster" in line.lower()
+    ]
+    assert not named, named
+    assert not [
+        p
+        for p in root.rglob("*")
+        if "dagster" in p.name.lower() and "__pycache__" not in p.parts
+    ]

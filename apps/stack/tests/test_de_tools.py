@@ -22,8 +22,10 @@ _DRIVE = """
 import json, sys
 sys.path.insert(0, "src")
 from streamlit.testing.v1 import AppTest
-from dcpy.lifecycle.launch import dagster
+import dcpy.gde
+from dcpy.lifecycle import launch
 
+dcpy.gde.setup()
 PAGE = "import dcpy.gde\\ndcpy.gde.setup()\\nfrom pages.launch.launch import job_page\\njob_page('build')"
 REQUEST = {"product": "%(product)s"}
 
@@ -43,7 +45,7 @@ assert not first.exception, first.exception
 launched = first.session_state["launch_build_last"]
 
 second = open_page()
-again = dagster.DagsterClient().launch("build", REQUEST)
+again = launch.launch("build", REQUEST)
 print(json.dumps({
     "enabled_before": enabled_before,
     "launched": launched.run_id,
@@ -52,7 +54,7 @@ print(json.dumps({
     "second_info": [i.value for i in second.info],
     "again": again.run_id,
     "again_existing": again.existing,
-    "hash": dagster.request_hash("build", REQUEST),
+    "hash": launch.request_hash("build", REQUEST),
 }))
 """ % {"product": PRODUCT}
 
@@ -97,16 +99,17 @@ print(json.dumps({
 """
 _WAIT = """
 import sys
-from dcpy.lifecycle.launch import dagster
-print(dagster.DagsterClient().wait(sys.argv[1], timeout=float(sys.argv[2]), poll=2).status)
+import dcpy.gde
+from dcpy.lifecycle import launch
+dcpy.gde.setup()
+print(launch.get_backend().wait(sys.argv[1], timeout=float(sys.argv[2]), poll=2).status)
 """
 PROMOTE_TIMEOUT = 300
 
 _TERMINATE = """
 import sys
-from dcpy.lifecycle.launch import dagster
-c = dagster.DagsterClient()
-c._gql("mutation($id: String!) { terminateRun(runId: $id) { __typename } }", {"id": sys.argv[1]})
+from dcpy.gde.dagster import DagsterClient
+DagsterClient().terminate(sys.argv[1])
 """
 
 
@@ -188,7 +191,7 @@ def test_promote_from_the_page(tools: Stack, seeded_build: str):
     status = tools.exec(
         TOOLS, "python", "-c", _WAIT, run_id, str(PROMOTE_TIMEOUT)
     ).stdout.strip()
-    assert status == "SUCCESS", status
+    assert status == "succeeded", status
     draft = f"{PRODUCT}/{BUILD_VERSION}/draft/1-{SUMMARY}/"
     keys = tools.list_blob(PUBLISHING, draft)
     assert f"{draft}build/templatedb.csv" in keys, keys

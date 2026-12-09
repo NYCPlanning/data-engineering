@@ -56,7 +56,7 @@ declares a dependency on any other dcpy package.
 | Package | Role |
 |---|---|
 | **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. `dcpy.gde.setup()`, which registers DCP's connectors, version schemes and ingest groups in Python (`dcpy.gde.registrations`, with `factories.py` for the composite connectors), DCP's CLI (`python -m dcpy.gde`, the `dcpy` console script: setup, then lifecycle's, connectors', utils' and services' commands), DCP's own connectors (`dcpy.gde.connectors`: `bytes`, `gis`, `open_data_nyc`, `checkbook_nyc`, `usfws_wetlands`, `web_scrapers`), and the capital budget and Geosupport version schemes (`dcpy.gde.versions`). Depends on `dcpy-services`, `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it. Entry points (the CLI, Dagster definitions, de-tools) call its `setup()`. |
-| **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`), events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group, and listings and feeds (`dcpy.lifecycle.version_listings`, `dcpy.lifecycle.archive_feeds`). |
+| **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`, `launch.runs.RunBackend`), events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group, and listings and feeds (`dcpy.lifecycle.version_listings`, `dcpy.lifecycle.archive_feeds`). |
 | **`dcpy-lifecycle`** | The lifecycle stages (`ingest`, `builds`, `package`, `distribute`, `validate`), their shared base (`config`, `data_loader`, `product_metadata`, `connector_registry`, and `stores`: lifecycle's own layout in the recipes and publishing buckets — product keys, the builds/drafts/published/plan connectors, `publishing`, `recipes`; and `versions`: version schemes and parsing, with the generic `MajorMinor`, `Date` and `SchoolYear` schemes, more registered by a setup function; and `setup`: which setups ran, and the `DCPY_SETUP_EXTRA` hook), cross-stage `scripts`, and the CLI entrypoints (`dcpy.__main__`, `lifecycle._cli`, `lifecycle._connectors_cli`). May depend on every package except `dcpy-services` and `dcpy-gde`. |
 | **`dcpy-connectors`** | Atomic get/push to external systems (`registry`, `s3`, `web`, `socrata`, `esri`, `sftp`, `filesystem`, `hybrid_pathed_storage`, `ingest_datastore`, …). Nothing DCP-specific in its layout: lifecycle's stores are in `dcpy.lifecycle.stores`, DCP's own connectors in `dcpy-gde`. `socrata.publish` still reads DCP's product-metadata shape. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
 | **`dcpy-geospatial`** | Geospatial format conversion/comparison helpers. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
@@ -99,6 +99,19 @@ stamp an existing gdb, but OpenFileGDB only takes `DOCUMENTATION` when a layer i
 rewrites every layer. That drops field aliases, and it refuses gdbs with curved geometry, which
 GDAL can't always read back correctly (see
 [Holes read as parts](../../products/cscl/docs/architecture.md#curved-geometry-load-to-package)).
+
+### Launching runs
+
+`dcpy.lifecycle.launch` launches a job's request, whatever runs the jobs: it validates the request,
+tags the run (`request_hash`, `product` or `template`, `config=custom`), and returns the queued or
+running run of an identical request instead of starting another. The runs themselves go through a
+`RunBackend` (`dcpy.lifecycle.launch.runs`): a protocol lifecycle owns, with a backend-neutral
+`Run` (status `queued`/`running`/`succeeded`/`failed`/`canceled`, and the step a running run is on).
+A house package registers the backend in its setup with `register_backend`, a factory so setup
+makes no calls; launchers get it with `get_backend`, which says so when none is registered. DCP's
+is the Dagster GraphQL client in `dcpy.gde.dagster` (`DAGSTER_URL`, `DAGSTER_PUBLIC_URL`),
+registered by `dcpy.gde.setup()`. Lifecycle never names the orchestrator:
+`python/lifecycle/test/test_package_boundary.py` checks.
 
 ### Build config
 

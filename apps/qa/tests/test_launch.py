@@ -1,5 +1,5 @@
 """The lifecycle pages: forms from the request models, promoting a build from a list, and
-launching through dcpy's helper against a fake Dagster GraphQL endpoint. Also the routing: the
+launching through dcpy's launch helper against a fake run backend. Also the routing: the
 QA app at /, the lifecycle index at /lifecycle, a page per job at /lifecycle-<job>."""
 
 import uuid
@@ -10,7 +10,8 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from dcpy.lifecycle.launch import choices, dagster
+from dcpy.lifecycle import launch
+from dcpy.lifecycle.launch import Run, RunStatus, choices
 from pages.launch import helpers, routes
 
 
@@ -171,72 +172,64 @@ def test_request_values():
     }
 
 
-class FakeDagster:
-    """Dagster's GraphQL API; also holds the fake publishing stores' drafts and published."""
+class FakeBackend:
+    """A run backend (dcpy.lifecycle.launch.RunBackend) keeping runs in memory; also holds the
+    fake publishing stores' drafts and published versions."""
 
     def __init__(self):
-        self.runs: list[dict] = []
+        # newest last: {"runId", "job", "status", "tags", "request", "step", "created"}
+        self.launched: list[dict] = []
         self.drafts: dict[tuple[str, str], dict] = {}
         self.published: dict[str, dict] = {}
         self.approvals: dict[tuple[str, str], dict] = {}
-        self.partitions: dict[tuple[str, ...], list[str]] = {}  # asset path -> keys
-        self.materialized: dict[tuple[str, ...], list[str]] = {}  # of those keys
-        self.partitions_down = False
-        self.step_stats: dict[str, list[dict]] = {}  # run id -> stepStats
+        self.published_versions: list[str] = []  # newest first
+        self.published_down = False
 
-    def __call__(self, url, query, variables):
-        if "assetNodeOrError" in query:
-            if self.partitions_down:
-                raise ConnectionError("dagster is down")
-            path = tuple(variables["assetKey"]["path"])
-            keys = self.partitions.get(path)
-            if keys is None:
-                return {"assetNodeOrError": {"__typename": "AssetNotFoundError"}}
-            return {
-                "assetNodeOrError": {
-                    "__typename": "AssetNode",
-                    "partitionKeys": keys,
-                    "assetPartitionStatuses": {
-                        "__typename": "DefaultPartitionStatuses",
-                        "materializedPartitions": self.materialized.get(path, []),
-                    },
-                }
-            }
-        if "launchRun" in query:
-            params = variables["params"]
-            run = {
-                "runId": str(uuid.uuid4()),
-                "jobName": params["selector"]["jobName"],
-                "status": "QUEUED",
-                "creationTime": 1.0,
-                "tags": params["executionMetadata"]["tags"],
-                "config": params["runConfigData"],
-            }
-            self.runs.append(run)
-            return {"launchRun": {"__typename": "LaunchRunSuccess", "run": run}}
-        if "runOrError" in query:
-            found = [r for r in self.runs if r["runId"] == variables["runId"]]
-            return {"runOrError": {"__typename": "Run", **found[0]}}
-        f = variables["filter"]
-        if "runIds" in f:  # step stats
-            return {
-                "runsOrError": {
-                    "__typename": "Runs",
-                    "results": [
-                        {"runId": i, "stepStats": self.step_stats.get(i, [])}
-                        for i in f["runIds"]
-                    ],
-                }
-            }
-        want = {t["key"]: t["value"] for t in f.get("tags", [])}
-        found = [
+    def _run(self, r: dict) -> Run:
+        return Run(
+            run_id=r["runId"],
+            job=r["job"],
+            status=r["status"],
+            url=f"http://runs.test/runs/{r['runId']}",
+            tags=dict(r["tags"]),
+            current_step=r.get("step"),
+            created=r["created"],
+        )
+
+    def _matching(self, tags, job, statuses=None) -> list[dict]:
+        return [
             r
-            for r in reversed(self.runs)
-            if want.items() <= {t["key"]: t["value"] for t in r["tags"]}.items()
-            and r["status"] in f.get("statuses", [r["status"]])
-            and r["jobName"] == f.get("pipelineName", r["jobName"])
+            for r in reversed(self.launched)
+            if (tags or {}).items() <= r["tags"].items()
+            and (job is None or r["job"] == job)
+            and (statuses is None or r["status"] in statuses)
         ]
-        return {"runsOrError": {"__typename": "Runs", "results": found}}
+
+    def launch(self, job, request, tags):
+        r = {
+            "runId": str(uuid.uuid4()),
+            "job": job,
+            "status": RunStatus.queued,
+            "tags": dict(tags),
+            "request": request,
+            "created": 1.0,
+        }
+        self.launched.append(r)
+        return self._run(r)
+
+    def active_run(self, job, tags):
+        found = self._matching(tags, job, {RunStatus.queued, RunStatus.running})
+        return self._run(found[0]) if found else None
+
+    def runs(self, tags=None, job=None, limit=20):
+        return [self._run(r) for r in self._matching(tags, job)[:limit]]
+
+    def run(self, run_id):
+        (found,) = [r for r in self.launched if r["runId"] == run_id]
+        return self._run(found)
+
+    def wait(self, run_id, timeout=3600, poll=5):
+        return self.run(run_id)
 
 
 # (dataset, destination id, type, tags) of the fake product's destinations.
@@ -267,11 +260,11 @@ def _fake_destinations(
 
 
 @pytest.fixture
-def fake(monkeypatch) -> FakeDagster:
-    fake = FakeDagster()
+def fake(monkeypatch) -> FakeBackend:
+    fake = FakeBackend()
     st.cache_data.clear()  # the page caches choices across runs, so across tests too
-    monkeypatch.setenv("DAGSTER_URL", "http://dagster.test")
-    monkeypatch.setattr(dagster, "http_transport", fake)
+    # the registered run backend, restored after the test
+    monkeypatch.setattr(launch.runs, "_factory", lambda: fake)
     # The dropdowns read the repo, and ingest_templates/ is relative to the working directory.
     monkeypatch.setattr(
         choices, "ingest_templates", lambda: ["dcp_moded", "dcp_template"]
@@ -300,8 +293,14 @@ def fake(monkeypatch) -> FakeDagster:
         lambda product, n: [f"2026120{i}T1200-2025" for i in range(9, 0, -1)][:n],
     )
     monkeypatch.setattr(helpers, "read_build_metadata", _fake_build_metadata)
-    fake.partitions = {("template", "published"): ["25v1"]}
-    fake.materialized = {("template", "published"): ["25v1"]}
+    fake.published_versions = ["25v1"]
+
+    def published_versions(product):
+        if fake.published_down:
+            raise ConnectionError("the publishing store is down")
+        return list(fake.published_versions)
+
+    monkeypatch.setattr(choices, "published_versions", published_versions)
     fake.drafts = {}  # (version, revision) -> its build_metadata.json
     fake.published = {}  # version -> its build_metadata.json
     monkeypatch.setattr(
@@ -380,8 +379,8 @@ def test_page_launches_once_and_disables(fake):
 
     _launch_button(at, "build").click().run()
     assert not at.exception
-    assert len(fake.runs) == 1
-    run_id = fake.runs[0]["runId"]
+    assert len(fake.launched) == 1
+    run_id = fake.launched[0]["runId"]
     # The run is queued: the button is off, and the page links to it as launched, not as
     # someone else's matching run.
     assert _launch_button(at, "build").disabled
@@ -390,13 +389,13 @@ def test_page_launches_once_and_disables(fake):
     # Recent runs lists it.
     assert run_id in at.dataframe[0].value["run"].iloc[0]
 
-    fake.runs[0]["status"] = "SUCCESS"
+    fake.launched[0]["status"] = RunStatus.succeeded
     at.run()
     assert not _launch_button(at, "build").disabled
 
 
 def _ingest_request(run: dict) -> dict:
-    return run["config"]["ops"]["run_ingest"]["config"]["request"]
+    return run["request"]
 
 
 def test_ingest_dry_run(fake):
@@ -406,13 +405,13 @@ def test_ingest_dry_run(fake):
     at.selectbox(key="launch_ingest_template").set_value("dcp_template").run()
     _launch_button(at, "ingest").click().run()
     assert not at.exception
-    assert _ingest_request(fake.runs[-1])["push"] is True
+    assert _ingest_request(fake.launched[-1])["push"] is True
 
     at.checkbox(key="launch_ingest_dry_run").check().run()
     _launch_button(at, "ingest").click().run()
     assert not at.exception
-    assert len(fake.runs) == 2  # a different request: not the queued run
-    assert _ingest_request(fake.runs[-1])["push"] is False
+    assert len(fake.launched) == 2  # a different request: not the queued run
+    assert _ingest_request(fake.launched[-1])["push"] is False
 
 
 def test_ingest_mode(fake):
@@ -428,7 +427,7 @@ def test_ingest_mode(fake):
     mode.set_value("update_column").run()
     _launch_button(at, "ingest").click().run()
     assert not at.exception
-    assert _ingest_request(fake.runs[-1])["mode"] == "update_column"
+    assert _ingest_request(fake.launched[-1])["mode"] == "update_column"
 
 
 def test_a_failing_choice_warns(fake, monkeypatch):
@@ -463,38 +462,29 @@ def _filled(job: str) -> AppTest:
     return at
 
 
-def _step(key, status, start, end=None):
-    return {"stepKey": key, "status": status, "startTime": start, "endTime": end}
-
-
 def test_status_text():
-    assert helpers.status_text("QUEUED") == "queued"
-    assert helpers.status_text("STARTED") == "running"
-    assert helpers.status_text("STARTED", "package") == "running · package"
-    assert (
-        helpers.status_text("SUCCESS", "package") == "succeeded"
-    )  # step only while running
-    assert helpers.status_text("FAILURE") == "failed"
-    assert helpers.status_text("CANCELED") == "canceled"
-    assert helpers.status_text("WEIRD") == "weird"
+    assert helpers.status_text(RunStatus.queued) == "queued"
+    assert helpers.status_text(RunStatus.running) == "running"
+    assert helpers.status_text(RunStatus.running, "package") == "running · package"
+    # the step only while running
+    assert helpers.status_text(RunStatus.succeeded, "package") == "succeeded"
+    assert helpers.status_text(RunStatus.failed) == "failed"
+    assert helpers.status_text(RunStatus.canceled) == "canceled"
 
 
 def test_runs_show_status_words_and_the_running_step(fake):
     at = _filled("build")
     _launch_button(at, "build").click().run()
-    first = fake.runs[-1]
-    first["status"] = "SUCCESS"
+    first = fake.launched[-1]
+    first["status"] = RunStatus.succeeded
     at.run()
     _launch_button(at, "build").click().run()
-    running = fake.runs[-1]
-    running["status"] = "STARTED"
-    fake.step_stats[running["runId"]] = [
-        _step("plan", "SUCCESS", 1, 2),
-        _step("package", "IN_PROGRESS", 3),
-    ]
+    running = fake.launched[-1]
+    running["status"] = RunStatus.running
+    running["step"] = "package"
     at.run()
     assert not at.exception
-    # The launch message follows the run as Dagster has it now.
+    # The launch message follows the run as the backend has it now.
     assert any(
         f"Launched: build [{running['runId']}]" in s.value
         and s.value.endswith("running · package")
@@ -507,8 +497,8 @@ def test_runs_show_status_words_and_the_running_step(fake):
     other = _filled("build")
     assert any("already running · package" in i.value for i in other.info)
 
-    # Between steps: the last one that finished.
-    fake.step_stats[running["runId"]] = [_step("plan", "SUCCESS", 1, 2)]
+    # The step as the backend reports it, on every read.
+    running["step"] = "plan"
     at.run()
     assert list(at.dataframe[0].value["status"])[0] == "running · plan"
 
@@ -519,7 +509,7 @@ def test_own_launch_reads_launched_not_matching(fake, job):
     assert not _launch_button(at, job).disabled
     _launch_button(at, job).click().run()
     assert not at.exception
-    run_id = fake.runs[-1]["runId"]
+    run_id = fake.launched[-1]["runId"]
     assert any(f"Launched: {job} [{run_id}]" in s.value for s in at.success)
     assert not [i for i in at.info if "already" in i.value]
 
@@ -664,7 +654,7 @@ def test_publish_dialog_launches_the_draft(fake):
     at.checkbox(key="launch_publish_dialog_is_patch").check().run()
     at.button(key="launch_publish_submit").click().run()
     assert not at.exception
-    request = fake.runs[-1]["config"]["ops"]["publish_draft"]["config"]["request"]
+    request = fake.launched[-1]["request"]
     assert request == {
         "product": "template",
         "version": "26v1",
@@ -672,7 +662,8 @@ def test_publish_dialog_launches_the_draft(fake):
         "is_patch": True,
     }
     assert any(
-        f"Launched: publish [{fake.runs[-1]['runId']}]" in s.value for s in at.success
+        f"Launched: publish [{fake.launched[-1]['runId']}]" in s.value
+        for s in at.success
     )
 
 
@@ -735,7 +726,7 @@ def _config_widget(at: AppTest, key: str, kind: str):
 
 
 def _build_request(run: dict) -> dict:
-    return run["config"]["ops"]["plan"]["config"]["request"]
+    return run["request"]
 
 
 def _config_summary(at: AppTest) -> str:
@@ -782,7 +773,7 @@ def test_build_config_section(fake, monkeypatch):
     )
     _launch_button(at, "build").click().run()
     assert not at.exception
-    assert _build_request(fake.runs[-1])["config"] == {
+    assert _build_request(fake.launched[-1])["config"] == {
         "fix_a": True,
         "fix_b": True,
         "limit": 3,
@@ -794,12 +785,12 @@ def test_build_config_section(fake, monkeypatch):
     assert _config_summary(at) == "**Config:** All defaults"
     assert _config_widget(at, "fix_a", "checkbox").value is False
     assert _config_widget(at, "mode", "selectbox").value == "fast"
-    fake.runs[-1]["status"] = "SUCCESS"
+    fake.launched[-1]["status"] = RunStatus.succeeded
     at.run()
     _launch_button(at, "build").click().run()
     assert (
-        "config" not in _build_request(fake.runs[-1])
-        or not _build_request(fake.runs[-1])["config"]
+        "config" not in _build_request(fake.launched[-1])
+        or not _build_request(fake.launched[-1])["config"]
     )
 
 
@@ -893,10 +884,10 @@ def test_promote_lists_builds_and_launches_from_the_dialog(fake):
 
     _promote(at, "20261208T1200-2025", "fixes")
     assert not at.exception
-    assert len(fake.runs) == 1
-    run = fake.runs[0]
-    assert run["jobName"] == "promote"
-    request = run["config"]["ops"]["promote_build"]["config"]["request"]
+    assert len(fake.launched) == 1
+    run = fake.launched[0]
+    assert run["job"] == "promote"
+    request = run["request"]
     assert request == {
         "product": "template",
         "build_id": "20261208T1200-2025",
@@ -914,14 +905,14 @@ def test_promote_lists_builds_and_launches_from_the_dialog(fake):
     assert any("`fixes-bad-bbls`" in m.value for m in at.markdown)
     at.button(key="launch_promote_submit").click().run()
     assert not at.exception
-    assert len(fake.runs) == 2
-    request = fake.runs[-1]["config"]["ops"]["promote_build"]["config"]["request"]
+    assert len(fake.launched) == 2
+    request = fake.launched[-1]["request"]
     assert request["summary"] == "fixes-bad-bbls"
 
     # Promoting the same build again while that run is queued gives that run back.
     at.button(key="launch_promote_close").click().run()
     _promote(at, "20261208T1200-2025", "fixes")
-    assert len(fake.runs) == 2
+    assert len(fake.launched) == 2
     assert any(
         f"Already queued or running: promote [{run['runId']}]" in s.value
         for s in at.success
@@ -936,7 +927,7 @@ JOB_TITLES = ["Ingest", "Build", "Promote to Draft", "Publish", "Distribute"]
 
 
 def _distribute_request(run: dict) -> dict:
-    return run["config"]["ops"]["distribute_version"]["config"]["request"]
+    return run["request"]
 
 
 def _destinations_shown(at: AppTest) -> list[str]:
@@ -945,10 +936,7 @@ def _destinations_shown(at: AppTest) -> list[str]:
 
 
 def test_distribute_filters_from_metadata(fake):
-    published = ("template", "published")
-    # The grid's partitions: 26v2 and 26v3 are expected, ahead of today, never materialized.
-    fake.partitions = {published: ["25v1", "25v2", "26v1", "26v2", "26v3"]}
-    fake.materialized = {published: ["26v1", "25v1", "25v2"]}
+    fake.published_versions = ["26v1", "25v2", "25v1"]
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
     assert not at.exception
@@ -958,8 +946,8 @@ def test_distribute_filters_from_metadata(fake):
     assert ms["launch_distribute_destination_tags"].options == ["prod"]
     assert ms["launch_distribute_destination_types"].options == ["bytes", "open_data"]
 
-    # Version: required, the product's materialized published partitions in Dagster (not
-    # the grid's expected ones), newest first, the newest picked.
+    # Version: required, the product's published versions in the publishing store, newest
+    # first, the newest picked.
     version = at.selectbox(key="launch_distribute_version")
     assert version.options == ["26v1", "25v2", "25v1"]
     assert version.value == "26v1"
@@ -980,7 +968,7 @@ def test_distribute_filters_from_metadata(fake):
     version.set_value("25v2").run()
     _launch_button(at, "distribute").click().run()
     assert not at.exception
-    request = _distribute_request(fake.runs[-1])
+    request = _distribute_request(fake.launched[-1])
     assert request["version"] == "25v2"
     assert request["destination_types"] == ["open_data"]
     assert request["destination_tags"] == ["prod"]
@@ -988,8 +976,8 @@ def test_distribute_filters_from_metadata(fake):
 
 
 def test_distribute_needs_a_published_version(fake):
-    # Only grid partitions, none materialized: nothing published to distribute.
-    fake.partitions = {("template", "published"): ["26v1", "26v2"]}
+    # Nothing published: nothing to distribute.
+    fake.published_versions = []
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
     at.text_input(key="launch_distribute_source").set_value("bytes").run()
@@ -998,21 +986,14 @@ def test_distribute_needs_a_published_version(fake):
     assert any("no published versions of template" in w.value for w in at.warning)
     assert _launch_button(at, "distribute").disabled
 
-    # No published asset at all: the same.
-    fake.partitions = {}
-    st.cache_data.clear()
-    at.run()
-    assert any("no published versions of template" in w.value for w in at.warning)
-    assert _launch_button(at, "distribute").disabled
 
-
-def test_distribute_version_is_typed_and_required_without_dagster(fake):
-    fake.partitions_down = True
+def test_distribute_version_is_typed_and_required_without_the_store(fake):
+    fake.published_down = True
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
     at.text_input(key="launch_distribute_source").set_value("bytes").run()
     assert not at.exception
-    assert any("dagster is down" in c.value for c in at.caption)
+    assert any("the publishing store is down" in c.value for c in at.caption)
     typed = at.text_input(key="launch_distribute_version_text")
     assert typed.label == "Version"
     # Blank: not launchable (the page always names the version).
@@ -1020,7 +1001,7 @@ def test_distribute_version_is_typed_and_required_without_dagster(fake):
     assert any("Version required" in c.value for c in at.caption)
     typed.set_value("25v1").run()
     _launch_button(at, "distribute").click().run()
-    assert _distribute_request(fake.runs[-1])["version"] == "25v1"
+    assert _distribute_request(fake.launched[-1])["version"] == "25v1"
 
 
 def test_routes():
@@ -1088,7 +1069,16 @@ def test_routing(fake, monkeypatch):
         assert menu_position() == "sidebar"
 
 
-def test_page_without_dagster_url(monkeypatch):
-    monkeypatch.delenv("DAGSTER_URL", raising=False)
+def test_page_without_a_run_backend(monkeypatch):
+    monkeypatch.setattr(launch.runs, "_factory", None)
+    at = _page("build").run()
+    assert "No run backend is registered" in at.error[0].value
+
+
+def test_page_with_a_failing_backend(monkeypatch):
+    def unconfigured():
+        raise launch.LaunchError("No Dagster URL: set DAGSTER_URL")
+
+    monkeypatch.setattr(launch.runs, "_factory", unconfigured)
     at = _page("build").run()
     assert "DAGSTER_URL" in at.error[0].value

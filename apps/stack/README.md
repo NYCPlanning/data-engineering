@@ -141,11 +141,13 @@ build, QA approval and whether they're published; Publish on an unpublished one 
 override of the approval sensor. Ingest archives unless Dry run is checked, and offers the
 template's modes when it has any. Distribute takes its filters from the product's metadata, shows
 which destinations they resolve to, and requires a version: the product's published versions in
-Dagster (materialized partitions only, not the grid's expected ones), newest first. Each page
+the publishing store (what the mirror reports as Dagster's published partitions), newest first. Each page
 lists its job's recent runs for the product (or template), a running one with its current step.
 
-Every launcher goes through `dcpy.lifecycle.launch.dagster`: the page, `launch.py`,
-`launch_ingest.py` and `dcpy lifecycle launch run <job> '<request>'` (with `DAGSTER_URL`). It
+Every launcher goes through `dcpy.lifecycle.launch` and the run backend `dcpy.gde.setup()`
+registers, the Dagster GraphQL client `dcpy.gde.dagster` (it reads `DAGSTER_URL` and
+`DAGSTER_PUBLIC_URL`): the page, `launch.py`, `launch_ingest.py` and
+`dcpy lifecycle launch run <job> '<request>'`. Lifecycle's launch helper
 tags each run with its `product` or `template` (one run at a time per value, `dagster.yaml`) and
 a hash of the request, `request_hash`; launching a request identical to a queued or running run
 returns that run. `launch.py` and `launch_ingest.py` need the repo's venv.

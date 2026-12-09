@@ -146,3 +146,30 @@ def template_modes(template: str, template_dir: Path = INGEST_DEF_DIR) -> list[s
 def ingest_groups() -> dict[str, list[str]]:
     """{group: its templates} for the registered ingest groups."""
     return {name: g.templates for name, g in sorted(groups.groups().items())}
+
+
+def newest_first(product: str, listed: list[str]) -> list[str]:
+    """`listed` versions of `product`, newest first: by version order where they parse in its
+    version scheme, then the rest, by name."""
+    from dcpy.lifecycle import product_versions
+
+    versioning = product_versions.versioning(product)
+    parsed, unparsed = [], []
+    for v in listed:
+        try:
+            parsed.append((versioning.parse(v), v))
+        except ValueError:
+            unparsed.append(v)
+    try:
+        ordered = [v for _, v in sorted(parsed, reverse=True)]
+    except TypeError:  # versions of mixed schemes, without a declared one
+        ordered = sorted((v for _, v in parsed), reverse=True)
+    return ordered + sorted(unparsed, reverse=True)
+
+
+def published_versions(product: str) -> list[str]:
+    """`product`'s published versions in the publishing store, newest first: what distribute
+    can take."""
+    from dcpy.lifecycle.builds.artifacts import listing
+
+    return newest_first(product, listing.list_published(product))

@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 from dcpy.lifecycle.launch import choices
 from dcpy.lifecycle.launch.models import REQUESTS
+from dcpy.lifecycle.launch.runs import RunStatus
 
 JOBS = list(REQUESTS)
 
@@ -19,23 +20,10 @@ JOBS = list(REQUESTS)
 # so it's also what recent runs are listed by.
 SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JOBS}
 
-# Dagster's run statuses, as the pages say them.
-STATUS_WORDS = {
-    "QUEUED": "queued",
-    "NOT_STARTED": "not started",
-    "STARTING": "starting",
-    "STARTED": "running",
-    "SUCCESS": "succeeded",
-    "FAILURE": "failed",
-    "CANCELING": "canceling",
-    "CANCELED": "canceled",
-}
 
-
-def status_text(status: str, step: str | None = None) -> str:
+def status_text(status: RunStatus, step: str | None = None) -> str:
     """A run's status in words, with its current step while it runs: `running · package`."""
-    word = STATUS_WORDS.get(status, status.lower())
-    return f"{word} · {step}" if status == "STARTED" and step else word
+    return f"{status} · {step}" if status == RunStatus.running and step else str(status)
 
 
 # A promote's description names the draft revision (e.g. 2-fixes), so it's sent as a slug.
