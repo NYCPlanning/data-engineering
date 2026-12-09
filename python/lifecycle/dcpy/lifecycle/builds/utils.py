@@ -158,9 +158,6 @@ def get_file_contents(
     """
     connector = get_published_default_connector()
 
-    with tempfile.NamedTemporaryFile(delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-
     # Get version from product_key (handles BuildKey.build, DraftKey/PublishKey.version)
     if isinstance(product_key, BuildKey):
         version = product_key.build
@@ -171,18 +168,16 @@ def get_file_contents(
             f"product_key must have 'version' or 'build' attribute, got {type(product_key)}"
         )
 
-    try:
+    # A directory: the connector downloads into it under the file's own name.
+    with tempfile.TemporaryDirectory() as tmp_dir:
         result = connector.pull_versioned(
             key=product_key.product,
             version=version,
-            destination_path=tmp_path,
+            destination_path=Path(tmp_dir),
             filepath=filepath,
         )
         with open(result["path"], "rb") as f:
             return f.read()
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
 
 
 def read_recipe_df(
