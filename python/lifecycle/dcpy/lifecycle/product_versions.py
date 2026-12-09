@@ -140,6 +140,14 @@ class ProductVersioning:
             return date(year, 1, 1)
         raise ValueError(f"{self.product}: {v.label} has no cycle or year to place it")
 
+    def upcoming(
+        self, version: str | versions.Version, today: date | None = None
+    ) -> bool:
+        """Whether `version`'s cycle (or calendar year) starts after `today`: one the grid
+        runs ahead to."""
+        v = self.parse(version) if isinstance(version, str) else version
+        return self._start(v) > (today or date.today())
+
     def grid(self, published: Iterable[str], today: date | None = None) -> list[str]:
         """The versions `self.product` is expected to have, oldest first: from its first
         published version in the scheme, through the one whose cycle `today` falls in, plus
