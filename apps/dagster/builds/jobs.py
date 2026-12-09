@@ -82,7 +82,7 @@ def _planned(build: dict):
 @op(name="plan", config_schema=REQUEST_CONFIG, out=Out(dict))
 def plan_op(context: OpExecutionContext) -> dict:
     from dcpy.lifecycle.builds import recipe_config, run
-    from dcpy.lifecycle.launch.dagster import CONFIG_TAG
+    from dcpy.lifecycle.launch import CONFIG_TAG
 
     request = _request(context, BuildRequest)
     build = run.plan(request)

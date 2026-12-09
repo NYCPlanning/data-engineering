@@ -25,7 +25,7 @@ def _cli_choices(
         None,
         "--product",
         "-p",
-        help="Product: also list its datasets and destinations",
+        help="Product: also list its datasets, destinations and their tags and types",
     ),
 ):
     """Print the values launch requests' fields can take."""
@@ -38,6 +38,8 @@ def _cli_choices(
     if product:
         out["datasets"] = choices.datasets(product)
         out["destinations"] = choices.destinations(product)
+        out["destination_tags"] = choices.destination_tags(product)
+        out["destination_types"] = choices.destination_types(product)
     typer.echo(json.dumps(out, indent=2))
 
 
@@ -45,9 +47,6 @@ def _cli_choices(
 def _cli_run(
     job: str = typer.Argument(..., help=f"One of {', '.join(REQUESTS)}"),
     request: str = typer.Argument(..., help="The launch request, as JSON"),
-    url: str = typer.Option(
-        None, "--url", help="Dagster webserver. Blank: DAGSTER_URL."
-    ),
     wait: bool = typer.Option(
         False, "--wait", help="Wait for the run to finish; exit 1 unless it succeeds"
     ),
@@ -60,21 +59,22 @@ def _cli_run(
         "typed by the recipe's declaration. Repeatable.",
     ),
 ):
-    """Launch the job on Dagster, or return the identical run already queued or running."""
-    from dcpy.lifecycle.launch import dagster
+    """Launch the job on the registered run backend, or return the identical run already
+    queued or running."""
+    from dcpy.lifecycle.launch import requests, runs
 
     data = json.loads(request)
     if config_pairs:
         data["config"] = {**data.get("config", {}), **_config(job, data, config_pairs)}
-    client = dagster.DagsterClient(url)
-    run = client.launch(job, data)
+    backend = runs.get_backend()
+    run = requests.launch(job, data, backend)
     note = " (already queued or running)" if run.existing else ""
     typer.echo(f"run {run.run_id}: {run.url}{note}")
     if not wait:
         return
-    run = client.wait(run.run_id, timeout=timeout)
+    run = backend.wait(run.run_id, timeout=timeout)
     typer.echo(f"run {run.run_id}: {run.status}")
-    if run.status != "SUCCESS":
+    if run.status != runs.RunStatus.succeeded:
         raise typer.Exit(1)
 
 

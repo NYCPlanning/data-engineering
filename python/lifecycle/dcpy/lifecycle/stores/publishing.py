@@ -327,6 +327,7 @@ def promote_to_draft(
     # read in build metadata, update it with draft label
     build_metadata = get_build_metadata(product_key=build_key)
     build_metadata.draft_revision_name = draft_revision_label
+    build_metadata.build_id = build_key.build_id
 
     # promote from build to draft
     draft_key = DraftKey(build_key.product, version, draft_revision_label)

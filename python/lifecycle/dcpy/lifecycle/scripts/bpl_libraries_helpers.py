@@ -22,9 +22,9 @@ def validate(df: pd.DataFrame) -> pd.DataFrame:
     Raises:
         ValueError: If required columns are missing
     """
-    # TODO: TEMPORARY - Remove this after testing Dagster failure handling
+    # TODO: TEMPORARY - Remove this after testing the orchestrator's failure handling
     raise ValueError(
-        "Validation intentionally failing for Dagster testing. "
+        "Validation intentionally failing for orchestrator testing. "
         "This tests that downstream assets (bpl_libraries_supplemented) are blocked when validation fails."
     )
 

@@ -1,5 +1,6 @@
-"""Launch a job on the local stack, through dcpy's launch helper (dcpy.lifecycle.launch.dagster,
-what de-tools and `dcpy lifecycle launch run` use), and wait for it.
+"""Launch a job on the local stack, through dcpy's launch helper (dcpy.lifecycle.launch, what
+de-tools and `dcpy lifecycle launch run` use) and the run backend dcpy.gde.setup() registers
+(Dagster, at --url), and wait for it.
 
     python apps/stack/launch.py build '{"product": "template"}'
     python apps/stack/launch.py promote '{"product": "template", "build_id": "20261207T1432-24Q3"}'
@@ -16,9 +17,12 @@ and returns the identical run if one is still queued or running. Needs the repo'
 
 import argparse
 import json
+import os
 import sys
 
-from dcpy.lifecycle.launch.dagster import JOB_OPS, DagsterClient
+import dcpy.gde
+from dcpy.lifecycle import launch
+from dcpy.lifecycle.launch import REQUESTS, RunStatus
 
 STACK_URL = "http://127.0.0.1:3000"
 
@@ -26,20 +30,22 @@ STACK_URL = "http://127.0.0.1:3000"
 def launch_and_wait(
     job: str, request: dict, url: str, timeout: int, wait: bool = True
 ) -> None:
-    client = DagsterClient(url)
-    run = client.launch(job, request)
+    dcpy.gde.setup()
+    os.environ["DAGSTER_URL"] = url  # the backend reads it on each lookup
+    backend = launch.get_backend()
+    run = launch.launch(job, request, backend)
     note = " (already queued or running)" if run.existing else ""
     print(f"run {run.run_id}: {run.url}{note}", flush=True)
     if not wait:
         return
-    run = client.wait(run.run_id, timeout=timeout)
+    run = backend.wait(run.run_id, timeout=timeout)
     print(f"run {run.run_id}: {run.status}")
-    sys.exit(0 if run.status == "SUCCESS" else 1)
+    sys.exit(0 if run.status == RunStatus.succeeded else 1)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("job", choices=sorted(JOB_OPS))
+    parser.add_argument("job", choices=sorted(REQUESTS))
     parser.add_argument("request", help="The launch request, as JSON")
     parser.add_argument("--url", default=STACK_URL)
     parser.add_argument("--timeout", type=int, default=3600)
