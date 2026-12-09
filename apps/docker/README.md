@@ -176,6 +176,7 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 |---|---|---|
 | `DAGSTER_PG_URL` | secret | same as `de-dagster` |
 | `DCPY_CATALOG_PG_URL` | secret | `postgresql://de_apps:<pw>@psql-azu-e2-dcp-de-nonprod.postgres.database.azure.com:5432/de_apps?sslmode=require`: the version catalog (see above). Unset, planning and the archive sync list the bucket and `version_catalog` fails |
+| `DCPY_CATALOG_STORES` | plain | `edm.recipes.datasets,do.edm.recipes.datasets`: the stores the `version_catalog` asset sweeps, so build planning answers inputs from both (including `source: do.edm.recipes.datasets`) from the catalog. Unset, it sweeps only the store ingest writes to (`edm.recipes.datasets`), and planning lists DigitalOcean for every `do.*` input: same lock file, slower |
 | `AWS_S3_ENDPOINT` | plain, required | `https://de-blob-gateway.itd-data.dcp.nycnet` (with scheme); no default, an S3 call without it fails |
 | `DCPY_S3_ENDPOINT_DENYLIST` | plain, optional | comma-separated hosts dcpy must never reach (subdomains included); `nyc3.digitaloceanspaces.com` at cutover. `do.edm.recipes.datasets` is exempt |
 | `AWS_ACCESS_KEY_ID` | secret | gateway access key |
@@ -217,7 +218,12 @@ az containerapp create --name de-dagster-runner \
     s3-key='...' s3-secret='...' \
   --env-vars DAGSTER_PG_URL=secretref:dagster-pg-url DCPY_CATALOG_PG_URL=secretref:catalog-pg-url \
     AWS_S3_ENDPOINT=https://de-blob-gateway.itd-data.dcp.nycnet AWS_DEFAULT_REGION=us-east-1 \
-    AWS_ACCESS_KEY_ID=secretref:s3-key AWS_SECRET_ACCESS_KEY=secretref:s3-secret # etc.
+    AWS_ACCESS_KEY_ID=secretref:s3-key AWS_SECRET_ACCESS_KEY=secretref:s3-secret \
+    DCPY_CATALOG_STORES=edm.recipes.datasets,do.edm.recipes.datasets # etc.
+
+# on an existing runner
+az containerapp update --name de-dagster-runner --resource-group rg-azu-e2-dcp-de-nonprod \
+  --set-env-vars DCPY_CATALOG_STORES=edm.recipes.datasets,do.edm.recipes.datasets
 
 az containerapp update --name de-dagster --resource-group rg-azu-e2-dcp-de-nonprod \
   --set-env-vars DAGSTER_PG_URL=secretref:dagster-pg-url DAGSTER_CODE_SERVER_HOST=de-dagster-runner
