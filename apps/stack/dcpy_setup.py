@@ -1,7 +1,7 @@
 """Connectors that exist only in the local stack (apps/stack), registered after dcpy.gde.setup()
 through DCPY_SETUP_EXTRA=apps.stack.dcpy_setup:setup (see docker-compose.yml): two destinations,
-existing connector classes pointed at stack services, and an approvals source that stands in for
-GitHub, so nothing in the stack calls it."""
+existing connector classes pointed at stack services, an approvals source that stands in for
+GitHub, so nothing in the stack calls it, and an ingest group for the group schedule's test."""
 
 import json
 import os
@@ -12,9 +12,14 @@ from dcpy.connectors.s3 import S3Connector
 from dcpy.connectors.sftp import SFTPConnector
 from dcpy.lifecycle.approvals import Approval, ApprovalSource
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.ingest.groups import IngestGroup, register_group
 from dcpy.utils import s3
 
 ORIGIN = "apps.stack.dcpy_setup"
+# Its schedule, ingest_stack_test, is stopped like every group's; tests evaluate its tick.
+TEST_INGEST_GROUP = IngestGroup(
+    name="stack_test", cron="0 0 1 1 *", templates=["stack_scheduled_ingest_test"]
+)
 # The sftp-server service's test keys live in .devcontainer/sftp, mounted at /stack/sftp.
 SFTP_KEYS = Path("/stack/sftp")
 
@@ -111,3 +116,4 @@ def setup():
         ),
         origin=ORIGIN,
     )
+    register_group(TEST_INGEST_GROUP)

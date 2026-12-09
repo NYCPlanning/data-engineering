@@ -73,6 +73,30 @@ path = Path(tempfile.mkdtemp()) / Path(key).name
 path.write_text(content)
 connectors[name].push(key, filepath=path)
 """
+# Evaluate one tick of a schedule, as the daemon would, without launching anything: its run
+# requests (run config, tags, the assets they'd materialize) and default status, as JSON on the last line. Run in DAGSTER_DIR.
+_SCHEDULE_TICK = """
+import json, sys
+from dagster import DagsterInstance, build_schedule_context
+from definitions import defs
+schedule = defs.get_schedule_def(sys.argv[1])
+with DagsterInstance.get() as instance:
+    result = schedule.evaluate_tick(build_schedule_context(instance=instance))
+# What a request materializes: its own selection, else every asset its schedule's job targets.
+job_assets = defs.resolve_job_def(schedule.job_name).asset_layer.executable_asset_keys
+requests = [
+    {
+        "run_config": r.run_config,
+        "tags": dict(r.tags),
+        "assets": sorted(
+            k.to_user_string() for k in (r.asset_selection or job_assets)
+        ),
+    }
+    for r in result.run_requests or []
+]
+print()
+print(json.dumps({"default_status": schedule.default_status.value, "requests": requests}))
+"""
 
 
 @dataclass
@@ -104,6 +128,14 @@ class Stack:
         # DCP's CLI by module, not the `dcpy` console script: an image's console scripts are
         # fixed when it's built, and these tests run the mounted repo on an older image too.
         return self.exec(RUNNER, "python", "-m", "dcpy.gde", *args, **kwargs)
+
+    def schedule_tick(self, schedule: str) -> dict:
+        """One tick of a schedule, evaluated: {"default_status", "requests"}, each request's
+        run_config, tags and the assets it would materialize. Launches nothing."""
+        out = self.exec(
+            RUNNER, "python", "-c", _SCHEDULE_TICK, schedule, workdir=DAGSTER_DIR
+        ).stdout
+        return json.loads(out.strip().splitlines()[-1])
 
     def push(self, connector: str, key: str, content: str) -> None:
         self.exec(RUNNER, "python", "-c", _PUSH, connector, key, content)

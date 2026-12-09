@@ -72,6 +72,13 @@ silent change in outputs fails the test.
 - Archive v3 with the dcpy CLI, outside Dagster: the mirror sensor adds its partition.
 - Dependencies: a child of the inbox template. Ingest the parent at v1: the child is archived at
   v1 from the parent's v1, by one run, and later ticks launch no more.
+- An ingest group's schedule, over a template whose source reports its version: a tick launches
+  one run per template, which archives and reports the partition; the next tick's run exits
+  early, with nothing written or reported.
+
+### Version catalog
+- The daily refresh (on by default) sweeps every store in `DCPY_CATALOG_STORES`: seeded
+  versions get rows in `catalog.versions`, and a row whose archive is gone is removed.
 
 ### Builds → distribute
 - template_db, its inputs seeded in recipes storage.
