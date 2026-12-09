@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from dcpy.lifecycle.versions import (
     Cycle,
-    Date,
     RegexSpmMatch,
     Version,
     VersionSubType,
@@ -112,14 +111,14 @@ class CapitalBudget(Version):
                     other.release,
                     other.patch,
                 )
-            case Date():
-                self_year = self.year + 2000
-                if self_year != other.date.year:
-                    return self_year < other.date.year
-                else:
-                    raise ValueError(
-                        "Cannot compare Date and CapitalBudget versions of the same year"
-                    )
+            # By calendar year, as the other schemes compare, so a < b and b > a agree.
+            case Version() if (other_year := other.calendar_year) is not None:
+                if self.calendar_year != other_year:
+                    return self.calendar_year < other_year
+                raise ValueError(
+                    f"Cannot compare CapitalBudget and {type(other).__name__} versions of "
+                    "the same year"
+                )
             case _:
                 raise TypeError(f"Cannot compare Version with type '{type(other)}'")
 

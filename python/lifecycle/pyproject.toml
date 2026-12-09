@@ -60,6 +60,9 @@ dcpy-data = { workspace = true }
 dev = [
     "pytest",
     "hypothesis",
+    # launch request properties check dumps against the models' JSON schemas
+    "jsonschema",
+    "types-jsonschema",
     "moto",
     "faker",
     "pandas-stubs",
