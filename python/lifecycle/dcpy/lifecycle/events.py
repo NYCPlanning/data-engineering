@@ -90,6 +90,7 @@ def handlers() -> list[tuple[str, Handler]]:
 
 
 def emit(event: Event) -> None:
+    logger.info(f"Lifecycle event: {event}")
     for name, handle in handlers():
         try:
             handle(event)
