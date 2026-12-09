@@ -236,7 +236,14 @@ test clears the destinations it writes to first (`clear_blob`, `clear_sftp` in
 `tests/conftest.py`), so tests don't depend on each other. The daemon runs, and sensors tick every
 few seconds (`DAGSTER_SENSOR_INTERVAL_SECONDS=5`). `test_stack.py` checks the stack
 itself; module tests go in their own files: `test_ingest.py` (ingest v2 then v1, the early
-exit, the mirror sensor), `test_builds.py` (build, promote, approve, publish, distribute).
+exit, the mirror sensor), `test_ingest_schedule.py` (an ingest group's schedule: a run per
+template, then the early exit on the next tick), `test_catalog.py` (the daily catalog refresh of
+both recipes stores), `test_builds.py` (build, promote, approve, publish, distribute).
+
+`apps/stack/dcpy_setup.py` registers a test ingest group, `stack_test` (schedule
+`ingest_stack_test`, stopped), of one template, `stack_scheduled_ingest_test`, which reads the
+seeded `qpl_libraries` archive. Schedule tests evaluate a tick the way the daemon would
+(`Stack.schedule_tick`) and execute its run requests with the `dagster` CLI.
 
 To test an image as built, without the repo mounted (what CI does on main):
 
