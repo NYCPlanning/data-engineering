@@ -1,13 +1,15 @@
 id: bpl_libraries_supplemented
 depends_on:
   - bpl_libraries_validation
+  # its source reads bpl_libraries, which a child may only do from a parent
+  - bpl_libraries
 
 attributes:
   name: BPL Libraries Supplemented
   description: >-
     BPL libraries data with additional random value column. This dataset
     depends on bpl_libraries_validation (ensuring validation passes first)
-    but sources its data from the original bpl_libraries dataset.
+    and sources its data from the original bpl_libraries dataset.
     Demonstrates ingest dependency chains.
 
 ingestion:
