@@ -17,18 +17,17 @@ inputs:
       function: truncate_to_single_row
     custom:
       file_type: parquet
-  - name: db-factfinder
+  - name: factfinder
     source: edm.publishing.drafts
-    version: freshest
+    version: 2023v1.1-initial-build
     file_type: csv
     import_as: draft_pff_decennial_2010_csv
     destination: file
     custom:
       dataset: decennial_2010
       filepath: decennial.csv
-      revision: "1-initial-build"
   # TODO: this will cause clashing IDs in the load-result
-  # - name: db-factfinder
+  # - name: factfinder
   #   source: edm.publishing.published
   #   version: freshest
   #   file_type: csv
