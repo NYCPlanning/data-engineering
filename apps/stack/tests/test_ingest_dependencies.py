@@ -125,8 +125,10 @@ def test_parent_archive_ingests_the_child_at_its_version(cleared: Stack):
     while _child_runs(stack) != [(V1, "SUCCESS")] and time.time() < deadline:
         time.sleep(2)
     assert _child_runs(stack) == [(V1, "SUCCESS")]
-    (materialization,) = _child_materializations(stack)
-    assert materialization[0] == V1 and materialization[1] != "runless"
+    # The run reported it (the mirror may have too, if it listed the archive first).
+    reported = _child_materializations(stack)
+    assert {p for p, _ in reported} == {V1}, reported
+    assert [p for p, source in reported if source != "runless"] == [V1], reported
 
     # Once per version: later ticks launch nothing more.
     time.sleep(SETTLE_SECONDS)
