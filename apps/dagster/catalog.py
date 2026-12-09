@@ -20,10 +20,14 @@ from dagster import (
 
 
 def catalog_stores() -> list[str]:
-    """The connector ingest writes to."""
+    """DCPY_CATALOG_STORES (e.g. the store ingest writes to plus the read-only one builds still
+    read inputs from), else the connector ingest writes to."""
     from dcpy.lifecycle import config
+    from dcpy.services.catalog import ingest_versions
 
-    return [config.connector_name("ingest", "default_datasets_connector")]
+    return ingest_versions.stores(
+        [config.connector_name("ingest", "default_datasets_connector")]
+    )
 
 
 @asset(

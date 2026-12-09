@@ -377,6 +377,7 @@ holds the one exception (ceqr publishes as `db-ceqr`, pending a decision). Digit
 | Env var | Default | Effect |
 |---|---|---|
 | `DCPY_CATALOG_PG_URL` | unset (off) | Postgres URL of the version catalog (`dcpy.services.catalog`; the `de_apps` database on Azure, see `apps/docker/README.md`). Unset, nothing reads or writes it and everything lists the bucket, as before. |
+| `DCPY_CATALOG_STORES` | unset: the store ingest writes to | Comma-separated registry names of the ingest datastores a full refresh sweeps (the Dagster `version_catalog` asset, `catalog refresh`), e.g. `edm.recipes.datasets,do.edm.recipes.datasets` to also cache the read-only store builds still read inputs from. |
 
 The catalog lives in `dcpy-services`, above `dcpy-lifecycle`: lifecycle and connectors don't know
 it exists. Callers wire it in:
@@ -388,9 +389,11 @@ it exists. Callers wire it in:
   writes through, Dagster or GitHub Actions. Without dcpy-services, or with the catalog unset,
   nothing happens. A failing handler only logs a warning; the next full refresh catches up.
 - **Build planning** takes an optional `version_index` (`dcpy.lifecycle.builds.version_index`);
-  pass `dcpy.services.catalog.version_index.CatalogVersionIndex()` to resolve
-  `edm.recipes.datasets` inputs from one query. Without one, planning lists the bucket.
-- **A full refresh** of a datasets store: `catalog.ingest_versions.refresh_store`.
+  pass `dcpy.services.catalog.version_index.CatalogVersionIndex()` to resolve inputs from
+  ingest datastores, one query per input `source`. It answers for any store it has rows for.
+  Without one, planning lists the bucket.
+- **A full refresh** of a datasets store: `catalog.ingest_versions.refresh_store`, or
+  `catalog refresh --store <name>` (repeatable; default `DCPY_CATALOG_STORES`).
 - **Mirroring archives into an orchestrator**: `dcpy.lifecycle.dataset_versions.archived_since`
   returns what's archived for some datasets, with a cursor for the next call. dcpy-services
   registers a feed under the `dcpy.lifecycle.archive_feeds` entry point group that answers from
@@ -399,9 +402,11 @@ it exists. Callers wire it in:
   round-robin.
 
 The catalog is a cache of the stores, keyed by `(domain, store, key, version)`, where `store` is
-the connector's registry name. A reader falls back to the bucket for anything it can't answer
-exactly, including rows written under another bucket or `RECIPES_BUCKET_ROOT_FOLDER`, and for
-everything when the database is unreachable, so a stale catalog slows planning down without
+the connector's registry name. A row counts only if its location is where that connector reads
+now (its bucket and root folder). A reader falls back to the bucket for anything it can't answer
+exactly, including rows written while the connector pointed at another bucket or root folder and
+stores that aren't registered ingest datastores, and for everything when the database is
+unreachable, so a stale catalog slows planning down without
 changing its lock file. Its schema is the numbered SQL files in
 `python/services/dcpy/services/catalog/migrations/`, shipped as package data and applied by
 `migrate`.
@@ -409,6 +414,8 @@ changing its lock file. Its schema is the numbered SQL files in
 ```bash
 python -m dcpy.services catalog migrate
 python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
+# refresh needs the stores registered: use DCP's CLI
+python -m dcpy.gde services catalog refresh --store do.edm.recipes.datasets
 ```
 
 The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client and
