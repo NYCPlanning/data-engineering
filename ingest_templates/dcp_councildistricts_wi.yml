@@ -1,5 +1,6 @@
 id: dcp_councildistricts_wi
 version_schedule: geosupport_quarterly
+version_scheme: geosupport_release
 
 attributes:
   name: NYC City Council Districts (Water Included)
