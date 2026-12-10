@@ -77,9 +77,9 @@ silent change in outputs fails the test.
   early, with nothing written or reported.
 
 ### App database schemas
-- From an empty catalog schema, the `app_db_schemas_pending` sensor launches `app_db_schemas`
-  and the catalog's tables exist; the manual `downgrade_app_schema` job to base removes them;
-  materializing the partition brings them back.
+- Smoke only (round trips are in apps/dcpy_integration_tests): with the catalog downgraded to
+  base, `app_db_schemas_pending` asks for `app_db_schemas` partition `catalog`, and materializing
+  it brings the tables back. Teardown restores head.
 
 ### Version catalog
 - The daily refresh (on by default) sweeps every store in `DCPY_CATALOG_STORES`: seeded

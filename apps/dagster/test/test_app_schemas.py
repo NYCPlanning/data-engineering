@@ -110,3 +110,23 @@ def test_downgrade_is_on_no_schedule_or_sensor():
     # Loads as the code server does: op and job names can't clash.
     defs.get_repository_def().load_all_definitions()
     assert defs.resolve_job_def("downgrade_app_schema")
+
+
+def test_downgrade_job(monkeypatch):
+    calls = []
+    state = {"at": "0002"}
+
+    def downgrade(ms, to):
+        calls.append((ms.name, to))
+        state["at"] = None if to == "base" else to
+
+    monkeypatch.setattr(migrations, "get", lambda name: SET)
+    monkeypatch.setattr(migrations, "current", lambda ms: state["at"])
+    monkeypatch.setattr(migrations, "downgrade", downgrade)
+    result = app_schemas.downgrade_app_schema.execute_in_process(
+        run_config={
+            "ops": {"downgrade_schema": {"config": {"set": "demo", "revision": "0001"}}}
+        }
+    )
+    assert result.success
+    assert calls == [("demo", "0001")]

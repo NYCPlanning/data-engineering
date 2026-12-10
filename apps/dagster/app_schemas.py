@@ -126,10 +126,15 @@ def pending(instance, sets: dict[str, migrations.MigrationSet]):
     return requests, reasons
 
 
+# At least a minute, even where other sensors tick every few seconds (the stack): a deploy can
+# wait that long, and a check that opens a connection per set needn't run more often.
+MIN_INTERVAL_SECONDS = 60
+
+
 @sensor(
     name=SENSOR,
     job=app_db_schemas_job,
-    minimum_interval_seconds=sensor_interval_seconds(),
+    minimum_interval_seconds=max(sensor_interval_seconds(), MIN_INTERVAL_SECONDS),
     default_status=DefaultSensorStatus.RUNNING,
     description=f"Launches {ASSET} for each app schema behind its head.",
 )

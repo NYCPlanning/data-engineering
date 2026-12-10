@@ -77,15 +77,40 @@ def test_round_trip(ms):
     )
 
 
-def test_step_by_step(ms):
-    """Each revision's downgrade undoes just that revision."""
+def _snapshot(ms: migrations.MigrationSet) -> set[tuple]:
+    """The set's schema, minus Alembic's own table: columns, and indexes with their definitions."""
+    columns = _sql(
+        "SELECT table_name, column_name, data_type, is_nullable, column_default "
+        "FROM information_schema.columns WHERE table_schema = %s AND table_name <> 'alembic_version'",
+        (ms.schema,),
+    )
+    indexes = _sql(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = %s "
+        "AND tablename <> 'alembic_version'",
+        (ms.schema,),
+    )
+    return {("column", *c) for c in columns} | {("index", *i) for i in indexes}
+
+
+def test_each_revision_changes_the_schema_and_its_downgrade_undoes_it(ms):
+    """Revision by revision: upgrade changes the schema (no empty revisions), and downgrade
+    puts back exactly what was there before."""
     revs = [r.revision for r in migrations.revisions(ms)]
+    snapshots = [_snapshot(ms)]
     for rev in revs:
         migrations.upgrade(ms, to=rev, url=URL)
         assert migrations.current(ms, url=URL) == rev
-    for before, rev in reversed(list(zip([None, *revs[:-1]], revs, strict=True))):
+        snapshots.append(_snapshot(ms))
+        assert snapshots[-1] != snapshots[-2], (
+            f"{ms.name} {rev}: upgrade changed nothing"
+        )
+    for i in reversed(range(len(revs))):
+        before = revs[i - 1] if i else None
         migrations.downgrade(ms, before or "base", url=URL)
         assert migrations.current(ms, url=URL) == before
+        assert _snapshot(ms) == snapshots[i], (
+            f"{ms.name} {revs[i]}: downgrade left changes"
+        )
 
 
 def test_concurrent_upgrades(ms):

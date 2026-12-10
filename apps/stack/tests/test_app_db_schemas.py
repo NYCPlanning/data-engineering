@@ -1,13 +1,15 @@
-"""App database schemas (dcpy.services.migrations), migrated by Dagster: from an empty catalog
-schema, the `app_db_schemas_pending` sensor launches `app_db_schemas` and the catalog's tables
-come back; the manual `downgrade_app_schema` job takes them away again; materializing the
-asset's partition brings them back.
+"""Smoke test: Dagster migrates app database schemas (dcpy.services.migrations). The real
+coverage, upgrade/downgrade round trips per revision, is in
+apps/dcpy_integration_tests/services/test_migrations.py.
 
-stack-init upgrades every set after seeding, so the stack starts migrated. The sensor is
-stopped while the test downgrades, and started again at the end, as it is by default."""
+With the catalog downgraded to base (the runner's CLI), the `app_db_schemas_pending` sensor wants
+`app_db_schemas` partition `catalog`, and materializing it brings the tables back. Two `dagster`
+calls, no waiting. Teardown upgrades the catalog to head, pass or fail, so later tests see it
+migrated.
 
-import json
-import time
+The daemon runs the same sensor (once a minute), so its tick can land between the downgrade and
+the preview and launch the upgrade itself. Either way the sensor asked for it: the preview
+requests one run, or there's already a run tagged base -> head for the set."""
 
 import pytest
 from conftest import RUNNER, Stack
@@ -15,23 +17,12 @@ from conftest import RUNNER, Stack
 SET = "catalog"
 SENSOR = "app_db_schemas_pending"
 DEFS = ["-m", "definitions", "-a", "defs"]
-WAIT_SECONDS = 240
 
 
-def _head(stack: Stack) -> str:
-    out = stack.exec(
-        RUNNER, "python", "-m", "dcpy.services", "migrations", "current",
-        "--set", SET,
-    ).stdout  # fmt: skip
-    line = next(ln for ln in out.splitlines() if ln.startswith(f"{SET}\t"))
-    return dict(f.split("=", 1) for f in line.split("\t")[1:])["head"]
-
-
-def _version(stack: Stack) -> list[str]:
-    return [
-        r[0]
-        for r in stack.sql("de_apps", "select version_num from catalog.alembic_version")
-    ]
+def _migrations(stack: Stack, *args: str) -> str:
+    return stack.exec(
+        RUNNER, "python", "-m", "dcpy.services", "migrations", *args
+    ).stdout
 
 
 def _tables(stack: Stack) -> set[str]:
@@ -41,69 +32,50 @@ def _tables(stack: Stack) -> set[str]:
     return {r[0] for r in rows}
 
 
-def _materializations(stack: Stack) -> int:
+def _version(stack: Stack) -> list[str]:
+    rows = stack.sql("de_apps", "select version_num from catalog.alembic_version")
+    return [r[0] for r in rows]
+
+
+def _sensor_launched_upgrade(stack: Stack, head: str) -> bool:
     rows = stack.sql(
         "dagster",
-        "select count(*) from event_logs where dagster_event_type = 'ASSET_MATERIALIZATION' "
-        f"""and asset_key = '["app_db_schemas"]' and partition = '{SET}'""",
+        "select count(*) from run_tags s "
+        "join run_tags f on f.run_id = s.run_id and f.key = 'app_db_schemas/from' "
+        "join run_tags t on t.run_id = s.run_id and t.key = 'app_db_schemas/to' "
+        f"where s.key = 'app_db_schemas/set' and s.value = '{SET}' "
+        f"and f.value = 'base' and t.value = '{head}'",
     )
-    return int(rows[0][0])
-
-
-def _downgrade(stack: Stack, revision: str) -> None:
-    config = {
-        "ops": {"downgrade_schema": {"config": {"set": SET, "revision": revision}}}
-    }
-    path = "/tmp/downgrade_app_schema.json"
-    stack.exec(RUNNER, "sh", "-c", f"cat > {path}", input=json.dumps(config))
-    stack.dagster(
-        "job", "execute", *DEFS, "-j", "downgrade_app_schema", "--config", path
-    )
-
-
-def _sensor(stack: Stack, action: str) -> None:
-    stack.dagster("sensor", action, *DEFS, SENSOR)
+    return int(rows[0][0]) > 0
 
 
 @pytest.fixture
-def sensor_stopped(stack: Stack):
-    _sensor(stack, "stop")
-    yield stack
-    _sensor(stack, "start")
-
-
-def test_round_trip(sensor_stopped: Stack):
-    stack = sensor_stopped
-    head = _head(stack)
+def at_base(stack: Stack):
+    out = _migrations(stack, "current", "--set", SET)
+    line = next(ln for ln in out.splitlines() if ln.startswith(f"{SET}\t"))
+    head = dict(f.split("=", 1) for f in line.split("\t")[1:])["head"]
     assert _version(stack) == [head]
     migrated = _tables(stack)
     assert {"alembic_version", "versions"} <= migrated
+    already_launched = _sensor_launched_upgrade(stack, head)
 
-    # Empty: every revision undone, the schema and its version table kept.
-    _downgrade(stack, "base")
-    assert _version(stack) == []
-    assert _tables(stack) == {"alembic_version"}
+    _migrations(stack, "downgrade", "--set", SET, "--to", "base")
+    try:
+        yield head, migrated, already_launched
+    finally:
+        _migrations(stack, "upgrade", "--set", SET)
 
-    # The sensor finds the set behind its head and launches app_db_schemas for it.
-    before = _materializations(stack)
-    _sensor(stack, "start")
-    deadline = time.monotonic() + WAIT_SECONDS
-    while _version(stack) != [head] and time.monotonic() < deadline:
-        time.sleep(3)
-    assert _version(stack) == [head]
-    assert _tables(stack) == migrated
-    while _materializations(stack) == before and time.monotonic() < deadline:
-        time.sleep(2)
-    assert _materializations(stack) == before + 1
-    _sensor(stack, "stop")
-    by_sensor = before + 1
 
-    # The manual downgrade job removes them; materializing the partition restores them.
-    _downgrade(stack, "base")
-    assert _tables(stack) == {"alembic_version"}
+def test_sensor_and_asset_upgrade_the_catalog(stack: Stack, at_base):
+    head, migrated, already_launched = at_base
+
+    preview = stack.dagster("sensor", "preview", *DEFS, SENSOR).stdout
+    requested = "returning run requests for 1 run(s)" in preview
+    launched = not already_launched and _sensor_launched_upgrade(stack, head)
+    assert requested or launched, preview
+
     stack.dagster(
         "asset", "materialize", *DEFS, "--select", "app_db_schemas", "--partition", SET
     )
     assert _version(stack) == [head]
     assert _tables(stack) == migrated
-    assert _materializations(stack) > by_sensor
