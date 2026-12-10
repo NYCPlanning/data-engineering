@@ -76,6 +76,11 @@ silent change in outputs fails the test.
   one run per template, which archives and reports the partition; the next tick's run exits
   early, with nothing written or reported.
 
+### App database schemas
+- Smoke only (round trips are in apps/dcpy_integration_tests): with the catalog downgraded to
+  base, `app_db_schemas_pending` asks for `app_db_schemas` partition `catalog`, and materializing
+  it brings the tables back. Teardown restores head.
+
 ### Version catalog
 - The daily refresh (on by default) sweeps every store in `DCPY_CATALOG_STORES`: seeded
   versions get rows in `catalog.versions`, and a row whose archive is gone is removed.

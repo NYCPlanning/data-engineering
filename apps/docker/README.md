@@ -148,11 +148,12 @@ Then, connected to `de_apps`:
 CREATE SCHEMA catalog AUTHORIZATION de_apps;
 ```
 
-The migration creates the `catalog` schema itself when it's missing (the owner of the database
-can), and keeps everything there, `catalog.schema_migrations` included: nothing goes in `public`,
+Migrations create the `catalog` schema themselves when it's missing (the owner of the database
+can), and keep everything there, `catalog.alembic_version` included: nothing goes in `public`,
 which the owner of a new database can't write to on Azure. The schema step above is a fallback,
-for a role without CREATE on the database. No superuser needed. The `version_catalog` asset
-migrates before each sweep; by hand, `python -m dcpy.services catalog migrate`.
+for a role without CREATE on the database. No superuser needed. Dagster applies them; see
+[Database migrations](#database-migrations). The `version_catalog` and `destination_versions`
+assets fail with "run app_db_schemas" while the schema is behind.
 
 Set `DCPY_CATALOG_PG_URL` on `de-dagster-runner` (below). The QA app doesn't read the catalog yet,
 so `de-tools` doesn't need it.
@@ -244,6 +245,34 @@ Things to know:
   failed to load. Reload it from Deployment > Code locations.
 - The runner holds the code. A code change only needs a new runner revision; reload the location
   in the webserver if it doesn't refresh on its own.
+
+#### Database migrations
+
+Our apps' Postgres schemas (the version catalog's `catalog`, so far) are Alembic migration sets,
+run by `dcpy.services.migrations` (see "Database migrations" in `docs/dcpy/README.md` for adding
+one). Nothing runs them at container start: Dagster does, on the runner, which has each set's URL
+(`DCPY_CATALOG_PG_URL`) and Alembic, installed through the `dcpy-services[migrations]` extra.
+`de-tools` doesn't need Alembic. Each set's applied revision is tracked in
+`<schema>.alembic_version`.
+
+- **On deploy:** the `app_db_schemas_pending` sensor (group `app_db`, running by default) checks
+  each set's revision against its head every tick and launches `app_db_schemas` (partitioned by
+  set) for any behind. So a new runner revision with a new migration is migrated within a minute
+  or so, no manual step. A set whose URL isn't set or whose database can't be reached is skipped,
+  with the reason in the tick. If an upgrade fails, the sensor doesn't retry the same upgrade:
+  fix it and materialize the partition by hand (Assets > `app_db_schemas` > the set).
+- **By hand:** materialize `app_db_schemas` for the set, or from the runner,
+  `python -m dcpy.services migrations upgrade --set catalog`. `migrations current` shows each
+  set's revision and head.
+- **Rolling back:** stop the `app_db_schemas_pending` sensor, then launch the
+  `downgrade_app_schema` job (Launchpad; on no schedule or sensor) with config
+  `{set: catalog, revision: "0001"}` (or `base`), while the running image still has the revisions
+  to undo. Then deploy the earlier image, whose head is that revision, and start the sensor again.
+  Started early, the sensor upgrades the set straight back. From a shell on the runner:
+  `python -m dcpy.services migrations downgrade --set catalog --to 0001`.
+
+An image older than the database (it doesn't know the database's revision) fails to upgrade; the
+sensor reports the failed run and doesn't loop. Downgrade first, as above.
 
 ## Starting and stopping the apps
 

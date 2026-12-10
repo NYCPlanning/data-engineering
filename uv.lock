@@ -1419,7 +1419,7 @@ dependencies = [
     { name = "dcpy-gde" },
     { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "dcpy-product-metadata" },
-    { name = "dcpy-services" },
+    { name = "dcpy-services", extra = ["migrations"] },
     { name = "pyyaml" },
 ]
 
@@ -1431,7 +1431,7 @@ requires-dist = [
     { name = "dcpy-gde", editable = "python/gde" },
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
     { name = "dcpy-product-metadata", editable = "python/product-metadata" },
-    { name = "dcpy-services", editable = "python/services" },
+    { name = "dcpy-services", extras = ["migrations"], editable = "python/services" },
     { name = "pyyaml" },
 ]
 
@@ -1736,7 +1736,7 @@ dependencies = [
     { name = "dcpy-connectors" },
     { name = "dcpy-gde" },
     { name = "dcpy-lifecycle", extra = ["geo"] },
-    { name = "dcpy-services" },
+    { name = "dcpy-services", extra = ["migrations"] },
     { name = "dcpy-utils" },
 ]
 
@@ -1751,7 +1751,7 @@ requires-dist = [
     { name = "dcpy-connectors", editable = "python/connectors" },
     { name = "dcpy-gde", editable = "python/gde" },
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
-    { name = "dcpy-services", editable = "python/services" },
+    { name = "dcpy-services", extras = ["migrations"], editable = "python/services" },
     { name = "dcpy-utils", editable = "python/utils" },
 ]
 
@@ -1917,6 +1917,12 @@ dependencies = [
     { name = "typer" },
 ]
 
+[package.optional-dependencies]
+migrations = [
+    { name = "alembic" },
+    { name = "sqlalchemy" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "moto" },
@@ -1926,13 +1932,16 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "alembic", marker = "extra == 'migrations'" },
     { name = "dcpy-connectors", editable = "python/connectors" },
     { name = "dcpy-lifecycle", editable = "python/lifecycle" },
     { name = "dcpy-utils", editable = "python/utils" },
     { name = "psycopg2-binary" },
     { name = "rich" },
+    { name = "sqlalchemy", marker = "extra == 'migrations'" },
     { name = "typer" },
 ]
+provides-extras = ["migrations"]
 
 [package.metadata.requires-dev]
 dev = [

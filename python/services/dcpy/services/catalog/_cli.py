@@ -3,16 +3,9 @@ from rich.console import Console
 from rich.table import Table
 
 from . import ingest_versions
-from .db import migrate, query
+from .db import query
 
 app = typer.Typer(help="Version catalog (DCPY_CATALOG_PG_URL)")
-
-
-@app.command("migrate")
-def _cli_migrate():
-    """Create or update the catalog schema. Safe to rerun."""
-    applied = migrate()
-    print(f"Applied: {', '.join(applied)}" if applied else "Up to date")
 
 
 @app.command("refresh")
