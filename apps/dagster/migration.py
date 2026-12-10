@@ -18,8 +18,6 @@ DigitalOcean is DO_S3_ENDPOINT / DO_S3_ACCESS_KEY_ID / DO_S3_SECRET_ACCESS_KEY (
 do.edm.recipes.datasets connector), Azure the runner's AWS_* gateway.
 """
 
-from datetime import date
-
 from dagster import (
     AllPartitionMapping,
     AssetDep,
@@ -73,16 +71,10 @@ def _root_folder() -> str:
     group_name=GROUP,
     description=(
         "What the DigitalOcean -> Azure copy copies, one manifest row per folder "
-        "(do_azure_migration.items): published product versions, and the recipe versions "
-        "they used plus recent ones (dcpy.gde.migrate_root_set)."
+        "(do_azure_migration.items): published product versions, the recipe versions any "
+        "build used plus each dataset's latest (dcpy.gde.migrate_root_set)."
     ),
     config_schema={
-        "versions_since": Field(
-            str,
-            default_value="2025-01-01",
-            description="Dataset versions archived on or after it (YYYY-MM-DD) are copied "
-            "too; empty for none",
-        ),
         # DigitalOcean's buckets, when they aren't DO_*_BUCKET or the edm-* defaults (the
         # stack's stand-ins).
         "source_recipes_bucket": Field(str, default_value=""),
@@ -102,13 +94,7 @@ def migration_plan(context: AssetExecutionContext) -> MaterializeResult:
     migrate_manifest.ensure_schema()
     buckets = _buckets(config)
     source, _ = engine.dagster_clients(buckets)
-    since = config["versions_since"]
-    planned = migrate_runs.plan(
-        source,
-        buckets,
-        since=date.fromisoformat(since) if since else None,
-        recipes_root_folder=_root_folder(),
-    )
+    planned = migrate_runs.plan(source, buckets, recipes_root_folder=_root_folder())
     known = set(context.instance.get_dynamic_partitions(recipes_partitions.name))
     new = [k for k in planned.recipe_keys if k not in known]
     if new:
@@ -125,7 +111,11 @@ def migration_plan(context: AssetExecutionContext) -> MaterializeResult:
             "rows_unchanged": planned.counts.unchanged,
             "partitions_added": len(new),
             "root_set_versions": len(root.pairs),
-            "root_set_from_published": len(root.published_pairs),
+            "root_set_build_used": len(root.build_used),
+            "root_set_build_used_not_published": len(
+                root.build_used - root.published_pairs
+            ),
+            "root_set_latest_only": len(root.latest_only),
             "archived_versions": archived,
             "untraceable_published_versions": root.untraceable,
             "unresolved_inputs": len(root.unresolved),

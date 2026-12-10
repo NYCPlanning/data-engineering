@@ -1,293 +1,167 @@
-"""The DigitalOcean -> Azure copy (apps/dagster/migration.py): plan into the manifest, copy per
-partition, re-plan, copy only what's new.
+"""The DigitalOcean -> Azure copy (apps/dagster/migration.py), as a smoke test: plan, copy one
+product partition and one dataset partition, and check what arrived and the manifest.
 
-The stack has one S3 (the gateway), so DigitalOcean is three buckets of its own, do-recipes,
-do-private and do-publishing, named in the plan's config; the runner's DO_S3_* already point
-at the gateway. The test seeds them:
-- db-cdbg (a product partition) publishes 24v1 (build_metadata.json: migtest_a 1, and
-  migtest_pub 1 from edm.publishing.published, which isn't a recipe), 24v2
-  (source_data_versions.csv: migtest_b 2) and 24v3 (neither file); a draft and a build.
-- datasets migtest_a 0 and 1, migtest_b 2 and 3, migtest_pub 1; raw/ for migtest_a 1.
-- FacDB's HRA facility list at do-private/hra/..., where DigitalOcean has it, though the
-  template now reads edm-recipes/inbox/hra/...
-- a private dataset, migtest_private 26c: one zip, no config.json, and the zero-byte folder
-  placeholder the console leaves. It lands in the inbox, edm-recipes/inbox/migtest_private/26c/,
-  where `source: edm.private` reads it; on a private bucket of its own (DigitalOcean's layout),
-  edm.private reads datasets/ at its root.
+The logic (root set, re-planning, completeness, verify, edm.private's resolution) is covered
+by python/gde/test/test_migrate_*.py and the manifest's SQL by
+apps/dcpy_integration_tests/gde/test_migrate_manifest.py; this checks the wiring in the stack.
 
-Only the published versions, the versions they used (and migtest_a 1's raw files) and the
-HRA inbox file arrive. Then 24v5 is published with migtest_b 3: re-planning adds just those
-rows, pending, and re-running copies only them."""
+The stack has one S3 (the gateway), so DigitalOcean is do-recipes, do-private and
+do-publishing, named in the plan's config; the runner's DO_S3_* already point at the gateway.
+Seeded: db-cdbg 24v1, published with migtest_a 1; migtest_a 0 (older, unused) and 1; and a
+private dataset of the same id, migtest_a 26c (one zip, no config.json), which goes to the
+inbox. The three materializations run in one process in the runner, so the definitions load
+once."""
 
 import json
 
 import pytest
-from conftest import RUNNER, Stack
+from conftest import DAGSTER_DIR, RUNNER, Stack
 
-MANIFEST = "do_azure_migration.items"
 PRODUCT = "db-cdbg"
 PUBLISHED = "cdbg"  # its name on Azure
-DATASETS = ("migtest_a", "migtest_b", "migtest_pub")
-PRIVATE = "migtest_private"
-HRA = "hra/facilities/HRA_Buildings_AIMS_2025.xlsx"
+DATASET = "migtest_a"
 SOURCE_BUCKETS = {
     "source_recipes_bucket": "do-recipes",
     "source_private_bucket": "do-private",
     "source_publishing_bucket": "do-publishing",
 }
 
-_CREATE_BUCKETS = """
-import sys
-from dcpy.utils import s3
-client = s3.client()
-existing = s3.list_buckets()
-for bucket in sys.argv[1:]:
-    if bucket not in existing:
-        client.create_bucket(Bucket=bucket)
-"""
 
-
-def _config(dataset: str, version: str) -> str:
+def _config(version: str, year: str) -> str:
     return json.dumps(
         {
-            "id": dataset,
+            "id": DATASET,
             "version": version,
-            "run_details": {"timestamp": "2024-01-02T00:00:00"},
+            "run_details": {"timestamp": f"{year}-01-02T00:00:00"},
         }
     )
 
 
-def _metadata(*inputs: dict) -> str:
-    return json.dumps({"recipe": {"inputs": {"datasets": list(inputs)}}})
-
-
 SEED = {
     "do-publishing": {
-        f"{PRODUCT}/publish/24v1/build_metadata.json": _metadata(
-            {"id": "migtest_a", "version": "1", "source": "edm.recipes.datasets"},
-            {"id": "migtest_pub", "version": "1", "source": "edm.publishing.published"},
-        ),
+        f"{PRODUCT}/publish/24v1/source_data_versions.csv": f"schema_name,v\n{DATASET},1\n",
         f"{PRODUCT}/publish/24v1/cdbg.csv": "a,b\n1,2\n",
-        f"{PRODUCT}/publish/24v2/source_data_versions.csv": "schema_name,v\nmigtest_b,2\n",
-        f"{PRODUCT}/publish/24v2/cdbg.csv": "a,b\n3,4\n",
-        f"{PRODUCT}/publish/24v3/cdbg.csv": "a,b\n5,6\n",
-        f"{PRODUCT}/draft/24v4/1-init/cdbg.csv": "draft",
-        f"{PRODUCT}/build/branch/cdbg.csv": "build",
     },
     "do-recipes": {
-        **{
-            f"datasets/{d}/{v}/{name}": body
-            for d, v in (
-                ("migtest_a", "0"),
-                ("migtest_a", "1"),
-                ("migtest_b", "2"),
-                ("migtest_b", "3"),
-                ("migtest_pub", "1"),
-            )
-            for name, body in (("config.json", _config(d, v)), (f"{d}.csv", f"{d} {v}"))
-        },
-        "raw/migtest_a/2024-01-02T00:00:00/config.json": _config("migtest_a", "1"),
-        "raw/migtest_a/2024-01-02T00:00:00/migtest_a.zip": "raw",
+        f"datasets/{DATASET}/0/config.json": _config("0", "2023"),
+        f"datasets/{DATASET}/1/config.json": _config("1", "2024"),
+        f"datasets/{DATASET}/1/{DATASET}.csv": "a\n1\n",
     },
-    "do-private": {
-        HRA: "hra",
-        f"datasets/{PRIVATE}/26c/": "",
-        f"datasets/{PRIVATE}/26c/outputs.zip": "private zip",
-    },
+    "do-private": {f"datasets/{DATASET}/26c/outputs.zip": "private zip"},
+}
+# Where the test writes at the destination, cleared before and after.
+DEST = {
+    "edm-publishing": [f"{PUBLISHED}/"],
+    "edm-recipes": [
+        f"ingest/datasets/{DATASET}/",
+        f"ingest/raw/{DATASET}/",
+        f"inbox/{DATASET}/",
+    ],
 }
 
-PLANNED = {
-    ("publishing", f"{PRODUCT}/publish/24v1/"),
-    ("publishing", f"{PRODUCT}/publish/24v2/"),
-    ("publishing", f"{PRODUCT}/publish/24v3/"),
-    ("datasets", "datasets/migtest_a/1/"),
-    ("datasets", "datasets/migtest_b/2/"),
-    ("raw", "raw/migtest_a/2024-01-02T00:00:00/"),
-    ("inbox", HRA),
-    ("private", f"datasets/{PRIVATE}/26c/"),
-}
-COPIED_PUBLISHING = [
-    f"{PUBLISHED}/24v1/published/build/build_metadata.json",
-    f"{PUBLISHED}/24v1/published/build/cdbg.csv",
-    f"{PUBLISHED}/24v2/published/build/cdbg.csv",
-    f"{PUBLISHED}/24v2/published/build/source_data_versions.csv",
-    f"{PUBLISHED}/24v3/published/build/cdbg.csv",
-]
-COPIED_RECIPES = [
-    "ingest/datasets/migtest_a/1/config.json",
-    "ingest/datasets/migtest_a/1/migtest_a.csv",
-    "ingest/datasets/migtest_b/2/config.json",
-    "ingest/datasets/migtest_b/2/migtest_b.csv",
-    "ingest/raw/migtest_a/2024-01-02T00:00:00/config.json",
-    "ingest/raw/migtest_a/2024-01-02T00:00:00/migtest_a.zip",
-]
+# Seed: {"seed": {bucket: {key: body}}, "clear": {bucket: [prefix]}} on stdin. Buckets are
+# created, and the prefixes emptied first.
+_SEED = """
+import json, sys
+from dcpy.utils import s3
+spec = json.load(sys.stdin)
+client = s3.client()
+existing = s3.list_buckets()
+for bucket in spec["seed"]:
+    if bucket not in existing:
+        client.create_bucket(Bucket=bucket)
+for bucket, prefixes in spec["clear"].items():
+    if bucket not in existing and bucket not in spec["seed"]:
+        continue
+    for prefix in prefixes:
+        pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+        for page in pages:
+            for o in page.get("Contents", []):
+                client.delete_object(Bucket=bucket, Key=o["Key"])
+for bucket, objects in spec["seed"].items():
+    for key, body in objects.items():
+        client.put_object(Bucket=bucket, Key=key, Body=body.encode())
+"""
+# The act: plan, then copy one partition of each copy asset, in this stack's Dagster instance.
+_MATERIALIZE = """
+import json, sys
+from dagster import DagsterInstance, materialize
+import definitions  # noqa: F401  dcpy.gde.setup(), as the code location does
+from migration import migration_plan, migrated_products, migrated_recipes
+plan_config, product, dataset = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
+copy = {"execute": True}
+with DagsterInstance.get() as instance:
+    for asset, partition, config in (
+        (migration_plan, None, plan_config),
+        (migrated_products, product, copy),
+        (migrated_recipes, dataset, copy),
+    ):
+        materialize(
+            [asset], instance=instance, partition_key=partition,
+            run_config={"ops": {asset.key.to_user_string(): {"config": config}}},
+        )
+"""
+_LIST = """
+import json, sys
+from dcpy.utils import s3
+client = s3.client()
+found = []
+for bucket, prefixes in json.loads(sys.argv[1]).items():
+    for prefix in prefixes:
+        pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+        for page in pages:
+            found += [f"{bucket}/{o['Key']}" for o in page.get("Contents", [])]
+print(json.dumps(sorted(found)))
+"""
 
 
-def _clear(stack: Stack) -> None:
-    for bucket, objects in SEED.items():
-        for prefix in {k.split("/")[0] + "/" for k in objects}:
-            stack.clear_blob(bucket, prefix)
-    stack.clear_blob("edm-publishing", f"{PUBLISHED}/")
-    for d in DATASETS:
-        stack.clear_blob("edm-recipes", f"ingest/datasets/{d}/")
-        stack.clear_blob("edm-recipes", f"ingest/raw/{d}/")
-    stack.clear_blob("edm-recipes", "inbox/hra/")
-    stack.clear_blob("edm-recipes", f"inbox/{PRIVATE}/")
+def _reset(stack: Stack, seed: dict) -> None:
+    # The do-* buckets are the test's own.
+    clear = {
+        **DEST,
+        **{bucket: [f"{PRODUCT}/", "datasets/", "raw/"] for bucket in SEED},
+    }
+    stack.exec(
+        RUNNER, "python", "-c", _SEED, input=json.dumps({"seed": seed, "clear": clear})
+    )
     stack.sql("de_apps", "drop schema if exists do_azure_migration cascade")
     stack.sql(
         "dagster",
-        "delete from dynamic_partitions where partitions_def_name in "
-        f"('migrated_recipes', '{PUBLISHED}__published')",
+        "delete from dynamic_partitions where partitions_def_name = 'migrated_recipes'",
     )
-
-
-def _materialize(stack: Stack, asset: str, config: dict, partition: str = "") -> None:
-    args = ["--partition", partition] if partition else []
-    stack.dagster(
-        "asset", "materialize", "-m", "definitions", "-a", "defs", "--select", asset,
-        *args, "--config-json", json.dumps({"ops": {asset: {"config": config}}}),
-    )  # fmt: skip
-
-
-def _plan(stack: Stack) -> None:
-    _materialize(stack, "migration_plan", {"versions_since": "", **SOURCE_BUCKETS})
-
-
-def _copy(stack: Stack, asset: str, partition: str, **config) -> None:
-    _materialize(stack, asset, {"execute": True, **config}, partition)
-
-
-def _copy_all(stack: Stack) -> None:
-    _copy(stack, "migrated_products", PRODUCT)
-    for partition in _recipe_partitions(stack):
-        _copy(stack, "migrated_recipes", partition)
-
-
-def _rows(stack: Stack) -> dict[tuple[str, str], str]:
-    found = stack.sql("de_apps", f"select area, source_prefix, status from {MANIFEST}")
-    return {(area, prefix): status for area, prefix, status in found}
-
-
-def _recipe_partitions(stack: Stack) -> list[str]:
-    found = stack.sql(
-        "dagster",
-        "select partition from dynamic_partitions "
-        "where partitions_def_name = 'migrated_recipes' order by partition",
-    )
-    return [r[0] for r in found]
-
-
-def _arrived(stack: Stack) -> tuple[list[str], list[str], list[str]]:
-    recipes = [
-        k
-        for d in DATASETS
-        for area in ("datasets", "raw")
-        for k in stack.list_blob("edm-recipes", f"ingest/{area}/{d}/")
-    ]
-    return (
-        stack.list_blob("edm-publishing", f"{PUBLISHED}/"),
-        sorted(recipes),
-        stack.list_blob("edm-recipes", "inbox/hra/")
-        + stack.list_blob("edm-recipes", f"inbox/{PRIVATE}/"),
-    )
-
-
-def _private_versions(stack: Stack, *env: str) -> str:
-    """edm.private's versions of PRIVATE, through the CLI, with the runner's env plus `env`."""
-    opts = [arg for e in env for arg in ("-e", e)]
-    out = stack.run(
-        "exec", "-T", *opts, RUNNER, "python", "-m", "dcpy.gde",
-        "lifecycle", "connectors", "get_versions", "edm.private", PRIVATE,
-    ).stdout  # fmt: skip
-    return out.strip().splitlines()[-1]
 
 
 @pytest.fixture
 def seeded(stack: Stack):
-    stack.exec(RUNNER, "python", "-c", _CREATE_BUCKETS, *SEED)
-    _clear(stack)
-    for bucket, objects in SEED.items():
-        for key, body in objects.items():
-            stack.put_blob(bucket, key, body)
+    _reset(stack, SEED)
     yield stack
-    _clear(stack)
+    _reset(stack, {})
 
 
-def test_plan_copy_replan(seeded: Stack):
+def test_plan_and_copy(seeded: Stack):
     stack = seeded
+    stack.exec(
+        RUNNER, "python", "-c", _MATERIALIZE, json.dumps(SOURCE_BUCKETS), PRODUCT, DATASET,
+        workdir=DAGSTER_DIR,
+    )  # fmt: skip
 
-    # Plan: one pending row per folder (or inbox file), and a partition per dataset.
-    _plan(stack)
-    assert _rows(stack) == {k: "pending" for k in PLANNED}
-    assert _recipe_partitions(stack) == [
-        "hra_facilities",
-        "migtest_a",
-        "migtest_b",
-        PRIVATE,
+    arrived = json.loads(
+        stack.exec(RUNNER, "python", "-c", _LIST, json.dumps(DEST)).stdout
+    )
+    assert arrived == [
+        f"edm-publishing/{PUBLISHED}/24v1/published/build/cdbg.csv",
+        f"edm-publishing/{PUBLISHED}/24v1/published/build/source_data_versions.csv",
+        f"edm-recipes/inbox/{DATASET}/26c/outputs.zip",
+        f"edm-recipes/ingest/datasets/{DATASET}/1/config.json",
+        f"edm-recipes/ingest/datasets/{DATASET}/1/{DATASET}.csv",
     ]
-
-    # A dry run copies nothing and changes no row.
-    _materialize(stack, "migrated_products", {}, PRODUCT)
-    assert _arrived(stack) == ([], [], [])
-    assert set(_rows(stack).values()) == {"pending"}
-
-    # Copy every partition: only published versions and the versions they used arrive.
-    _copy_all(stack)
-    assert _arrived(stack) == (
-        COPIED_PUBLISHING,
-        COPIED_RECIPES,
-        [f"inbox/{HRA}", f"inbox/{PRIVATE}/26c/outputs.zip"],
+    rows = stack.sql(
+        "de_apps",
+        "select area, source_prefix, status from do_azure_migration.items "
+        f"where key in ('{PRODUCT}', '{DATASET}') order by 1, 2",
     )
-    # A recipe input with `source: edm.private` reads the inbox on Azure, and datasets/ at the
-    # root of a private bucket of its own.
-    assert _private_versions(stack) == "['26c']"
-    assert _private_versions(stack, "PRIVATE_BUCKET=do-private") == "['26c']"
-    assert _rows(stack) == {k: "copied" for k in PLANNED}
-    copied_at = stack.list_blob_times("edm-recipes", "ingest/datasets/migtest_b/")
-
-    # Re-planning keeps statuses.
-    _plan(stack)
-    assert _rows(stack) == {k: "copied" for k in PLANNED}
-
-    # A new published version, with a new input: only its rows are pending, and only they're
-    # copied.
-    stack.put_blob("do-publishing", f"{PRODUCT}/publish/24v5/cdbg.csv", "a,b\n7,8\n")
-    stack.put_blob(
-        "do-publishing",
-        f"{PRODUCT}/publish/24v5/source_data_versions.csv",
-        "schema_name,v\nmigtest_b,3\n",
-    )
-    _plan(stack)
-    new = {
-        ("publishing", f"{PRODUCT}/publish/24v5/"),
-        ("datasets", "datasets/migtest_b/3/"),
-    }
-    assert _rows(stack) == {
-        **{k: "copied" for k in PLANNED},
-        **{k: "pending" for k in new},
-    }
-    _copy_all(stack)
-    published, recipes, _ = _arrived(stack)
-    assert published == sorted(
-        [
-            *COPIED_PUBLISHING,
-            f"{PUBLISHED}/24v5/published/build/cdbg.csv",
-            f"{PUBLISHED}/24v5/published/build/source_data_versions.csv",
-        ]
-    )
-    assert recipes == sorted(
-        [
-            *COPIED_RECIPES,
-            "ingest/datasets/migtest_b/3/config.json",
-            "ingest/datasets/migtest_b/3/migtest_b.csv",
-        ]
-    )
-    after = stack.list_blob_times("edm-recipes", "ingest/datasets/migtest_b/")
-    assert {k: after[k] for k in copied_at} == copied_at
-    assert set(_rows(stack).values()) == {"copied"}
-
-    # Verify: every copied row checks out against its stamped source ETags.
-    _copy(stack, "migrated_products", PRODUCT, verify=True)
-    assert {
-        status for (area, _), status in _rows(stack).items() if area == "publishing"
-    } == {"verified"}
+    assert rows == [
+        ["datasets", f"datasets/{DATASET}/1/", "copied"],
+        ["private", f"datasets/{DATASET}/26c/", "copied"],
+        ["publishing", f"{PRODUCT}/publish/24v1/", "copied"],
+    ]

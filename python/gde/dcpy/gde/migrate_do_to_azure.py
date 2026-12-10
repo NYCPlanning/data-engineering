@@ -1524,19 +1524,14 @@ def migrate(
 
 @app.command("root-set")
 def root_set_command(
-    versions_since: datetime = typer.Option(
-        "2025-01-01", formats=["%Y-%m-%d"], help="Versions archived on or after it are in the set."
-    ),
-    templates_dir: Path = typer.Option(DEFAULT_TEMPLATES_DIR),
     source_recipes_bucket: str = typer.Option("edm-recipes"),
     source_publishing_bucket: str = typer.Option("edm-publishing"),
-    show: int = typer.Option(20, help="Untraceable and unresolved entries to list."),
+    show: int = typer.Option(20, help="Untraceable, unresolved and largest entries to list."),
 ):  # fmt: skip
     """The root set on DigitalOcean (reads only; AWS_* is DigitalOcean here, as for `copy`):
-    the dataset versions published products used, plus recent and freshest/latest ones."""
-    from dcpy.gde import migrate_root_set, setup
+    the dataset versions builds used, plus each dataset's latest."""
+    from dcpy.gde import migrate_root_set
 
-    setup()  # version schemes, for freshest
     source = s3.client(
         endpoint=_required("AWS_S3_ENDPOINT"),
         access_key_id=_required("AWS_ACCESS_KEY_ID"),
@@ -1546,8 +1541,6 @@ def root_set_command(
         source,
         recipes_bucket=source_recipes_bucket,
         publishing_bucket=source_publishing_bucket,
-        since=versions_since.date(),
-        templates_dir=templates_dir,
     )
     typer.echo(root_set_summary(found, archived, show))
 
@@ -1564,25 +1557,29 @@ def show_command(
 
 
 def root_set_summary(found, archived, show: int = 20) -> str:
-    total = sum(len(v) for v in archived.values())
-    published = found.published_pairs
+    def size(pairs) -> str:
+        return _size(sum(archived[d][v].bytes for d, v in pairs))
+
+    every = {(d, v) for d, found_v in archived.items() for v in found_v}
+    built, latest_only = found.build_used, found.latest_only
+    from_publish = found.published_pairs
+    largest = sorted(latest_only, key=lambda k: -archived[k[0]][k[1]].bytes)[:show]
     lines = [
-        f"Root set: {len(found.pairs)} of {total} archived dataset versions "
-        f"({len(found.versions)} of {len(archived)} datasets).",
-        f"  used by a published version: {len(published)}",
-        f"  only recent or freshest/latest: {len(found.pairs - published)}",
+        f"Root set: {len(found.pairs)} of {len(every)} archived dataset versions, "
+        f"{size(found.pairs)} of {size(every)} ({len(found.versions)} of {len(archived)} "
+        "datasets).",
+        f"  used by a build: {len(built)} ({size(built)}); only by drafts or builds, "
+        f"not a published version: {len(built - from_publish)} ({size(built - from_publish)})",
+        f"  latest, used by no build: {len(latest_only)} ({size(latest_only)}); largest:",
+        *(f"    {d} {v} ({_size(archived[d][v].bytes)})" for d, v in largest),
         f"Published versions with no traceable inputs: {len(found.untraceable)}",
         *(f"  {p}" for p in found.untraceable[:show]),
         f"Inputs not archived on DigitalOcean: {len(found.unresolved)}",
         *(
-            f"  {d} {v} (used by {', '.join(sorted(by))})"
+            f"  {d} {v} (used by {len(by)}, e.g. {min(by)})"
             for (d, v), by in sorted(found.unresolved.items())[:show]
         ),
     ]
-    if found.undecidable:
-        lines.append(
-            f"Datasets whose freshest couldn't be told (latest kept): {len(found.undecidable)}"
-        )
     return "\n".join(lines)
 
 

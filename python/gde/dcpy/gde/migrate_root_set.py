@@ -2,30 +2,30 @@
 DigitalOcean -> Azure migration copies (dcpy.gde.migrate_do_to_azure) instead of everything.
 
 A dataset version is in the root set when
-- a published product version used it: its `build_metadata.json`'s `recipe.inputs.datasets`
-  (newer versions only) and its `source_data_versions.csv` (`schema_name`, `v`; most versions),
-  unioned. Only inputs from the recipes store count: `edm.recipes.datasets`, the legacy
-  `edm.recipes`, or no source at all. CSV rows carry no source, so a CSV row the version's
-  build_metadata.json gives another source is left out.
-- it was archived on or after `since` (see archived_versions), so recent work comes along, or
-- it's the freshest (highest by version order) or latest (most recently archived) version of a
-  dataset that has an ingest template, so new builds resolve `freshest` on Azure as they do on
-  DigitalOcean.
+- a build used it. Every build record on DigitalOcean's publishing bucket counts: published
+  versions (`<product>/publish/<version>/`), drafts (`<product>/draft/<version>/<revision>/`)
+  and builds (`<product>/build/<build>/`, and `builds/<product>/<build>/`), so in-flight releases
+  keep their inputs. A record's inputs are its `build_metadata.json`'s
+  `recipe.inputs.datasets`, or, when it names none, its `source_data_versions.csv` rows
+  (`schema_name`, `v`). Only inputs from the recipes store count: `edm.recipes.datasets`, the
+  legacy `edm.recipes`, or no source at all.
+- it's the latest archived version of its dataset (by archive date, see archived_versions),
+  templated or not, so the next build finds what it would have found on DigitalOcean.
 
 The same set is the GC root for a later prune: a version outside it, older than a grace period,
-is unreachable from anything published. Gathering (DigitalOcean listings and reads) is kept apart
-from `compute`, which is pure.
+was used by no build and isn't any dataset's latest. Gathering (DigitalOcean listings and reads)
+is kept apart from `compute`, which is pure.
 """
 
 import csv
 import io
 import json
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date, datetime
-from pathlib import Path
+from datetime import datetime, timezone
+from typing import Literal
 
 from dcpy.utils.logging import logger
 
@@ -35,9 +35,12 @@ BUILD_METADATA = "build_metadata.json"
 CONFIG_JSON = "config.json"
 SOURCE_DATA_VERSIONS = "source_data_versions.csv"
 LATEST = "latest"
+# The reason a dataset's latest archived version is in the set.
+LATEST_REASON = "latest"
 
 # Products in DigitalOcean's publishing bucket with a publish/ folder, by their DigitalOcean
-# prefix. Retired ones (migrate_do_to_azure.SKIPPED_PUBLISHING_PREFIXES) aren't here.
+# prefix: the products copied. Retired ones (migrate_do_to_azure.SKIPPED_PUBLISHING_PREFIXES)
+# aren't here.
 PRODUCTS = (
     "db-cbbr",
     "db-cdbg",
@@ -53,6 +56,15 @@ PRODUCTS = (
     "db-template",
     "db-zoningtaxlots",
 )
+# Prefixes whose published versions, drafts and builds are read for inputs: the products, and
+# those that only draft or build (CSCL's in-flight releases among them).
+INPUT_PREFIXES = (*PRODUCTS, "db-ceqr", "db-cscl", "db-lion", "lift")
+# The newer builds layout: builds/<product>/<build>/.
+BUILDS_PREFIX = "builds/"
+
+RecordKind = Literal["publish", "draft", "build"]
+# How many folder levels name a record, after `<prefix>/<kind>/`.
+_RECORD_DEPTH: dict[str, int] = {"publish": 1, "draft": 2, "build": 1}
 
 
 @dataclass(frozen=True)
@@ -63,17 +75,33 @@ class InputRef:
 
 
 @dataclass
-class PublishedVersion:
-    product: str  # DigitalOcean prefix, e.g. db-pluto
-    version: str
-    build_metadata: str | None = None  # file contents, when there is one
+class BuildRecord:
+    folder: (
+        str  # e.g. db-pluto/publish/26v3/, db-cscl/draft/26d/2/, db-cscl/build/main/
+    )
+    kind: RecordKind
+    build_metadata: str | None = None  # the shallowest one's contents
     source_data_versions: list[str] = field(
         default_factory=list
     )  # each file's contents
 
     @property
     def name(self) -> str:
-        return f"{self.product}/{self.version}"
+        return self.folder.rstrip("/")
+
+
+# Where an archive date came from, best first.
+DatedBy = Literal["config", "date_created", "last_modified"]
+
+
+@dataclass(frozen=True)
+class Archive:
+    archived_at: datetime
+    bytes: int
+    dated_by: DatedBy = "config"
+
+
+Archived = dict[str, dict[str, Archive]]  # {dataset id: {version: Archive}}
 
 
 ### Parsing
@@ -108,43 +136,35 @@ def parse_source_data_versions(text: str) -> list[InputRef]:
     return found
 
 
-def inputs(published: PublishedVersion) -> list[InputRef]:
-    """A published version's recipe-store inputs, from both files, deduplicated."""
-    from_metadata = (
-        parse_build_metadata(published.build_metadata)
-        if published.build_metadata
-        else []
-    )
-    other_sources = {
-        (r.dataset_id, r.version)
-        for r in from_metadata
-        if r.source not in RECIPES_SOURCES
-    }
+def inputs(record: BuildRecord) -> list[InputRef]:
+    """A record's recipe-store inputs: build_metadata.json's, or, when it names none,
+    source_data_versions.csv's. Deduplicated."""
+    refs = parse_build_metadata(record.build_metadata) if record.build_metadata else []
+    if refs:
+        refs = [r for r in refs if r.source in RECIPES_SOURCES]
+    else:
+        refs = [
+            r
+            for text in record.source_data_versions
+            for r in parse_source_data_versions(text)
+        ]
     found: dict[tuple[str, str], InputRef] = {}
-    for ref in from_metadata:
-        if ref.source in RECIPES_SOURCES:
-            found.setdefault((ref.dataset_id, ref.version), ref)
-    for text in published.source_data_versions:
-        for ref in parse_source_data_versions(text):
-            key = (ref.dataset_id, ref.version)
-            if key not in other_sources:
-                found.setdefault(key, ref)
+    for r in refs:
+        found.setdefault((r.dataset_id, r.version), r)
     return list(found.values())
 
 
 ### The set
 @dataclass
 class RootSet:
-    # (dataset id, version) -> why it's in: `<product>/<version>` (published with it),
-    # `since <date>`, `freshest`, `latest`
+    # (dataset id, version) -> why it's in: the folders of the records that used it, and
+    # LATEST_REASON
     reasons: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # Published versions none of whose files name an input: copied as products all the same.
     untraceable: list[str] = field(default_factory=list)
-    # Inputs a published version names that aren't archived (DigitalOcean's datasets/ lacks
-    # them, e.g. library-era versions renamed or removed since): nothing to copy.
+    # Inputs a record names that aren't archived on DigitalOcean (e.g. library-era versions
+    # renamed or removed since): nothing to copy. -> the records naming them.
     unresolved: dict[tuple[str, str], set[str]] = field(default_factory=dict)
-    # Datasets whose freshest/latest couldn't be told (mixed schemes, nothing eligible).
-    undecidable: dict[str, str] = field(default_factory=dict)
 
     def add(self, dataset_id: str, version: str, reason: str) -> None:
         self.reasons.setdefault((dataset_id, version), set()).add(reason)
@@ -161,63 +181,55 @@ class RootSet:
             by_id[dataset_id].append(version)
         return dict(by_id)
 
+    def _used_by(self, match) -> frozenset[tuple[str, str]]:
+        return frozenset(k for k, why in self.reasons.items() if any(map(match, why)))
+
+    @property
+    def build_used(self) -> frozenset[tuple[str, str]]:
+        """Those some build record used."""
+        return self._used_by(lambda r: r != LATEST_REASON)
+
     @property
     def published_pairs(self) -> frozenset[tuple[str, str]]:
-        """Those a published version used (their reasons name `<product>/<version>`)."""
-        return frozenset(
-            k for k, why in self.reasons.items() if any("/" in r for r in why)
-        )
+        """Those a published version used."""
+        return self._used_by(lambda r: "/publish/" in r)
+
+    @property
+    def latest_only(self) -> frozenset[tuple[str, str]]:
+        """Latest versions no build used."""
+        return self.pairs - self.build_used
 
 
-Archived = dict[str, dict[str, datetime]]  # {dataset id: {version: archived at}}
+def latest_version(found: dict[str, Archive]) -> str:
+    """The most recently archived version (ties: the highest name). A date from LastModified
+    only counts when no version has a better one: DigitalOcean's October 2026 rewrite gave
+    library-era versions without a config.json timestamp or date-created stamp a LastModified
+    newer than every real archive date."""
+    dated = {v: a for v, a in found.items() if a.dated_by != "last_modified"} or found
+    return max(dated, key=lambda v: (_utc(dated[v].archived_at), v))
 
 
-def compute(
-    published: Iterable[PublishedVersion],
-    archived: Archived,
-    *,
-    since: date | None,
-    templated: Iterable[str] = (),
-    scheme_of: Callable[[str], str | None] = lambda _: None,
-) -> RootSet:
-    """The root set (see the module docstring), from what's published and what's archived.
+def _utc(at: datetime) -> datetime:
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
-    archived: every archived version on DigitalOcean, with its archive time.
-    templated: dataset ids that have an ingest template (their freshest and latest are kept).
-    scheme_of: a dataset id's declared version scheme, if any.
-    """
-    from dcpy.lifecycle import versions
 
+def compute(records: Iterable[BuildRecord], archived: Archived) -> RootSet:
+    """The root set (see the module docstring), from the build records and what's archived."""
     result = RootSet()
-    for p in published:
-        refs = inputs(p)
-        if not refs:
-            result.untraceable.append(p.name)
+    for record in records:
+        refs = inputs(record)
+        if not refs and record.kind == "publish":
+            result.untraceable.append(record.name)
         for ref in refs:
             if ref.version in archived.get(ref.dataset_id, {}):
-                result.add(ref.dataset_id, ref.version, p.name)
+                result.add(ref.dataset_id, ref.version, record.folder)
             else:
                 result.unresolved.setdefault((ref.dataset_id, ref.version), set()).add(
-                    p.name
+                    record.folder
                 )
-    if since is not None:
-        for dataset_id, found in archived.items():
-            for version, at in found.items():
-                if at.date() >= since:
-                    result.add(dataset_id, version, f"since {since.isoformat()}")
-    for dataset_id in sorted(set(templated) & set(archived)):
-        found = archived[dataset_id]
-        try:
-            e = versions.eligibility(
-                found, key=dataset_id, archived=found, scheme=scheme_of(dataset_id)
-            )
-            result.add(dataset_id, e.freshest, "freshest")
-            if e.latest:
-                result.add(dataset_id, e.latest, "latest")
-        except (LookupError, ValueError) as err:
-            # Keep the most recently archived, whatever its scheme.
-            result.undecidable[dataset_id] = str(err)
-            result.add(dataset_id, max(found, key=lambda v: found[v]), "latest")
+    for dataset_id, found in archived.items():
+        if found:
+            result.add(dataset_id, latest_version(found), LATEST_REASON)
     result.untraceable.sort()
     return result
 
@@ -230,48 +242,70 @@ def _list(client, bucket: str, prefix: str):
         yield from page.get("Contents", [])
 
 
-def published_versions(
-    client, bucket: str, products: Iterable[str] = PRODUCTS, workers: int = 16
-) -> list[PublishedVersion]:
-    """Every `<product>/publish/<version>/` folder (but `latest/`), with its
-    build_metadata.json and every source_data_versions.csv in it (some sit in attachments/)."""
-    found: dict[tuple[str, str], PublishedVersion] = {}
-    reads: list[tuple[PublishedVersion, str, bool]] = []
-    for product in products:
-        prefix = f"{product}/publish/"
+def _record_of(key: str, prefixes: set[str]) -> tuple[str, RecordKind] | None:
+    """(record folder, kind) of a key in the publishing bucket, or None."""
+    parts = key.split("/")
+    if parts[0] + "/" == BUILDS_PREFIX:
+        # builds/<product>/<build>/...
+        if len(parts) >= 4 and parts[1] and parts[2]:
+            return "/".join(parts[:3]) + "/", "build"
+        return None
+    if parts[0] not in prefixes or len(parts) < 3 or parts[1] not in _RECORD_DEPTH:
+        return None
+    kind: RecordKind = parts[1]  # type: ignore[assignment]
+    depth = 2 + _RECORD_DEPTH[kind]
+    folder = parts[2:depth]
+    if len(parts) <= depth or not all(folder) or LATEST in folder:
+        return None
+    return "/".join(parts[:depth]) + "/", kind
+
+
+def build_records(
+    client, bucket: str, prefixes: Iterable[str] = INPUT_PREFIXES, workers: int = 16
+) -> list[BuildRecord]:
+    """Every publish, draft and build record under `prefixes` (and builds/), with its
+    shallowest build_metadata.json and every source_data_versions.csv in it (some sit in
+    attachments/ or a subfolder)."""
+    prefixes = set(prefixes)
+    found: dict[str, BuildRecord] = {}
+    metadata: dict[str, str] = {}  # record folder -> its shallowest build_metadata.json
+    csvs: list[tuple[str, str]] = []
+    listed = [f"{p}/{kind}/" for p in sorted(prefixes) for kind in _RECORD_DEPTH]
+    for prefix in [*listed, BUILDS_PREFIX]:
         for o in _list(client, bucket, prefix):
-            parts = o["Key"][len(prefix) :].split("/")
-            if len(parts) < 2 or not parts[0] or parts[0] == LATEST:
+            located = _record_of(o["Key"], prefixes)
+            if located is None:
                 continue
-            p = found.setdefault(
-                (product, parts[0]), PublishedVersion(product, parts[0])
-            )
-            name = parts[-1]
-            if name == BUILD_METADATA and len(parts) == 2:
-                reads.append((p, o["Key"], True))
+            folder, kind = located
+            found.setdefault(folder, BuildRecord(folder, kind))
+            name = o["Key"].rsplit("/", 1)[-1]
+            if name == BUILD_METADATA:
+                current = metadata.get(folder)
+                if current is None or current.count("/") > o["Key"].count("/"):
+                    metadata[folder] = o["Key"]
             elif name == SOURCE_DATA_VERSIONS:
-                reads.append((p, o["Key"], False))
+                csvs.append((folder, o["Key"]))
 
     def read(key: str) -> str:
         body = client.get_object(Bucket=bucket, Key=key)["Body"].read()
         return body.decode("utf-8", errors="replace")
 
+    reads = [*metadata.items(), *csvs]
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        texts = list(pool.map(read, [key for _, key, _ in reads]))
-    for (p, _, is_metadata), text in zip(reads, texts):
-        if is_metadata:
-            p.build_metadata = text
+        texts = list(pool.map(read, [key for _, key in reads]))
+    for i, ((folder, _), text) in enumerate(zip(reads, texts)):
+        if i < len(metadata):
+            found[folder].build_metadata = text
         else:
-            p.source_data_versions.append(text)
+            found[folder].source_data_versions.append(text)
     return [found[k] for k in sorted(found)]
 
 
 def archived_versions(
     client, bucket: str, prefix: str = "datasets/", workers: int = 32
 ) -> Archived:
-    """{dataset id: {version: archived at}} under `prefix`, but `latest/`.
-
-    The archive date as dcpy.connectors.ingest_datastore's get_archive_date has it: the run
+    """{dataset id: {version: Archive}} under `prefix`, but `latest/`: each version's size, and
+    its archive date as dcpy.connectors.ingest_datastore's get_archive_date has it: the run
     timestamp in config.json, else config.json's (or the first file's) date-created metadata,
     else its LastModified. Not LastModified first: most of DigitalOcean's recipes were
     rewritten in place in October 2026. One GET per version, and a HEAD for those without a
@@ -280,14 +314,16 @@ def archived_versions(
     from dcpy.utils import s3_metadata
 
     files: dict[tuple[str, str], dict[str, datetime]] = defaultdict(dict)
+    sizes: dict[tuple[str, str], int] = defaultdict(int)
     for o in _list(client, bucket, prefix):
         parts = o["Key"][len(prefix) :].split("/")
         if len(parts) < 3 or not parts[0] or not parts[1] or parts[1] == LATEST:
             continue
         if parts[-1]:
             files[(parts[0], parts[1])]["/".join(parts[2:])] = o["LastModified"]
+            sizes[(parts[0], parts[1])] += o["Size"]
 
-    def archived_at(folder: tuple[str, str]) -> datetime:
+    def archived_at(folder: tuple[str, str]) -> tuple[datetime, DatedBy]:
         found = files[folder]
         base = f"{prefix}{folder[0]}/{folder[1]}/"
         if CONFIG_JSON in found:
@@ -295,7 +331,7 @@ def archived_versions(
                 body = client.get_object(Bucket=bucket, Key=base + CONFIG_JSON)
                 config = json.loads(body["Body"].read())
                 if timestamp := archive_timestamp_from_config(config):
-                    return timestamp
+                    return timestamp, "config"
             except (json.JSONDecodeError, AttributeError):
                 pass
         name = CONFIG_JSON if CONFIG_JSON in found else sorted(found)[0]
@@ -303,22 +339,20 @@ def archived_versions(
         metadata = s3_metadata.for_read(head.get("Metadata"))
         if created := metadata.get(s3_metadata.DATE_CREATED):
             try:
-                return datetime.fromisoformat(created)
+                return datetime.fromisoformat(created), "date_created"
             except ValueError:
                 pass
-        return found[name]
+        return found[name], "last_modified"
 
     folders = sorted(files)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         dates = list(pool.map(archived_at, folders))
     archived: Archived = defaultdict(dict)
-    for (dataset_id, version), at in zip(folders, dates):
-        archived[dataset_id][version] = at
+    for (dataset_id, version), (at, dated_by) in zip(folders, dates):
+        archived[dataset_id][version] = Archive(
+            at, sizes[(dataset_id, version)], dated_by
+        )
     return dict(archived)
-
-
-def template_ids(templates_dir: Path) -> set[str]:
-    return {p.stem for p in templates_dir.glob("*.yml")}
 
 
 def gather(
@@ -326,26 +360,13 @@ def gather(
     *,
     recipes_bucket: str,
     publishing_bucket: str,
-    since: date | None,
-    templates_dir: Path,
-    products: Iterable[str] = PRODUCTS,
+    prefixes: Iterable[str] = INPUT_PREFIXES,
 ) -> tuple[RootSet, Archived]:
     """The root set from DigitalOcean (reads only), and what's archived there."""
-    from dcpy.lifecycle import dataset_versions
-
-    published = published_versions(client, publishing_bucket, products)
+    records = build_records(client, publishing_bucket, prefixes)
     archived = archived_versions(client, recipes_bucket)
     logger.info(
-        f"Root set: {len(published)} published versions, "
+        f"Root set: {len(records)} build records, "
         f"{sum(len(v) for v in archived.values())} archived dataset versions"
     )
-    return (
-        compute(
-            published,
-            archived,
-            since=since,
-            templated=template_ids(templates_dir),
-            scheme_of=lambda d: dataset_versions.declared_scheme(d, templates_dir),
-        ),
-        archived,
-    )
+    return compute(records, archived), archived

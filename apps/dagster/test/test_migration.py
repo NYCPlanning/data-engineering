@@ -18,8 +18,8 @@ def fakes(monkeypatch):
     monkeypatch.setattr(migrate_manifest, "totals", lambda **_: [])
     monkeypatch.setattr(engine, "dagster_clients", lambda buckets=None: ("src", "dst"))
 
-    def plan(source, buckets, *, since, recipes_root_folder):
-        calls["plan"] = (buckets, since)
+    def plan(source, buckets, *, recipes_root_folder):
+        calls["plan"] = buckets
         rows = [
             migrate_manifest.Row(
                 area, key, "1", "b", f"{key}/", "d", f"{key}/", 1, 1, "f"
@@ -64,9 +64,7 @@ def test_plan_registers_recipe_partitions(fakes):
             "dpr_parks",
             "hra_facilities",
         ]
-        buckets, since = fakes["plan"]
-        assert buckets.source_recipes == "do-recipes"
-        assert str(since) == "2025-01-01"
+        assert fakes["plan"].source_recipes == "do-recipes"
 
 
 def test_dry_run_records_nothing(fakes):

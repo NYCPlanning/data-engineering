@@ -53,10 +53,10 @@ def test_parse_source_data_versions(text):
     ]
 
 
-def test_inputs_union_and_sources():
-    published = root_set.PublishedVersion(
-        "db-pluto",
-        "26v3",
+def test_inputs_prefer_build_metadata():
+    record = root_set.BuildRecord(
+        "db-pluto/publish/26v3/",
+        "publish",
         build_metadata=_metadata(
             {"id": "a", "version": "1", "source": "edm.recipes.datasets"},
             {"id": "b", "version": "1", "source": "edm.recipes"},
@@ -64,76 +64,111 @@ def test_inputs_union_and_sources():
             {"id": "d", "version": "1", "source": "edm.publishing.published"},
             {"id": "e", "version": "1", "source": "bytes"},
         ),
-        # d's row is dropped: build_metadata.json says it isn't from the recipes store
-        source_data_versions=["schema_name,v\na,1\nd,1\nf,2\n"],
+        # not read: build_metadata.json names inputs
+        source_data_versions=["schema_name,v\nf,2\n"],
     )
-    assert sorted((r.dataset_id, r.version) for r in root_set.inputs(published)) == [
+    assert sorted((r.dataset_id, r.version) for r in root_set.inputs(record)) == [
         ("a", "1"),
         ("b", "1"),
         ("c", "1"),
+    ]
+
+
+def test_inputs_fall_back_to_source_data_versions():
+    record = root_set.BuildRecord(
+        "db-pluto/build/branch/",
+        "build",
+        build_metadata=json.dumps({"recipe": {"inputs": {}}}),
+        source_data_versions=["schema_name,v\nf,2\nf,2\n", "schema_name,v\ng,3\n"],
+    )
+    assert sorted((r.dataset_id, r.version) for r in root_set.inputs(record)) == [
         ("f", "2"),
+        ("g", "3"),
     ]
 
 
 # --- the set ---------------------------------------------------------------------------------
 
+
+def _archive(day: str, size: int = 10) -> root_set.Archive:
+    return root_set.Archive(_at(day), size)
+
+
 ARCHIVED = {
     "dcp_colp": {
-        "20240101": _at("2024-01-02"),
-        "20240601": _at("2024-06-02"),
-        "20250101": _at("2025-01-02"),
+        "20240101": _archive("2024-01-02"),
+        "20240601": _archive("2024-06-02"),
+        # a re-ingest of an older version, archived last: the latest
+        "20231201": _archive("2025-01-02"),
     },
-    "dcp_zoning": {"24a": _at("2024-03-01"), "24b": _at("2024-09-01")},
-    "library_only": {"2019": _at("2019-01-01")},
+    "dcp_zoning": {"24a": _archive("2024-03-01"), "24b": _archive("2024-09-01")},
+    "library_only": {"2019": _archive("2019-01-01")},
 }
 
 
-def test_compute_published_inputs():
-    published = [
-        root_set.PublishedVersion(
-            "db-colp",
-            "2024-06-05",
-            source_data_versions=["schema_name,v\ndcp_colp,20240601\ndcp_zoning,old\n"],
+def _sdv(*pairs: tuple[str, str]) -> list[str]:
+    return ["schema_name,v\n" + "".join(f"{d},{v}\n" for d, v in pairs)]
+
+
+def test_compute():
+    records = [
+        root_set.BuildRecord(
+            "db-colp/publish/2024-06-05/", "publish",
+            source_data_versions=_sdv(("dcp_colp", "20240601"), ("dcp_zoning", "old")),
         ),
-        root_set.PublishedVersion("db-colp", "2020-10-08"),
-    ]
-    found = root_set.compute(published, ARCHIVED, since=None)
-    assert found.versions == {"dcp_colp": ["20240601"]}
-    assert found.reasons[("dcp_colp", "20240601")] == {"db-colp/2024-06-05"}
-    assert found.published_pairs == {("dcp_colp", "20240601")}
-    assert found.untraceable == ["db-colp/2020-10-08"]
-    assert found.unresolved == {("dcp_zoning", "old"): {"db-colp/2024-06-05"}}
-
-
-def test_compute_since():
-    found = root_set.compute([], ARCHIVED, since=date(2024, 6, 1))
+        root_set.BuildRecord("db-colp/publish/2020-10-08/", "publish"),
+        # in flight: a draft and a build, never published
+        root_set.BuildRecord(
+            "db-cscl/draft/26d/2/", "draft", source_data_versions=_sdv(("dcp_zoning", "24a"))
+        ),
+        root_set.BuildRecord(
+            "db-cscl/build/main/", "build", source_data_versions=_sdv(("dcp_colp", "20240101"))
+        ),
+        root_set.BuildRecord("db-cscl/build/empty/", "build"),
+    ]  # fmt: skip
+    found = root_set.compute(records, ARCHIVED)
     assert found.versions == {
-        "dcp_colp": ["20240601", "20250101"],
-        "dcp_zoning": ["24b"],
+        "dcp_colp": ["20231201", "20240101", "20240601"],
+        "dcp_zoning": ["24a", "24b"],
+        "library_only": ["2019"],
     }
-    assert found.published_pairs == frozenset()
-
-
-def test_compute_freshest_and_latest_of_templated():
-    archived = {
-        # 24b is the freshest; 24a was archived last (a re-ingest)
-        "dcp_zoning": {"24a": _at("2024-12-01"), "24b": _at("2024-09-01")},
-        "untemplated": {"1": _at("2020-01-01")},
+    assert found.reasons[("dcp_colp", "20240601")] == {"db-colp/publish/2024-06-05/"}
+    assert found.published_pairs == {("dcp_colp", "20240601")}
+    assert found.build_used == {
+        ("dcp_colp", "20240601"),
+        ("dcp_zoning", "24a"),
+        ("dcp_colp", "20240101"),
     }
-    found = root_set.compute(
-        [], archived, since=None, templated={"dcp_zoning", "not_archived"}
-    )
-    assert found.reasons == {
-        ("dcp_zoning", "24b"): {"freshest"},
-        ("dcp_zoning", "24a"): {"latest"},
+    assert found.latest_only == {
+        ("dcp_colp", "20231201"),
+        ("dcp_zoning", "24b"),
+        ("library_only", "2019"),
     }
+    # only published versions without inputs are reported
+    assert found.untraceable == ["db-colp/publish/2020-10-08"]
+    assert found.unresolved == {("dcp_zoning", "old"): {"db-colp/publish/2024-06-05/"}}
 
 
-def test_compute_undecidable_keeps_latest():
-    archived = {"odd": {"x": _at("2024-01-01"), "y": _at("2024-02-01")}}
-    found = root_set.compute([], archived, since=None, templated={"odd"})
-    assert found.versions == {"odd": ["y"]}
-    assert "odd" in found.undecidable
+def test_latest_ignores_last_modified_when_a_version_has_a_real_date():
+    found = {
+        "26a": root_set.Archive(_at("2026-01-01"), 1, "config"),
+        "21b": root_set.Archive(_at("2026-10-19"), 1, "last_modified"),
+        "19": root_set.Archive(_at("2019-01-01"), 1, "date_created"),
+    }
+    assert root_set.latest_version(found) == "26a"
+    only_modified = {
+        "1": root_set.Archive(_at("2026-10-19"), 1, "last_modified"),
+        "2": root_set.Archive(_at("2026-10-20"), 1, "last_modified"),
+    }
+    assert root_set.latest_version(only_modified) == "2"
+
+
+def test_latest_is_by_archive_date_with_naive_times():
+    found = {
+        "a": root_set.Archive(datetime(2024, 1, 1), 1),
+        "b": root_set.Archive(_at("2023-01-01"), 1),
+    }
+    assert root_set.latest_version(found) == "a"
 
 
 # --- gathering -------------------------------------------------------------------------------
@@ -155,7 +190,7 @@ def _put(c, bucket, objects: dict[str, str | bytes], metadata=None):
         c.put_object(Bucket=bucket, Key=key, Body=body, Metadata=metadata or {})
 
 
-def test_published_versions(client):
+def test_build_records(client):
     _put(
         client,
         "publishing",
@@ -166,22 +201,36 @@ def test_published_versions(client):
             "db-pluto/publish/26v3/source_data_versions.csv": "schema_name,v\na,1\n",
             "db-pluto/publish/26v3/pluto.zip": "zip",
             "db-pluto/publish/latest/build_metadata.json": "{}",
+            "db-pluto/draft/26v4/1-init/source_data_versions.csv": "schema_name,v\nb,2\n",
+            "db-pluto/draft/latest/x.csv": "x",
+            "db-cscl/build/main/build_metadata.json": "{}",
+            # the shallowest build_metadata.json is the record's
+            "db-cscl/build/main/sub/build_metadata.json": "nested",
+            "db-cscl/build/main/sub/source_data_versions.csv": "schema_name,v\nc,3\n",
+            "builds/db-template/20261201T0000-24Q3/build/build_metadata.json": "{}",
             "db-template/publish/24Q2/attachments/source_data_versions.csv": "schema_name,v\nb,2\n",
-            "db-template/publish/24Q1/version.txt": "24Q1",
-            "db-template/draft/24Q3/1/build_metadata.json": "{}",
+            "db-template/main/source_data_versions.csv": "not a record",
+            "db-other/build/x/build_metadata.json": "not a prefix we read",
         },
     )
-    found = root_set.published_versions(
-        client, "publishing", ["db-pluto", "db-template"]
+    found = root_set.build_records(
+        client, "publishing", ["db-pluto", "db-template", "db-cscl"]
     )
-    assert [p.name for p in found] == [
-        "db-pluto/26v3",
-        "db-template/24Q1",
-        "db-template/24Q2",
+    by_folder = {r.folder: r for r in found}
+    assert {f: r.kind for f, r in by_folder.items()} == {
+        "builds/db-template/20261201T0000-24Q3/": "build",
+        "db-cscl/build/main/": "build",
+        "db-pluto/draft/26v4/1-init/": "draft",
+        "db-pluto/publish/26v3/": "publish",
+        "db-template/publish/24Q2/": "publish",
+    }
+    assert by_folder["db-cscl/build/main/"].build_metadata == "{}"
+    assert by_folder["db-cscl/build/main/"].source_data_versions == [
+        "schema_name,v\nc,3\n"
     ]
-    assert found[0].build_metadata and found[0].source_data_versions
-    assert found[1].build_metadata is None and found[1].source_data_versions == []
-    assert found[2].source_data_versions == ["schema_name,v\nb,2\n"]
+    assert by_folder["db-template/publish/24Q2/"].source_data_versions == [
+        "schema_name,v\nb,2\n"
+    ]
 
 
 def test_archived_versions_read_archive_dates(client):
@@ -209,43 +258,51 @@ def test_archived_versions_read_archive_dates(client):
     archived = root_set.archived_versions(client, "recipes")
     assert set(archived) == {"dcp_colp", "old", "bare"}
     assert archived["dcp_colp"] == {
-        "20240601": datetime.fromisoformat("2024-06-02T10:00:00-04:00")
+        "20240601": root_set.Archive(
+            datetime.fromisoformat("2024-06-02T10:00:00-04:00"),
+            len("x")
+            + len(
+                json.dumps({"run_details": {"timestamp": "2024-06-02T10:00:00-04:00"}})
+            ),
+        )
     }
-    assert archived["old"]["2019"].date() == date(2019, 3, 4)
-    assert archived["bare"]["1"].date() == datetime.now(timezone.utc).date()
+    assert archived["old"]["2019"].archived_at.date() == date(2019, 3, 4)
+    assert archived["old"]["2019"].dated_by == "date_created"
+    assert archived["bare"]["1"].archived_at.date() == datetime.now(timezone.utc).date()
+    assert archived["bare"]["1"].dated_by == "last_modified"
 
 
-def test_gather(client, tmp_path):
+def test_gather(client):
     _put(
         client,
         "publishing",
         {
-            "db-colp/publish/2024-06-05/source_data_versions.csv": "schema_name,v\ndcp_colp,20240601\n"
+            "db-colp/publish/2024-06-05/source_data_versions.csv": "schema_name,v\ndcp_colp,20240101\n"
         },
     )
     _put(
         client,
         "recipes",
         {
-            "datasets/dcp_colp/20240601/config.json": json.dumps(
-                {"run_details": {"timestamp": "2024-06-02T10:00:00"}}
-            ),
-            "datasets/dcp_colp/20240101/config.json": json.dumps(
-                {"run_details": {"timestamp": "2024-01-02T10:00:00"}}
-            ),
-            "datasets/other/20240101/config.json": json.dumps(
-                {"run_details": {"timestamp": "2024-01-02T10:00:00"}}
-            ),
+            f"datasets/{d}/{v}/config.json": json.dumps(
+                {"run_details": {"timestamp": f"{at}T10:00:00"}}
+            )
+            for d, v, at in (
+                ("dcp_colp", "20240101", "2024-01-02"),
+                ("dcp_colp", "20240601", "2024-06-02"),
+                ("dcp_colp", "20231201", "2023-12-02"),
+                ("other", "20240101", "2024-01-02"),
+            )
         },
     )
-    (tmp_path / "other.yml").write_text("id: other\n")
     found, archived = root_set.gather(
         client,
         recipes_bucket="recipes",
         publishing_bucket="publishing",
-        since=None,
-        templates_dir=tmp_path,
-        products=["db-colp"],
+        prefixes=["db-colp"],
     )
-    assert found.versions == {"dcp_colp": ["20240601"], "other": ["20240101"]}
-    assert sum(len(v) for v in archived.values()) == 3
+    assert found.versions == {
+        "dcp_colp": ["20240101", "20240601"],
+        "other": ["20240101"],
+    }
+    assert sum(len(v) for v in archived.values()) == 4

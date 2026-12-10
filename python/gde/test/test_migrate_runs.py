@@ -57,6 +57,8 @@ SOURCE = {
         "db-pluto/publish/latest/pluto.zip": "zip2",
         "db-pluto/draft/24v3/1-init/pluto.zip": "draft",
         "db-pluto/build/branch/pluto.zip": "build",
+        # a build, never published, used build_only 1
+        "db-pluto/build/branch/source_data_versions.csv": _sdv(("build_only", "1")),
     },
     "do-recipes": {
         **{
@@ -72,7 +74,11 @@ SOURCE = {
             )
         },
         "datasets/dpr_parks/latest/config.json": _config("20250101", "2025"),
-        "datasets/unused/2020/config.json": _config("2020", "2020"),
+        # 0: used by nothing, and not the latest: not copied. 2: the latest.
+        **{
+            f"datasets/build_only/{v}/config.json": _config(v, year)
+            for v, year in (("0", "2023"), ("1", "2024"), ("2", "2025"))
+        },
         "raw/dpr_parks/2024-01-01T00:00:00/config.json": _config("20240101", "2024"),
         "raw/dpr_parks/2024-01-01T00:00:00/parks.zip": "raw24",
         "raw/dpr_parks/2023-01-01T00:00:00/config.json": _config("20230101", "2023"),
@@ -207,8 +213,8 @@ def _keys(dest, bucket: str) -> list[str]:
 def _plan(stores, templates, **kwargs):
     source, _ = stores
     return migrate_runs.plan(
-        source, BUCKETS, since=None, recipes_root_folder="ingest",
-        templates_dir=templates, products=["db-pluto"], workers=2, **kwargs,
+        source, BUCKETS, recipes_root_folder="ingest", templates_dir=templates,
+        products=["db-pluto"], input_prefixes=["db-pluto"], workers=2, **kwargs,
     )  # fmt: skip
 
 
@@ -225,6 +231,8 @@ EXPECTED_ROWS = {
     ("publishing", "db-pluto/publish/24v2/"),
     ("datasets", "datasets/dpr_parks/20240101/"),
     ("datasets", "datasets/dpr_parks/20250101/"),
+    ("datasets", "datasets/build_only/1/"),
+    ("datasets", "datasets/build_only/2/"),
     ("raw", "raw/dpr_parks/2024-01-01T00:00:00/"),
     ("private", "datasets/private_ds/1/"),
     ("inbox", "hra/facilities/HRA_Buildings_AIMS_2025.xlsx"),
@@ -236,7 +244,12 @@ def test_plan_rows(stores, templates, fake):
     assert {(r.area, r.source_prefix) for r in planned.rows} == EXPECTED_ROWS
     assert planned.counts.added == len(EXPECTED_ROWS)
     assert planned.product_keys == ["db-pluto"]
-    assert planned.recipe_keys == ["dpr_parks", "hra_facilities", "private_ds"]
+    assert planned.recipe_keys == [
+        "build_only",
+        "dpr_parks",
+        "hra_facilities",
+        "private_ds",
+    ]
     by_prefix = {r.source_prefix: r for r in planned.rows}
     published = by_prefix["db-pluto/publish/24v1/"]
     assert (published.version, published.objects, published.dest_prefix) == (
@@ -262,7 +275,7 @@ def test_dry_run_copies_nothing(stores, templates, fake):
 
 def test_copy_marks_rows_and_rerun_is_a_no_op(stores, templates, fake):
     _plan(stores, templates)
-    for key in ("db-pluto", "dpr_parks", "private_ds", "hra_facilities"):
+    for key in ("db-pluto", "build_only", "dpr_parks", "private_ds", "hra_facilities"):
         result = _copy(stores, templates, key, execute_=True)
         assert not result.failures
     assert set(fake.statuses().values()) == {"copied"}
@@ -277,6 +290,8 @@ def test_copy_marks_rows_and_rerun_is_a_no_op(stores, templates, fake):
         "inbox/hra/facilities/HRA_Buildings_AIMS_2025.xlsx",
         "inbox/private_ds/1/notes.csv",
         "inbox/private_ds/1/outputs.zip",
+        "ingest/datasets/build_only/1/config.json",
+        "ingest/datasets/build_only/2/config.json",
         "ingest/datasets/dpr_parks/20240101/config.json",
         "ingest/datasets/dpr_parks/20240101/dpr_parks.parquet",
         "ingest/datasets/dpr_parks/20250101/config.json",

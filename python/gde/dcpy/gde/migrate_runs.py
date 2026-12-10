@@ -6,7 +6,8 @@ it finishes. Dagster's migration assets (apps/dagster/migration.py) are thin wra
 What's planned:
 - products: `<product>/publish/<version>/` for every product in migrate_root_set.PRODUCTS. Not
   drafts, builds, plans, or anything outside the layout.
-- recipes, by dataset id: the root set's versions in datasets/ (migrate_root_set), the raw/
+- recipes, by dataset id: the root set's versions in datasets/ (migrate_root_set: what builds
+  used, and each dataset's latest), the raw/
   folders they were ingested from, every version in edm-private's datasets/ (to
   edm-recipes/inbox/<id>/<version>/, area `private`: handed-over files with no config.json,
   complete when every source key is at the destination with its size), and the inbox files a template reads (in
@@ -22,7 +23,6 @@ from collections import defaultdict
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 
 from dcpy.gde import migrate_do_to_azure as engine
@@ -170,10 +170,10 @@ def plan(
     source,
     buckets: engine.Buckets,
     *,
-    since: date | None,
     recipes_root_folder: str = engine.DEFAULT_RECIPES_ROOT_FOLDER,
     templates_dir: Path = engine.DEFAULT_TEMPLATES_DIR,
     products: Iterable[str] = migrate_root_set.PRODUCTS,
+    input_prefixes: Iterable[str] = migrate_root_set.INPUT_PREFIXES,
     workers: int = 16,
     record: bool = True,
 ) -> Planned:
@@ -184,9 +184,7 @@ def plan(
         source,
         recipes_bucket=buckets.source_recipes,
         publishing_bucket=buckets.source_publishing,
-        since=since,
-        templates_dir=templates_dir,
-        products=products,
+        prefixes=input_prefixes,
     )
     areas = engine.mapping(buckets, recipes_root_folder)
     sources = engine.inbox_sources(templates_dir)

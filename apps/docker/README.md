@@ -293,14 +293,19 @@ CLI (`python -m dcpy.gde migrate-do-to-azure copy|root-set|show`) for runs from 
 - **Products:** `<product>/publish/<version>/` only, for each product in
   `dcpy.gde.migrate_root_set.PRODUCTS`. No `build/`, `draft/`, `plan/`, `latest/`, nor anything
   outside the layout.
-- **Recipe datasets:** the *root set* (`dcpy.gde.migrate_root_set`), not everything: every
-  dataset version a published version used (its `build_metadata.json`'s
-  `recipe.inputs.datasets` and its `source_data_versions.csv`, unioned; inputs from
-  `edm.recipes.datasets`, the legacy `edm.recipes` or no source), every version archived on or
-  after `versions_since` (default 2025-01-01, by the archive timestamp in config.json, since
-  DigitalOcean's LastModified was rewritten in October 2026), and the freshest and latest
-  version of each dataset with an ingest template. Plus the `raw/` folders those versions were
-  ingested from (by the version in each raw config.json).
+- **Recipe datasets:** the *root set* (`dcpy.gde.migrate_root_set`), not everything:
+  - every dataset version a build used. Every build record on DigitalOcean counts: published
+    versions, drafts and builds (`<product>/publish|draft|build/...`, and `builds/`), so
+    in-flight releases (e.g. CSCL 26d) keep their inputs. Drafts and builds are only read, never
+    copied. A record's inputs are its `build_metadata.json`'s `recipe.inputs.datasets`, or, when
+    it names none, its `source_data_versions.csv`; only inputs from `edm.recipes.datasets`, the
+    legacy `edm.recipes`, or no source.
+  - the latest archived version of every dataset in `datasets/`, templated or not, by archive
+    date: config.json's run timestamp, then date-created, then LastModified. LastModified only
+    counts when no version of the dataset has a better date: DigitalOcean's October 2026
+    rewrite made it newer than every real archive date.
+  - the `raw/` folders those versions were ingested from (by the version in each raw
+    config.json).
 - **Private datasets:** all of `edm-private/datasets/`, to the inbox,
   `edm-recipes/inbox/<id>/<version>/`, where `edm.private` reads on Azure. These folders have no
   config.json: a folder is complete when every source key is at the destination with its size.
@@ -315,8 +320,10 @@ CLI (`python -m dcpy.gde migrate-do-to-azure copy|root-set|show`) for runs from 
 1. Materialize `migration_plan`. It lists DigitalOcean (reads only) and upserts one row per
    folder (or inbox file) into `do_azure_migration.items`, in the catalog's database
    (`DCPY_CATALOG_PG_URL`; it fails if unset), then registers a `migrated_recipes` partition
-   per dataset id. Its metadata has the root set's size, published versions with no traceable
-   inputs (copied all the same), and totals by area and status. Re-planning is an upsert: new
+   per dataset id. Its metadata has the root set's size (build-used, of those not used by a
+   published version, latest only), published versions with no traceable inputs (copied all
+   the same), and totals by area and status. `python -m dcpy.gde migrate-do-to-azure root-set`
+   prints the same numbers from a laptop. Re-planning is an upsert: new
    versions add pending rows, existing rows keep their status, and a row whose files changed
    at DigitalOcean goes back to pending.
 2. Dry run a partition of `migrated_products` (one per product prefix) or `migrated_recipes`
