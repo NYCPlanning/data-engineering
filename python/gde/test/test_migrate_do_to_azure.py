@@ -1,15 +1,42 @@
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-import migrate_do_to_azure as migrate
 import pytest
-import pytz
-from conftest import DEST_ENDPOINT, SOURCE_ENDPOINT
 from moto import mock_aws
 from typer.testing import CliRunner
 
+from dcpy import configuration
+from dcpy.gde import migrate_do_to_azure as migrate
 from dcpy.utils import s3
+
+# Hosts moto answers for (conftest's MOTO_S3_CUSTOM_ENDPOINTS): one stands in for DigitalOcean,
+# the other for the gateway.
+SOURCE_ENDPOINT = "https://do.test"
+DEST_ENDPOINT = "https://az.test"
+
+
+@pytest.fixture
+def endpoints(monkeypatch):
+    """Source and destination credentials, under the names the CLI reads."""
+    for name in (
+        "DCPY_S3_ENDPOINT_DENYLIST",
+        "AZ_S3_CA_BUNDLE",
+        "AZ_RECIPES_BUCKET",
+        "AZ_PUBLISHING_BUCKET",
+        "AZ_RECIPES_BUCKET_ROOT_FOLDER",
+        "RECIPES_BUCKET_ROOT_FOLDER",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_S3_ENDPOINT", SOURCE_ENDPOINT)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "do-key")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "do-secret")
+    monkeypatch.setenv("AZ_S3_ENDPOINT", DEST_ENDPOINT)
+    monkeypatch.setenv("AZ_S3_ACCESS_KEY_ID", "az-key")
+    monkeypatch.setenv("AZ_S3_SECRET_ACCESS_KEY", "az-secret")
+
 
 # Moto keeps one set of buckets for both endpoints, so the "DigitalOcean" buckets get their
 # own names.
@@ -106,7 +133,7 @@ def templates(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def stores(endpoints):
-    """A fake DigitalOcean (source.test) and gateway (dest.test), with source data."""
+    """A fake DigitalOcean (do.test) and gateway (az.test), with source data."""
     with mock_aws():
         source = s3.client(endpoint=SOURCE_ENDPOINT)
         dest = s3.client(
@@ -162,7 +189,15 @@ def _keys(bucket: str, prefix: str = "") -> list[str]:
 def run(templates: Path, *args: str):
     return CliRunner().invoke(
         migrate.app,
-        [*BUCKET_ARGS, "--templates-dir", str(templates), "--workers", "2", *args],
+        [
+            "copy",
+            *BUCKET_ARGS,
+            "--templates-dir",
+            str(templates),
+            "--workers",
+            "2",
+            *args,
+        ],
     )
 
 
@@ -174,7 +209,7 @@ def run(templates: Path, *args: str):
     [
         ("datasets", "datasets/dpr_parks/20250101/a.parquet", "edm-recipes", "ingest/datasets/dpr_parks/20250101/a.parquet"),
         ("raw", "raw/dpr_parks/20250101T000000/a.zip", "edm-recipes", "ingest/raw/dpr_parks/20250101T000000/a.zip"),
-        ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "ingest/datasets/dcp_zoning_private/1/a.parquet"),
+        ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "inbox/dcp_zoning_private/1/a.parquet"),
         ("inbox", "db-zap/20250101/dcp_projects/a.csv", "edm-recipes", "inbox/db-zap/20250101/dcp_projects/a.csv"),
         ("recipes_inbox", "inbox/dcp/x/2024/a.xlsx", "edm-recipes", "inbox/dcp/x/2024/a.xlsx"),
         ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "pluto/24v1/published/build/pluto.zip"),
@@ -251,8 +286,11 @@ def test_area_sources_take_off_the_template_prefix(templates):
     assert any(s.matches(migrate.dest_key(area, key)) for s in sources)
 
 
+REAL_TEMPLATES = configuration.PROJECT_ROOT_PATH / "ingest_templates"
+
+
 def test_real_templates_parse():
-    sources = migrate.inbox_sources(migrate.DEFAULT_TEMPLATES_DIR)
+    sources = migrate.inbox_sources(REAL_TEMPLATES)
     # Azure has no edm-private: inbox templates read edm-recipes/inbox/.
     assert not any(s.bucket == "edm-private" for s in sources)
     private = migrate.area_sources(_areas()["inbox"], sources)
@@ -462,7 +500,7 @@ def test_execute_copies_with_azure_metadata(stores, templates):
     assert "ingest/datasets/dpr_parks/20250101/dpr_parks.parquet" in _keys(
         "edm-recipes"
     )
-    assert "ingest/datasets/dcp_zoning_private/20250101/file.parquet" in _keys("edm-recipes")  # fmt: skip
+    assert "inbox/dcp_zoning_private/20250101/file.parquet" in _keys("edm-recipes")  # fmt: skip
     assert "ingest/raw/dpr_parks/20240101T000000/parks.zip" in _keys("edm-recipes")
     assert "inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv" in _keys("edm-recipes")  # fmt: skip
     assert "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx" in _keys("edm-recipes")  # fmt: skip
@@ -488,9 +526,7 @@ def test_execute_copies_with_azure_metadata(stores, templates):
     assert new["Metadata"]["run_url"] == "https://example.test/run/1"
     assert (
         new["Metadata"]["date_created"]
-        == original["LastModified"]
-        .astimezone(pytz.timezone("America/New_York"))
-        .isoformat()
+        == original["LastModified"].astimezone(ZoneInfo("America/New_York")).isoformat()
     )
     assert new["Metadata"][migrate.SOURCE_ETAG] == original["ETag"].strip('"')
 
@@ -570,7 +606,7 @@ def test_multipart_copy_streams_large_objects(stores, templates):
 
 
 def test_denylist_blocking_source_fails_clearly(stores, templates, monkeypatch):
-    monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "source.test")
+    monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "do.test")
     result = run(templates)
     assert result.exit_code == 2
     assert "unset DCPY_S3_ENDPOINT_DENYLIST" in result.output
@@ -578,7 +614,7 @@ def test_denylist_blocking_source_fails_clearly(stores, templates, monkeypatch):
 
 
 def test_denylist_blocking_destination_fails(stores, templates, monkeypatch):
-    monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "dest.test")
+    monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "az.test")
     result = run(templates)
     assert result.exit_code == 2
     assert "denied" in result.output
@@ -823,20 +859,20 @@ def test_catalog_and_listing_plan_the_same(stores, templates):
     })  # fmt: skip
     # Azure ingested a version DigitalOcean also has.
     _put(source, "do-private", {"datasets/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d"}'})  # fmt: skip
-    _put(dest, "edm-recipes", {"ingest/datasets/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d", "azure": 1}'})  # fmt: skip
+    _put(dest, "edm-recipes", {"inbox/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d", "azure": 1}'})  # fmt: skip
 
     areas = ("datasets", "private")
     listed = _full_plan(stores, templates, areas=areas)
     cataloged = _full_plan(stores, templates, areas=areas, catalog=catalog)
     assert listed.presence == {"datasets": "listing", "private": "listing"}
-    assert cataloged.presence == {"datasets": "catalog", "private": "catalog"}
+    assert cataloged.presence == {"datasets": "catalog", "private": "listing"}
     assert _signature(listed) == _signature(cataloged)
     status = {f.dest_prefix: f.status for f in listed.folders}
     assert status == {
         "ingest/datasets/dpr_parks/20250101/": "present",
         "ingest/datasets/dpr_parks/20260101/": "copy",
         "ingest/datasets/multi/1/": "copy",
-        "ingest/datasets/dcp_zoning_private/26d/": "conflict",
+        "inbox/dcp_zoning_private/26d/": "conflict",
     }
 
 
@@ -908,3 +944,69 @@ def test_unstamped_version_same_size_different_bytes_is_a_conflict(stores, templ
     plan = _full_plan(stores, templates, areas=("datasets",), datasets=("dpr_parks",))
     folder = next(f for f in plan.folders if f.dest_prefix.endswith("/20250101/"))
     assert folder.status == "conflict" and folder.complete
+
+
+# FacDB's AIMS and facility-list templates moved from `bucket: edm-private, key: X` to
+# `bucket: edm-recipes, key: inbox/X`; on DigitalOcean the files are still at edm-private/X.
+FACDB_INBOX = {
+    "hra_facilities": "hra/facilities/HRA_Buildings_AIMS_2025.xlsx",
+    "omb_aims_buildings": "omb/aims/buildings_2025.csv",
+    "acs_facilities": None,
+    "dohmh_facilities": None,
+    "dot_facilities": None,
+    "dsny_facilities": None,
+}
+
+
+@pytest.mark.parametrize("template_id", sorted(FACDB_INBOX))
+def test_facdb_inbox_files_found_at_edm_private(template_id):
+    """Each template reads edm-recipes/inbox/X, and the inbox area finds X in edm-private and
+    writes it to edm-recipes/inbox/X, which the template then matches."""
+    sources = [
+        s for s in migrate.inbox_sources(REAL_TEMPLATES) if s.template_id == template_id
+    ]
+    assert [s.bucket for s in sources] == ["edm-recipes"]
+    assert sources[0].key_template.startswith("inbox/")
+    area = _areas()["inbox"]
+    private = migrate.area_sources(area, sources)
+    assert [s.template_id for s in private] == [template_id]
+    key = FACDB_INBOX[template_id] or private[0].key_template.replace(
+        "{{ version }}", "2025"
+    )
+    assert private[0].matches(key)
+    assert migrate.dest_key(area, key) == f"inbox/{key}"
+    assert sources[0].matches(f"inbox/{key}")
+
+
+def test_dagster_clients_refuse_shared_buckets(endpoints, monkeypatch):
+    monkeypatch.setenv("AWS_S3_ENDPOINT", SOURCE_ENDPOINT)
+    monkeypatch.setenv("DO_S3_ENDPOINT", SOURCE_ENDPOINT)
+    monkeypatch.setenv("DO_S3_ACCESS_KEY_ID", "do")
+    monkeypatch.setenv("DO_S3_SECRET_ACCESS_KEY", "do")
+    with pytest.raises(migrate.MigrationConfigError, match="share"):
+        migrate.dagster_clients(migrate.Buckets())
+    # One host, separate buckets: the stack's stand-in.
+    migrate.dagster_clients(BUCKETS)
+
+
+def test_dagster_clients_reach_a_denied_digitalocean(endpoints, monkeypatch):
+    monkeypatch.setenv("DO_S3_ENDPOINT", SOURCE_ENDPOINT)
+    monkeypatch.setenv("DO_S3_ACCESS_KEY_ID", "do")
+    monkeypatch.setenv("DO_S3_SECRET_ACCESS_KEY", "do")
+    monkeypatch.setenv("AWS_S3_ENDPOINT", DEST_ENDPOINT)
+    monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "do.test")
+    source, dest = migrate.dagster_clients(migrate.Buckets())
+    assert source.meta.endpoint_url == SOURCE_ENDPOINT
+    assert dest.meta.endpoint_url == DEST_ENDPOINT
+
+
+def test_buckets_from_env(monkeypatch):
+    monkeypatch.setenv("DO_PUBLISHING_BUCKET", "do-publishing")
+    monkeypatch.setenv("RECIPES_BUCKET", "az-recipes")
+    monkeypatch.delenv("DO_RECIPES_BUCKET", raising=False)
+    monkeypatch.delenv("PUBLISHING_BUCKET", raising=False)
+    buckets = migrate.buckets_from_env()
+    assert buckets.source_publishing == "do-publishing"
+    assert buckets.source_recipes == "edm-recipes"
+    assert buckets.dest_recipes == "az-recipes"
+    assert buckets.dest_publishing == "edm-publishing"

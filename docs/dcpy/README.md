@@ -249,8 +249,9 @@ Where in the buckets things go:
 
 | Env var | Default | Effect |
 |---|---|---|
-| `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `edm-recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*`, `edm.private` and `dcpy.lifecycle.stores.recipes`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
-| `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`; private datasets sit under `RECIPES_BUCKET_ROOT_FOLDER` too, e.g. `edm-recipes/ingest/datasets/`. |
+| `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `edm-recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*` and `dcpy.lifecycle.stores.recipes`, not `edm.private`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
+| `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`: private datasets, files other teams hand over that builds read as they are (no config.json; `source: edm.private` on a recipe input). In the recipes bucket they sit in the inbox, `edm-recipes/inbox/<id>/<version>/`, beside the inbox files ingest templates read; in a bucket of their own (DigitalOcean's `edm-private`), under `datasets/` at its root. Listing `edm.private`'s ids on Azure lists every inbox folder; builds only read `<id>/<version>`. |
+| `INBOX_ROOT_FOLDER` | `inbox` | the recipes bucket's inbox folder, where `edm.private` reads on Azure. Ingest templates name `inbox/` in their keys directly. |
 
 ### Reading DigitalOcean's recipes
 

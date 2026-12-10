@@ -194,7 +194,7 @@ All S3 traffic from the runner goes to `http://de-blob-gateway:7070` with the lo
 `DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse DigitalOcean outright.
 
 The runner uses the defaults, as on Azure: ingest archives land in `edm-recipes/ingest/datasets/`
-and `edm-recipes/ingest/raw/`, and `edm.private` uses `edm-recipes/ingest/datasets/` too.
+and `edm-recipes/ingest/raw/`, and `edm.private` (files other teams hand over) uses the inbox, `edm-recipes/inbox/`.
 Inbox templates name `bucket: edm-recipes` and a key under `inbox/` directly.
 
 `do.edm.recipes.datasets` (DigitalOcean's edm-recipes, read-only) points at the gateway too
