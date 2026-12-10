@@ -76,7 +76,9 @@ def cleared(stack: Stack) -> Stack:
 
 
 @pytest.mark.parametrize(
-    "thorough", [False, pytest.param(True, marks=pytest.mark.comprehensive)]
+    "thorough",
+    [False, pytest.param(True, marks=pytest.mark.comprehensive)],
+    ids=["smoke", "comprehensive"],
 )
 def test_ingest(cleared: Stack, thorough: bool):
     """Smoke: v1 archived and reported, v3 mirrored. Comprehensive: v2 then v1 (an older

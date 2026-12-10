@@ -47,7 +47,9 @@ def _materializations(stack: Stack) -> int:
 
 
 @pytest.mark.parametrize(
-    "thorough", [False, pytest.param(True, marks=pytest.mark.comprehensive)]
+    "thorough",
+    [False, pytest.param(True, marks=pytest.mark.comprehensive)],
+    ids=["smoke", "comprehensive"],
 )
 def test_postgres_schemas(stack: Stack, thorough: bool):
     """Smoke: one materialization creates the database and prunes. Comprehensive: a dry run

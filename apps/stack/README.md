@@ -237,26 +237,46 @@ docker compose -f apps/stack/docker-compose.yml up -d --wait     # reloads it
 ## Tests
 
 ```bash
-apps/stack/test.sh          # up --wait, then pytest apps/stack/tests; extra args go to pytest
+apps/stack/test.sh                          # up --wait, then pytest apps/stack/tests; extra args go to pytest
+apps/stack/test.sh -m "not comprehensive"   # the smoke tier, what a PR runs
+apps/stack/test.sh -m comprehensive         # the thorough round trips
 ```
 
 The tests run on the host with nothing but pytest, and drive the stack through
-`docker compose exec`: the `dagster` and `dcpy` CLIs in the runner. Checks read files (buckets
-through the gateway, the SFTP server's disk) or tables (Postgres), never dcpy's Python API. Each
-test clears the destinations it writes to first (`clear_blob`, `clear_sftp` in
-`tests/conftest.py`), so tests don't depend on each other. The daemon runs, and sensors tick every
-few seconds (`DAGSTER_SENSOR_INTERVAL_SECONDS=5`). `test_stack.py` checks the stack
-itself; module tests go in their own files: `test_ingest.py` (ingest v2 then v1, the early
-exit, the mirror sensor), `test_ingest_schedule.py` (an ingest group's schedule: a run per
-template, then the early exit on the next tick), `test_catalog.py` (the daily catalog refresh of
-both recipes stores), `test_builds.py` (build, promote, approve, publish, distribute),
+`docker compose exec`: the `dcpy` CLI in the runner, and Dagster through
+`tests/dagster_session.py`, a process in the runner that loads the definitions once and serves
+what the `dagster` CLI would do (execute a job, materialize, wipe, start or stop a sensor,
+evaluate a schedule's or sensor's tick), each request in a forked child. Jobs the tests execute
+run in process; runs the daemon launches (sensors, de-tools) use the default executor, a process
+per op. Checks read files (buckets through the gateway, the SFTP server's disk) or tables
+(Postgres), never dcpy's Python API. Each test clears the destinations it writes to first
+(`clear_blob`, `clear_sftp` in `tests/conftest.py`), so tests don't depend on each other.
+
+The daemon runs with short intervals (`dagster-instance.yaml`, appended to the instance config:
+the run queue every second, sensors on threads) and sensors tick on every daemon loop, every 5 s
+(`DAGSTER_SENSOR_INTERVAL_SECONDS=1`; Dagster's loop doesn't go faster). Tests that wait for the
+daemon wait for its ticks (`Stack.wait_for_ticks`), not fixed sleeps.
+
+`test_stack.py` checks the stack itself; module tests go in their own files: `test_ingest.py`
+(ingest, the mirror sensor; comprehensive: v2 then v1, the early exit),
+`test_ingest_schedule.py` (an ingest group's schedule: a run per template; comprehensive: the
+early exit on the next tick), `test_catalog.py` (the daily catalog refresh of both recipes
+stores), `test_builds.py` (build, promote, approve, publish, distribute),
 `test_de_tools.py` and `test_de_tools_proxy.py` (de-tools; see
 [Launch from de-tools](#launch-from-de-tools)).
+
+Two tiers (see [docs/testing.md](../../docs/testing.md#test-tiers-smoke-and-comprehensive)):
+every new job, sensor or schedule gets a smoke round trip; thorough variants are marked
+`comprehensive`, often as a test's `thorough=True` case. CI splits the smoke tier across three
+runners, each with its own stack (`STACK_SHARD=k/n`, balanced by `FILE_SECONDS` in
+`tests/conftest.py`: update it when a file's time changes a lot). The comprehensive tier runs
+from `full_tests.yml` (nightly, by hand, or on a PR labeled `full-tests`). A summary of the
+slowest stack calls per test closes each run.
 
 `apps/stack/dcpy_setup.py` registers a test ingest group, `stack_test` (schedule
 `ingest_stack_test`, stopped), of one template, `stack_scheduled_ingest_test`, which reads the
 seeded `qpl_libraries` archive. Schedule tests evaluate a tick the way the daemon would
-(`Stack.schedule_tick`) and execute its run requests with the `dagster` CLI.
+(`Stack.schedule_tick`) and execute its run requests.
 
 To test an image as built, without the repo mounted (what CI does on main):
 
@@ -287,8 +307,8 @@ template; they're stopped by default.
 
 ### Archives Dagster didn't write
 
-The `ingest_mirror` sensor (running by default, every `DAGSTER_SENSOR_INTERVAL_SECONDS`, 5 in
-the stack) reports archives Dagster didn't write, such as an ingest from the dcpy CLI, as
+The `ingest_mirror` sensor (running by default, every `DAGSTER_SENSOR_INTERVAL_SECONDS`, every
+daemon loop, 5 s, in the stack) reports archives Dagster didn't write, such as an ingest from the dcpy CLI, as
 partitions of their dataset asset, with `source: mirror` in the metadata. It reads the version
 catalog (rows first seen since its last tick), so the archive has to be in the catalog: a CLI
 ingest on the runner writes through to it. To try it:

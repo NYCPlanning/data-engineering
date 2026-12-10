@@ -1,7 +1,8 @@
 """Runs inside the runner, for the tests (conftest.Stack.session): loads the code location once,
 then serves requests, one JSON object per line on stdin, a JSON reply per line on stdout.
 
-Each `dagster` CLI call loads the definitions again, several seconds on a CI runner. Here each
+Each `dagster` CLI call loads the definitions again, several seconds on a CI runner (a plain
+`python -c` that imports dcpy, a second or so). Here each
 request runs in a child forked from this process, with the definitions already imported, so it
 starts at once, and whatever it changes in memory (env, caches) goes away with it.
 
@@ -12,9 +13,11 @@ Requests ({"op": ..., **args}):
   sensor_status   sensor, status (RUNNING or STOPPED): `dagster sensor start|stop`
   schedule_tick   schedule: one tick evaluated, as the daemon would, launching nothing
   sensor_tick     sensor: the same, for a sensor (`dagster sensor preview`)
+  script          source, args, input: `python -c`, for the tests' S3 and connector scripts
 Replies: {"ok": true, ...} or {"ok": false, "error": "<traceback>"}.
 """
 
+import io
 import json
 import os
 import sys
@@ -100,9 +103,29 @@ def sensor_tick(instance, sensor):
     return {"requests": len(result.run_requests or []), "skip": result.skip_message}
 
 
+def script(instance, source, args=(), input=""):
+    """A Python script, as `python -c source *args` with `input` on stdin would run it;
+    returns its stdout. Here it skips Python's start and dcpy's imports."""
+    out = io.BytesIO()
+    sys.argv = ["-c", *args]
+    sys.stdin = io.StringIO(input)
+    sys.stdout = io.TextIOWrapper(out, encoding="utf-8")
+    exec(compile(source, "<script>", "exec"), {"__name__": "__main__"})
+    sys.stdout.flush()
+    return {"stdout": out.getvalue().decode()}
+
+
 OPS = {
     f.__name__: f
-    for f in (execute_job, materialize, wipe, sensor_status, schedule_tick, sensor_tick)
+    for f in (
+        execute_job,
+        materialize,
+        wipe,
+        sensor_status,
+        schedule_tick,
+        sensor_tick,
+        script,
+    )
 }
 
 

@@ -85,7 +85,9 @@ def cleared(stack: Stack) -> Stack:
 
 
 @pytest.mark.parametrize(
-    "thorough", [False, pytest.param(True, marks=pytest.mark.comprehensive)]
+    "thorough",
+    [False, pytest.param(True, marks=pytest.mark.comprehensive)],
+    ids=["smoke", "comprehensive"],
 )
 def test_group_schedule(cleared: Stack, thorough: bool):
     """Smoke: the first tick. Comprehensive: the second too, which exits early."""

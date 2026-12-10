@@ -131,7 +131,15 @@ class Stack:
         self._session.stdin.write(json.dumps({"op": op, **args}) + "\n")
         self._session.stdin.flush()
         reply = self._session_reply()
-        _record(("session", op, json.dumps(args)[:80]), time.monotonic() - start)
+        what = args.get("source", "").strip().splitlines()[:1] + args.get("args", [])
+        _record(
+            (
+                "session",
+                op,
+                " ".join(what) if op == "script" else json.dumps(args)[:80],
+            ),
+            time.monotonic() - start,
+        )
         return reply
 
     def _session_reply(self) -> dict:
@@ -203,6 +211,13 @@ class Stack:
         # fixed when it's built, and these tests run the mounted repo on an older image too.
         return self.exec(RUNNER, "python", "-m", "dcpy.gde", *args, **kwargs)
 
+    def python(self, source: str, *args: str, input: str = "") -> str:
+        """`python -c source *args` in the runner, through the session (no interpreter start
+        or imports per call). Returns its stdout."""
+        return self.session("script", source=source, args=list(args), input=input)[
+            "stdout"
+        ]
+
     def schedule_tick(self, schedule: str) -> dict:
         """One tick of a schedule, evaluated as the daemon would: {"default_status",
         "requests"}, each request's run_config, tags and the assets it would materialize.
@@ -210,7 +225,7 @@ class Stack:
         return self.session("schedule_tick", schedule=schedule)
 
     def push(self, connector: str, key: str, content: str) -> None:
-        self.exec(RUNNER, "python", "-c", _PUSH, connector, key, content)
+        self.python(_PUSH, connector, key, content)
 
     # Tables
     def sql(self, database: str, query: str) -> list[list[str]]:
@@ -263,25 +278,25 @@ class Stack:
 
     # Files in a bucket, through the gateway
     def list_blob(self, bucket: str, prefix: str = "") -> list[str]:
-        out = self.exec(RUNNER, "python", "-c", _LIST_BLOB, bucket, prefix).stdout
+        out = self.python(_LIST_BLOB, bucket, prefix)
         return json.loads(out)
 
     def list_blob_times(self, bucket: str, prefix: str = "") -> dict[str, str]:
         """{key: last modified} under a prefix."""
-        out = self.exec(RUNNER, "python", "-c", _LIST_BLOB_TIMES, bucket, prefix).stdout
+        out = self.python(_LIST_BLOB_TIMES, bucket, prefix)
         return json.loads(out)
 
     def read_blob(self, bucket: str, key: str) -> str:
-        return self.exec(RUNNER, "python", "-c", _READ_BLOB, bucket, key).stdout
+        return self.python(_READ_BLOB, bucket, key)
 
     def put_blob(self, bucket: str, key: str, content: str) -> None:
         """Write a file straight to a bucket, for state no job writes (e.g. a published
         version a test starts from)."""
-        self.exec(RUNNER, "python", "-c", _PUT_BLOB, bucket, key, input=content)
+        self.python(_PUT_BLOB, bucket, key, input=content)
 
     def clear_blob(self, bucket: str, prefix: str) -> None:
         assert prefix, "clear a prefix, not a whole bucket"
-        self.exec(RUNNER, "python", "-c", _CLEAR_BLOB, bucket, prefix)
+        self.python(_CLEAR_BLOB, bucket, prefix)
 
     # Files on the SFTP server, read from its disk
     def list_sftp(self, path: str = "upload") -> list[str]:
@@ -338,17 +353,17 @@ def pytest_terminal_summary(terminalreporter):
 # of n. Files are dealt out longest first, by their seconds in CI; a file not listed counts as
 # DEFAULT_SECONDS. Update these when a file's time changes a lot, so the shards stay even.
 FILE_SECONDS: dict[str, float] = {
-    "test_builds.py": 75,
-    "test_ingest_dependencies.py": 45,
-    "test_grid.py": 40,
-    "test_de_tools.py": 35,
-    "test_ingest.py": 30,
-    "test_stack.py": 25,
-    "test_migration.py": 40,
-    "test_ingest_schedule.py": 15,
-    "test_app_db_schemas.py": 10,
-    "test_postgres_schemas.py": 10,
-    "test_catalog.py": 8,
+    "test_ingest_dependencies.py": 61,
+    "test_builds.py": 55,
+    "test_ingest.py": 53,
+    "test_de_tools.py": 39,
+    "test_migration.py": 30,
+    "test_grid.py": 26,
+    "test_stack.py": 19,
+    "test_catalog.py": 15,
+    "test_ingest_schedule.py": 13,
+    "test_app_db_schemas.py": 12,
+    "test_postgres_schemas.py": 9,
 }
 DEFAULT_SECONDS = 30
 

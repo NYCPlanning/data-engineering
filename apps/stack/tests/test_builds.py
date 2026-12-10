@@ -10,7 +10,7 @@ import json
 import time
 
 import pytest
-from conftest import RUNNER, Stack
+from conftest import Stack
 
 PRODUCT = "template"
 DATASET = "template"
@@ -218,5 +218,5 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         ("stack.blob", f"{blob_prefix}templatedb.csv"),
         ("stack.sftp", f"upload/{PRODUCT}/{VERSION}/templatedb.csv"),
     ]:
-        pulled = stack.exec(RUNNER, "python", "-c", _PULL, connector, key).stdout
+        pulled = stack.python(_PULL, connector, key)
         assert pulled == csv, connector

@@ -9,7 +9,7 @@ and env as the app at http://127.0.0.1:8501, so a browser isn't needed."""
 import json
 
 import pytest
-from conftest import RUNNER, Stack
+from conftest import Stack
 
 TOOLS = "de-tools"
 QA_DIR = "/app/data-engineering/apps/qa"
@@ -171,9 +171,7 @@ def seeded_build(tools: Stack):
     build = f"builds/{PRODUCT}/{BUILD_ID}/"
     tools.clear_blob(PUBLISHING, drafts)
     tools.clear_blob(PUBLISHING, build)
-    tools.exec(
-        RUNNER, "python", "-c", _SEED_BUILD, PUBLISHING, f"{build}build/", BUILD_VERSION
-    )
+    tools.python(_SEED_BUILD, PUBLISHING, f"{build}build/", BUILD_VERSION)
     yield BUILD_ID
     tools.clear_blob(PUBLISHING, drafts)
     tools.clear_blob(PUBLISHING, build)
