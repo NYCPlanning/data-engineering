@@ -155,7 +155,8 @@ def rows(
 ) -> list[Row]:
     """Rows, narrowed to one partition `key`, products (publishing) or recipes (the rest), and
     some statuses."""
-    where, params = ["true"], []
+    where: list[str] = ["true"]
+    params: list = []
     if key is not None:
         where.append("key = %s")
         params.append(key)
@@ -226,7 +227,8 @@ def totals(
     *, key: str | None = None, products: bool | None = None, conn_url: str | None = None
 ) -> list[Total]:
     """Rows, objects and bytes by area and status."""
-    where, params = ["true"], []
+    where: list[str] = ["true"]
+    params: list = []
     if key is not None:
         where.append("key = %s")
         params.append(key)
