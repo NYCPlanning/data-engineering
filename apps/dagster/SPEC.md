@@ -119,6 +119,9 @@ product's version grid. A patch is a new version, never an overwrite. Approval c
 GitHub issue, which promote requests unless told not to); a sensor launches publish when a draft is approved, and publish records the
 approval in the version's metadata. Distribution is its own job, later.
 
+A product on Postgres builds in its own database, named in dcpy.gde's `postgres_schemas.yml`;
+the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recipe.
+
 ### Storage layout
 - One container. Builds are disposable:
   `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days.

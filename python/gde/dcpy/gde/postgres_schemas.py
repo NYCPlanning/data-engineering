@@ -3,8 +3,9 @@ created when missing, stale schemas dropped. Dagster's `postgres_schemas` asset 
 daily; `dcpy postgres-schemas sync` runs it by hand.
 
 - postgres_schemas.yml lists the build databases we expect, one per product that builds on
-  Postgres; each is created, with PostGIS, when it's missing, as is the runner's own
-  BUILD_ENGINE_DB (where a build goes when its recipe names no database).
+  Postgres; each is created, with PostGIS, when it's missing. It's also where a product's
+  build database is decided: Dagster's build job sets BUILD_ENGINE_DB from it
+  (`build_database`), so the runner sets no BUILD_ENGINE_DB of its own.
 - Schemas are pruned there and in the cluster's other build databases
   (dcpy.lifecycle.stores.connectors.BUILD_DBS) that exist, except `PRESERVED_DATABASES`.
 - A build's own schema, `<product>_<build id>` (run.PlannedBuild.schema_name, e.g.
@@ -31,6 +32,7 @@ from sqlalchemy import create_engine, text
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.lifecycle import products
 from dcpy.lifecycle.builds import metadata
+from dcpy.lifecycle.builds.models import Recipe
 from dcpy.lifecycle.stores.models import BUILD_TIMESTAMP_FORMAT
 from dcpy.utils import postgres
 from dcpy.utils.logging import logger
@@ -75,6 +77,78 @@ TESTS_SUFFIX = metadata.tests_schema_name("")
 class Drop:
     schema: str
     reason: str
+
+
+### A product's build database
+BUILD_ENGINE_DB = "BUILD_ENGINE_DB"
+PROFILES_FILE = "profiles.yml"
+
+
+class BuildDatabaseError(ValueError):
+    pass
+
+
+def targets_postgres(product_folder: Path) -> bool:
+    """Whether the product's dbt profile (profiles.yml) has a Postgres output."""
+    profile = product_folder / PROFILES_FILE
+    if not profile.is_file():
+        return False
+    profiles = yaml.safe_load(profile.read_text()) or {}
+    return any(
+        isinstance(output, dict) and output.get("type") == "postgres"
+        for name, target in profiles.items()
+        if name != "config" and isinstance(target, dict)
+        for output in (target.get("outputs") or {}).values()
+    )
+
+
+def build_database(
+    product: str,
+    *,
+    products_dir: Path = PRODUCTS_DIR,
+    expected_file: Path = EXPECTED_FILE,
+) -> str | None:
+    """The build database of `product` (its folder under products/), from postgres_schemas.yml.
+    None for a product that doesn't build on Postgres. Raises BuildDatabaseError when its dbt
+    profile targets Postgres but the yml doesn't list it."""
+    for database in expected(expected_file).databases:
+        if database.product == product:
+            return database.name
+    if targets_postgres(Path(products_dir) / product):
+        raise BuildDatabaseError(
+            f"{product}'s {PROFILES_FILE} targets Postgres, but {EXPECTED_FILE.name} "
+            f"(dcpy.gde) lists no build database for it. Add one there."
+        )
+    return None
+
+
+def check_recipe_env(recipe: Recipe, database: str | None) -> None:
+    """Raises BuildDatabaseError when the recipe's env (its own, a stage's or a command's)
+    sets BUILD_ENGINE_DB to anything but `database`: postgres_schemas.yml decides it, and
+    builds apply the recipe's env after their caller's."""
+    envs = {
+        "env": recipe.env,
+        **{
+            f"stage_config.{key}.env": stage.env
+            for key, stage in recipe.stage_config.items()
+        },
+        **{
+            f"stage_config.{key}.commands.{command.name}.env": command.env
+            for key, stage in recipe.stage_config.items()
+            for command in stage.commands
+        },
+    }
+    conflicts = {
+        where: env[BUILD_ENGINE_DB]
+        for where, env in envs.items()
+        if BUILD_ENGINE_DB in env and env[BUILD_ENGINE_DB] != database
+    }
+    if conflicts:
+        raise BuildDatabaseError(
+            f"{recipe.product}'s recipe sets {BUILD_ENGINE_DB} ({conflicts}), but its build "
+            f"database is {database!r}, from {EXPECTED_FILE.name} (dcpy.gde). Remove it "
+            "from the recipe."
+        )
 
 
 ### Which schemas are stale
@@ -220,9 +294,7 @@ class BuildEngine:
 
     def kept_up(self) -> list[str]:
         """The databases that should exist."""
-        default = os.environ.get("BUILD_ENGINE_DB")
-        listed = {d.name for d in self.expected.databases}
-        return sorted(listed | ({default} if default else set()))
+        return sorted(d.name for d in self.expected.databases)
 
     def ensure(self, *, dry_run: bool) -> list[str]:
         """Create the kept-up databases that are missing, with PostGIS. Returns them (the
