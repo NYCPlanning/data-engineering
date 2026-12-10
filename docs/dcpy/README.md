@@ -475,8 +475,10 @@ MIGRATION_SET = MigrationSet(
 )
 ```
 
-Running migrations needs Alembic, behind the `dcpy-services[migrations]` extra. Only
-`apps/dagster` installs it; declaring a set, or reading the catalog (the QA app), doesn't.
+Alembic is an install extra, not a hard dependency: `dcpy-services[migrations]`. Only
+`apps/dagster` (which runs migrations) and the integration tests install it; declaring a set, or
+reading the catalog (the QA app), doesn't need it. Every set's applied revision is still tracked
+in Postgres, in `<schema>.alembic_version`.
 
 **Add a migration:** `python -m dcpy.services migrations new --set catalog "add a column"`
 writes the next revision file; fill in `upgrade()` and a `downgrade()` that undoes it exactly.

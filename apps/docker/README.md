@@ -251,8 +251,9 @@ Things to know:
 Our apps' Postgres schemas (the version catalog's `catalog`, so far) are Alembic migration sets,
 run by `dcpy.services.migrations` (see "Database migrations" in `docs/dcpy/README.md` for adding
 one). Nothing runs them at container start: Dagster does, on the runner, which has each set's URL
-(`DCPY_CATALOG_PG_URL`) and the `dcpy-services[migrations]` extra. `de-tools` doesn't install
-Alembic.
+(`DCPY_CATALOG_PG_URL`) and Alembic, installed through the `dcpy-services[migrations]` extra.
+`de-tools` doesn't need Alembic. Each set's applied revision is tracked in
+`<schema>.alembic_version`.
 
 - **On deploy:** the `app_db_schemas_pending` sensor (group `app_db`, running by default) checks
   each set's revision against its head every tick and launches `app_db_schemas` (partitioned by
