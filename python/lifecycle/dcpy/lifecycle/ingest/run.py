@@ -1,4 +1,5 @@
 import shutil
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,6 +44,12 @@ class IngestResult:
         default_factory=list
     )  # pushed this run
     already_archived: bool = False
+
+
+def new_staging_dir() -> Path:
+    """A staging dir of the run's own under INGEST_STAGING_DIR. Runs share that parent, so
+    nothing removes it."""
+    return INGEST_STAGING_DIR / uuid.uuid4().hex
 
 
 def _setup_staging_dir(dir: Path):
@@ -224,7 +231,12 @@ def archive_transformed_datasets(
     """Push the staged datasets to the datasets store. Returns the versions pushed: a version
     already archived with the same data is skipped."""
     if not datasets:
-        dataset_folders = [p for p in staging_dir.rglob("*/") if p.is_dir()]
+        # Only this staging dir's own dataset folders, not anything nested deeper.
+        dataset_folders = sorted(
+            p
+            for p in staging_dir.iterdir()
+            if (p / INGESTED_DATASET_FILENAME).is_file()
+        )
         if not dataset_folders:
             raise FileNotFoundError(
                 f"No dataset-specific folders found in staging dir '{staging_dir}'. Please make sure prior ingest steps have been run."
@@ -297,7 +309,7 @@ def ingest(
     version: str | None = None,
     *,
     source_version: str | None = None,
-    staging_dir: Path = INGEST_STAGING_DIR,
+    staging_dir: Path | None = None,
     mode: str | None = None,
     datasets_filter: list[str] | None = None,
     push: bool = False,
@@ -323,6 +335,7 @@ def ingest(
 
     run_details = metadata.get_run_details()
 
+    staging_dir = staging_dir or new_staging_dir()
     _setup_staging_dir(staging_dir)
 
     resolved_definition = plan.resolve_definition(
@@ -378,6 +391,7 @@ def ingest(
     archived: list[events.ArchivedVersion] = []
     if push:  ## TODO should probably just always push, but easily have default dev setting to be to "local" datastore
         archived = archive_transformed_datasets(
+            datasets=datasets,
             staging_dir=staging_dir,
             overwrite_okay=overwrite_okay,
             definition_dir=definition_dir,
@@ -395,13 +409,14 @@ def process_archived_datasource(
     ds_id: str,
     *,
     timestamp_str: str | None = None,
-    staging_dir: Path = INGEST_STAGING_DIR,
+    staging_dir: Path | None = None,
     mode: str | None = None,
     output_csv: bool = False,
     datasets_filter: list[str] | str | None = None,
     push: bool = False,
     overwrite_okay: bool = False,
 ) -> list[IngestedDataset]:
+    staging_dir = staging_dir or new_staging_dir()
     _setup_staging_dir(staging_dir)
     raw_datastore = get_raw_datastore_connector()
 
