@@ -353,17 +353,17 @@ def pytest_terminal_summary(terminalreporter):
 # of n. Files are dealt out longest first, by their seconds in CI; a file not listed counts as
 # DEFAULT_SECONDS. Update these when a file's time changes a lot, so the shards stay even.
 FILE_SECONDS: dict[str, float] = {
-    "test_builds.py": 65,
-    "test_ingest_dependencies.py": 64,
+    "test_builds.py": 90,
+    "test_ingest_dependencies.py": 75,
+    "test_ingest.py": 55,
     "test_de_tools.py": 50,
-    "test_ingest.py": 47,
-    "test_migration.py": 30,
-    "test_grid.py": 26,
-    "test_stack.py": 22,
-    "test_app_db_schemas.py": 16,
-    "test_catalog.py": 15,
-    "test_ingest_schedule.py": 10,
-    "test_postgres_schemas.py": 6,
+    "test_stack.py": 25,
+    "test_grid.py": 22,
+    "test_app_db_schemas.py": 20,
+    "test_migration.py": 20,
+    "test_ingest_schedule.py": 12,
+    "test_catalog.py": 10,
+    "test_postgres_schemas.py": 10,
 }
 DEFAULT_SECONDS = 30
 
