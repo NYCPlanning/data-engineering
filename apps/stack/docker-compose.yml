@@ -215,8 +215,8 @@ services:
       BUILD_ENGINE_SCHEMA: stack
       # Set by the entrypoint too; here so `docker compose exec ... dagster` finds the templates.
       TEMPLATE_DIR: /app/data-engineering/ingest_templates
-      # Sensors tick every few seconds, so tests don't wait on them.
-      DAGSTER_SENSOR_INTERVAL_SECONDS: "5"
+      # Sensors tick as often as the daemon loops (every 5 s), so tests don't wait on them.
+      DAGSTER_SENSOR_INTERVAL_SECONDS: "1"
     volumes:
       - ../..:/app/data-engineering
       - ../../.devcontainer/sftp:/stack/sftp:ro
@@ -225,6 +225,9 @@ services:
       interval: 5s
       timeout: 10s
       start_period: 120s
+      # Checked more often while starting, so `up --wait` doesn't sit out an interval. Not every
+      # second: the check is a Python process of its own.
+      start_interval: 2s
       retries: 60
     depends_on:
       postgres:
@@ -240,6 +243,8 @@ services:
     environment:
       <<: *dagster-pg
       DAGSTER_CODE_SERVER_HOST: de-dagster-runner
+      # Short daemon intervals (the run queue, sensor threads), appended to dagster.yaml.
+      DAGSTER_INSTANCE_EXTRA: /app/data-engineering/apps/stack/dagster-instance.yaml
     ports:
       - "127.0.0.1:3000:3000"
     healthcheck:
@@ -247,6 +252,7 @@ services:
       interval: 5s
       timeout: 5s
       start_period: 60s
+      start_interval: 1s
       retries: 60
     depends_on:
       postgres:
@@ -278,6 +284,7 @@ services:
       interval: 5s
       timeout: 5s
       start_period: 60s
+      start_interval: 1s
       retries: 60
     depends_on:
       stack-init:

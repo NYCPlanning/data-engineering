@@ -12,12 +12,23 @@ on:
         description: What to run once the stack's image is pulled; it brings the stack up itself.
         type: string
         default: apps/stack/test.sh -v
+      shards:
+        description: >-
+          How many runners split apps/stack/tests between them, each with its own stack
+          (STACK_SHARD, apps/stack/tests/conftest.py). 1 for anything else.
+        type: number
+        default: 1
   workflow_dispatch:
 
 jobs:
   stack:
-    name: ${{ inputs.name || 'Stack integration tests' }}
+    name: ${{ inputs.name || 'Stack integration tests' }}${{ (inputs.shards || 1) > 1 && format(' ({0}/{1})', matrix.shard, inputs.shards) || '' }}
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1..shards (up to 4)
+        shard: ${{ fromJSON(inputs.shards == 4 && '[1,2,3,4]' || inputs.shards == 3 && '[1,2,3]' || inputs.shards == 2 && '[1,2]' || '[1]') }}
     timeout-minutes: 30
     defaults:
       run:
@@ -49,9 +60,14 @@ jobs:
       - name: Run in the stack
         env:
           DE_APPS_IMAGE: ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
+          STACK_SHARD: ${{ matrix.shard }}/${{ inputs.shards || 1 }}
         run: |
-          pip install pytest
-          docker pull --quiet "$DE_APPS_IMAGE"
+          # de-apps (~5 GB) takes over a minute; the other services' images come down meanwhile.
+          docker pull --quiet "$DE_APPS_IMAGE" & app=$!
+          docker compose -f apps/stack/docker-compose.yml pull --quiet \
+            postgres db-init certs azurite de-blob-gateway sftp-server & others=$!
+          pip install --quiet pytest
+          wait "$app" && wait "$others"
           docker inspect --format 'de-apps revision: {{index .Config.Labels "org.opencontainers.image.revision"}}' "$DE_APPS_IMAGE"
           ${{ inputs.command || 'apps/stack/test.sh -v' }}
 
@@ -68,6 +84,10 @@ jobs:
             from event_logs e join runs r using (run_id)
             where e.dagster_event_type in ('PIPELINE_START', 'RUN_START', 'STEP_START', 'STEP_SUCCESS', 'RUN_SUCCESS', 'PIPELINE_SUCCESS', 'STEP_WORKER_STARTING', 'STEP_WORKER_STARTED')
             order by e.id" || true
+          docker compose -f apps/stack/docker-compose.yml exec -T postgres psql -U dagster -d dagster -c "
+            select tick_body::json->>'job_name' sensor, count(*), round(avg((tick_body::json->>'end_timestamp')::float - extract(epoch from timestamp))::numeric, 2) avg_s,
+              round(max((tick_body::json->>'end_timestamp')::float - extract(epoch from timestamp))::numeric, 2) max_s
+            from job_ticks group by 1 order by 1" || true
 
       - name: Stack logs
         if: failure()

@@ -49,6 +49,7 @@ def ms(request):
     _drop(ms)
 
 
+@pytest.mark.comprehensive
 def test_round_trip(ms):
     public_before = _sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
 
@@ -92,6 +93,7 @@ def _snapshot(ms: migrations.MigrationSet) -> set[tuple]:
     return {("column", *c) for c in columns} | {("index", *i) for i in indexes}
 
 
+@pytest.mark.comprehensive
 def test_each_revision_changes_the_schema_and_its_downgrade_undoes_it(ms):
     """Revision by revision: upgrade changes the schema (no empty revisions), and downgrade
     puts back exactly what was there before."""

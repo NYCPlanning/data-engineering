@@ -3,9 +3,9 @@ coverage, upgrade/downgrade round trips per revision, is in
 apps/dcpy_integration_tests/services/test_migrations.py.
 
 With the catalog downgraded to base (the runner's CLI), the `app_db_schemas_pending` sensor wants
-`app_db_schemas` partition `catalog`, and materializing it brings the tables back. Two `dagster`
-calls, no waiting. Teardown upgrades the catalog to head, pass or fail, so later tests see it
-migrated.
+`app_db_schemas` partition `catalog`, and materializing it brings the tables back. A sensor tick
+and a materialization, no waiting. Teardown upgrades the catalog to head, pass or fail, so later
+tests see it migrated.
 
 The daemon runs the same sensor (once a minute), so its tick can land between the downgrade and
 the preview and launch the upgrade itself. Either way the sensor asked for it: the preview
@@ -16,7 +16,6 @@ from conftest import RUNNER, Stack
 
 SET = "catalog"
 SENSOR = "app_db_schemas_pending"
-DEFS = ["-m", "definitions", "-a", "defs"]
 
 
 def _migrations(stack: Stack, *args: str) -> str:
@@ -69,13 +68,11 @@ def at_base(stack: Stack):
 def test_sensor_and_asset_upgrade_the_catalog(stack: Stack, at_base):
     head, migrated, already_launched = at_base
 
-    preview = stack.dagster("sensor", "preview", *DEFS, SENSOR).stdout
-    requested = "returning run requests for 1 run(s)" in preview
+    tick = stack.sensor_tick(SENSOR)
+    requested = tick["requests"] == 1
     launched = not already_launched and _sensor_launched_upgrade(stack, head)
-    assert requested or launched, preview
+    assert requested or launched, tick
 
-    stack.dagster(
-        "asset", "materialize", *DEFS, "--select", "app_db_schemas", "--partition", SET
-    )
+    stack.materialize("app_db_schemas", partition=SET)
     assert _version(stack) == [head]
     assert _tables(stack) == migrated

@@ -1,7 +1,9 @@
 """Harness for integration tests against the running stack (apps/stack/docker-compose.yml).
 
-Tests drive the stack the way a person would: the `dagster` and `dcpy` CLIs inside the runner
-container. Checks read files (buckets through the S3 gateway, the SFTP server's disk) or tables
+Tests drive the stack the way a person would: the `dcpy` CLI inside the runner container, and
+Dagster through dagster_session.py there, which does what the `dagster` CLI would (execute a
+job, materialize, wipe, start or stop a sensor) without loading the definitions on every call;
+runs execute in process. Checks read files (buckets through the S3 gateway, the SFTP server's disk) or tables
 (Postgres), never dcpy's Python API. Standard library and pytest only, so this runs from any
 Python on the host. Bring the stack up first, or use apps/stack/test.sh.
 
@@ -12,17 +14,24 @@ Each test clears the destinations it writes to before it starts, with `clear_blo
 import json
 import os
 import subprocess
+import tempfile
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 
 import pytest
 
 STACK_DIR = Path(__file__).resolve().parent.parent
 RUNNER = "de-dagster-runner"
-DAGSTER_DIR = "/app/data-engineering/apps/dagster"
+REPO = "/app/data-engineering"
+DAGSTER_DIR = f"{REPO}/apps/dagster"
 SFTP_HOME = "/home/dedev"
+# Run config for runs the tests execute with the CLI: one process, not one per op. Runs the daemon
+# launches (sensors, de-tools) keep the default, multiprocess executor.
+IN_PROCESS = {"execution": {"config": {"in_process": {}}}}
 
 # Run in the runner, which has boto3 and the gateway's credentials in its env. Reads only.
 _LIST_BLOB = """
@@ -75,35 +84,13 @@ path = Path(tempfile.mkdtemp()) / Path(key).name
 path.write_text(content)
 connectors[name].push(key, filepath=path)
 """
-# Evaluate one tick of a schedule, as the daemon would, without launching anything: its run
-# requests (run config, tags, the assets they'd materialize) and default status, as JSON on the last line. Run in DAGSTER_DIR.
-_SCHEDULE_TICK = """
-import json, sys
-from dagster import DagsterInstance, build_schedule_context
-from definitions import defs
-schedule = defs.get_schedule_def(sys.argv[1])
-with DagsterInstance.get() as instance:
-    result = schedule.evaluate_tick(build_schedule_context(instance=instance))
-# What a request materializes: its own selection, else every asset its schedule's job targets.
-job_assets = defs.resolve_job_def(schedule.job_name).asset_layer.executable_asset_keys
-requests = [
-    {
-        "run_config": r.run_config,
-        "tags": dict(r.tags),
-        "assets": sorted(
-            k.to_user_string() for k in (r.asset_selection or job_assets)
-        ),
-    }
-    for r in result.run_requests or []
-]
-print()
-print(json.dumps({"default_status": schedule.default_status.value, "requests": requests}))
-"""
 
 
 @dataclass
 class Stack:
     compose: list[str]
+    _session: subprocess.Popen | None = field(default=None, repr=False)
+    _session_log: IO | None = field(default=None, repr=False)
 
     def run(
         self, *args: str, check: bool = True, input: str | None = None
@@ -128,18 +115,99 @@ class Stack:
     def dagster(self, *args: str, **kwargs) -> subprocess.CompletedProcess:
         return self.exec(RUNNER, "dagster", *args, workdir=DAGSTER_DIR, **kwargs)
 
+    def session(self, op: str, **args) -> dict:
+        """A request to dagster_session.py in the runner, started on first use: the
+        definitions load once per test session, not once per `dagster` call."""
+        if self._session is None or self._session.poll() is not None:
+            self._session_log = tempfile.TemporaryFile("w+")
+            self._session = subprocess.Popen(
+                [*self.compose, "exec", "-T", "-w", DAGSTER_DIR, RUNNER,
+                 "python", f"{REPO}/apps/stack/tests/dagster_session.py"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._session_log,
+                text=True,
+            )  # fmt: skip
+            self._session_reply()
+        start = time.monotonic()
+        self._session.stdin.write(json.dumps({"op": op, **args}) + "\n")
+        self._session.stdin.flush()
+        reply = self._session_reply()
+        _record(("session", op, json.dumps(args)[:80]), time.monotonic() - start)
+        return reply
+
+    def _session_reply(self) -> dict:
+        line = self._session.stdout.readline()
+        reply = json.loads(line) if line else {"ok": False, "error": "session exited"}
+        if not reply["ok"]:
+            self._session_log.seek(0)
+            log = self._session_log.read()[-5000:]
+            raise AssertionError(f"{reply['error']}\nsession log (tail):\n{log}")
+        return reply
+
+    def close(self) -> None:
+        if self._session is not None:
+            self._session.stdin.close()
+            self._session.wait(timeout=30)
+
+    def execute_job(
+        self,
+        job: str,
+        config: dict | None = None,
+        tags: dict | None = None,
+        env: dict | None = None,
+    ) -> str:
+        """`dagster job execute`, in process. Returns the run id. With env, through the CLI
+        itself: dcpy reads some settings (PRODUCT_METADATA_REPO_PATH) once, at import."""
+        if env:
+            path = f"/tmp/stack-test-{job}.json"
+            self.exec(
+                RUNNER, "sh", "-c", f"cat > {path}",
+                input=json.dumps({**(config or {}), **IN_PROCESS}),
+            )  # fmt: skip
+            env_args = [a for k, v in env.items() for a in ("-e", f"{k}={v}")]
+            tag_args = ["--tags", json.dumps(tags)] if tags else []
+            self.run(
+                "exec", "-T", "-w", DAGSTER_DIR, *env_args, RUNNER,
+                "dagster", "job", "execute", "-m", "definitions", "-a", "defs", "-j", job,
+                "--config", path, *tag_args,
+            )  # fmt: skip
+            return ""
+        reply = self.session("execute_job", job=job, run_config=config, tags=tags)
+        assert reply["success"], f"{job} run {reply['run_id']} failed"
+        return reply["run_id"]
+
+    def materialize(
+        self, asset: str, config: dict | None = None, partition: str | None = None
+    ) -> str:
+        """`dagster asset materialize`, in process. Returns the run id."""
+        reply = self.session(
+            "materialize", select=asset, run_config=config, partition=partition
+        )
+        assert reply["success"], f"{asset} run {reply['run_id']} failed"
+        return reply["run_id"]
+
+    def wipe(self, *assets: str) -> None:
+        """`dagster asset wipe`."""
+        self.session("wipe", assets=list(assets))
+
+    def sensor_status(self, sensor: str, status: str) -> None:
+        """`dagster sensor start` (RUNNING) or `stop` (STOPPED)."""
+        self.session("sensor_status", sensor=sensor, status=status)
+
+    def sensor_tick(self, sensor: str) -> dict:
+        """One tick of a sensor, evaluated (`dagster sensor preview`): {"requests": how many
+        runs it asks for, "skip": its skip reason}. Launches nothing."""
+        return self.session("sensor_tick", sensor=sensor)
+
     def dcpy(self, *args: str, **kwargs) -> subprocess.CompletedProcess:
         # DCP's CLI by module, not the `dcpy` console script: an image's console scripts are
         # fixed when it's built, and these tests run the mounted repo on an older image too.
         return self.exec(RUNNER, "python", "-m", "dcpy.gde", *args, **kwargs)
 
     def schedule_tick(self, schedule: str) -> dict:
-        """One tick of a schedule, evaluated: {"default_status", "requests"}, each request's
-        run_config, tags and the assets it would materialize. Launches nothing."""
-        out = self.exec(
-            RUNNER, "python", "-c", _SCHEDULE_TICK, schedule, workdir=DAGSTER_DIR
-        ).stdout
-        return json.loads(out.strip().splitlines()[-1])
+        """One tick of a schedule, evaluated as the daemon would: {"default_status",
+        "requests"}, each request's run_config, tags and the assets it would materialize.
+        Launches nothing."""
+        return self.session("schedule_tick", schedule=schedule)
 
     def push(self, connector: str, key: str, content: str) -> None:
         self.exec(RUNNER, "python", "-c", _PUSH, connector, key, content)
@@ -151,6 +219,47 @@ class Stack:
             "-v", "ON_ERROR_STOP=1", "-c", query,
         ).stdout  # fmt: skip
         return [line.split("\t") for line in out.splitlines() if line]
+
+    # The daemon's sensor ticks
+    def _ticks(self, sensor: str, after: int) -> list[tuple[int, str]]:
+        rows = self.sql(
+            "dagster",
+            "select id, status from job_ticks where type = 'SENSOR' and id > "
+            f"{after} and tick_body::json->>'job_name' = '{sensor}' order by id",
+        )
+        return [(int(i), s) for i, s in rows]
+
+    def last_tick(self) -> int:
+        return int(
+            self.sql("dagster", "select coalesce(max(id), 0) from job_ticks")[0][0]
+        )
+
+    def wait_for_ticks(
+        self, sensor: str, n: int = 1, after: int | None = None, timeout: float = 120
+    ) -> None:
+        """Wait until n ticks of a sensor that started after tick id `after` (default: now)
+        have finished. A sensor's ticks run one at a time, so any tick before them is done too."""
+        after = self.last_tick() if after is None else after
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if sum(s != "STARTED" for _, s in self._ticks(sensor, after)) >= n:
+                return
+            time.sleep(1)
+        raise AssertionError(f"{n} tick(s) of {sensor} didn't finish in {timeout}s")
+
+    def wait_for_tick_in_flight(self, sensor: str, timeout: float = 120) -> None:
+        """Wait until the sensor's latest tick, if one is under way, has finished."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            latest = self.sql(
+                "dagster",
+                "select status from job_ticks where type = 'SENSOR' and "
+                f"tick_body::json->>'job_name' = '{sensor}' order by id desc limit 1",
+            )
+            if latest != [["STARTED"]]:
+                return
+            time.sleep(1)
+        raise AssertionError(f"{sensor}'s tick didn't finish in {timeout}s")
 
     # Files in a bucket, through the gateway
     def list_blob(self, bucket: str, prefix: str = "") -> list[str]:
@@ -225,8 +334,48 @@ def pytest_terminal_summary(terminalreporter):
                 tr.write_line(f"    {seconds:6.1f}  {what}")
 
 
+# CI splits the files across runners, each with its own stack: STACK_SHARD=<k>/<n> runs shard k
+# of n. Files are dealt out longest first, by their seconds in CI; a file not listed counts as
+# DEFAULT_SECONDS. Update these when a file's time changes a lot, so the shards stay even.
+FILE_SECONDS: dict[str, float] = {
+    "test_builds.py": 75,
+    "test_ingest_dependencies.py": 45,
+    "test_grid.py": 40,
+    "test_de_tools.py": 35,
+    "test_ingest.py": 30,
+    "test_stack.py": 25,
+    "test_migration.py": 40,
+    "test_ingest_schedule.py": 15,
+    "test_app_db_schemas.py": 10,
+    "test_postgres_schemas.py": 10,
+    "test_catalog.py": 8,
+}
+DEFAULT_SECONDS = 30
+
+
+def shards(files: list[str], n: int) -> list[list[str]]:
+    """Files dealt into n shards, each to the one with the least time so far."""
+    dealt: list[list[str]] = [[] for _ in range(n)]
+    loads = [0.0] * n
+    for f in sorted(files, key=lambda f: (-FILE_SECONDS.get(f, DEFAULT_SECONDS), f)):
+        i = loads.index(min(loads))
+        dealt[i].append(f)
+        loads[i] += FILE_SECONDS.get(f, DEFAULT_SECONDS)
+    return dealt
+
+
+def pytest_collection_modifyitems(config, items):
+    shard = os.environ.get("STACK_SHARD")
+    if not shard:
+        return
+    k, n = (int(x) for x in shard.split("/"))
+    mine = set(shards(sorted({i.path.name for i in items}), n)[k - 1])
+    config.hook.pytest_deselected(items=[i for i in items if i.path.name not in mine])
+    items[:] = [i for i in items if i.path.name in mine]
+
+
 @pytest.fixture(scope="session")
-def stack() -> Stack:
+def stack() -> Iterator[Stack]:
     compose = ["docker", "compose", "-f", str(STACK_DIR / "docker-compose.yml")]
     for overlay in filter(
         None, os.environ.get("STACK_COMPOSE_OVERLAYS", "").split(":")
@@ -239,4 +388,5 @@ def stack() -> Stack:
             "The stack isn't running: apps/stack/test.sh brings it up and runs the tests",
             returncode=2,
         )
-    return s
+    yield s
+    s.close()

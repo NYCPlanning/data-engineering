@@ -6,13 +6,16 @@ template declares `version_scheme: date` and `cadence: quarterly`. The tests pub
 they write a published version's marker (24Q3) straight to the publishing bucket, and run the
 job against a copy of the product metadata whose template cadence sets `ahead`. A patch (24Q3.1)
 isn't on the grid: the `builds_mirror` sensor adds its partition when it's published, and the
-grid job keeps it."""
+grid job keeps it.
+
+The smoke tier runs the patch test (the grid job and the builds mirror); the grid's add-only
+runs at several `ahead`s are comprehensive."""
 
 import time
 from datetime import date
 
 import pytest
-from conftest import DAGSTER_DIR, RUNNER, Stack
+from conftest import RUNNER, Stack
 
 PRODUCT = "template"
 PUBLISHING = "edm-publishing"
@@ -59,11 +62,7 @@ def _run_grid(stack: Stack, ahead: int) -> None:
         f"{ahead}}}/' {METADATA}/products/{PRODUCT}/metadata.yml && "
         f"grep -q 'ahead: {ahead}' {METADATA}/products/{PRODUCT}/metadata.yml",
     )  # fmt: skip
-    stack.run(
-        "exec", "-T", "-w", DAGSTER_DIR, "-e", f"PRODUCT_METADATA_REPO_PATH={METADATA}",
-        RUNNER, "dagster", "job", "execute", "-m", "definitions", "-a", "defs",
-        "-j", "published_grid",
-    )  # fmt: skip
+    stack.execute_job("published_grid", env={"PRODUCT_METADATA_REPO_PATH": METADATA})
 
 
 @pytest.fixture
@@ -82,6 +81,7 @@ def published_24q3(stack: Stack):
     stack.exec(RUNNER, "rm", "-rf", METADATA)
 
 
+@pytest.mark.comprehensive
 def test_grid_adds_and_only_adds(published_24q3: Stack):
     stack = published_24q3
 
@@ -108,7 +108,7 @@ def test_grid_adds_and_only_adds(published_24q3: Stack):
 def published_patch(published_24q3: Stack):
     """template has 24Q3 and its patch 24Q3.1 published, neither reported yet."""
     stack = published_24q3
-    stack.dagster("asset", "wipe", "--noprompt", f"{PRODUCT}/published")
+    stack.wipe(f"{PRODUCT}/published")
     stack.put_blob(
         PUBLISHING, f"{PRODUCT}/{PATCH}/published/build/build_metadata.json", "{}"
     )
@@ -121,7 +121,7 @@ def test_mirrored_patch_is_kept_and_not_generated(published_patch: Stack):
     # the mirror sensor adds the published patch's partition
     deadline = time.time() + MIRROR_TIMEOUT
     while time.time() < deadline and PATCH not in _partitions(stack):
-        time.sleep(5)
+        time.sleep(1)
     assert PATCH in _partitions(stack)
 
     # the grid adds no patch and removes none, on every run

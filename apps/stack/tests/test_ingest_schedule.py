@@ -1,16 +1,17 @@
 """Ingest group schedules, per apps/dagster/SPEC.md: a group's schedule launches one `ingest` run
 per template, naming no version; the source reports it. The first tick archives it and reports
-the partition; the next exits early in dcpy: nothing written, nothing reported.
+the partition; the next (comprehensive tier) exits early in dcpy: nothing written, nothing
+reported.
 
 The group, `stack_test`, is registered by the stack's overlay (apps/stack/dcpy_setup.py), with one
 template, stack_scheduled_ingest_test, which reads the seeded qpl_libraries archive (20260708) from
 edm.recipes.datasets. Its schedule is stopped, like every group's, so the test evaluates a tick
-the way the daemon would and executes each run request with the `dagster` CLI."""
+the way the daemon would and executes each run request, as `dagster job execute` would."""
 
 import json
 
 import pytest
-from conftest import RUNNER, Stack
+from conftest import Stack
 
 SCHEDULE = "ingest_stack_test"
 GROUP = "stack_test"
@@ -30,15 +31,8 @@ def _tick(stack: Stack, n: int) -> list[str]:
     tick = stack.schedule_tick(SCHEDULE)
     assert tick["default_status"] == "STOPPED"
     requests = tick["requests"]
-    for i, request in enumerate(requests):
-        path = f"/tmp/ingest_schedule_{n}_{i}.json"
-        stack.exec(
-            RUNNER, "sh", "-c", f"cat > {path}", input=json.dumps(request["run_config"])
-        )
-        stack.dagster(
-            "job", "execute", "-m", "definitions", "-a", "defs", "-j", "ingest",
-            "--config", path, "--tags", json.dumps(request["tags"]),
-        )  # fmt: skip
+    for request in requests:
+        stack.execute_job("ingest", request["run_config"], tags=request["tags"])
     return [r["tags"]["template"] for r in requests]
 
 
@@ -80,7 +74,7 @@ def cleared(stack: Stack) -> Stack:
     stack.clear_blob(BUCKET, DATASETS_PREFIX)
     stack.clear_blob(BUCKET, RAW_PREFIX)
     stack.sql("de_apps", f"delete from catalog.versions where key = '{DATASET}'")
-    stack.dagster("asset", "wipe", "--noprompt", f"ingest/{DATASET}")
+    stack.wipe(f"ingest/{DATASET}")
     stack.sql(
         "dagster",
         f"delete from dynamic_partitions where partitions_def_name = '{PARTITIONS_DEF}'",
@@ -90,7 +84,11 @@ def cleared(stack: Stack) -> Stack:
     return stack
 
 
-def test_group_schedule(cleared: Stack):
+@pytest.mark.parametrize(
+    "thorough", [False, pytest.param(True, marks=pytest.mark.comprehensive)]
+)
+def test_group_schedule(cleared: Stack, thorough: bool):
+    """Smoke: the first tick. Comprehensive: the second too, which exits early."""
     stack = cleared
     runs_before = {r[0] for r in _runs(stack)}
 
@@ -106,6 +104,8 @@ def test_group_schedule(cleared: Stack):
     assert _partitions(stack) == [VERSION]
     # Reported in the run (the mirror sensor may have reported it too, if it ticked first).
     assert (VERSION, first[0][0]) in _materializations(stack)
+    if not thorough:
+        return
 
     # Second tick: another run per template; dcpy exits early, so nothing is downloaded,
     # written or reported.
