@@ -100,18 +100,13 @@ def get(name: str) -> MigrationSet:
 
 
 def sqlalchemy_url(url: str) -> str:
-    """A postgres URL as SQLAlchemy takes it, with the psycopg2 driver: postgres:// and
-    postgresql:// both become postgresql+psycopg2://. Query args (sslmode=...) are kept."""
-    from sqlalchemy.engine import make_url
-
-    if url.startswith("postgres://"):
-        url = "postgresql://" + url.removeprefix("postgres://")
-    parsed = make_url(url)
-    if parsed.get_backend_name() != "postgresql":
-        raise ValueError(f"Not a postgres URL: {parsed.drivername}://...")
-    return parsed.set(drivername="postgresql+psycopg2").render_as_string(
-        hide_password=False
-    )
+    """A postgres URL as SQLAlchemy takes it, with the psycopg2 driver: postgres://,
+    postgresql:// and postgresql+<driver>:// all become postgresql+psycopg2://. The rest of the
+    URL (credentials, query args like sslmode) is kept as is."""
+    scheme, sep, rest = url.partition("://")
+    if not sep or scheme.split("+", 1)[0] not in ("postgres", "postgresql"):
+        raise ValueError(f"Not a postgres URL: {scheme}://...")
+    return f"postgresql+psycopg2://{rest}"
 
 
 def _resolve_url(ms: MigrationSet, url: str | None) -> str:

@@ -35,7 +35,7 @@ def _add_run(instance, status, tags):
     run = instance.create_run_for_job(
         app_schemas.downgrade_app_schema,
         run_config={
-            "ops": {"downgrade_app_schema": {"config": {"set": "x", "revision": "y"}}}
+            "ops": {"downgrade_schema": {"config": {"set": "x", "revision": "y"}}}
         },
         tags=tags,
     )
@@ -107,4 +107,6 @@ def test_downgrade_is_on_no_schedule_or_sensor():
         t.job_name for s in defs.sensors or [] for t in s.targets
     ]
     assert "downgrade_app_schema" not in targets
+    # Loads as the code server does: op and job names can't clash.
+    defs.get_repository_def().load_all_definitions()
     assert defs.resolve_job_def("downgrade_app_schema")

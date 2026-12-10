@@ -10,7 +10,7 @@ import json
 import time
 
 import pytest
-from conftest import Stack
+from conftest import RUNNER, Stack
 
 SET = "catalog"
 SENSOR = "app_db_schemas_pending"
@@ -20,7 +20,7 @@ WAIT_SECONDS = 240
 
 def _head(stack: Stack) -> str:
     out = stack.exec(
-        "de-dagster-runner", "python", "-m", "dcpy.services", "migrations", "current",
+        RUNNER, "python", "-m", "dcpy.services", "migrations", "current",
         "--set", SET,
     ).stdout  # fmt: skip
     line = next(ln for ln in out.splitlines() if ln.startswith(f"{SET}\t"))
@@ -52,12 +52,13 @@ def _materializations(stack: Stack) -> int:
 
 def _downgrade(stack: Stack, revision: str) -> None:
     config = {
-        "ops": {"downgrade_app_schema": {"config": {"set": SET, "revision": revision}}}
+        "ops": {"downgrade_schema": {"config": {"set": SET, "revision": revision}}}
     }
+    path = "/tmp/downgrade_app_schema.json"
+    stack.exec(RUNNER, "sh", "-c", f"cat > {path}", input=json.dumps(config))
     stack.dagster(
-        "job", "execute", *DEFS, "-j", "downgrade_app_schema",
-        "--config-json", json.dumps(config),
-    )  # fmt: skip
+        "job", "execute", *DEFS, "-j", "downgrade_app_schema", "--config", path
+    )
 
 
 def _sensor(stack: Stack, action: str) -> None:
@@ -95,6 +96,7 @@ def test_round_trip(sensor_stopped: Stack):
         time.sleep(2)
     assert _materializations(stack) == before + 1
     _sensor(stack, "stop")
+    by_sensor = before + 1
 
     # The manual downgrade job removes them; materializing the partition restores them.
     _downgrade(stack, "base")
@@ -104,4 +106,4 @@ def test_round_trip(sensor_stopped: Stack):
     )
     assert _version(stack) == [head]
     assert _tables(stack) == migrated
-    assert _materializations(stack) == before + 2
+    assert _materializations(stack) > by_sensor

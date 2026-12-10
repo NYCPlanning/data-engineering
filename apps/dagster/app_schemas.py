@@ -147,7 +147,7 @@ class DowngradeConfig(Config):
     revision: str
 
 
-@op(name="downgrade_app_schema")
+@op(name="downgrade_schema")
 def downgrade_app_schema_op(
     context: OpExecutionContext, config: DowngradeConfig
 ) -> None:
