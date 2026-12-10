@@ -15,6 +15,10 @@ duckdb_filename: cscl.duckdb
 # build passes the resolved values to dbt as --vars "$DBT_VARS". Each flag's full story is
 # its comment in dbt_project.yml.
 config:
+  fix_security_level_3_commonplaces:
+    type: bool
+    default: false
+    description: "CSCL-LION-21: leave G/N/X CommonPlaces with SECURITY_LEVEL 3 out of the LION gdb's SAF replicant rows, Join_IDs and SegCount, as the spec and prod's SAF extract do (prod's gdb writes them)"
   fix_boe_lgc_pointer:
     type: bool
     default: false
