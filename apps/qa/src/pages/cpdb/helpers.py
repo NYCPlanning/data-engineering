@@ -6,7 +6,7 @@ from shared.utils.publishing import read_csv_cached, read_shapefile_cached
 
 load_dotenv()
 
-PRODUCT = "db-cpdb"
+PRODUCT = "cpdb"
 
 VIZKEY = {
     "all categories": {

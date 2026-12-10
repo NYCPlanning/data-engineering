@@ -3,14 +3,15 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 from unittest import TestCase
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock
 
 import pandas as pd
 import pytest
 
+from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
-from dcpy.connectors.registry import ConnectorRegistry, VersionedConnector
-from dcpy.lifecycle import connector_registry, versions
+from dcpy.connectors.registry import ConnectorRegistry
+from dcpy.lifecycle import connector_registry, product_versions, versions
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import BuildExports, InputDataset, StageConfigValue
 from dcpy.lifecycle.stores.models import BuildKey, PublishKey
@@ -32,7 +33,9 @@ BUILD_METADATA_PATH = RESOURCES_DIR / "build_metadata.json"
 SOURCE_VERSIONS_PATH = RESOURCES_DIR / "source_data_versions.csv"
 
 PRODUCT = "Tester"
-MOCKED_LATEST_VERSION = "v1"
+MOCKED_FRESHEST_VERSION = "24v2"
+# Listed in no particular order: freshest is picked by version order, not listing order.
+MOCKED_VERSIONS = ["24v1", MOCKED_FRESHEST_VERSION, "23v9"]
 MOCKED_DATASET_NAME = "Agency Dataset"
 
 
@@ -40,7 +43,7 @@ MOCKED_DATASET_NAME = "Agency Dataset"
 def set_mock_recipes_connector_defaults():
     set_mock_recipes_connector(
         method_responses={
-            "get_latest_version": MOCKED_LATEST_VERSION,
+            "list_versions": MOCKED_VERSIONS,
             "get_name": MOCKED_DATASET_NAME,
         }
     )
@@ -51,12 +54,23 @@ def set_mock_recipes_connector_defaults():
 
 
 def set_mock_recipes_connector(
-    method_responses: dict[str, str], conn_type="edm.recipes.datasets"
+    method_responses: dict[str, object], conn_type="edm.recipes.datasets"
 ):
     connector_registry.connectors.clear()
 
-    edm_recipes_mock = MagicMock(spec=VersionedConnector)
+    edm_recipes_mock = MagicMock(spec=ingest_datastore.Connector)
     edm_recipes_mock.conn_type = conn_type
+    # An ingest archive with nothing but a pg_dump, archive date and url unknown.
+    edm_recipes_mock.get_file_types = Mock(return_value={DatasetType.pg_dump})
+    edm_recipes_mock.get_archive_date = Mock(return_value=None)
+    edm_recipes_mock.get_url = Mock(return_value=None)
+    edm_recipes_mock.get_preferred_file_type = Mock(
+        side_effect=lambda key, version, preferences: (
+            ingest_datastore.Connector.get_preferred_file_type(
+                edm_recipes_mock, key, version, preferences
+            )
+        )
+    )
     for method, response in method_responses.items():
         setattr(edm_recipes_mock, method, Mock(return_value=response))
     connector_registry.connectors.register(edm_recipes_mock, conn_type=conn_type)
@@ -95,14 +109,14 @@ class TestVersionStrategies(TestCase):
         )
 
     def test_simple_bump_latest_release(self):
-        set_mock_published_connector({"get_latest_version": "24v1"})
+        set_mock_published_connector({"list_versions": ["23v4", "24v1", "23v5"]})
         self.recipe.version_strategy = (
             versions.SimpleVersionStrategy.bump_latest_release
         )
         assert plan.resolve_version(self.recipe) == "24v2"
 
     def test_bump_latest_release(self):
-        set_mock_published_connector({"get_latest_version": "24v1"})
+        set_mock_published_connector({"list_versions": ["23v4", "24v1", "23v5"]})
         self.recipe.version_strategy = versions.BumpLatestRelease(bump_latest_release=2)
         assert plan.resolve_version(self.recipe) == "24v3"
 
@@ -110,7 +124,7 @@ class TestVersionStrategies(TestCase):
         version = "20240101"
         set_mock_recipes_connector(
             conn_type="edm.recipes.datasets",
-            method_responses={"get_latest_version": version},
+            method_responses={"list_versions": ["20231201", version]},
         )
         self.recipe.version_strategy = versions.PinToSourceDataset(
             pin_to_source_dataset="has_no_version_or_type"
@@ -177,8 +191,8 @@ class TestRecipesWithDefaults(TestCase):
             ds for ds in planned.inputs.datasets if ds.id == "has_no_version_or_type"
         ][0]
 
-        assert had_no_version_or_type.version == MOCKED_LATEST_VERSION, (
-            f"The missing version strategy should be applied to find the latest version for this dataset. Found {had_no_version_or_type.version}"
+        assert had_no_version_or_type.version == MOCKED_FRESHEST_VERSION, (
+            f"The missing version strategy should be applied to find the freshest version for this dataset. Found {had_no_version_or_type.version}"
         )
         assert had_no_version_or_type.file_type == DatasetType.csv, (
             "The datatype should default to a csv, as specified in the dataset_defaults"
@@ -209,14 +223,38 @@ class TestRecipesWithNoVersion(TestCase):
         assert planned.is_resolved, "Dataset is not resolved"
 
 
+def test_plan_refuses_a_version_outside_the_products_scheme(monkeypatch):
+    monkeypatch.setattr(
+        product_versions,
+        "versioning",
+        lambda product: product_versions.ProductVersioning(product, "major_minor"),
+    )
+    with pytest.raises(ValueError, match="isn't a major_minor version"):
+        plan.plan_recipe(RECIPE_NO_VERSION_PATH, version="20261201")
+
+
+def test_plan_checks_the_version_a_strategy_produces(monkeypatch):
+    monkeypatch.setattr(
+        product_versions,
+        "versioning",
+        lambda product: product_versions.ProductVersioning(product, "major_minor"),
+    )
+    monkeypatch.setattr(plan, "resolve_version", lambda recipe: "2026-12-01")
+    with pytest.raises(ValueError, match="'2026-12-01' isn't a major_minor version"):
+        plan.plan_recipe(RECIPE_NO_VERSION_PATH)
+
+
+def _recipes_connector() -> MagicMock:
+    return connector_registry.connectors["edm.recipes.datasets"]  # type: ignore[return-value]
+
+
 @pytest.mark.usefixtures("file_setup_teardown")
 @pytest.mark.usefixtures("create_buckets")
-@patch("dcpy.lifecycle.stores.recipes.get_file_types")
 class TestRecipesNoDefaults(TestCase):
-    def test_plan_recipe_default_type(self, get_file_types):
+    def test_plan_recipe_default_type(self):
         """Tests that default type is pg_dump if found when not otherwise specified."""
         add_required_version_var_to_env()
-        get_file_types.return_value = {
+        _recipes_connector().get_file_types.return_value = {
             DatasetType.pg_dump,
             DatasetType.parquet,
         }
@@ -224,28 +262,24 @@ class TestRecipesNoDefaults(TestCase):
         assert planned.inputs.datasets[0].file_type == DatasetType.pg_dump
         assert planned.is_resolved, "Dataset is not resolved"
 
-    def test_serializing_and_deserializing(self, get_file_types):
+    def test_serializing_and_deserializing(self):
         """Deserializing python models is a minefield."""
-        get_file_types.return_value = {
+        _recipes_connector().get_file_types.return_value = {
             DatasetType.pg_dump,
             DatasetType.parquet,
         }
         lock_file = plan.plan(RECIPE_NO_DEFAULTS_PATH)
         plan.recipe_from_yaml(lock_file)
 
-    @patch("dcpy.lifecycle.stores.recipes.get_archive_date")
-    def test_plan_recipe_populates_archive_date(
-        self, mock_archive_date, get_file_types
-    ):
-        get_file_types.return_value = {DatasetType.pg_dump}
-        mock_archive_date.return_value = datetime(2024, 6, 1, 12, 0, 0)
+    def test_plan_recipe_populates_archive_date(self):
+        _recipes_connector().get_archive_date.return_value = datetime(
+            2024, 6, 1, 12, 0, 0
+        )
         planned = plan.plan_recipe(RECIPE_NO_DEFAULTS_PATH)
         assert planned.inputs.datasets[0].archive_date == date(2024, 6, 1)
 
-    @patch("dcpy.lifecycle.stores.recipes.get_url")
-    def test_plan_recipe_populates_url(self, mock_url, get_file_types):
-        get_file_types.return_value = {DatasetType.pg_dump}
-        mock_url.return_value = "https://example.com/data"
+    def test_plan_recipe_populates_url(self):
+        _recipes_connector().get_url.return_value = "https://example.com/data"
         planned = plan.plan_recipe(RECIPE_NO_DEFAULTS_PATH)
         assert planned.inputs.datasets[0].url == "https://example.com/data"
 
@@ -450,8 +484,10 @@ class TestRepeat(TestCase):
 
             def mock_pull(key, version, destination_path, filepath=None, **kw):
                 if filepath == "build_metadata.json":
-                    shutil.copy(test_file, destination_path)
-                    return {"path": destination_path}
+                    # like the connector: a suffixless destination is a directory
+                    pulled = Path(destination_path) / filepath
+                    shutil.copy(test_file, pulled)
+                    return {"path": pulled}
                 raise FileNotFoundError()
 
             set_mock_published_connector(
@@ -461,8 +497,10 @@ class TestRepeat(TestCase):
                 }
             )
 
+            # Without a recipe file the lock lands at ./recipe.lock.yml: keep it in tmp.
             repeat_file = plan.repeat_build(
-                PublishKey(product="Tester", version="dummy")
+                PublishKey(product="Tester", version="dummy"),
+                recipe_file=tmp_path / "recipe.yml",
             )
             repeat = plan.recipe_from_yaml(repeat_file)
             assert repeat.is_resolved
@@ -495,26 +533,27 @@ class TestConnectors:
             plan.plan_recipe(RECIPE_W_MULTIPLE_SOURCES)
 
     def test_plan_version_resolution(self, reset_connectors):
-        MOCK_LATEST_VERSION = "123"
+        MOCK_FRESHEST_VERSION = "2025"
         CONNECTOR_NAME = "edm.custom"
 
         # Mock the published connector to avoid S3 access during VERSION_PREV lookup
         set_mock_published_connector({"list_versions": []})
 
         edm_custom_mock = MagicMock(
-            get_latest_version=Mock(return_value=MOCK_LATEST_VERSION)
+            list_versions=Mock(return_value=[MOCK_FRESHEST_VERSION, "2024"])
         )
         edm_custom_mock.conn_type = "edm.custom"
 
         connector_registry.connectors.register(edm_custom_mock)
         recipe = plan.plan_recipe(RECIPE_W_MULTIPLE_SOURCES)
 
-        edm_custom_mock.get_latest_version.assert_called_once()
+        edm_custom_mock.list_versions.assert_called_once()
+        edm_custom_mock.get_latest_version.assert_not_called()
         resolved_custom_dataset = [
             ds for ds in recipe.inputs.datasets if ds.source == CONNECTOR_NAME
         ][0]
 
-        assert resolved_custom_dataset.version == MOCK_LATEST_VERSION, (
+        assert resolved_custom_dataset.version == MOCK_FRESHEST_VERSION, (
             "The recipe should have the mock version applied"
         )
 

@@ -1,0 +1,16 @@
+# Overlay: run the de-apps services from the code baked into DE_APPS_IMAGE, without mounting the
+# repo over it. CI uses this on main to test a freshly built image before pushing it.
+#
+#   DE_APPS_IMAGE=<image> docker compose -f apps/stack/docker-compose.yml \
+#     -f apps/stack/docker-compose.image.yml up -d --wait
+
+services:
+  stack-init:
+    volumes: !reset []
+  de-dagster:
+    volumes: !reset []
+  de-dagster-runner:
+    volumes: !override
+      - ../../.devcontainer/sftp:/stack/sftp:ro
+  de-tools:
+    volumes: !reset []

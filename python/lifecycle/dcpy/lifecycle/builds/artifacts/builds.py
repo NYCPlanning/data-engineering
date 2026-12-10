@@ -9,7 +9,7 @@ import json
 import tempfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from zipfile import ZipFile
 
 import pandas as pd
@@ -26,9 +26,19 @@ from dcpy.lifecycle.builds.connector import (
     get_drafts_default_connector,
 )
 from dcpy.lifecycle.builds.models import BuildMetadata
-from dcpy.lifecycle.stores.models import BuildKey, DraftKey
+from dcpy.lifecycle.stores.models import LAYOUT, BuildKey, DraftKey
 from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
+
+
+def set_metadata_field(md_path: Path, field: str, value: Any) -> str:
+    """Set one field of a local build_metadata.json, before it's pushed: metadata is written
+    once, with the files, never rewritten in place. Returns the new text."""
+    md = json.loads(md_path.read_text())
+    md[field] = value
+    text = json.dumps(md, indent=4)
+    md_path.write_text(text)
+    return text
 
 
 def _generate_metadata() -> dict[str, str]:
@@ -63,9 +73,15 @@ def get_build_metadata(product: str, build: str) -> BuildMetadata:
 
 
 def _copy_to_draft(
-    product: str, build: str, draft_version: str, acl: str = "private"
+    product: str,
+    build: str,
+    draft_version: str,
+    draft_revision_label: str,
+    metadata_file_dir: Path | None = None,
 ) -> None:
-    """Copy all files from build to draft using connectors.
+    """Copy all files from build to draft using connectors, in one push to a new revision.
+    The draft's build_metadata.json gets its revision name and the build's id before the push,
+    so it's written once, with the files.
 
     Note: draft_version is in the form of {dataset version}.{revision num and label}
     e.g. 24v1.1-my-build, where 24v1 is dataset version, and 1-my-build is the
@@ -74,32 +90,35 @@ def _copy_to_draft(
     with TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir)
 
-        # Pull entire build folder to temp
+        # Pull the whole build (every stage folder) to temp
         get_builds_default_connector().pull_versioned(
             key=product,
             version=build,
             destination_path=temp_path,
             connector_args={"build_note": build},
+            stage=None,
         )
 
-        # Push entire folder to draft
+        md_path = temp_path / LAYOUT.CONTENT_STAGE / "build_metadata.json"
+        set_metadata_field(md_path, "draft_revision_name", draft_revision_label)
+        md_text = set_metadata_field(md_path, "build_id", build)
+        if metadata_file_dir:
+            (metadata_file_dir / "build_metadata.json").write_text(md_text)
+
+        # Push it to the draft, stage folders and all
         get_drafts_default_connector().push_versioned(
             key=product,
             version=draft_version,
             source_path=temp_path,
-            acl=acl,
         )
 
-        logger.info(
-            f"Copied build {product}/{build} to draft {product}/{draft_version}"
-        )
+    logger.info(f"Copied build {product}/{build} to draft {product}/{draft_version}")
 
 
 def upload(
     output_path: Path,
     product: str,
     build: str | None = None,
-    acl: str = "",  # TODO: keep in mind when you swap the references in gha
 ) -> BuildKey:
     """
     Uploads a product build using the configured builds connector.
@@ -108,7 +127,6 @@ def upload(
         output_path: Path to local output folder to upload
         product: Name of data product
         build: Label of build (defaults to BUILD_NAME env var)
-        acl: Access control level for uploaded files
 
     Returns:
         BuildKey: The key for the uploaded build
@@ -126,15 +144,15 @@ def upload(
             f"Build name supplied via CLI or the env var 'BUILD_NAME' cannot be '{build_name}'."
         )
 
-    build_key = BuildKey(product, build_name)
+    build_key = BuildKey.from_build_id(product, build_name)
     meta = _generate_metadata()
 
-    logger.info(f"Uploading {output_path} to {build_key.path}")
+    logger.info(f"Uploading {output_path} to build {product}/{build_name}")
     result = get_builds_default_connector().push_versioned(
         key=product,
         version=build_name,
         build_path=output_path,
-        connector_args={"build_note": build_name, "acl": acl, "metadata": meta},
+        connector_args={"build_note": build_name, "metadata": meta},
     )
 
     logger.info(f"Successfully uploaded build: {result}")
@@ -144,7 +162,6 @@ def upload(
 def promote_to_draft(
     product: str,
     build: str,
-    acl: str = "",
     # keep_build: bool = True, # TODO: implement delete
     draft_revision_summary: str = "",
     metadata_file_dir: Path | None = None,
@@ -156,7 +173,6 @@ def promote_to_draft(
     Args:
         product: Name of data product
         build: Label of build to promote
-        acl: Access control level for uploaded files
         keep_build: Whether to keep the original build after promotion
         draft_revision_summary: Summary description for the draft revision
         metadata_file_dir: Optional dir to save metadata file after promotion
@@ -169,7 +185,7 @@ def promote_to_draft(
         FileNotFoundError: If the build does not exist.
         ValueError: If required metadata is missing.
     """
-    logger.info(f'Promoting {product} {build} to draft with ACL "{acl}"')
+    logger.info(f"Promoting {product} {build} to draft")
     if get_builds_default_connector().resource_exists(product, build, "failed"):
         raise ValueError(f"Build {product} {build} failed, so it can't be promoted")
 
@@ -185,30 +201,13 @@ def promote_to_draft(
     # promote from build to draft
     draft_key = DraftKey(product, version, draft_revision_label)
     draft_version_revision = f"{version}.{draft_revision_label}"
-    _copy_to_draft(product, build, draft_version_revision, acl)
-
-    # Push updated metadata file to draft
-    # TODO: We could push this file with the initial go above,
-    # but we'll probably implement an s3/azure copy, and short-circuit
-    # the download step above
-    with TemporaryDirectory() as tmpdirname:
-        build_metadata = get_build_metadata(product, build)
-        build_metadata.draft_revision_name = draft_revision_label
-        md_file_path = (metadata_file_dir or Path(tmpdirname)) / "build_metadata.json"
-
-        md_file_path.write_text(
-            json.dumps(build_metadata.model_dump(mode="json"), indent=4)
-        )
-        get_drafts_default_connector().push_versioned(
-            key=product,
-            version=draft_version_revision,
-            source_path=md_file_path,
-            target_path="build_metadata.json",
-            acl=acl,
-        )
-        logger.info(
-            f"Updated metadata for {product}/{draft_version_revision} with draft revision {draft_revision_label}"
-        )
+    _copy_to_draft(
+        product,
+        build,
+        draft_version_revision,
+        draft_revision_label,
+        metadata_file_dir=metadata_file_dir,
+    )
 
     logger.info(f"Promoted {product} to drafts as {version}/{draft_revision_label}")
 
@@ -222,6 +221,17 @@ def promote_to_draft(
 
 
 # File Query Functions (for QA apps)
+
+
+def build_path(product: str, build: str, filepath: str = "") -> str:
+    """The key of a build's `build/` folder (with `filepath` appended) in the builds store."""
+    conn = get_builds_default_connector()
+    path = (
+        conn.version_path(product, build)
+        if hasattr(conn, "version_path")
+        else BuildKey.from_build_id(product, build).path
+    )
+    return f"{path}/{filepath}" if filepath else path
 
 
 def list_builds(product: str) -> list[str]:

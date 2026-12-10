@@ -1,0 +1,286 @@
+# The local stack: a copy of the Azure Dagster deployment plus what integration tests need.
+# de-dagster (webserver + daemon) loads code over gRPC from de-dagster-runner, runs execute on the
+# runner, and S3 traffic goes through de-blob-gateway (versitygw, Azure backend) to Azurite.
+# PostGIS holds Dagster's storage, the version catalog and the build engine. See README.md.
+#
+#   apps/stack/build-image.sh                                    # de-apps:local, after a dependency change
+#   docker compose -f apps/stack/docker-compose.yml up -d --wait
+#   apps/stack/test.sh                                           # up, then the integration tests
+#   docker compose -f apps/stack/docker-compose.yml down -v
+
+name: de-stack
+
+# Both Dagster services run the de-apps image with the local repo mounted over the copy baked into
+# it. The editable dcpy installs point at /app/data-engineering, so code changes need a restart,
+# not a rebuild.
+# DE_APPS_IMAGE picks another image, e.g. the published one in CI. docker-compose.image.yml drops
+# the repo mount, to test an image as built.
+x-de-apps: &de-apps
+  image: ${DE_APPS_IMAGE:-de-apps:local}
+  platform: linux/amd64
+  init: true
+  volumes:
+    - ../..:/app/data-engineering
+
+x-dagster-pg: &dagster-pg
+  DAGSTER_PG_URL: postgresql://dagster:dagster@postgres:5432/dagster
+
+# What the runner and stack-init use to reach the gateway. Never a real endpoint.
+x-s3-env: &s3-env
+  AWS_S3_ENDPOINT: http://de-blob-gateway:7070
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local-secret
+  AWS_DEFAULT_REGION: us-east-1
+  # Belt and braces: nothing in the stack may reach DigitalOcean.
+  DCPY_S3_ENDPOINT_DENYLIST: nyc3.digitaloceanspaces.com
+
+services:
+  # One PostGIS server for Dagster's storage (dagster), the version catalog (de_apps) and the build
+  # engine (de_build). imresamu/postgis is the PostGIS maintainers' multi-arch build; the official
+  # postgis/postgis has no arm64 image.
+  postgres:
+    image: imresamu/postgis:18-3.6-alpine
+    environment:
+      POSTGRES_USER: dagster
+      POSTGRES_PASSWORD: dagster
+      POSTGRES_DB: dagster
+    volumes:
+      - pg-data:/var/lib/postgresql
+      # de_apps role and database, at first init; db-init covers volumes made before this
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:15432:5432"
+    healthcheck:
+      # Over TCP: on a fresh volume the image's temporary init server listens only on the socket,
+      # so a socket check passes before the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U dagster -d dagster"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Creates the de_apps and de_build roles and databases if they're missing, as the superuser. The
+  # same scripts run at first init; this covers volumes initialized before them.
+  db-init:
+    image: imresamu/postgis:18-3.6-alpine
+    environment:
+      PGPASSWORD: dagster
+    entrypoint: ["sh", "-c"]
+    command:
+      - for f in /init/*.sql; do psql -h postgres -U dagster -d postgres -v ON_ERROR_STOP=1 -f "$$f" || exit 1; done
+    volumes:
+      - ./postgres-init:/init:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Self-signed cert for Azurite. versitygw signs copy-source SAS URLs as https-only, so over plain
+  # HTTP its CopyObject quietly falls back to streaming the object through the gateway.
+  certs:
+    image: alpine/openssl:3.5.9
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        [ -f /certs/azurite.pem ] && exit 0
+        openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj /CN=azurite \
+          -addext subjectAltName=DNS:azurite,DNS:localhost,IP:127.0.0.1 \
+          -keyout /certs/azurite-key.pem -out /certs/azurite.pem
+        chmod 644 /certs/*
+    volumes:
+      - certs:/certs
+
+  # Blob emulator, standing in for the (flat, non-HNS) storage account. devstoreaccount1 and its
+  # key are Azurite's public well-known dev credentials.
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.37.0
+    command: >
+      azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data
+      --cert /certs/azurite.pem --key /certs/azurite-key.pem
+      --skipApiVersionCheck --loose
+    environment:
+      # Azurite fetches copy sources from its own https endpoint.
+      NODE_EXTRA_CA_CERTS: /certs/azurite.pem
+    volumes:
+      - azurite-data:/data
+      - certs:/certs:ro
+    ports:
+      - "127.0.0.1:10000:10000"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 10000"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+
+  # The S3 gateway, same image and env as the de-blob-gateway app on Azure.
+  de-blob-gateway:
+    image: versity/versitygw:v1.10.0
+    platform: linux/amd64
+    environment:
+      VGW_BACKEND: azure
+      AZ_ACCOUNT_NAME: devstoreaccount1
+      AZ_ACCESS_KEY: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+      AZ_ENDPOINT: https://azurite:10000/devstoreaccount1
+      ROOT_ACCESS_KEY_ID: local
+      ROOT_SECRET_ACCESS_KEY: local-secret
+      VGW_HEALTH: /health
+      # Browse the buckets at http://127.0.0.1:17071 (log in with the root keys above). The UI runs
+      # in the browser, so it's pointed at the gateway's host port.
+      VGW_WEBUI_PORT: ":7071"
+      VGW_WEBUI_NO_TLS: "true"
+      VGW_WEBUI_GATEWAYS: http://127.0.0.1:17070
+      # Azurite lags the SDK's SAS version (versitygw's own Azurite CI pins this).
+      AZ_COPY_SAS_VERSION: "2025-11-05"
+      # Go reads trusted roots from here; the gateway only talks to Azurite.
+      SSL_CERT_FILE: /certs/azurite.pem
+    volumes:
+      - certs:/certs:ro
+    ports:
+      # 7070 on the host is often taken by a standalone gateway; this one is 17070.
+      - "127.0.0.1:17070:7070"
+      - "127.0.0.1:17071:7071"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7070/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      azurite:
+        condition: service_healthy
+
+  # SFTP destination for distribute. Same server and test keys as .devcontainer/docker-compose.yml;
+  # dedev's chroot is read-only apart from upload/.
+  sftp-server:
+    image: atmoz/sftp:alpine
+    command: ["dedev::1001::upload"]
+    volumes:
+      - ../../.devcontainer/sftp/ssh_host_ed25519_integration_test.pub:/etc/ssh/ssh_host_ed25519_key.pub:ro
+      - ../../.devcontainer/sftp/ssh_host_ed25519_integration_test:/etc/ssh/ssh_host_ed25519_key
+      - ../../.devcontainer/sftp/id_rsa_key_integration_test.pub:/home/dedev/.ssh/keys/id_rsa_key_integration_test.pub:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 22"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot, on every `up`: creates the buckets and loads seed/seed.zip into them through the
+  # gateway (seed/seed.py), then upgrades the app schemas (the version catalog's) to head, so tests
+  # start from a migrated database. On Azure, Dagster's app_db_schemas_pending sensor does that
+  # (apps/dagster/app_schemas.py); nothing migrates at container start. As on Azure, there's no
+  # edm-private: private datasets use edm-recipes, and inbox templates read edm-recipes/inbox/.
+  stack-init:
+    <<: *de-apps
+    environment:
+      <<: *s3-env
+      DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
+      # Otherwise dcpy asks git for the branch, and a worktree's .git isn't in the mount.
+      BUILD_ENGINE_SCHEMA: stack
+    entrypoint: ["sh", "-c"]
+    command:
+      - python /app/data-engineering/apps/stack/seed/seed.py && python -m dcpy.services migrations upgrade
+    depends_on:
+      de-blob-gateway:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+
+  de-dagster-runner:
+    <<: *de-apps
+    command: ["/app/data-engineering/apps/docker/entrypoints/dagster-runner.sh"]
+    environment:
+      <<: [*dagster-pg, *s3-env]
+      PUBLISHING_BUCKET: edm-publishing
+      # dcpy.gde.setup() for any process that doesn't call it (DCP's connectors; its defaults put ingest's datasets/ and raw/
+      # under edm-recipes/ingest/, and edm.private in edm-recipes/inbox/), the stack's own destinations: stack.blob and
+      # stack.sftp. PYTHONPATH makes apps.stack importable from the mounted repo.
+      DCPY_SETUP: dcpy.gde:setup
+      DCPY_SETUP_EXTRA: apps.stack.dcpy_setup:setup
+      PYTHONPATH: /app/data-engineering
+      # do.edm.recipes.datasets, stood in for by the gateway: edm-recipes/datasets/ at the bucket
+      # root, DigitalOcean's layout. The stack never reaches DigitalOcean.
+      DO_S3_ENDPOINT: http://de-blob-gateway:7070
+      DO_S3_ACCESS_KEY_ID: local
+      DO_S3_SECRET_ACCESS_KEY: local-secret
+      # Keep run scratch out of the mounted repo (Azure uses the default, inside the image).
+      DCPY_LIFECYCLE_DATA_DIR: /tmp/dcpy-lifecycle
+      # The version catalog, in our own database, not Dagster's (see postgres-init/).
+      DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
+      # Stores the version_catalog asset sweeps, so planning answers do.* inputs from the catalog.
+      DCPY_CATALOG_STORES: edm.recipes.datasets,do.edm.recipes.datasets
+      # The build engine.
+      BUILD_ENGINE_SERVER: postgresql://de_build:de_build@postgres:5432
+      BUILD_ENGINE_DB: de_build
+      BUILD_ENGINE_SCHEMA: stack
+      # Set by the entrypoint too; here so `docker compose exec ... dagster` finds the templates.
+      TEMPLATE_DIR: /app/data-engineering/ingest_templates
+      # Sensors tick every few seconds, so tests don't wait on them.
+      DAGSTER_SENSOR_INTERVAL_SECONDS: "5"
+    volumes:
+      - ../..:/app/data-engineering
+      - ../../.devcontainer/sftp:/stack/sftp:ro
+    healthcheck:
+      test: ["CMD", "dagster", "api", "grpc-health-check", "-p", "4000"]
+      interval: 5s
+      timeout: 10s
+      start_period: 120s
+      retries: 60
+    depends_on:
+      postgres:
+        condition: service_healthy
+      stack-init:
+        condition: service_completed_successfully
+      sftp-server:
+        condition: service_healthy
+
+  de-dagster:
+    <<: *de-apps
+    command: ["/app/data-engineering/apps/docker/entrypoints/dagster.sh"]
+    environment:
+      <<: *dagster-pg
+      DAGSTER_CODE_SERVER_HOST: de-dagster-runner
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info')"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 60
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The de-tools app (apps/qa), as on Azure: launches runs on de-dagster through its GraphQL API
+  # and reads the stores through the gateway. http://127.0.0.1:8501
+  de-tools:
+    <<: *de-apps
+    command: ["/app/data-engineering/apps/docker/entrypoints/qa.sh"]
+    environment:
+      <<: *s3-env
+      PUBLISHING_BUCKET: edm-publishing
+      DCPY_SETUP_EXTRA: apps.stack.dcpy_setup:setup
+      PYTHONPATH: /app/data-engineering
+      TEMPLATE_DIR: /app/data-engineering/ingest_templates
+      DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
+      BUILD_ENGINE_SCHEMA: stack
+      # API calls stay inside the stack; run links are for a browser on the host.
+      DAGSTER_URL: http://de-dagster:3000
+      DAGSTER_PUBLIC_URL: http://127.0.0.1:3000
+    ports:
+      - "127.0.0.1:8501:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 60
+    depends_on:
+      stack-init:
+        condition: service_completed_successfully
+
+volumes:
+  pg-data:
+  azurite-data:
+  certs:

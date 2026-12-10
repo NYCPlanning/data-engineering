@@ -1,11 +1,3 @@
-from .assets import build_assets
-from .partition_creator import create_build_partition_asset
-from .partitions import get_build_partition_def
-from .resources import LocalStorageResource
-
-__all__ = [
-    "build_assets",
-    "create_build_partition_asset",
-    "get_build_partition_def",
-    "LocalStorageResource",
-]
+"""Product builds: the `build`, `promote`, `publish` and `distribute` jobs, each product's
+builds, drafts, published and destination assets, the mirror and approval sensors, and the
+published-grid schedule."""

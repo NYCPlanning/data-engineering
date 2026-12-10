@@ -1,0 +1,43 @@
+# The build databases we expect on the Postgres build engine (dcpy.gde.postgres_schemas): one per
+# product that builds on Postgres. Each is created, with PostGIS, when it's missing. Products on
+# DuckDB (cscl, green_fast_track, lift, melissa) and on neither (edde, factfinder) aren't listed.
+#
+# Names drop the old `db-` prefix. Products' .envrc and recipes still name the db-* databases
+# (e.g. pluto's BUILD_ENGINE_DB=db-pluto) until each moves over; those are pruned as before
+# (stores.connectors.BUILD_DBS) but never created.
+#
+# evidence: why the product is on Postgres (dbt profile, scripts).
+databases:
+  - name: cbbr
+    product: cbbr
+    evidence: profiles.yml type postgres; bash scripts use psql
+  - name: cdbg
+    product: cdbg
+    evidence: profiles.yml type postgres
+  - name: ceqr
+    product: ceqr
+    evidence: profiles.yml type postgres; ceqr_app runners use psql
+  - name: colp
+    product: colp
+    evidence: profiles.yml type postgres; bash and python use the build engine
+  - name: cpdb
+    product: cpdb
+    evidence: profiles.yml type postgres; python uses the build engine
+  - name: devdb
+    product: developments
+    evidence: profiles.yml type postgres; geocode scripts use the build engine
+  - name: facilities
+    product: facilities
+    evidence: profiles.yml type postgres; facdb cli
+  - name: kpdb
+    product: knownprojects
+    evidence: profiles.yml type postgres; bash uses psql
+  - name: pluto
+    product: pluto
+    evidence: profiles.yml type postgres; pluto_build/*.sh
+  - name: template
+    product: template
+    evidence: profiles.yml type postgres
+  - name: ztl
+    product: zoningtaxlots
+    evidence: profiles.yml type postgres

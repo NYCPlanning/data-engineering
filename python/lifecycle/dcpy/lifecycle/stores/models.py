@@ -3,28 +3,61 @@ publishing bucket, and dataset archives in the recipes bucket."""
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
+import re
+from abc import ABC
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
 from dcpy.connectors.ingest_datastore import DatasetType
 
-ValidAclValues = Literal["public-read", "private"]
-
-
 #### Publishing/Artifact Keys ####
+# The publishing bucket's layout:
+#   builds/{product}/{build id}/{plan|build|package|qa}/   disposable
+#   {product}/{version}/draft/{revision}/{stage}/          kept: a copy of the whole build
+#   {product}/{version}/published/{stage}/                 kept
+# Every path in it is built by `PublishingLayout` below.
+
+BuildStage = Literal["plan", "build", "package", "qa"]
+BUILD_STAGES: tuple[BuildStage, ...] = ("plan", "build", "package", "qa")
+
+# A build id is `{timestamp}-{version}`, e.g. `20261205T1432-26v1`: timestamp first, so a
+# product's builds sort by start time.
+BUILD_TIMESTAMP_FORMAT = "%Y%m%dT%H%M"
+_BUILD_ID = re.compile(r"^(?P<timestamp>\d{8}T\d{4})-(?P<version>.+)$")
+
+
+def make_build_id(version: str, timestamp: str | datetime | None = None) -> str:
+    """`{timestamp}-{version}`; the timestamp defaults to now."""
+    match timestamp:
+        case None:
+            timestamp = datetime.now().strftime(BUILD_TIMESTAMP_FORMAT)
+        case datetime():
+            timestamp = timestamp.strftime(BUILD_TIMESTAMP_FORMAT)
+    build_id = f"{timestamp}-{version}"
+    parse_build_id(build_id)
+    return build_id
+
+
+def parse_build_id(build_id: str) -> tuple[str, str]:
+    """`20261205T1432-26v1` -> (`20261205T1432`, `26v1`)."""
+    match = _BUILD_ID.match(build_id)
+    if not match:
+        raise ValueError(
+            f"Build id '{build_id}' should be '{{timestamp}}-{{version}}', "
+            "e.g. '20261205T1432-26v1'"
+        )
+    return match["timestamp"], match["version"]
 
 
 class ProductKey(ABC):
     product: str
 
     @property
-    @abstractmethod
     def path(self) -> str:
-        raise NotImplementedError("ProductKey is an abstract class")
+        return LAYOUT.path(self)
 
 
 @dataclass
@@ -34,10 +67,6 @@ class PublishKey(ProductKey):
 
     def __str__(self):
         return f"{self.product} - {self.version}"
-
-    @property
-    def path(self) -> str:
-        return f"{self.product}/publish/{self.version}"
 
 
 @dataclass
@@ -49,36 +78,42 @@ class DraftKey(ProductKey):
     def __str__(self):
         return f"Draft: {self.product} - {self.version} ({self.revision})"
 
-    @property
-    def path(self) -> str:
-        return f"{self.product}/draft/{self.version}/{self.revision}"
-
 
 @dataclass
 class BuildKey(ProductKey):
+    """A stage of a build, or the whole build with `stage=None`. `build` is the build's
+    timestamp, with `version`, or its whole id `{timestamp}-{version}`."""
+
     product: str
     build: str
+    version: str | None = None
+    stage: BuildStage | None = "build"
 
     def __str__(self):
-        return f"Build: {self.product} - {self.build}"
+        return f"Build: {self.product} - {self.build_id}"
 
     @property
-    def path(self) -> str:
-        return f"{self.product}/build/{self.build}"
+    def build_id(self) -> str:
+        return f"{self.build}-{self.version}" if self.version else self.build
+
+    @classmethod
+    def from_build_id(
+        cls, product: str, build_id: str, stage: BuildStage | None = "build"
+    ) -> BuildKey:
+        timestamp, version = parse_build_id(build_id)
+        return cls(product, build=timestamp, version=version, stage=stage)
 
 
 @dataclass
 class PlanKey(ProductKey):
+    """A build's plan: `version` is the build id."""
+
     product: str
     version: str
-    revision: str
+    revision: str = ""
 
     def __str__(self):
-        return f"Plan: {self.product} - {self.version} ({self.revision})"
-
-    @property
-    def path(self) -> str:
-        return f"{self.product}/plan/{self.version}/{self.revision}"
+        return f"Plan: {self.product} - {self.version}"
 
 
 @dataclass
@@ -95,9 +130,145 @@ class PrivateKey(ProductKey):
     def __str__(self):
         return f"Private: {self.product} - {self.version}"
 
-    @property
-    def path(self) -> str:
-        return f"{self.product}/{self.version}"
+
+class Lister(Protocol):
+    """What listing versions needs from storage."""
+
+    def exists(self, key: str) -> bool: ...
+
+    def get_subfolders(self, prefix: str) -> list[str]: ...
+
+
+def _subfolders(storage: Lister, prefix: str) -> list[str]:
+    return storage.get_subfolders(prefix) if storage.exists(prefix) else []
+
+
+class PublishingLayout:
+    BUILDS = "builds"
+    # The stage of a draft or published version that readers read by default.
+    CONTENT_STAGE: BuildStage = "build"
+
+    def builds_root(self, product: str) -> str:
+        return f"{self.BUILDS}/{product}"
+
+    def build_root(self, product: str, build_id: str) -> str:
+        return f"{self.builds_root(product)}/{build_id}"
+
+    def version_root(self, product: str, version: str) -> str:
+        return f"{product}/{version}"
+
+    def drafts_root(self, product: str, version: str) -> str:
+        return f"{self.version_root(product, version)}/draft"
+
+    def path(self, key: ProductKey) -> str:
+        match key:
+            case PublishKey():
+                return f"{self.version_root(key.product, key.version)}/published"
+            case DraftKey():
+                return f"{self.drafts_root(key.product, key.version)}/{key.revision}"
+            case BuildKey():
+                parse_build_id(key.build_id)
+                root = self.build_root(key.product, key.build_id)
+                return f"{root}/{key.stage}" if key.stage else root
+            case PlanKey():
+                parse_build_id(key.version)
+                path = f"{self.build_root(key.product, key.version)}/plan"
+                return f"{path}/{key.revision}" if key.revision else path
+            case PrivateKey():
+                return f"{key.product}/{key.version}"
+        raise TypeError(f"No path for {type(key).__name__}")
+
+    def files_path(self, key: ProductKey, stage: BuildStage | None = None) -> str:
+        """Where a key's files are. A draft or published version holds its build's stage
+        folders; its files are those of `stage`, by default the build's output (`build/`)."""
+        if isinstance(key, DraftKey | PublishKey):
+            return f"{self.path(key)}/{stage or self.CONTENT_STAGE}"
+        return self.path(key)
+
+    def _versions_with(self, product: str, folder: str, storage: Lister) -> list[str]:
+        return [
+            version
+            for version in _subfolders(storage, product)
+            if storage.exists(f"{self.version_root(product, version)}/{folder}")
+        ]
+
+    def list_published(self, product: str, storage: Lister) -> list[str]:
+        return self._versions_with(product, "published", storage)
+
+    def list_draft_revisions(
+        self, product: str, version: str, storage: Lister
+    ) -> list[str]:
+        return _subfolders(storage, self.drafts_root(product, version))
+
+    def list_drafts(self, product: str, storage: Lister) -> list[tuple[str, str]]:
+        """(version, revision) of every draft."""
+        return [
+            (version, revision)
+            for version in self._versions_with(product, "draft", storage)
+            for revision in storage.get_subfolders(self.drafts_root(product, version))
+        ]
+
+    def list_builds(self, product: str, storage: Lister) -> list[str]:
+        return _subfolders(storage, self.builds_root(product))
+
+    def list_plans(self, product: str, storage: Lister) -> list[str]:
+        return [
+            build_id
+            for build_id in self.list_builds(product, storage)
+            if storage.exists(f"{self.build_root(product, build_id)}/plan")
+        ]
+
+
+LAYOUT = PublishingLayout()
+
+
+# DigitalOcean publishing prefixes -> product names (dcpy.lifecycle.products). Prefixes not
+# listed keep their name: db-ceqr (pending a decision), lift, and anything outside the layout.
+DIGITALOCEAN_PRODUCT_PREFIXES = {
+    "db-cbbr": "cbbr",
+    "db-cdbg": "cdbg",
+    "db-colp": "colp",
+    "db-cpdb": "cpdb",
+    "db-cscl": "cscl",
+    "db-developments": "developments",
+    "db-eddt": "edde",
+    "db-facilities": "facilities",
+    "db-factfinder": "factfinder",
+    "db-factfinder-qa": "factfinder",
+    "db-green-fast-track": "green_fast_track",
+    "db-kpdb": "knownprojects",
+    "db-pluto": "pluto",
+    "db-template": "template",
+    "db-zoningtaxlots": "zoningtaxlots",
+}
+
+
+def migrate_digitalocean_key(key: str) -> str | None:
+    """Maps a key in DigitalOcean's publishing bucket to its key here, for the copy. Builds
+    and plans aren't copied, nor are `latest/` folders: None. The only place DigitalOcean's
+    layout appears.
+
+    A DigitalOcean version is one build's output, so it lands in the `build/` folder, under
+    the product's name (DIGITALOCEAN_PRODUCT_PREFIXES):
+    `db-pluto/publish/25v1/x` -> `pluto/25v1/published/build/x`
+    `db-pluto/draft/25v1/2-fix/x` -> `pluto/25v1/draft/2-fix/build/x`
+    """
+    match key.split("/"):
+        case [_, "publish" | "draft", "latest", *_]:
+            return None
+        case [prefix, "publish", version, *rest] if prefix and version:
+            product = DIGITALOCEAN_PRODUCT_PREFIXES.get(prefix, prefix)
+            return "/".join([LAYOUT.files_path(PublishKey(product, version)), *rest])
+        case [prefix, "draft", version, revision, *rest] if (
+            prefix and version and revision
+        ):
+            product = DIGITALOCEAN_PRODUCT_PREFIXES.get(prefix, prefix)
+            return "/".join(
+                [LAYOUT.files_path(DraftKey(product, version, revision)), *rest]
+            )
+        case [_, "build" | "plan", *_]:
+            return None
+    raise ValueError(f"Not a DigitalOcean publishing key: '{key}'")
 
 
 #### Recipe/Dataset Models ####

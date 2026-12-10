@@ -5,17 +5,17 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from dcpy.lifecycle import versions
+from dcpy.lifecycle import approvals, connector_registry, product_versions, versions
+from dcpy.lifecycle.launch import PublishRequest
 from dcpy.lifecycle.stores import publishing
 from dcpy.utils import s3
 
 from ..conftest import PUBLISHING_BUCKET
 
 TEST_PRODUCT_NAME = "test-product"
-TEST_BUILD = "build-branch"
+TEST_BUILD = "20240101T1200-24v2"
 TEST_VERSION_OBJ = versions.MajorMinor(year=24, major=2)  # matches conftest.py
 TEST_VERSION = TEST_VERSION_OBJ.label
-TEST_ACL = "bucket-owner-read"
 TEST_BUCKET_NAME = PUBLISHING_BUCKET
 TEST_GIS_DATASET = "test_gis_dataset"
 DATE_CONSTANT = "20240101"
@@ -51,7 +51,7 @@ def test_upload(create_buckets, create_temp_filesystem, mock_data_constants):
     Tests version from version.txt file matches actual version."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
 
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     assert TEST_BUILD in publishing.get_builds(product=TEST_PRODUCT_NAME)
     assert publishing.get_version(product_key=build_key) == TEST_VERSION
 
@@ -61,7 +61,7 @@ def test_upload_file_fails(create_buckets, create_temp_filesystem, mock_data_con
     with pytest.raises(
         Exception, match="'upload' expects output_path to be a directory, not a file"
     ):
-        publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+        publishing.upload(output_path=data_path, build_key=build_key)
 
 
 def test_get_filenames(create_buckets, create_temp_filesystem, mock_data_constants):
@@ -69,52 +69,9 @@ def test_get_filenames(create_buckets, create_temp_filesystem, mock_data_constan
     Tests version from version.txt file matches actual version."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
 
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     expected_filenames = {"file.csv", "version.txt", "build_metadata.json"}
     assert publishing.get_filenames(build_key) == expected_filenames
-
-
-@pytest.mark.parametrize(
-    "latest, contents_only, expected_path, not_expected_paths",
-    [
-        (
-            False,
-            False,
-            "24v2/test_data/file.csv",
-            ["latest/test_data/file.csv", "24v2/file.csv"],
-        ),
-        (True, False, "latest/test_data/file.csv", []),
-        (False, True, "24v2/file.csv", ["24v2/test_data/file.csv"]),
-    ],
-)
-def test_legacy_upload(
-    latest: bool,
-    contents_only: bool,
-    expected_path: str,
-    not_expected_paths: list[str],
-    create_buckets,
-    create_temp_filesystem,
-    mock_data_constants,
-):
-    data_path = mock_data_constants["TEST_DATA_DIR"]
-    prefix = "prefix"
-    publishing.legacy_upload(
-        output=data_path,
-        publishing_folder=TEST_PRODUCT_NAME,
-        version=TEST_VERSION,
-        acl=TEST_ACL,  # type: ignore
-        s3_subpath=prefix,
-        contents_only=contents_only,
-        latest=latest,
-    )
-    assert s3.object_exists(
-        TEST_BUCKET_NAME,
-        f"{TEST_PRODUCT_NAME}/{prefix}/{expected_path}",
-    )
-    for path in not_expected_paths:
-        assert not s3.object_exists(
-            TEST_BUCKET_NAME, f"{TEST_PRODUCT_NAME}/{prefix}/{path}"
-        )
 
 
 @patch("dcpy.lifecycle.stores.publishing.BUILD_NAME", TEST_BUILD)
@@ -129,7 +86,6 @@ def test_upload_build_success(
         data_path,
         product=TEST_PRODUCT_NAME,
         build=None,
-        acl=TEST_ACL,
     )
     build_key = publishing.BuildKey(product=TEST_PRODUCT_NAME, build=TEST_BUILD)
     assert TEST_BUILD in publishing.get_builds(product=TEST_PRODUCT_NAME)
@@ -150,7 +106,6 @@ def test_upload_build_missing_build_name(
             data_path,
             product=TEST_PRODUCT_NAME,
             build=None,
-            acl=TEST_ACL,
         )
 
 
@@ -165,7 +120,6 @@ def test_upload_build_file_not_found(create_buckets, mock_data_constants):
             data_path,
             product=TEST_PRODUCT_NAME,
             build=TEST_BUILD,
-            acl=TEST_ACL,
         )
 
 
@@ -176,10 +130,9 @@ def test_publish_patch(create_buckets, create_temp_filesystem, mock_data_constan
     Otherwise throw an error."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
 
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
         keep_build=True,
     )
     draft_revision = publishing.get_draft_version_revisions(
@@ -189,23 +142,17 @@ def test_publish_patch(create_buckets, create_temp_filesystem, mock_data_constan
 
     publishing.publish(
         draft_key=draft_key,
-        acl=TEST_ACL,
-        latest=False,
         is_patch=False,
     )
     # re-publish and assert an error is thrown when is_patch = False
     with pytest.raises(ValueError):
         publishing.publish(
             draft_key=draft_key,
-            acl=TEST_ACL,
-            latest=False,
             is_patch=False,
         )
     # re-publish and assert a bumped version is created and metadata file is updated
     publishing.publish(
         draft_key=draft_key,
-        acl=TEST_ACL,
-        latest=True,
         is_patch=True,
     )
     bumped_version = versions.bump(
@@ -219,7 +166,28 @@ def test_publish_patch(create_buckets, create_temp_filesystem, mock_data_constan
     )
     # tests version in metadata was updated to patched version
     assert publishing.get_version(bumped_publish_key) == bumped_version
-    assert publishing.get_latest_version(TEST_PRODUCT_NAME) == bumped_version
+    assert publishing.get_freshest_version(TEST_PRODUCT_NAME) == bumped_version
+
+
+def test_publish_refuses_a_version_outside_the_products_scheme(
+    create_buckets, create_temp_filesystem, mock_data_constants, monkeypatch
+):
+    monkeypatch.setattr(
+        product_versions,
+        "versioning",
+        lambda product: product_versions.ProductVersioning(product, "school_year"),
+    )
+    publishing.upload(
+        output_path=mock_data_constants["TEST_DATA_DIR"], build_key=build_key
+    )
+    publishing.promote_to_draft(build_key=build_key)
+    draft_revision = publishing.get_draft_version_revisions(
+        build_key.product, TEST_VERSION
+    )[0]
+    draft_key = publishing.DraftKey(build_key.product, TEST_VERSION, draft_revision)
+    with pytest.raises(ValueError, match="isn't a school_year version"):
+        publishing.publish(draft_key=draft_key)
+    assert publishing.get_published_versions(product=draft_key.product) == []
 
 
 def test_publish_expected_data(
@@ -227,17 +195,16 @@ def test_publish_expected_data(
 ):
     """Tests whether published data matches original data."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
     )
     draft_revision = publishing.get_draft_version_revisions(
         build_key.product, TEST_VERSION
     )[0]
     draft_key = publishing.DraftKey(build_key.product, TEST_VERSION, draft_revision)
 
-    publishing.publish(draft_key=draft_key, acl=TEST_ACL)
+    publishing.publish(draft_key=draft_key)
 
     test_data = pd.DataFrame(
         data=mock_data_constants["TEST_DATA"],
@@ -250,69 +217,26 @@ def test_publish_expected_data(
     assert published_data.equals(test_data)
 
 
-def test_publish_excludes_latest_when_flag_false(
+def test_publish_writes_no_latest_folder(
     create_buckets, create_temp_filesystem, mock_data_constants
 ):
-    """
-    Test to confirm files are not published to "latest" folder when input arg `latest` = False.
-    """
+    """No `latest/` copy: the freshest published version is computed from the listing."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
     )
     draft_revision = publishing.get_draft_version_revisions(
         build_key.product, TEST_VERSION
     )[0]
     draft_key = publishing.DraftKey(build_key.product, TEST_VERSION, draft_revision)
-    publishing.publish(draft_key=draft_key, acl=TEST_ACL, latest=False)
+    assert publishing.get_freshest_version(TEST_PRODUCT_NAME) is None
+    publishing.publish(draft_key=draft_key)
 
-    # assert that latest folder was not populated
-    publishing.get_latest_version(TEST_PRODUCT_NAME) is None
-
-    s3.delete(TEST_BUCKET_NAME, publish_key.path + "/")
-
-    # assert a file is published to "latest"
-    publishing.publish(
-        draft_key=draft_key,
-        acl=TEST_ACL,
-        latest=True,
+    assert not s3.get_filenames(
+        TEST_BUCKET_NAME, publishing.PublishKey(TEST_PRODUCT_NAME, "latest").path
     )
-    assert publishing.get_latest_version(TEST_PRODUCT_NAME) == TEST_VERSION
-
-
-# TODO: need to fix setup test code to produce different versions
-# in build_metadata.yml and test this function
-
-# @pytest.fixture(scope="function")
-# def test_publish_latest_ignores_older_versions(
-#     create_buckets, create_temp_filesystem, mock_data_constants
-# ):
-#     """
-#     Test to confirm 'latest' folder doesn't get updated with older data version.
-#     """
-#     data_path = mock_data_constants["TEST_DATA_DIR"]
-#     publishing.upload(output_path=data_path, build_key=draft_key, acl=TEST_ACL)
-
-#     publishing.publish(draft_key=draft_key, acl=TEST_ACL, latest=True)
-#     # sanity check
-#     assert publishing.get_latest_version(TEST_PRODUCT_NAME) == TEST_VERSION
-
-#     # republish an older version. "latest" should NOT be updated
-#     TEST_VERSION_OBJ = versions.parse(TEST_VERSION)
-#     older_version = versions.MajorMinor(
-#         year=TEST_VERSION_OBJ.year, major=TEST_VERSION_OBJ.major - 1
-#     ).label
-
-#     with pytest.raises(ValueError) as e_info:
-#         publishing.publish(
-#             draft_key=publishing.DraftKey(
-#                 draft_key.product, version=older_version, revision="1-init"
-#             ),
-#             acl=TEST_ACL,
-#             latest=True,
-#         )
+    assert publishing.get_freshest_version(TEST_PRODUCT_NAME) == TEST_VERSION
 
 
 @pytest.fixture()
@@ -325,7 +249,8 @@ def mock_versions_data():
     for product in versions_by_product:
         for version in versions_by_product[product]:
             s3.client().put_object(
-                Bucket=TEST_BUCKET_NAME, Key=f"{product}/publish/{version}/dummy.txt"
+                Bucket=TEST_BUCKET_NAME,
+                Key=f"{publishing.PublishKey(product, version).path}/dummy.txt",
             )
 
 
@@ -390,7 +315,7 @@ def test_get_builds(create_buckets, create_temp_filesystem, mock_data_constants)
     data_path = mock_data_constants["TEST_DATA_DIR"]
 
     publishing.get_builds(TEST_PRODUCT_NAME) == []
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
 
     publishing.get_builds(TEST_PRODUCT_NAME) == [TEST_BUILD]
 
@@ -399,10 +324,10 @@ def test_get_draft_versions(
     create_buckets, create_temp_filesystem, mock_data_constants
 ):
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
 
     publishing.get_draft_versions(TEST_PRODUCT_NAME) == []
-    publishing.promote_to_draft(build_key=build_key, acl=TEST_ACL)
+    publishing.promote_to_draft(build_key=build_key)
     publishing.get_draft_versions(TEST_PRODUCT_NAME) == [TEST_VERSION]
 
 
@@ -411,14 +336,14 @@ def test_get_draft_version_revisions(
 ):
     """Validates a list of given draft version revisions is returned correctly."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
 
     publishing.get_draft_version_revisions(TEST_PRODUCT_NAME, TEST_VERSION) == []
-    publishing.promote_to_draft(build_key=build_key, acl=TEST_ACL)
+    publishing.promote_to_draft(build_key=build_key)
 
     publishing.get_draft_version_revisions(TEST_PRODUCT_NAME, TEST_VERSION) == ["1"]
 
-    publishing.promote_to_draft(build_key=build_key, acl=TEST_ACL)
+    publishing.promote_to_draft(build_key=build_key)
 
     publishing.get_draft_version_revisions(TEST_PRODUCT_NAME, TEST_VERSION) == [
         "1",
@@ -430,12 +355,10 @@ def test_get_draft_revision_label(
     create_buckets, create_temp_filesystem, mock_data_constants
 ):
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
+    publishing.promote_to_draft(build_key=build_key, draft_revision_summary="")
     publishing.promote_to_draft(
-        build_key=build_key, draft_revision_summary="", acl=TEST_ACL
-    )
-    publishing.promote_to_draft(
-        build_key=build_key, draft_revision_summary="second-draft", acl=TEST_ACL
+        build_key=build_key, draft_revision_summary="second-draft"
     )
     assert (
         publishing.get_draft_revision_label(build_key.product, TEST_VERSION, 1) == "1"
@@ -458,7 +381,7 @@ def test_missing_build_metadata_error(create_buckets):
     )
     with pytest.raises(
         FileNotFoundError,
-        match=f"Build metadata not found at path {PUBLISHING_BUCKET}/{product_key.path}/build_metadata.json",
+        match=f"Build metadata not found at path {PUBLISHING_BUCKET}/{product_key.path}/build/build_metadata.json",
     ):
         publishing.get_build_metadata(product_key)
 
@@ -470,19 +393,17 @@ def test_promote_to_draft_build_folder(
     Test to confirm files are retained or deleted based on input argument.
     """
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
         keep_build=False,
     )
 
     assert publishing.get_builds(product=build_key.product) == []
 
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
         keep_build=True,
     )
     assert publishing.get_builds(product=build_key.product) == [TEST_BUILD]
@@ -495,10 +416,9 @@ def test_promote_to_draft_updates_metadata(
     Tests to confirm metadata file in draft contains draft revision name.
     """
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
         keep_build=True,
     )
     draft_version = publishing.get_draft_versions(build_key.product)[0]
@@ -515,6 +435,8 @@ def test_promote_to_draft_updates_metadata(
     build_metadata = publishing.get_build_metadata(product_key=draft_key)
 
     assert build_metadata.draft_revision_name == draft_revision_label
+    # the build it came from
+    assert build_metadata.build_id == build_key.build_id
 
 
 def test_promote_to_draft_revison_versioning(
@@ -522,15 +444,13 @@ def test_promote_to_draft_revison_versioning(
 ):
     """Ensures correct versioning of draft revisions."""
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
         keep_build=True,
     )
     publishing.promote_to_draft(
         build_key=build_key,
-        acl=TEST_ACL,
         keep_build=True,
         draft_revision_summary="correct-zoning",
     )
@@ -587,9 +507,97 @@ def test_promote_to_draft_refuses_failed_build(
     create_buckets, create_temp_filesystem, mock_data_constants
 ):
     data_path = mock_data_constants["TEST_DATA_DIR"]
-    publishing.upload(output_path=data_path, build_key=build_key, acl=TEST_ACL)
+    publishing.upload(output_path=data_path, build_key=build_key)
     s3.client().put_object(
         Bucket=PUBLISHING_BUCKET, Key=f"{build_key.path}/failed/logs/dbt.log"
     )
     with pytest.raises(ValueError, match="can't be promoted"):
-        publishing.promote_to_draft(build_key=build_key, acl=TEST_ACL)
+        publishing.promote_to_draft(build_key=build_key)
+
+
+def test_promote_to_draft_refuses_an_existing_revision(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    draft_key = publishing.promote_to_draft(build_key=build_key)
+    before = s3.get_metadata(
+        PUBLISHING_BUCKET, f"{draft_key.path}/build/build_metadata.json"
+    ).last_modified
+    # as if a second promote raced the first to the same revision number
+    with patch.object(publishing, "get_draft_version_revisions", return_value=[]):
+        with pytest.raises(FileExistsError, match="already exists"):
+            publishing.promote_to_draft(build_key=build_key)
+    after = s3.get_metadata(
+        PUBLISHING_BUCKET, f"{draft_key.path}/build/build_metadata.json"
+    ).last_modified
+    assert before == after
+
+
+class _Approvals(approvals.ApprovalSource):
+    """Approvals given in the test."""
+
+    given: list[approvals.Approval] = []
+
+    def approvals(self, product=None):
+        return [a for a in self.given if product in (None, a.product)]
+
+
+@pytest.fixture
+def publishing_connectors(create_buckets, monkeypatch):
+    """publish_request goes through the drafts and published connectors
+    (dcpy.lifecycle.builds.run.publish): these, over the bucket the tests write to."""
+    from dcpy.lifecycle.stores import connectors
+
+    for kind, create in [
+        ("drafts", connectors.create_drafts_connector),
+        ("published", connectors.create_published_connector),
+    ]:
+        name = f"test.publishing.{kind}"
+        connector_registry.connectors.register(
+            create(conn_type=name, s3_bucket=PUBLISHING_BUCKET), conn_type=name
+        )
+        monkeypatch.setenv(f"DCPY_{kind.upper()}_CONNECTOR", name)
+
+
+@pytest.mark.usefixtures("publishing_connectors")
+def test_publish_request_records_the_drafts_approval(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    publishing.promote_to_draft(build_key=build_key)
+    approval = approvals.Approval(
+        product=TEST_PRODUCT_NAME,
+        version=TEST_VERSION,
+        revision="1",
+        approver="gis",
+        time=datetime(2026, 12, 7, 12),
+        link="https://example.com/issues/1",
+    )
+    connector_registry.connectors.register(
+        _Approvals(conn_type="test.approvals", given=[approval]),
+        conn_type="test.approvals",
+    )
+    with patch.dict("os.environ", {"DCPY_APPROVALS_CONNECTOR": "test.approvals"}):
+        publishing.publish_request(
+            PublishRequest(product=TEST_PRODUCT_NAME, version=TEST_VERSION)
+        )
+
+    md = publishing.get_build_metadata(publish_key)
+    assert md.approval == approval
+
+
+@pytest.mark.usefixtures("publishing_connectors")
+def test_publish_request_without_an_approvals_connector(
+    create_buckets, create_temp_filesystem, mock_data_constants
+):
+    """Publishing doesn't require an approval: it's recorded when there is one."""
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    publishing.promote_to_draft(build_key=build_key)
+    with patch.dict("os.environ", {"DCPY_APPROVALS_CONNECTOR": "nothing.registered"}):
+        publishing.publish_request(
+            PublishRequest(product=TEST_PRODUCT_NAME, version=TEST_VERSION)
+        )
+    assert publishing.get_build_metadata(publish_key).approval is None

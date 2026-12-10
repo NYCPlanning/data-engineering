@@ -58,7 +58,7 @@ def test_source_hosts_from_repo_templates(hosts):
     assert len(socrata.templates) >= 50
     assert "dca_operatingbusinesses" in socrata.templates
     assert len(socrata.destinations) >= 50  # open_data destinations
-    assert "lion/2010_census_blocks:socrata" in socrata.destinations
+    assert "cscl/2010_census_blocks:socrata" in socrata.destinations
 
     # arcgis: the server's subdomain, from the template's `server`
     assert "dcp_cscl_commonplace" in hosts["services6.arcgis.com:443"].templates

@@ -1,10 +1,9 @@
 name: Pluto Major
 version_strategy: bump_latest_release
 version_type: major
-product: db-pluto
-acl: public-read
+product: pluto
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     - name: dcp_councildistricts_wi
       version: 26c

@@ -6,10 +6,9 @@ import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
 from dcpy.lifecycle.builds import builds
-from dcpy.lifecycle.stores.models import BuildKey
 from dcpy.utils import s3
 
-PRODUCT = "db-cscl"
+PRODUCT = "cscl"
 PROD_BUCKET = "edm-private"
 
 
@@ -38,7 +37,7 @@ def get_gdb_comparison(build: str) -> pd.DataFrame:
 
 def _find_dataset_file_key(build: str, filename: str) -> str | None:
     """Locate a build file under dataset_files/<group>/ (or dataset_files/ directly)."""
-    prefix = f"{BuildKey(PRODUCT, build).path}/dataset_files/"
+    prefix = builds.build_path(PRODUCT, build, "dataset_files/")
     for obj in s3.list_objects(PUBLISHING_BUCKET, prefix):
         key = obj["Key"]
         if key.rsplit("/", 1)[-1] == filename:
@@ -85,7 +84,6 @@ def get_build_output_zip_url(build: str) -> str:
     """Return a direct public download URL for the build's output.zip."""
     from dcpy.utils import s3
 
-    build_key = BuildKey(PRODUCT, build)
     bucket = PUBLISHING_BUCKET
-    key = f"{build_key.path}/output.zip"
+    key = builds.build_path(PRODUCT, build, "output.zip")
     return s3.get_presigned_get_url(bucket, key)

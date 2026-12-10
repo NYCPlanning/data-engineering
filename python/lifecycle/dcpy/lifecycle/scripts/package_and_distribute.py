@@ -4,7 +4,11 @@ import typer
 
 from dcpy.lifecycle import distribute, package, product_metadata
 from dcpy.lifecycle import models as event_result
+from dcpy.lifecycle.launch import DistributeRequest
 from dcpy.utils.logging import logger
+
+# More destinations than this in one run is more likely a filter mistake than intended.
+MAX_DESTINATIONS = 100
 
 
 def get_destinations_by_product_dataset_and_type(
@@ -39,8 +43,9 @@ def run(
     metadata_only=False,
     publish=False,
     validate_dataset_files=False,
-    max_destinations=100,
+    max_destinations=MAX_DESTINATIONS,
     dry_run=False,
+    version: str | None = None,
 ) -> list[event_result.DistributeResult]:
     """Package and Distribute to dataset destinations.
 
@@ -76,15 +81,17 @@ def run(
         # and can be overridden at destination level if needed
         destination = org_md.get_product_dataset_destinations(batch[0])
         dataset_obj = org_md.product(product).dataset(dataset)
-        version = destination.current_version or dataset_obj.attributes.current_version
-        assert version, f"No current_version found for {product}.{dataset}"
+        dataset_version = version or (
+            destination.current_version or dataset_obj.attributes.current_version
+        )
+        assert dataset_version, f"No current_version found for {product}.{dataset}"
 
         if dry_run:
             results += [
                 event_result.DistributeResult(
                     product=product,
                     dataset=dataset,
-                    version=version,
+                    version=dataset_version,
                     success=True,
                     destination_id=b.split(".")[2],
                     result_summary="Dry Run",
@@ -100,7 +107,7 @@ def run(
             source_id=source_id,
             product=product,
             dataset=dataset,
-            version=version,
+            version=dataset_version,
             validate_dataset_files=validate_dataset_files,
         )
         if not package_result.success:
@@ -117,7 +124,7 @@ def run(
                 product=product,
                 dataset=dataset,
                 destination_id=b.split(".")[2],
-                version=version,
+                version=dataset_version,
                 package_path=package_result.package_path,
                 metadata_only=metadata_only,
                 publish=publish,
@@ -126,6 +133,41 @@ def run(
         ]
 
     return results
+
+
+def request_filters(request: DistributeRequest) -> dict:
+    """The request's product, datasets and destination filters, as `run` and
+    OrgMetadata.query_product_dataset_destinations take them."""
+    destination_filter: dict = {
+        "tags": set(request.destination_tags),
+        "types": set(request.destination_types),
+    }
+    if request.destination_ids:
+        destination_filter["ids"] = set(request.destination_ids)
+    return {
+        "product_ids": {request.product},
+        "dataset_ids": set(request.datasets),
+        "destination_filter": destination_filter,
+    }
+
+
+def request_destinations(request: DistributeRequest, org_md=None) -> list[str]:
+    """The destinations (product.dataset.destination_id) the request distributes to: what a dry
+    run lists."""
+    org_md = org_md or product_metadata.load()
+    return org_md.query_product_dataset_destinations(**request_filters(request))
+
+
+def run_request(request: DistributeRequest) -> list[event_result.DistributeResult]:
+    return run(
+        source_id=request.source,
+        prod_ds_dest_filters=request_filters(request),
+        metadata_only=request.metadata_only,
+        publish=request.publish,
+        validate_dataset_files=request.validate_dataset_files,
+        dry_run=request.dry_run,
+        version=request.version,
+    )
 
 
 app = typer.Typer()
@@ -183,23 +225,26 @@ def package_and_distribute_product(
         "--dry-run",
         help="Perform a dry run (will just list destinations).",
     ),
+    version: str = typer.Option(
+        None,
+        "--version",
+        help="Version to distribute. Blank: each dataset's current_version.",
+    ),
 ):
-    results = run(
-        source_id=source,
+    request = DistributeRequest(
+        product=product,
+        source=source,
+        version=version,
         destination_ids=destination_ids,
-        prod_ds_dest_filters={
-            "product_ids": {product},
-            "dataset_ids": set(datasets),
-            "destination_filter": {
-                "tags": set(destination_tags),
-                "types": set(destination_types),
-            },
-        },
-        metadata_only=metadata_only,
+        datasets=datasets,
+        destination_tags=destination_tags,
+        destination_types=destination_types,
         publish=publish,
+        metadata_only=metadata_only,
         validate_dataset_files=validate_dataset_files,
         dry_run=dry_run,
     )
+    results = run_request(request)
 
     typer.echo(event_result.make_results_table(results))
     if any([not r.success for r in results]):

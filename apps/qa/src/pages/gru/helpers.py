@@ -1,9 +1,7 @@
-import os
 import re
 import time
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
 
 import pandas as pd
 import requests
@@ -11,6 +9,7 @@ import streamlit as st
 
 from app_globals import ROOT_PATH
 from dcpy.configuration import INGEST_DEF_DIR
+from dcpy.lifecycle import dataset_versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.ingest import plan
 from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
@@ -46,10 +45,9 @@ UNKNOWN = "unknown"
 READ_IN_PLACE = "read in place"
 
 
-def public_url(key: str) -> str:
-    """Unsigned, non-expiring link. QAQC outputs are uploaded public-read."""
-    endpoint = os.environ["AWS_S3_ENDPOINT"].rstrip("/")
-    return f"{endpoint}/{bucket}/{quote(key)}"
+def presigned_url(key: str) -> str:
+    """A link to a QAQC output that works for an hour: the bucket isn't public."""
+    return s3.get_presigned_get_url(bucket, key)
 
 
 def _read_in_place(source: SourceDataset) -> tuple[str, datetime | None]:
@@ -59,9 +57,8 @@ def _read_in_place(source: SourceDataset) -> tuple[str, datetime | None]:
     upload timestamp is the closest thing to an archival date.
     """
     prefix = f"gru/{source.id}/"
-    folders = s3.get_subfolders(bucket, prefix)
-    if "latest" in folders:
-        folders.remove("latest")
+    # Uploads from the DigitalOcean days may have a `latest/` copy beside the versions.
+    folders = [f for f in s3.get_subfolders(bucket, prefix) if f != "latest"]
     version = max(folders)
     timestamp = s3.get_metadata(
         bucket, f"{prefix}{version}/{source.id}.zip"
@@ -70,11 +67,12 @@ def _read_in_place(source: SourceDataset) -> tuple[str, datetime | None]:
 
 
 def _archived(source: SourceDataset) -> tuple[str, datetime | None]:
+    """The freshest archived version (highest by version order), as builds would pick it."""
     if source.upstream_kind is None:
         return _read_in_place(source)
-    config = get_processed_datastore_connector().get_sparse_config(
-        key=source.id, version="latest"
-    )
+    datastore = get_processed_datastore_connector()
+    version = dataset_versions.freshest(datastore, source.id)
+    config = datastore.get_sparse_config(key=source.id, version=version)
     return config.version, config.run_timestamp
 
 
@@ -93,7 +91,7 @@ def _upstream(source: SourceDataset) -> str | None:
         case "bytes":
             return connectors["bytes"].get_latest_version(source.upstream_key)
         case "publishing":
-            return publishing.get_latest_version(source.upstream_key)
+            return publishing.get_freshest_version(source.upstream_key)
         case _:
             return None
 

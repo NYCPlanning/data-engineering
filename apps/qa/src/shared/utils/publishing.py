@@ -1,4 +1,3 @@
-from urllib.parse import urlencode, urljoin
 from zipfile import ZipFile
 
 import geopandas as gpd
@@ -81,16 +80,3 @@ def get_zip_cached(product_key: ProductKey, filepath: str) -> ZipFile:
         return published.get_zip(product_key.product, product_key.version, filepath)
     else:
         raise TypeError(f"Unsupported product key type: {type(product_key)}")
-
-
-def get_data_directory_url(product_key: ProductKey) -> str:
-    """Get Digital Ocean data directory URL for any lifecycle stage."""
-    assert PUBLISHING_BUCKET, "PUBLISHING_BUCKET must be defined"
-    path = product_key.path
-    if not path.endswith("/"):
-        path += "/"
-    endpoint = urlencode({"path": path})
-    url = urljoin(
-        f"https://cloud.digitalocean.com/spaces/{PUBLISHING_BUCKET}", "?" + endpoint
-    )
-    return url

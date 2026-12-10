@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
   workflow_call:
   pull_request:
-    branches: [main]
+    branches: [main, ar-cutover]
   push:
-    branches: [main]
+    branches: [main, ar-cutover]
 
 concurrency:
   group: ${{ github.head_ref || github.run_id }}
@@ -43,6 +43,22 @@ jobs:
               - .github/workflows/test_helper.yml
             product_metadata:
               - product-metadata/**
+            stack:
+              - uv.lock
+              - python/**
+              - apps/dagster/**
+              - apps/docker/**
+              - apps/stack/**
+              - products/template/**
+              - ingest_templates/**
+              - .github/workflows/test.yml
+              - .github/workflows/stack_test.yml
+            dagster:
+              - uv.lock
+              - python/**
+              - apps/dagster/**
+              - ingest_templates/**
+              - .github/workflows/data/pytest.yml
             admin_ops:
               - uv.lock
               - admin/ops/**
@@ -56,6 +72,9 @@ jobs:
               - .github/workflows/test_helper.yml
               - .github/workflows/build.yml
               - .github/workflows/template_test.yml
+              - .github/workflows/template_build.yml
+              - .github/workflows/stack_test.yml
+              - apps/stack/**
               - products/template/**
               - python/**
               - admin/run_environment/**
@@ -73,7 +92,7 @@ jobs:
               - products/cbbr/**
               - admin/run_environment/**
             zap:
-              - products/zap-opendata/**
+              - products/zap/**
               - admin/run_environment/**
             cdbg:
               - products/cdbg/**
@@ -246,6 +265,14 @@ jobs:
     with:
       image_tag: ${{ needs.determine_image_logic.outputs.child_tag }}
       path_filter: ${{ needs.check_changes.outputs.pr_changes }}
+    secrets: inherit
+
+  # Integration tests against apps/stack, on the last published de-apps image with this branch
+  # mounted over its code. Main tests its new image before pushing it (azure_acr_publish.yml).
+  stack:
+    needs: check_changes
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && contains(needs.check_changes.outputs.pr_changes, 'stack')
+    uses: ./.github/workflows/stack_test.yml
     secrets: inherit
 
   build:

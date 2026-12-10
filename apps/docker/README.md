@@ -28,13 +28,14 @@ docker run --rm --env-file apps/.env -p 8501:8501 de-apps apps/docker/entrypoint
 
 Then open http://localhost:8501. See `apps/env.1pw` for the env vars the apps expect.
 
-For the Dagster apps with the S3 gateway and Azurite, see `apps/azure-local/`.
+For the Dagster apps with the S3 gateway and Azurite, see `apps/stack/`.
 
 ## Publishing to ACR
 
 `.github/workflows/azure_acr_publish.yml` builds and pushes `${AZURE_ACR_LOGIN_SERVER}/de-apps:latest`
 on every push to `main` that touches what the image copies in, or on manual dispatch. ACR credentials come from the `de_az_acr` item in the
-"Data Engineering" 1Password vault.
+"Data Engineering" 1Password vault. The new image is pushed only if `apps/stack`'s integration
+tests pass on it, run as built (no repo mount; see `apps/stack/README.md`).
 
 ## Deploying to Azure Container Apps
 
@@ -56,8 +57,13 @@ az containerapp create \
 Use `/_stcore/health` on port 8501 for the health probe.
 
 `de-tools` reads the same stores as `de-dagster-runner`, so give it the same bucket layout:
-`RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes`, `INBOX_ROOT_FOLDER=inbox`
-(see the runner's env table below).
+`RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes` (see the runner's env table
+below).
+
+The launcher at `/lifecycle` (a page per job, `/lifecycle-<job>`) starts runs on Dagster through its GraphQL API: the run backend `dcpy.gde.setup()` registers (`dcpy.gde.dagster`), behind `dcpy.lifecycle.launch`.
+set `DAGSTER_URL` to the webserver as de-tools reaches it (inside the environment,
+`http://de-dagster`) and `DAGSTER_PUBLIC_URL` to the address people open
+(`https://de-dagster.itd-data.dcp.nycnet`), which run links point at. Unset, the page says so.
 
 Archives written to Azure before `RECIPES_BUCKET_ROOT_FOLDER=ingest` sit at `datasets/` and are no
 longer found: so far only `dcp_ct2020`, which needs re-ingesting or moving to `ingest/datasets/`.
@@ -92,22 +98,22 @@ Dagster runs as two apps from the same image:
   `grpc_server` entry whose host and port come from `DAGSTER_CODE_SERVER_HOST` and
   `DAGSTER_CODE_SERVER_PORT` (default 4000).
 - **`de-dagster-runner`** runs `dagster code-server start` for one code location,
-  `data-engineering` (`apps/dagster/definitions.py`, ingest and builds merged), on port 4000. With
+  `data-engineering` (`apps/dagster/definitions.py`), on port 4000. With
   the default run launcher, each run is a subprocess of this code server, so runs use this app's
   CPU, memory and disk, not the webserver's.
 
-Without `DAGSTER_CODE_SERVER_HOST`, `dagster.sh` keeps loading `workspace.yaml` (ingest and builds
-as two locations, code servers and runs in the same container), for running the image on its own.
+Without `DAGSTER_CODE_SERVER_HOST`, `dagster.sh` keeps loading `workspace.yaml` (the same location,
+code server and runs in the same container), for running the image on its own.
 
-Ingest partitions: templates with `version_schedule: geosupport_quarterly` share static keys
-(`15a` through next year's `d`); every other template has its own dynamic partitions def,
-`ingest_<template>`. The `ingest_archive_sync` sensor (stopped by default) reports archives already
-in `edm-recipes/ingest/datasets/` as materialized partitions, for archives Dagster didn't write,
-such as the bulk copy from DigitalOcean. Turn it on under Automation to catch up, and off after a
-full pass. With the version catalog (below) a tick reads every template from one query; without
-it, about 11 ticks list the store for 275 templates at the defaults. Materialize
-`version_catalog` first after a bulk copy, so the catalog has the copied archives. It runs in the
-runner's code server, so it uses the runner's env.
+Ingest (see `apps/dagster/SPEC.md`): one unpartitioned `ingest` job whose config is a single
+field, `request` (dcpy's `IngestRequest` as JSON). Every dataset a template archives is an asset,
+`ingest/<dataset>`, whose dynamic partitions are its archived versions. The `ingest_mirror`
+sensor (running by default) reports archives Dagster didn't write, such as the bulk copy from
+DigitalOcean, from the version catalog's rows first seen since its last tick (without the
+catalog, a listing of 25 datasets per tick). Materialize `version_catalog` after a bulk copy, so
+the catalog, then the sensor, see it. Schedules per ingest group (registered by `dcpy.gde.setup()`)
+are stopped by default, until the ingest cutover. Everything runs in the runner's code server, so
+it uses the runner's env.
 
 Instance storage (runs, event logs, schedules) goes to Postgres when `DAGSTER_PG_URL` is set: both
 entrypoints copy `apps/dagster/dagster.yaml` into `DAGSTER_HOME`. Without it, Dagster falls back to
@@ -118,7 +124,7 @@ daemon queues the rest), and the cap only applies with Postgres storage.
 #### Version catalog
 
 `catalog.versions` lists which versions of each asset exist, per store (`ingest` rows for now:
-processed datasets in `edm-recipes/ingest/datasets/`). Build planning and `ingest_archive_sync`
+processed datasets in `edm-recipes/ingest/datasets/`). Build planning and `ingest_mirror`
 read it instead of listing the bucket, ingests write their archives through to it, and the
 `version_catalog` asset (group `catalog`) sweeps the store into it daily at 06:00 New York
 (`version_catalog_daily`, on by default). It's a cache: a missing row or an unreachable database
@@ -142,11 +148,12 @@ Then, connected to `de_apps`:
 CREATE SCHEMA catalog AUTHORIZATION de_apps;
 ```
 
-The migration creates the `catalog` schema itself when it's missing (the owner of the database
-can), and keeps everything there, `catalog.schema_migrations` included: nothing goes in `public`,
+Migrations create the `catalog` schema themselves when it's missing (the owner of the database
+can), and keep everything there, `catalog.alembic_version` included: nothing goes in `public`,
 which the owner of a new database can't write to on Azure. The schema step above is a fallback,
-for a role without CREATE on the database. No superuser needed. The `version_catalog` asset
-migrates before each sweep; by hand, `python -m dcpy.services catalog migrate`.
+for a role without CREATE on the database. No superuser needed. Dagster applies them; see
+[Database migrations](#database-migrations). The `version_catalog` and `destination_versions`
+assets fail with "run app_db_schemas" while the schema is behind.
 
 Set `DCPY_CATALOG_PG_URL` on `de-dagster-runner` (below). The QA app doesn't read the catalog yet,
 so `de-tools` doesn't need it.
@@ -170,23 +177,24 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 |---|---|---|
 | `DAGSTER_PG_URL` | secret | same as `de-dagster` |
 | `DCPY_CATALOG_PG_URL` | secret | `postgresql://de_apps:<pw>@psql-azu-e2-dcp-de-nonprod.postgres.database.azure.com:5432/de_apps?sslmode=require`: the version catalog (see above). Unset, planning and the archive sync list the bucket and `version_catalog` fails |
+| `DCPY_CATALOG_STORES` | plain | `edm.recipes.datasets,do.edm.recipes.datasets`: the stores the `version_catalog` asset sweeps, so build planning answers inputs from both (including `source: do.edm.recipes.datasets`) from the catalog. Unset, it sweeps only the store ingest writes to (`edm.recipes.datasets`), and planning lists DigitalOcean for every `do.*` input: same lock file, slower |
 | `AWS_S3_ENDPOINT` | plain, required | `https://de-blob-gateway.itd-data.dcp.nycnet` (with scheme); no default, an S3 call without it fails |
-| `DCPY_S3_ENDPOINT_DENYLIST` | plain, optional | comma-separated hosts dcpy must never reach (subdomains included); `nyc3.digitaloceanspaces.com` at cutover |
+| `DCPY_S3_ENDPOINT_DENYLIST` | plain, optional | comma-separated hosts dcpy must never reach (subdomains included); `nyc3.digitaloceanspaces.com` at cutover. `do.edm.recipes.datasets` is exempt |
 | `AWS_ACCESS_KEY_ID` | secret | gateway access key |
 | `AWS_SECRET_ACCESS_KEY` | secret | gateway secret key |
 | `AWS_DEFAULT_REGION` | plain | `us-east-1`; the signing region, should match the gateway's |
 | `RECIPES_BUCKET` | plain | defaults to `edm-recipes` |
 | `PUBLISHING_BUCKET` | plain | e.g. `edm-publishing`; no default |
-| `PRIVATE_BUCKET` | plain | `edm-recipes` on Azure (there's no `edm-private`); defaults to `edm-private` |
-| `RECIPES_BUCKET_ROOT_FOLDER` | plain | `ingest` on Azure: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/`; empty (bucket root) by default, as on DigitalOcean |
-| `INBOX_ROOT_FOLDER` | plain | `inbox` on Azure: templates' `bucket: edm-private` sources read `edm-recipes/inbox/<key>`; off by default |
-| `AZ_RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | root folder for the `az.*` connectors, only in a process that uses both stores; falls back to `RECIPES_BUCKET_ROOT_FOLDER` |
-| `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role, e.g. `az.edm.recipes.datasets`; see `docs/dcpy/README.md` |
-| `DCPY_CONFIG` | plain, optional | connector config files, `:`-separated; the image sets DCP's `python/gde/dcpy/gde/config/gde.yml`. Append `python/gde/dcpy/gde/config/gde_az.yml` for the `az.*` connectors; see `docs/dcpy/README.md` |
-| `AZ_S3_ENDPOINT`, `AZ_S3_ACCESS_KEY_ID`, `AZ_S3_SECRET_ACCESS_KEY` | plain / secret, optional | endpoint and keys of the `az.*` connectors (`gde_az.yml` in `DCPY_CONFIG`); only needed when one process uses both stores |
+| `PRIVATE_BUCKET` | plain, optional | defaults to the recipes bucket (there's no `edm-private`) |
+| `INBOX_ROOT_FOLDER` | plain, optional | defaults to `inbox`: `edm.private` reads `edm-recipes/inbox/<id>/<version>/` |
+| `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/` |
+| `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role; see `docs/dcpy/README.md` |
+| `DCPY_SETUP` | plain, optional | `module.path:function` lifecycle runs on first use of a registry when nothing has set up; the image sets `dcpy.gde:setup` |
+| `DCPY_SETUP_EXTRA` | plain, optional | `module.path:function` run after `dcpy.gde.setup()`, for a process's own registrations (the local stack's destinations); see `docs/dcpy/README.md` |
+| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | secret, optional | DigitalOcean read keys for `do.edm.recipes.datasets`; `DO_S3_ENDPOINT` defaults to `https://nyc3.digitaloceanspaces.com` |
 | `DCPY_LIFECYCLE_DATA_DIR` | plain, optional | local scratch for runs; defaults to `.lifecycle/` in the working directory |
-| `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/<template>/<partition>/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |
-| `DAGSTER_INGEST_ARCHIVE_SYNC_INTERVAL_SECONDS`, `DAGSTER_INGEST_ARCHIVE_SYNC_BATCH_SIZE` | plain, optional | tick interval (default 60) and templates per tick (default 25, or all of them when reading the catalog) for the `ingest_archive_sync` sensor |
+| `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/staging/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |
+| `DAGSTER_SENSOR_INTERVAL_SECONDS` | plain, optional | every sensor's tick interval (default 60) |
 | `SOCRATA_USER`, `SOCRATA_PASSWORD` | secret, optional | Socrata sources work anonymously, rate-limited |
 | `AXWAY_SFTP_USER`, `AXWAY_SFTP_PASSWORD` | secret | `axway` sources (DOF PLUTO inputs) |
 | `SFTP_HOST`, `SFTP_USER`, `SFTP_PRIVATE_KEY_PATH` | secret | `ginger` SFTP sources; the key is a file path, so mount it |
@@ -197,9 +205,8 @@ endpoint is checked when a client is made, not at import, so the apps start with
 metadata goes through `dcpy.utils.s3_metadata`: names are written lowercase with underscores
 (`date_created`, `commit`, `run_url`), since Azure rejects `date-created`, and read ignoring case and
 `-` vs `_`, since Azure capitalizes them and older DigitalOcean archives use hyphens. Ingest templates with an `s3` source name
-their bucket directly (`edm-recipes`, `edm-private`). Azure has no `edm-private`:
-`INBOX_ROOT_FOLDER=inbox` sends the `edm-private` ones to `edm-recipes/inbox/<key>`, so upload
-those source files there.
+their bucket and key directly: inbox files (sent to us, uploaded by hand) are in
+`edm-recipes/inbox/<key>`.
 `dcp_developments` and `dcp_housing` download from the public DigitalOcean URL and keep doing so.
 
 ```bash
@@ -213,7 +220,12 @@ az containerapp create --name de-dagster-runner \
     s3-key='...' s3-secret='...' \
   --env-vars DAGSTER_PG_URL=secretref:dagster-pg-url DCPY_CATALOG_PG_URL=secretref:catalog-pg-url \
     AWS_S3_ENDPOINT=https://de-blob-gateway.itd-data.dcp.nycnet AWS_DEFAULT_REGION=us-east-1 \
-    AWS_ACCESS_KEY_ID=secretref:s3-key AWS_SECRET_ACCESS_KEY=secretref:s3-secret # etc.
+    AWS_ACCESS_KEY_ID=secretref:s3-key AWS_SECRET_ACCESS_KEY=secretref:s3-secret \
+    DCPY_CATALOG_STORES=edm.recipes.datasets,do.edm.recipes.datasets # etc.
+
+# on an existing runner
+az containerapp update --name de-dagster-runner --resource-group rg-azu-e2-dcp-de-nonprod \
+  --set-env-vars DCPY_CATALOG_STORES=edm.recipes.datasets,do.edm.recipes.datasets
 
 az containerapp update --name de-dagster --resource-group rg-azu-e2-dcp-de-nonprod \
   --set-env-vars DAGSTER_PG_URL=secretref:dagster-pg-url DAGSTER_CODE_SERVER_HOST=de-dagster-runner
@@ -235,6 +247,34 @@ Things to know:
 - The runner holds the code. A code change only needs a new runner revision; reload the location
   in the webserver if it doesn't refresh on its own.
 
+#### Database migrations
+
+Our apps' Postgres schemas (the version catalog's `catalog`, so far) are Alembic migration sets,
+run by `dcpy.services.migrations` (see "Database migrations" in `docs/dcpy/README.md` for adding
+one). Nothing runs them at container start: Dagster does, on the runner, which has each set's URL
+(`DCPY_CATALOG_PG_URL`) and Alembic, installed through the `dcpy-services[migrations]` extra.
+`de-tools` doesn't need Alembic. Each set's applied revision is tracked in
+`<schema>.alembic_version`.
+
+- **On deploy:** the `app_db_schemas_pending` sensor (group `app_db`, running by default) checks
+  each set's revision against its head every tick and launches `app_db_schemas` (partitioned by
+  set) for any behind. So a new runner revision with a new migration is migrated within a minute
+  or so, no manual step. A set whose URL isn't set or whose database can't be reached is skipped,
+  with the reason in the tick. If an upgrade fails, the sensor doesn't retry the same upgrade:
+  fix it and materialize the partition by hand (Assets > `app_db_schemas` > the set).
+- **By hand:** materialize `app_db_schemas` for the set, or from the runner,
+  `python -m dcpy.services migrations upgrade --set catalog`. `migrations current` shows each
+  set's revision and head.
+- **Rolling back:** stop the `app_db_schemas_pending` sensor, then launch the
+  `downgrade_app_schema` job (Launchpad; on no schedule or sensor) with config
+  `{set: catalog, revision: "0001"}` (or `base`), while the running image still has the revisions
+  to undo. Then deploy the earlier image, whose head is that revision, and start the sensor again.
+  Started early, the sensor upgrades the set straight back. From a shell on the runner:
+  `python -m dcpy.services migrations downgrade --set catalog --to 0001`.
+
+An image older than the database (it doesn't know the database's revision) fails to upgrade; the
+sensor reports the failed run and doesn't loop. Downgrade first, as above.
+
 ## Starting and stopping the apps
 
 `scripts/de-apps-power.sh status|start|stop [--postgres]` starts or stops every `de-*` app in
@@ -244,42 +284,116 @@ server by itself after 7 days.
 
 ## Migrating data from DigitalOcean
 
-`admin/ops/migrate_do_to_azure.py` copies DigitalOcean Spaces into Azure Blob through the gateway
-and remaps the layout. Every byte passes through the machine running it, from DO down and to the
-gateway up.
+Temporary: deleted after the cutover. The copy runs from Dagster (group `migration`), through a
+manifest in Postgres; the engine underneath is `dcpy.gde.migrate_do_to_azure`, which also has a
+CLI (`python -m dcpy.gde migrate-do-to-azure copy|root-set|show`) for runs from a laptop.
+
+### What's copied
+
+- **Products:** `<product>/publish/<version>/` only, for each product in
+  `dcpy.gde.migrate_root_set.PRODUCTS`. No `build/`, `draft/`, `plan/`, `latest/`, nor anything
+  outside the layout.
+- **Recipe datasets:** the *root set* (`dcpy.gde.migrate_root_set`), not everything:
+  - every dataset version a build used. Every build record on DigitalOcean counts: published
+    versions, drafts and builds (`<product>/publish|draft|build/...`, and `builds/`), so
+    in-flight releases (e.g. CSCL 26d) keep their inputs. Drafts and builds are only read, never
+    copied. A record's inputs are its `build_metadata.json`'s `recipe.inputs.datasets`, or, when
+    it names none, its `source_data_versions.csv`; only inputs from `edm.recipes.datasets`, the
+    legacy `edm.recipes`, or no source.
+  - the latest archived version of every dataset in `datasets/`, templated or not, by archive
+    date: config.json's run timestamp, then date-created, then LastModified. LastModified only
+    counts when no version of the dataset has a better date: DigitalOcean's October 2026
+    rewrite made it newer than every real archive date.
+  - the `raw/` folders those versions were ingested from (by the version in each raw
+    config.json).
+- **Private datasets:** all of `edm-private/datasets/`, to the inbox,
+  `edm-recipes/inbox/<id>/<version>/`, where `edm.private` reads on Azure. These folders have no
+  config.json: a folder is complete when every source key is at the destination with its size.
+  Planning fails if a private id is also a top-level inbox folder on DigitalOcean.
+- **Inbox files** ingest templates read, from `edm-private/<key>` or `edm-recipes/inbox/<key>`,
+  to `edm-recipes/inbox/<key>`. FacDB's AIMS and facility-list templates read
+  `edm-recipes` `inbox/...` now; their files are still at `edm-private/...` on DigitalOcean and
+  are found there.
+
+### Running it in Dagster
+
+1. Materialize `migration_plan`. It lists DigitalOcean (reads only) and upserts one row per
+   folder (or inbox file) into `do_azure_migration.items`, in the catalog's database
+   (`DCPY_CATALOG_PG_URL`; it fails if unset), then registers a `migrated_recipes` partition
+   per dataset id. Its metadata has the root set's size (build-used, of those not used by a
+   published version, latest only), published versions with no traceable inputs (copied all
+   the same), and totals by area and status. `python -m dcpy.gde migrate-do-to-azure root-set`
+   prints the same numbers from a laptop. Re-planning is an upsert: new
+   versions add pending rows, existing rows keep their status, and a row whose files changed
+   at DigitalOcean goes back to pending.
+2. Dry run a partition of `migrated_products` (one per product prefix) or `migrated_recipes`
+   (one per dataset id): it logs the rows it would copy and records no materialization.
+3. Launch with `execute: true`, per partition or as a backfill:
+
+   ```yaml
+   ops:
+     migrated_products:
+       config: {execute: true}
+   ```
+
+   Each row is marked `copied` as its folder finishes (or `failed`, with the error). A folder
+   already complete at the destination is marked copied without copying. A partition
+   materializes when all its rows finished; any failure fails the run. Re-running the partition
+   copies only what's still pending or failed; the marker logic below is the safety net for an
+   interrupted run.
+4. `verify: true` checks copied rows' stamped source ETags against DigitalOcean's and marks
+   them `verified`.
+
+Progress: `python -m dcpy.gde migrate-do-to-azure show [--key <partition>]`, or a query on
+`do_azure_migration.items`. DigitalOcean is `DO_S3_ENDPOINT` / `DO_S3_ACCESS_KEY_ID` /
+`DO_S3_SECRET_ACCESS_KEY` (as for `do.edm.recipes.datasets`), Azure the runner's own gateway.
+No schedule or sensor runs these. Afterwards, materialize `version_catalog`.
+
+### The layout
 
 | DigitalOcean | Azure | `--area` |
 |---|---|---|
 | `edm-recipes/datasets/<id>/<version>/` | `edm-recipes/ingest/datasets/<id>/<version>/` | `datasets` |
 | `edm-recipes/raw/<id>/<timestamp>/` | `edm-recipes/ingest/raw/<id>/<timestamp>/` | `raw` |
-| `edm-private/datasets/<id>/<version>/` | `edm-recipes/ingest/datasets/<id>/<version>/` | `private` |
-| `edm-private/<key>`, for keys a template's `bucket: edm-private` source reads | `edm-recipes/inbox/<key>` | `inbox` |
+| `edm-private/datasets/<id>/<version>/` | `edm-recipes/inbox/<id>/<version>/` | `private` |
+| `edm-private/<key>`, for keys a template reads as `edm-recipes` `inbox/<key>` | `edm-recipes/inbox/<key>` | `inbox` |
 | `edm-recipes/inbox/<key>`, for keys a template reads | `edm-recipes/inbox/<key>` | `recipes_inbox` |
-| `edm-publishing/...` | `edm-publishing/...` | `publishing` |
+| `edm-publishing/<product>/publish/<version>/...` | `edm-publishing/<product>/<version>/published/build/...` | `publishing` |
+| `edm-publishing/<product>/draft/<version>/<revision>/...` | `edm-publishing/<product>/<version>/draft/<revision>/build/...` | `publishing` |
+| `edm-publishing/<product>/build/...`, `.../plan/...` | not copied (disposable) | `publishing` |
+| any other `edm-publishing/<key>` | `edm-publishing/<key>`, unchanged | `publishing` |
 
-`ingest` and `inbox` come from `AZ_RECIPES_BUCKET_ROOT_FOLDER` / `RECIPES_BUCKET_ROOT_FOLDER` and
-`INBOX_ROOT_FOLDER`, defaulting to those values. The mapping is `mapping()` in the script. Inbox
+`ingest` comes from `AZ_RECIPES_BUCKET_ROOT_FOLDER` / `RECIPES_BUCKET_ROOT_FOLDER`, defaulting to
+that value; `inbox/` is fixed, since templates name it. The mapping is `mapping()` in the script;
+publishing keys are classified first (`publishing_key`), then the publish and draft ones are
+mapped by `dcpy.lifecycle.stores.models.migrate_digitalocean_key`, so a key the layout doesn't
+know is copied unchanged, never an error. The dry run lists those, by their first two folders
+with counts and bytes, under "Publishing outside the layout": check them before `--execute`. Inbox
 files are matched against the templates' `key`s; a dry run lists the files under those prefixes
 that no template reads, and `--include-unmatched-inbox` copies them too.
 
 Selection: `--area` (repeatable, default all), `--dataset` (repeatable id or glob; the template id
-for inbox areas, the product for publishing) or `--datasets-file` (one per line), `--latest-only`
-(each dataset's `latest/` and the version its `config.json` names; for raw, the newest timestamp),
-and `--versions-since YYYYMMDD` (version folders with an object DigitalOcean last modified on or
+for inbox areas, the product for publishing) or `--datasets-file` (one per line), and
+`--versions-since YYYYMMDD` (version folders with an object DigitalOcean last modified on or
 after that day).
+
+No `latest/` folder is copied, in any area: not `<id>/latest/` in datasets and private, not
+`<product>/publish/latest/` or `<product>/draft/latest/` in publishing, not one under an inbox key.
+Azure has no pointer folders; latest is computed from archive dates and builds resolve `freshest`
+(see "Latest and freshest" in `docs/dcpy/README.md`).
 
 What the copy does:
 - Dry run unless `--execute`. The dry run prints counts and bytes per area and dataset, sample key
   mappings, and how long the copy takes at a few rates.
 - Version folders are copied as a unit, with a marker file copied last, after every other file
   in the folder: `config.json` for `<id>/<version>/` in datasets, raw and private; for publishing's
-  `<product>/publish/<version>/` and `<product>/draft/<version>/<revision>/`,
+  `<product>/publish/<version>/` and `<product>/draft/<version>/<revision>/` (DigitalOcean's names),
   `build_metadata.json`, else `version.txt`, else the folder's last key. A marker at the
   destination means a complete folder, which is skipped whole. An interrupted folder has no
   marker, and the next run resumes it file by file (same size is present). That's also why the
   version catalog can treat a `config.json` as a complete version.
 - Everything else is compared object by object. In inbox, recipes_inbox and publishing's other
-  files (`build/`, `publish/latest/`, ...), present means same size and the destination's
+  files (those outside the layout), present means same size and the destination's
   stamped `source_etag` is DigitalOcean's ETag (a HEAD each). A stamped ETag that's different
   means DigitalOcean changed the file since it was copied: it's copied again. No stamp means it
   was written some other way: a conflict. Library-era version folders with no `config.json`
@@ -317,9 +431,9 @@ What the copy does:
 3. Dry run, then execute the same selection:
 
    ```bash
-   python admin/ops/migrate_do_to_azure.py -a datasets -a private -a inbox -a recipes_inbox \
+   python -m dcpy.gde migrate-do-to-azure copy -a datasets -a private -a inbox -a recipes_inbox \
      --datasets-file ids.txt
-   python admin/ops/migrate_do_to_azure.py -a datasets -a private -a inbox -a recipes_inbox \
+   python -m dcpy.gde migrate-do-to-azure copy -a datasets -a private -a inbox -a recipes_inbox \
      --datasets-file ids.txt --execute 2>&1 | tee migrate.log
    ```
 
@@ -342,22 +456,21 @@ doesn't do it.
 
 While GHA keeps ingesting on DigitalOcean and Azure ingests on its own, rerun the same command to
 copy what's new. A rerun costs a listing of the selected DigitalOcean folders, then per dataset
-either one catalog query or a destination listing, one HEAD per version folder already there, and
-two small GETs per `latest/`.
+either one catalog query or a destination listing, and one HEAD per version folder already there.
 
 ```bash
-python admin/ops/migrate_do_to_azure.py -a datasets -a raw -a private -a inbox -a recipes_inbox \
+python -m dcpy.gde migrate-do-to-azure copy -a datasets -a raw -a private -a inbox -a recipes_inbox \
   --datasets-file ids.txt                        # dry run: read the summary
-python admin/ops/migrate_do_to_azure.py ... --execute 2>&1 | tee -a migrate.log
+python -m dcpy.gde migrate-do-to-azure copy ... --execute 2>&1 | tee -a migrate.log
 ```
 
 Then materialize `version_catalog` in Dagster (group `catalog`), so the catalog, and then
-`ingest_archive_sync`, see the new data. The script never writes to the catalog.
+the `ingest_mirror` sensor, see the new data. The script never writes to the catalog.
 `--versions-since YYYYMMDD` (the last run's date, minus a day) still lists DigitalOcean in full
 but leaves older folders out of the plan, which saves their HEADs.
 
 **Where presence comes from.** With `DCPY_CATALOG_PG_URL` set and answering (10 s connect
-timeout), the datasets and private areas take the versions present on Azure from the catalog's
+timeout), the datasets area takes the versions present on Azure from the catalog's
 rows whose `location` is under `s3://<dest bucket>/<root folder>/datasets/` (DigitalOcean's rows
 share the store name, not the location). Folders the catalog doesn't have are found by listing,
 so a stale catalog costs listings, not correctness. Unset or unreachable, as from a CityNet laptop
@@ -375,23 +488,16 @@ the slow part.
   included. Sort it out by hand. "Differs" is the stamped `source_etag` against DigitalOcean's
   ETag, or, with no stamp (Azure wrote it), the two `config.json`s' bytes: same size proves
   little, since two runs' configs differ only in timestamps.
-- `latest/`: the versions named in the two `latest/config.json`s are compared. Equal: skipped.
-  Different: Azure's is replaced only if DigitalOcean's is newer, by archive date (the config's
-  run timestamp, then date-created, then LastModified, as `recipes.get_archive_date` resolves it;
-  for Azure, the catalog's row for its latest version when there is one). Replacing copies
-  DigitalOcean's `latest/` files, deletes the Azure `latest/` files DigitalOcean's doesn't have,
-  then copies `config.json` last. If Azure's is newer it's kept. `--overwrite` doesn't apply.
 - Folders copied by older runs of this script weren't written marker-last. Rerun once with
   `--verify`: it HEADs every present object and recopies any that are missing.
 
-**The summary.** Per area: object counts (`copy`, `present`, `conflict`, `unverified`, `kept`,
-with bytes), then `folders: N present (skipped), N to copy, N conflict` and
-`latest/: N same, N to replace (N stale files to delete), N kept`. Then the `latest/` changes
-with their reasons (`replace: 26a -> 26b`, `kept: azure latest newer: ...`), the version
-conflicts, object conflicts, and the total bytes to copy. After `--execute`: how many folders
+**The summary.** Per area: object counts (`copy`, `present`, `conflict`, `unverified`, with
+bytes), then `folders: N present (skipped), N to copy, N conflict`. Then publishing's
+`build/` and `plan/` objects left out, the publishing prefixes outside the layout (copied
+unchanged), the version conflicts, object conflicts, and the total bytes to copy. After `--execute`: how many folders
 were completed (marker written); any left are finished by the next run.
 
-To try it locally, run the `apps/azure-local/` stack, create `do-recipes` etc. in the local gateway
+To try it locally, run the `apps/stack/` stack, create `do-recipes` etc. in the local gateway
 as a stand-in for DO, and pass `--source-recipes-bucket do-recipes` (and the private and publishing
 ones), with `AWS_S3_ENDPOINT` and `AZ_S3_ENDPOINT` both the gateway under two different hostnames.
-Tests: `pytest admin/ops/tests`.
+Tests: `pytest python/gde/test/test_migrate_*.py`, and `apps/stack/tests/test_migration.py`.

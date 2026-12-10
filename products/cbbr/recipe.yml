@@ -1,8 +1,8 @@
 name: Community Board Budget Requests
-product: db-cbbr
+product: cbbr
 version: FY2027
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   # primary data
   - name: dcp_cbbr_requests

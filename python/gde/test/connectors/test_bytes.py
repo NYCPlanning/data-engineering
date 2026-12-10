@@ -1,7 +1,7 @@
 import pytest
 
 from dcpy.gde.connectors.bytes import _sitemap
-from dcpy.gde.connectors.bytes._connector import _parse_latest_version
+from dcpy.gde.connectors.bytes._connector import BytesConnector, _parse_latest_version
 
 
 def test_facilities_urls():
@@ -39,19 +39,19 @@ def test_lion_differences_file():
 
     EXPECTED_CATALOG_URL = "https://www.nyc.gov/assets/planning/json/content/resources/dataset-archives/lion-difference-files.json"
     assert EXPECTED_CATALOG_URL == _sitemap.get_dataset_catalog_json_url(
-        "lion", "lion_differences_file"
+        "cscl", "lion_differences_file"
     ), "The catalogue url should be correct"
 
     EXPECTED_PAGE_URL = "https://apps.nyc.gov/content-api/v1/content/planning/resources/datasets/lion-difference-files"
     assert EXPECTED_PAGE_URL == _sitemap.get_most_recent_version_url(
-        "lion", "lion_differences_file"
+        "cscl", "lion_differences_file"
     ), "The page url should be correct"
 
     VERSION = "25b"
     EXPECTED_FILE_URL = f"https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/lion-differences-file/ldf_{VERSION}.zip"
 
     assert EXPECTED_FILE_URL == _sitemap.get_file_url(
-        "lion", "lion_differences_file", "shapefile", version=VERSION
+        "cscl", "lion_differences_file", "shapefile", version=VERSION
     )
 
 
@@ -105,3 +105,37 @@ def test_developments_file_urls(dataset, file_id, path):
     ) == (
         "https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/" + path
     )
+
+
+@pytest.mark.parametrize(
+    "key, expected",
+    [
+        ("lion", ("lion", "lion")),
+        ("cscl.atomic_polygons", ("cscl", "atomic_polygons")),
+        # a destination key: distribute and the version catalog name Bytes destinations so
+        ("pluto.pluto.bytes", ("pluto", "pluto")),
+    ],
+)
+def test_key_to_product_dataset(key, expected):
+    assert BytesConnector()._key_to_product_dataset(key) == expected
+
+
+def test_key_with_too_many_parts():
+    with pytest.raises(AssertionError):
+        BytesConnector()._key_to_product_dataset("a.b.c.d")
+
+
+def test_stated_latest_version(monkeypatch):
+    bytes_ = BytesConnector()
+    monkeypatch.setattr(
+        BytesConnector, "_parse_most_recent_version_from_html", lambda *_: "25v4"
+    )
+    assert bytes_.stated_latest_version("pluto.pluto.bytes") == "25v4"
+
+    def unlabeled(*_):
+        raise AssertionError("None of the labels was found")
+
+    monkeypatch.setattr(
+        BytesConnector, "_parse_most_recent_version_from_html", unlabeled
+    )
+    assert bytes_.stated_latest_version("pluto.pluto.bytes") is None

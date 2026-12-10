@@ -83,7 +83,7 @@ def get_product_dataset_bytes_resource(product, dataset) -> str:
             https://www.nyc.gov/content/planning/pages/resources/datasets/atomic-polygons
             https://apps.nyc.gov/content-api/v1/content/planning/resources/datasets/atomic-polygons
             https://www.nyc.gov/assets/planning/json/content/resources/dataset-archives/atomic-polygons.json
-    For a dataset like lion.atomic_polygons, their dataset name matches up with ours (after twiddling the dash and underscore)
+    For a dataset like cscl.atomic_polygons, their dataset name matches up with ours (after twiddling the dash and underscore)
     but for a dataset like pluto, we're not so lucky so we need to do some overriding.
     """
     return SITE_MAP[product][dataset].bytes_dataset_key or dataset.replace("_", "-")

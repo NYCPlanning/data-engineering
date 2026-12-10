@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import typer
 
 from dcpy.configuration import INGEST_DEF_DIR
-from dcpy.lifecycle.ingest.run import ingest
+from dcpy.lifecycle.ingest.run import IngestResult, ingest
+from dcpy.lifecycle.launch import IngestRequest
 
 
 def run(
@@ -12,10 +15,12 @@ def run(
         "--version",
         help="Version of dataset being archived",
     ),
-    mode: str = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
-    latest: bool = typer.Option(
-        False, "-l", "--latest", help="Push to latest folder in s3"
+    source_version: str = typer.Option(
+        None,
+        "--source-version",
+        help="Version as the source names it, for the template's {{ version }}. Default: --version",
     ),
+    mode: str = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
     push_to_s3: bool = typer.Option(False, "--push-to-s3", "-s"),
     csv: bool = typer.Option(
         False, "-c", "--csv", help="Output csv locally as well as parquet"
@@ -29,20 +34,31 @@ def run(
     if INGEST_DEF_DIR is None:
         raise KeyError("Missing required env variable: 'TEMPLATE_DIR'")
 
-    # This entrypoint takes any dataset, and the recipes bucket isn't versioned, so
-    # naming the version is what keeps an overwrite from quietly eating whichever one
-    # happened to be derived.
-    if overwrite and not version:
-        raise ValueError(
-            "--overwrite requires an explicit --version, so replacing archived data is deliberate."
+    run_request(
+        IngestRequest(
+            template=dataset_id,
+            version=version,
+            source_version=source_version,
+            overwrite=overwrite,
+            mode=mode,
+            push=push_to_s3,
+            output_csv=csv,
         )
+    )
 
-    ingest(
-        dataset_id,
-        version,
-        mode=mode,
-        latest=latest,
-        push=push_to_s3,
-        output_csv=csv,
-        overwrite_okay=overwrite,
+
+def run_request(
+    request: IngestRequest, *, staging_dir: Path | None = None
+) -> IngestResult:
+    """Ingest the request. Without a staging_dir, it stages in a new dir of its own, so runs at
+    the same time on one machine don't share (or remove) each other's."""
+    return ingest(
+        request.template,
+        request.version,
+        source_version=request.source_version,
+        staging_dir=staging_dir,
+        mode=request.mode,
+        push=request.push,
+        output_csv=request.output_csv,
+        overwrite_okay=request.overwrite,
     )

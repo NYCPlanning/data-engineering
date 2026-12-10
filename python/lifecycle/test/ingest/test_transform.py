@@ -268,7 +268,7 @@ class TestProcessors:
         assert updated.df.equals(expected)
         assert len(self.basic_df) == updated.summary.data_modifications["rows_updated"]
 
-    @mock.patch("dcpy.lifecycle.stores.recipes.read_df")
+    @mock.patch.object(transform.ProcessingFunctions, "_read_previous")
     def test_append_prev(self, read_df):
         PREV_VERSION = "24c"
         read_df.return_value = self.prev_df
@@ -278,7 +278,7 @@ class TestProcessors:
         assert PREV_VERSION == appended.summary.custom["previous_version"]
         assert len(self.prev_df) == appended.summary.data_modifications["added"]
 
-    @mock.patch("dcpy.lifecycle.stores.recipes.read_df")
+    @mock.patch.object(transform.ProcessingFunctions, "_read_previous")
     def test_upsert_column_of_previous_version(self, read_df):
         PREV_VERSION = "24c"
         read_df.return_value = self.upsert_df

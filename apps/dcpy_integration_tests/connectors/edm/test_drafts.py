@@ -9,6 +9,7 @@ from dcpy.connectors.hybrid_pathed_storage import (
     StorageType,
 )
 from dcpy.lifecycle.stores.connectors import DraftsConnector, EdmConnector
+from dcpy.lifecycle.stores.models import LAYOUT, DraftKey
 
 
 def calculate_test_path():
@@ -61,8 +62,9 @@ def _create_draft_files(conn: EdmConnector, tmp_path: Path):
                 )
 
             # Push to storage using the connector's interface
-            # For drafts, the structure is: {product}/draft/{version}/{revision}/{filename}
-            storage_key = f"{product}/draft/{version}/{revision}/{filename}"
+            storage_key = (
+                f"{LAYOUT.files_path(DraftKey(product, version, revision))}/{filename}"
+            )
             conn.storage.push(key=storage_key, filepath=str(local_file))
 
 

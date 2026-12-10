@@ -1,46 +1,41 @@
-from pathlib import Path
+import os
 
 import pytest
 
 from dcpy.connectors import doctor
 from dcpy.connectors.checks import CheckResult, CheckStatus, ConnectorCheck
 from dcpy.connectors.doctor import Section, Status
-from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
-from dcpy.connectors.registry import ConnectorRegistry
+from dcpy.connectors.registry import ConnectorConfigError, ConnectorRegistry
+from dcpy.connectors.sftp import SFTPConnector
 from dcpy.connectors.web import WebConnector
 
-WEB = "dcpy.connectors.web:WebConnector"
 
-
-def local_storage(*, conn_type: str, local_dir: str) -> PathedStorageConnector:
-    return PathedStorageConnector.from_storage_kwargs(
-        conn_type=conn_type,
-        storage_backend=StorageType.LOCAL,
-        local_dir=Path(local_dir),
-        _validate_root_path=False,
-    )
+def require(name: str) -> str:
+    if name not in os.environ:
+        raise ConnectorConfigError(f"Environment variable {name} isn't set")
+    return os.environ[name]
 
 
 @pytest.fixture
-def config(tmp_path, monkeypatch):
-    path = tmp_path / "connectors.yml"
-    path.write_text(
-        f"""
-connectors:
-  web: {{factory: "{WEB}"}}
-  secretive:
-    factory: "{WEB}"
-    kwargs: {{conn_type: "${{WEB_TYPE:-file_download}}"}}
-  needs_var:
-    factory: "{WEB}"
-    kwargs: {{conn_type: "${{DOCTOR_MISSING_VAR}}"}}
-"""
-    )
-    monkeypatch.setenv("DCPY_CONFIG", str(path))
+def registry(monkeypatch):
     monkeypatch.delenv("DOCTOR_MISSING_VAR", raising=False)
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
     monkeypatch.delenv("DCPY_S3_ENDPOINT_DENYLIST", raising=False)
-    return path
+    reg = ConnectorRegistry()
+    reg.register_factory(WebConnector, conn_type="web", origin="test.setup")
+    reg.register_factory(
+        WebConnector,
+        conn_type="secretive",
+        kwargs=lambda: {"conn_type": os.environ.get("WEB_TYPE") or "file_download"},
+        origin="test.setup",
+    )
+    reg.register_factory(
+        WebConnector,
+        conn_type="needs_var",
+        kwargs=lambda: {"conn_type": require("DOCTOR_MISSING_VAR")},
+        origin="test.setup",
+    )
+    return reg
 
 
 def test_section_status_is_worst_line():
@@ -96,42 +91,35 @@ def test_mask_secrets():
     }
 
 
-def test_config_section(config):
-    section = doctor.config_section()
+def test_setup_section(monkeypatch):
+    monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
+    monkeypatch.delenv("DCPY_S3_ENDPOINT_DENYLIST", raising=False)
+    section = doctor.setup_section(["house", "overlay:setup"])
     assert section.status is Status.OK
-    assert section.summary == "DCPY_CONFIG: 1 file"
-    text = section.render(verbose=True)
-    assert f"{config}: 3 connectors" in text
-    assert "AWS_S3_ENDPOINT=https://s3.example.test" in text
+    assert section.render() == "[✓] Setup (house + overlay:setup)"
+    assert "AWS_S3_ENDPOINT=https://s3.example.test" in section.render(verbose=True)
 
 
-def test_config_section_unset(monkeypatch):
-    monkeypatch.delenv("DCPY_CONFIG", raising=False)
+def test_setup_section_nothing_ran(monkeypatch):
     monkeypatch.delenv("AWS_S3_ENDPOINT", raising=False)
-    section = doctor.config_section()
-    assert section.status is Status.FAIL
-    assert "DCPY_CONFIG isn't set" in section.render()
+    section = doctor.setup_section([], hint="Run the house setup.")
+    assert section.status is Status.WARN
+    assert "no setup ran: only base registrations. Run the house setup." in (
+        section.render()
+    )
     assert "! AWS_S3_ENDPOINT isn't set" in section.render()
 
 
-def test_config_section_bad_files(config, tmp_path, monkeypatch):
-    broken = tmp_path / "broken.yml"
-    broken.write_text("conectors: {}")
-    monkeypatch.setenv("DCPY_CONFIG", f"{config}:{tmp_path / 'nope.yml'}:{broken}")
-    text = doctor.config_section().render()
-    assert "nope.yml: not found" in text
-    assert f"! {broken}: section 'conectors' isn't read by any loaded package" in text
-
-
-def test_config_section_denied_endpoint(config, monkeypatch):
+def test_setup_section_denied_endpoint(monkeypatch):
+    monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
     monkeypatch.setenv("DCPY_S3_ENDPOINT_DENYLIST", "example.test")
-    section = doctor.config_section()
+    section = doctor.setup_section(["house"])
     assert section.status is Status.FAIL
     assert "denied by DCPY_S3_ENDPOINT_DENYLIST" in section.render()
 
 
-def test_connectors_section_names_the_missing_var(config):
-    section = doctor.connectors_section(ConnectorRegistry.from_config())
+def test_connectors_section_names_the_missing_var(registry):
+    section = doctor.connectors_section(registry)
     assert section.status is Status.FAIL
     assert section.summary == "2 of 3 build"
     assert (
@@ -140,26 +128,23 @@ def test_connectors_section_names_the_missing_var(config):
     )
 
 
-def test_connectors_section_verbose_detail(config, monkeypatch):
+def test_connectors_section_verbose_detail(registry, monkeypatch):
     monkeypatch.setenv("DOCTOR_MISSING_VAR", "file_download")
-    section = doctor.connectors_section(ConnectorRegistry.from_config())
+    section = doctor.connectors_section(registry)
     assert section.status is Status.OK
     text = section.render(verbose=True)
-    assert "web: dcpy.connectors.web.WebConnector from " in text
-    assert "connectors.yml" in text
+    assert "web: dcpy.connectors.web.WebConnector from test.setup" in text
     assert "conn_type='file_download'" in text
 
 
-def test_connectors_section_masks_kwargs(tmp_path, monkeypatch):
-    path = tmp_path / "c.yml"
-    path.write_text(
-        'connectors: {c: {factory: "dcpy.connectors.sftp:SFTPConnector", '
-        'kwargs: {hostname: h, username: u, port: 22, password: "${DOCTOR_PW}"}}}'
+def test_connectors_section_masks_kwargs():
+    reg = ConnectorRegistry()
+    reg.register_factory(
+        SFTPConnector,
+        conn_type="c",
+        kwargs={"hostname": "h", "username": "u", "port": 22, "password": "hunter2"},
     )
-    monkeypatch.setenv("DOCTOR_PW", "hunter2")
-    text = doctor.connectors_section(ConnectorRegistry.from_config([path])).render(
-        verbose=True
-    )
+    text = doctor.connectors_section(reg).render(verbose=True)
     assert "hunter2" not in text
     assert "password='****'" in text
 

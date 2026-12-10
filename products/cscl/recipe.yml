@@ -1,6 +1,5 @@
 name: CSCL
-product: db-cscl
-acl: public-read
+product: cscl
 version: 26d  # set once: export filenames derive from it ({{ version }})
 duckdb_filename: cscl.duckdb
 
@@ -11,13 +10,111 @@ duckdb_filename: cscl.duckdb
 # needs no --vars flag and no script to translate it into one, unlike the old
 # scripts/ldf_vars.py mechanism this replaced.
 
+# Build config: flags a build can override (dcpy.lifecycle.builds.recipe_config). Every
+# boolean var in dbt_project.yml, with the same default; planning fails if they drift. The
+# build passes the resolved values to dbt as --vars "$DBT_VARS". Each flag's full story is
+# its comment in dbt_project.yml.
+config:
+  fix_security_level_3_commonplaces:
+    type: bool
+    default: false
+    description: "CSCL-LION-21: leave G/N/X CommonPlaces with SECURITY_LEVEL 3 out of the LION gdb's SAF replicant rows, Join_IDs and SegCount, as the spec and prod's SAF extract do (prod's gdb writes them)"
+  fix_boe_lgc_pointer:
+    type: bool
+    default: false
+    description: "CSCL-LION-04: write the BOE-preferred LGC's position among the segment's LGCs (LION L10, gdb BOE_LGC), where prod writes 1 when the LGC value is above 9"
+  fix_single_arc_curve_flag:
+    type: bool
+    default: false
+    description: "CSCL-LION-03: set curve flag I (LION L49, gdb CurveFlag) on a non-centerline segment that is one circular arc, which prod leaves blank"
+  fix_nonstreet_proto_zip:
+    type: bool
+    default: false
+    description: "CSCL-LION-02: give a proto-segment of a shoreline or non-street parent a zip on each side (LION L24/L33, gdb LZip/RZip), which prod leaves blank"
+  zero_f_segment_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-24: zero LION gdb house numbers on SegmentTyp F segments, as the legacy tool's rule does (prod keeps them)"
+  fix_ldf_journal_delete_scope:
+    type: bool
+    default: false
+    description: "CSCL-LDF-01: drop an LDF G or P record only when its ID is deleted on the same node pair, not when deleted anywhere in the release's journal as prod does"
+  fix_reversed_proto_pairs:
+    type: bool
+    default: false
+    description: "CSCL-LION-01: reverse each proto-segment by its own FROM_TO_INDICATOR, where prod leaves the second of two reversed protos on a segment unreversed"
+  fix_ramp_proto_special_address:
+    type: bool
+    default: false
+    description: "CSCL-LION-19: leave the special address flag (LION L48) blank on ramp proto-segments, where prod copies its centerline's"
+  fix_featurename_face_code_protos:
+    type: bool
+    default: false
+    description: "CSCL-LION-22: write centerline proto-segments whose face code is only in FeatureName (logging LION-15), which prod drops from the LION .dat and gdb"
+  fill_nta_county_fips_from_borough:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-09: fill nynta2010 CountyFIPS from the NTA's borough where prod leaves it blank"
+  zero_generic_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-15: zero LION gdb house numbers on generic (SegmentTyp G) segments, as the spec does (prod keeps the source's)"
+  zero_feature_type_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-29: zero LION gdb house numbers on segments of FeatureTyp other than 0, 6 or W, as the legacy rule does (prod keeps them)"
+  make_valid_district_polygons:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-04: publish valid polygons for nybid, nyhez and nycdwi features whose source polygon is invalid, where prod publishes them as stored"
+  key_tracts_by_borough:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-10: key nyct2010 and nyct2010wi tracts (BoroCT2010, NTACode, NTAName) by borough and tract, where prod copies the source's BOROCT"
+  fix_reversed_proto_census_fields:
+    type: bool
+    default: false
+    description: "CSCL-LION-26: write LION gdb census and community district fields of reversed proto-segments for the record's own sides, as the .dat does"
+  fix_hyphen_r_high_house_number:
+    type: bool
+    default: false
+    description: "CSCL-LION-25: write HOUSE_NUMBER_RANGE as the high house number on LION gdb S and V replicants of hyphen-type R address points, which prod leaves out"
+  fix_blank_type_altsegmentdata:
+    type: bool
+    default: false
+    description: "CSCL-SAF-03: leave AltSegmentData rows with a blank ALT_SEGDATA_TYPE out of the SAF files and LION gdb, as the spec says (prod includes them)"
+  pad_lion_join_id:
+    type: bool
+    default: false
+    description: "CSCL-LION-10: keep the two trailing spaces on the LION gdb lion layer's non-SAF Join_ID, as the spec says (prod strips them)"
+  fix_coincident_seg_count:
+    type: bool
+    default: false
+    description: "CSCL-LION-14: count subway or rail within 1 ft of a centerline's midpoint for LION L57, never below 1, instead of prod's shape match that can write 0"
+  fix_rpl_roadbed_order:
+    type: bool
+    default: false
+    description: "CSCL-RPL-02: order roadbeds within a generic in RPL.txt as the spec does (R, its side's inner roadbeds, L, the other side's), not prod's order"
+  fix_seg_loc_status_2020_tract:
+    type: bool
+    default: false
+    description: "CSCL-LION-11: set locational status X (LION L41, gdb LocStatus) by comparing 2020 census tracts, as the spec says, not 2010 ones as prod does"
+  fix_lion_lr_from_topology:
+    type: bool
+    default: false
+    description: "CSCL-LION-16: take LION left/right AtomicPolygons from the AP topology edge a segment runs along, falling back to prod's 2 ft offset probe"
+  qa_gdb_lion_diffs:
+    type: bool
+    default: false
+    description: "QA: build qa__diffs_gdb_lion, a full-row diff of the LION gdb lion layer against prod (slow, about 8 min)"
+
 inputs:
   dataset_defaults:
     destination: duckdb
     file_type: gdb
     source: edm.recipes.raw_datasets
     load_engine: gdal
-  missing_versions_strategy: find_latest # TODO - they should all match
+  missing_versions_strategy: find_freshest # TODO - they should all match
   # dcp_cscl_gdb is pinned to the 26D ETL Working GDB on every entry below: the production
   # edm-recipes ingest from qa_app/inbox/dcp_cscl_gdb/26D/ (version 26D, tagged latest);
   # 26c was 2026-09-17T14:26:25.600024-04:00. Repin all of them together each release.
@@ -81,7 +178,7 @@ inputs:
       layer_name: Node
   # node -> intersecting-segment lookup and virtual-intersection flags, used together to
   # derive gdb_node's VIntersect (see the legacy Create_Node_Shape script). No 26c archive
-  # yet (last archived 26a) - missing_versions_strategy: find_latest picks that up instead.
+  # yet (last archived 26a) - missing_versions_strategy: find_freshest picks that up instead.
   - name: dcp_cscl_gdb
     version: "2026-11-06T13:03:25.754366-05:00"
     import_as: dcp_cscl_streetshaveintersections
@@ -437,7 +534,7 @@ inputs:
     import_as: production_outputs
     custom:
       filename: production_outputs.zip
-  missing_versions_strategy: find_latest # TODO - they should all match
+  missing_versions_strategy: find_freshest # TODO - they should all match
 
 
 exports:
@@ -1167,7 +1264,7 @@ exports:
       - dcp_cscl_subway_arcs
       - dcp_cscl_nonstreetfeatures_arcs
       # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion, file_id: lion_gdb }
+      product_metadata: { product: cscl, dataset: lion, file_id: lion_gdb }
   - name: gdb_node
     group: lion_gdb
     filename: nyclion_{{ version }}.zip
@@ -1177,7 +1274,7 @@ exports:
       layer: node
       geometry_type: points
       # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion_node, file_id: lion_gdb }
+      product_metadata: { product: cscl, dataset: lion_node, file_id: lion_gdb }
   - name: gdb_node_stname
     group: lion_gdb
     filename: nyclion_{{ version }}.zip
@@ -1187,7 +1284,7 @@ exports:
       layer: node_stname
       spatial: false
       # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion_node_stname, file_id: lion_gdb }
+      product_metadata: { product: cscl, dataset: lion_node_stname, file_id: lion_gdb }
   - name: gdb_altnames
     group: lion_gdb
     filename: nyclion_{{ version }}.zip
@@ -1197,7 +1294,7 @@ exports:
       layer: altnames
       spatial: false
       # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion_altnames, file_id: lion_gdb }
+      product_metadata: { product: cscl, dataset: lion_altnames, file_id: lion_gdb }
 
   # custom.arcs: the arcs (x0..y2 control points) a layer's linear geometry is re-curved
   # from in packaging, so its FGDB features carry true curves like prod's. Topology-built
@@ -1211,187 +1308,187 @@ exports:
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyad, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_assembly_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyad, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: state_assembly_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyadwi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyadwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_assembly_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyadwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: state_assembly_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nyap
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyap, geometry_type: polygons, arcs: dcp_cscl_atomicpolygons_arcs, product_metadata: { product: lion, dataset: atomic_polygons, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyap, geometry_type: polygons, arcs: dcp_cscl_atomicpolygons_arcs, product_metadata: { product: cscl, dataset: atomic_polygons, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nybb
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybb, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: borough_boundaries, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybb, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: borough_boundaries, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nybbwi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybbwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: borough_boundaries, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybbwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: borough_boundaries, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nybid
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybid, geometry_type: polygons, arcs: dcp_cscl_businessimprovementdistrict_arcs, product_metadata: { product: lion, dataset: business_improvement_districts, file_id: districts_gdb } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybid, geometry_type: polygons, arcs: dcp_cscl_businessimprovementdistrict_arcs, product_metadata: { product: cscl, dataset: business_improvement_districts, file_id: districts_gdb } }
   - name: gdb_nycb2010
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2010_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
   - name: gdb_nycb2010wi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2010wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2010wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2010_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_included } }
   - name: gdb_nycb2020
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2020_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
   - name: gdb_nycb2020wi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2020wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2020wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2020_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_included } }
   - name: gdb_nycc
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: city_council_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: city_council_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyccwi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyccwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: city_council_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyccwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: city_council_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nycd
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: community_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: community_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nycdta2020
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycdta2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_community_district_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycdta2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2020_community_district_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nycdwi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycdwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: community_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycdwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: community_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nycg
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycg, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: congressional_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycg, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: congressional_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nycgwi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycgwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: congressional_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycgwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: congressional_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nyct2010
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2010_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
   - name: gdb_nyct2010wi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2010wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2010wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2010_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_included } }
   - name: gdb_nyct2020
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2020_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
   - name: gdb_nyct2020wi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2020wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_included } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2020wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2020_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_included } }
   - name: gdb_nyed
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyed, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: election_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyed, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: election_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyedwi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyedwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: election_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyedwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: election_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nyfb
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfb, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: fire_battalions, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfb, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: fire_battalions, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyfc
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: fire_companies, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: fire_companies, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyfd
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: fire_divisions, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: fire_divisions, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyha
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyha, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: health_areas, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyha, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: health_areas, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyhc
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: health_center_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: health_center_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyhd
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhd, geometry_type: polygons, product_metadata: { product: lion, dataset: historic_districts, file_id: districts_gdb } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhd, geometry_type: polygons, product_metadata: { product: cscl, dataset: historic_districts, file_id: districts_gdb } }
   - name: gdb_nyhez
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhez, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: hurricane_evacuation_zones, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhez, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: hurricane_evacuation_zones, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nymc
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: municipal_court_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: municipal_court_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nymcea
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymcea, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: minor_census_economic_areas, file_id: districts_gdb } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymcea, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: minor_census_economic_areas, file_id: districts_gdb } }
   - name: gdb_nymcwi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymcwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: municipal_court_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymcwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: municipal_court_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nynta2010
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nynta2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_neighborhood_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nynta2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2010_neighborhood_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nynta2020
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nynta2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_neighborhood_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nynta2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2020_neighborhood_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nypp
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nypp, geometry_type: polygons, arcs: [int__topology__arcs, dcp_cscl_nypdprecinct_arcs], product_metadata: { product: lion, dataset: police_precincts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nypp, geometry_type: polygons, arcs: [int__topology__arcs, dcp_cscl_nypdprecinct_arcs], product_metadata: { product: cscl, dataset: police_precincts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nypuma2010
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nypuma2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_public_use_microdata_areas, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nypuma2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: 2010_public_use_microdata_areas, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nypuma2020
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
@@ -1401,33 +1498,33 @@ exports:
       layer: nypuma2020
       geometry_type: polygons
       arcs: int__topology__arcs
-      product_metadata: { product: lion, dataset: 2020_public_use_microdata_areas, file_id: districts_gdb, shapefile: shapefile }
+      product_metadata: { product: cscl, dataset: 2020_public_use_microdata_areas, file_id: districts_gdb, shapefile: shapefile }
   - name: gdb_nysd
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nysd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: school_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nysd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: school_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nyss
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyss, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_senate_districts, file_id: districts_gdb, shapefile: shapefile } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyss, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: state_senate_districts, file_id: districts_gdb, shapefile: shapefile } }
   - name: gdb_nysswi
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nysswi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_senate_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nysswi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: cscl, dataset: state_senate_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
   - name: gdb_nyura
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
     # the CSCL source layer is empty, but prod still ships the feature class
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyura, geometry_type: polygons, allow_empty: true, product_metadata: { product: lion, dataset: urban_renewal_areas, file_id: districts_gdb } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyura, geometry_type: polygons, allow_empty: true, product_metadata: { product: cscl, dataset: urban_renewal_areas, file_id: districts_gdb } }
   - name: gdb_nyzip
     group: district_gdb
     filename: v{{ version | upper }}_Districts.gdb.zip
     format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyzip, geometry_type: polygons, product_metadata: { product: lion, dataset: zip_code_areas, file_id: districts_gdb } }
+    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyzip, geometry_type: polygons, product_metadata: { product: cscl, dataset: zip_code_areas, file_id: districts_gdb } }
 
 stage_config:
   builds.build:
@@ -1435,11 +1532,11 @@ stage_config:
       - name: dbt_deps
         run: dbt deps
       - name: dbt_seed
-        run: dbt seed
+        run: dbt seed --vars "$DBT_VARS"
       - name: dbt_run
-        run: dbt run --selector duckdb_build
+        run: dbt run --selector duckdb_build --vars "$DBT_VARS"
       - name: dbt_test
-        run: dbt test --selector duckdb_build
+        run: dbt test --selector duckdb_build --vars "$DBT_VARS"
   # run by `builds qa run`; results go in $QA_DIR (see poc_validation/paths.py). The QA
   # models compare against production_outputs, loaded from the prod parquet bundle.
   # Before these, `builds qa run` checks every gdb layer stamped via custom.product_metadata:
@@ -1451,7 +1548,7 @@ stage_config:
         # built from a newer or older extract (validation_output/source_freshness.csv)
         run: python poc_validation/source_freshness.py
       - name: qa_models
-        run: dbt run --select path:models/qa_int path:models/etl_dev_qa
+        run: dbt run --select path:models/qa_int path:models/etl_dev_qa --vars "$DBT_VARS"
       - name: pull_prod_files
         run: mkdir -p "$QA_DIR/prod" && python poc_validation/prod_data_loader.py pull
       - name: compare_flat_files

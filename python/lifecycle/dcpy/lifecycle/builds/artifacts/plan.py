@@ -20,16 +20,14 @@ def upload(
     recipe_lock_path: Path,
     product: str,
     version: str,
-    acl: str = "private",
 ) -> PlanKey:
     """
     Uploads a planned recipe (recipe.lock.yml) using the configured plan connector.
 
     Args:
         recipe_lock_path: Path to recipe.lock.yml file or directory containing it
-        product: Name of data product (e.g., "db-template")
+        product: Name of data product (e.g., "template")
         version: Version identifier for this plan (can be any string)
-        acl: Access control level for uploaded files
 
     Returns:
         PlanKey: The key for the uploaded plan
@@ -51,20 +49,19 @@ def upload(
 
     meta = _generate_metadata()
 
-    logger.info(f"Uploading recipe.lock.yml to {product}/plan/{version}")
+    logger.info(f"Uploading recipe.lock.yml to plan {product} {version}")
 
     get_plan_default_connector().push_versioned(
         key=product,
         version=version,
         source_path=str(lock_file),
         target_path="recipe.lock.yml",
-        acl=acl,
         metadata=meta,
     )
 
     plan_key = PlanKey(product, version=version, revision="")
 
-    logger.info(f"Successfully uploaded plan: {plan_key.path}")
+    logger.info(f"Successfully uploaded plan: {plan_key}")
     return plan_key
 
 
@@ -77,7 +74,7 @@ def download(
     Downloads a planned recipe (recipe.lock.yml) from blob storage.
 
     Args:
-        product: Name of data product (e.g., "db-template")
+        product: Name of data product (e.g., "template")
         version: Version identifier for this plan (can be any string)
         destination_path: Local path to download to (can be file or directory)
 
@@ -87,7 +84,7 @@ def download(
     Raises:
         FileNotFoundError: If the plan doesn't exist in blob storage.
     """
-    logger.info(f"Downloading plan from {product}/plan/{version}")
+    logger.info(f"Downloading plan {product} {version}")
 
     result = get_plan_default_connector().pull_versioned(
         key=product,
@@ -99,7 +96,7 @@ def download(
     downloaded_path = result.get("path")
     if not downloaded_path or not Path(downloaded_path).exists():
         raise FileNotFoundError(
-            f"Failed to download recipe.lock.yml for {product}/plan/{version}"
+            f"Failed to download recipe.lock.yml for plan {product} {version}"
         )
 
     logger.info(f"Successfully downloaded plan to: {downloaded_path}")
@@ -124,7 +121,7 @@ def get_recipe_lockfile(product: str, version: str):
     This is a convenience method that combines download() + recipe_from_yaml().
 
     Args:
-        product: Name of data product (e.g., "db-template")
+        product: Name of data product (e.g., "template")
         version: Version identifier for this plan (can be any string)
 
     Returns:

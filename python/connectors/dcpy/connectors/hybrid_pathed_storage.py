@@ -88,6 +88,10 @@ class LocalPathWrapper:
 HybridPath = CloudPath | LocalPathWrapper
 
 
+class ObjectExistsError(FileExistsError):
+    """A write or delete that would change an existing object in immutable storage."""
+
+
 class StorageType(Enum):
     S3 = "s3"
     AZURE = "az"
@@ -101,6 +105,9 @@ class S3Endpoint(TypedDict, total=False):
     s3_endpoint_url: str | None
     s3_access_key_id: str | None
     s3_secret_access_key: str | None
+    # Reach s3_endpoint_url even if DCPY_S3_ENDPOINT_DENYLIST names it (see
+    # dcpy.utils.s3.resolve_endpoint). Set per connector, in its config.
+    s3_denylist_exempt: bool
 
 
 class S3Kwargs(S3Endpoint, total=False):
@@ -115,6 +122,7 @@ class StorageKwargs(TypedDict, total=True):
     s3_endpoint_url: NotRequired[str | None]
     s3_access_key_id: NotRequired[str | None]
     s3_secret_access_key: NotRequired[str | None]
+    s3_denylist_exempt: NotRequired[bool]
     s3_bucket: NotRequired[str]
     local_dir: NotRequired[Path]
     az_connection_string: NotRequired[str]
@@ -175,15 +183,12 @@ class HybridPathedStorage:
             s3_bucket: str,
             s3_endpoint_url: str | None = None,
             root_folder: Path | str = "",
-            s3_public_upload_files: bool = False,
             s3_file_metadata: dict | None = None,
             s3_access_key_id: str | None = None,
             s3_secret_access_key: str | None = None,
+            s3_denylist_exempt: bool = False,
         ) -> "HybridPathedStorage":
-            # Merge extra_args with ACL and Metadata if provided
             extra_args: dict[str, Any] = {}
-            if s3_public_upload_files:
-                extra_args["ACL"] = "public-read"
             if s3_file_metadata:
                 extra_args["Metadata"] = s3_metadata.for_write(s3_file_metadata)
 
@@ -193,7 +198,9 @@ class HybridPathedStorage:
                     s3_access_key_id, s3_secret_access_key
                 )
                 return S3Client(
-                    endpoint_url=s3_utils.resolve_endpoint(s3_endpoint_url),
+                    endpoint_url=s3_utils.resolve_endpoint(
+                        s3_endpoint_url, denylist_exempt=s3_denylist_exempt
+                    ),
                     aws_access_key_id=key_id,
                     aws_secret_access_key=secret,
                     extra_args=extra_args,
@@ -233,6 +240,7 @@ class HybridPathedStorage:
                     s3_endpoint_url=storage_kwargs.get("s3_endpoint_url"),
                     s3_access_key_id=storage_kwargs.get("s3_access_key_id"),
                     s3_secret_access_key=storage_kwargs.get("s3_secret_access_key"),
+                    s3_denylist_exempt=storage_kwargs.get("s3_denylist_exempt", False),
                     root_folder=storage_kwargs.get("root_folder") or "",
                 )
             case StorageType.AZURE:
@@ -294,24 +302,30 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
         )
 
     def push(self, key: str, **kwargs) -> dict:
-        # Push a file or directory from local to storage at key
+        """Push a local file or directory to `key`.
+
+        Storage is immutable: a push to a key that already exists (a file, or a folder with
+        anything in it) raises ObjectExistsError, unless `overwrite=True`. The caller decides
+        what may change: ingest's `--overwrite`, and lifecycle's disposable `builds/`."""
         metadata = kwargs.get("metadata", {})
         merge = kwargs.get("merge", False)
+        overwrite = kwargs.get("overwrite", False)
 
         source = kwargs.get("filepath")
         if source is None:
             raise ValueError("'filepath' must be provided to push")
         source_path = LocalPathWrapper(source)
 
-        acl = kwargs.get("acl")
-        if acl == "public-read" and (self.storage.storage_type != StorageType.S3):
-            raise ValueError(
-                f"Public ACL is only supported for S3 storage, found ACL: {acl} for {self.storage.storage_type}"
+        # One existence check per push: a folder push writes a whole new folder, so the
+        # folder is what's checked, not each file in it.
+        if not overwrite and self.exists(key):
+            raise ObjectExistsError(
+                f"{self.conn_type}: '{key}' already exists in {self.storage}. "
+                "Storage is immutable: write a new key (e.g. a new version)."
             )
 
         # Leaky Abstraction Alert!
-        # Handle S3 public ACL. Unfortunately we have to instantiate a new client
-        # with the ACL and file metadata
+        # S3 file metadata goes on the client, so we have to instantiate a new one
         if self.storage.storage_type == StorageType.S3:
             dest_storage = HybridPathedStorage.Factory.s3(
                 root_folder=self.base_storage_kwargs.get("root_folder") or "",
@@ -321,7 +335,9 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
                 s3_secret_access_key=self.base_storage_kwargs.get(
                     "s3_secret_access_key"
                 ),
-                s3_public_upload_files=(acl == "public-read"),
+                s3_denylist_exempt=self.base_storage_kwargs.get(
+                    "s3_denylist_exempt", False
+                ),
                 s3_file_metadata=metadata,
             )
         else:
@@ -349,6 +365,20 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
 
         return {"path": str(dest_path)}
 
+    def delete(self, key: str, *, overwrite: bool = False) -> None:
+        """Delete the file or folder at `key`. Refused unless `overwrite=True`: only a caller
+        that owns disposable keys (whole builds) deletes."""
+        if not overwrite:
+            raise ObjectExistsError(
+                f"{self.conn_type}: refusing to delete '{key}' in {self.storage}. "
+                "Storage is immutable."
+            )
+        path = self.storage.root_path / key
+        if path.is_dir():
+            path.rmtree()
+        elif path.exists():
+            path.unlink()
+
     def pull(self, key: str, destination_path: Path, **kwargs) -> dict:
         # Pull a file or directory from storage at key to local destination_path
         src_path = self.storage.root_path / key
@@ -364,7 +394,8 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
 
     def get_metadata(self, key: str) -> s3_metadata.ObjectMetadata:
         """Custom metadata; lookups ignore case and "-" vs "_" (see dcpy.utils.s3_metadata)."""
-        client = self.storage.root_path.client
+        # A local path has no client, and no custom metadata.
+        client = getattr(self.storage.root_path, "client", None)
         if isinstance(client, AzureBlobClient):
             raw = client._get_metadata(self.storage.root_path / key).get("metadata", {})  # type: ignore
         elif isinstance(client, S3Client):

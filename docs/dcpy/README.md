@@ -20,10 +20,11 @@ dcpy is layered — **a package imports only from its own layer or a lower one:*
 4. **`dcpy-services`** — live services on top of lifecycle, e.g. the version catalog (Postgres).
    Depends on lifecycle like the apps do; nothing in the layers below imports it.
 5. **`dcpy-gde`** — the house package: DCP/GDE-specific code and config that isn't library code,
-   e.g. DCP's connector files for `DCPY_CONFIG` (`dcpy.gde.config`), DCP's own connectors
+   e.g. `dcpy.gde.setup()` (DCP's connectors, version schemes and ingest groups), DCP's CLI
+   (`python -m dcpy.gde`, the `dcpy` console script), DCP's own connectors
    (`dcpy.gde.connectors`: Bytes, Open Data, GIS, Checkbook NYC, the web scrapers), and the
-   capital budget version scheme (`dcpy.gde.versions`). Depends on
-   lifecycle; nothing else in dcpy imports it, it plugs in through config.
+   capital budget and Geosupport version schemes (`dcpy.gde.versions`). Depends on lifecycle and
+   services; nothing else in dcpy imports it. Entry points call its `setup()`.
 
 This hierarchy isn't just convention: each package
 declares its actual dcpy dependencies in its own `pyproject.toml`, so `uv sync --package dcpy-X`
@@ -49,7 +50,8 @@ the isolated per-package CI job and each package's `test/test_package_boundary.p
 
 ## Data stores
 
-`lifecycle` and `connectors` read and write three Digital Ocean (S3-compatible) stores:
+`lifecycle` and `connectors` read and write three stores, on Azure (Blob through the versitygw S3
+gateway, and Postgres):
 
 - **`edm-recipes`** — our data lake / long-term store. All ingested source data is versioned
   here and never deleted; completed build outputs are archived here too. Supplies (almost) all
@@ -65,75 +67,122 @@ Full cloud inventory (apps, compute, Azure plans) is on the Cloud Infrastructure
 
 ### Which store a process uses
 
-Every S3 client resolves its endpoint through `dcpy.utils.s3.resolve_endpoint`. `AWS_S3_ENDPOINT`
-is required (no default), and a host on `DCPY_S3_ENDPOINT_DENYLIST` (comma-separated) is refused.
+The stores are Azure Blob, reached through the versitygw S3 gateway. Every S3 client resolves its
+endpoint through `dcpy.utils.s3.resolve_endpoint`: `AWS_S3_ENDPOINT` is required (no default),
+and a host on `DCPY_S3_ENDPOINT_DENYLIST` (comma-separated) is refused, unless the connector is
+exempt (see [Reading DigitalOcean's recipes](#reading-digitaloceans-recipes)).
 
-### Connector config (`DCPY_CONFIG`)
+### Setup: what a process registers
 
-Connectors are registered from config, not code. `DCPY_CONFIG` names one or more YAML files,
-`:`-separated; a later file's entry replaces an earlier one of the same name. Unset, the registry
-is empty, and a failed lookup says so. DCP's files are in dcpy-gde, `python/gde/dcpy/gde/config/`:
+Lifecycle's registries (connectors, version schemes, ingest groups) start empty, or with generic
+defaults, and are filled in Python by a setup function. DCP's is `dcpy.gde.setup()` (dcpy-gde,
+`python/gde/dcpy/gde/registrations.py`): the `edm.*` stores, `do.edm.recipes.datasets` (below),
+sources (`socrata`, `file_download`, the scrapers, ...), SFTP hosts (`ginger`, `axway`), the
+version schemes and the ingest groups. Every entry point that needs DCP's config calls it:
 
-| File | Connectors |
+| Entry point | |
 |---|---|
-| `gde.yml` | the `edm.*` stores, sources (`socrata`, `file_download`, scrapers, ...), SFTP hosts (`ginger`, `axway`); also DCP's `version_schemes` (below) |
-| `gde_az.yml` | opt-in: the `az.*` copy of the storage connectors (below) |
+| `python -m dcpy.gde ...`, the `dcpy` console script | DCP's CLI: `setup()`, then lifecycle's, connectors', utils' and services' commands under their usual names (`lifecycle`, `connectors`, `utils`, `services`) and `doctor` |
+| `apps/dagster/definitions.py` | the Dagster code location; every run process loads it |
+| `apps/qa/src/index.py` | de-tools |
+| a script of your own | `import dcpy.gde; dcpy.gde.setup()` before using lifecycle |
 
-The root `.envrc`, `.devcontainer`, the `de-apps` image, and `bash/docker_container_setup.sh` (CI)
-set `DCPY_CONFIG` to `gde.yml`. Unit tests set it in their `conftest.py`.
+Every other process gets it from the environment: on first use of a registry (connectors, version
+schemes, ingest groups), if no setup has run, lifecycle runs `DCPY_SETUP=module.path:function`,
+then `DCPY_SETUP_EXTRA`. The root `.envrc`, `.devcontainer`, the `de-apps` image, the stack and
+`bash/docker_container_setup.sh` (CI) set `DCPY_SETUP=dcpy.gde:setup`, so `python -m dcpy ...`,
+product scripts and modules that import the registry are configured too. A setup that ran already
+(`python -m dcpy.gde`'s) isn't run again. A bad value fails the first lookup, naming the variable.
+Unit tests of the generic packages unset it.
 
-```yaml
-connectors:
-  edm.recipes.datasets:
-    factory: dcpy.gde.config.factories:ingest_datastore  # module.path:Callable
-    kwargs:
-      conn_type: edm.recipes.datasets
-      bucket: ${RECIPES_BUCKET:-edm-recipes}
-      folder: datasets
-  socrata:
-    factory: dcpy.connectors.socrata.connector:SocrataConnector
+Without `DCPY_SETUP`, `python -m dcpy` (lifecycle), `python -m dcpy.services` and the package
+CLIs run with base registrations only: no connectors, lifecycle's default version schemes, no
+ingest groups. They say so and point at `DCPY_SETUP` and `python -m dcpy.gde`.
+
+`setup()` is idempotent. Env vars are read in plain Python when a connector is first looked up, so
+an unset one fails only the connector that uses it, naming the variable. Then it runs one overlay
+hook, `DCPY_SETUP_EXTRA=module.path:function`, for a process's own additions: the local stack sets
+`apps.stack.dcpy_setup:setup`, which registers `stack.blob` and `stack.sftp`.
+
+To register in code (`dcpy.lifecycle.connector_registry.connectors`, the registry lifecycle uses):
+
+```python
+connectors.register(my_connector)                     # an instance
+connectors.register_factory(                          # built on first lookup
+    SFTPConnector,
+    conn_type="partner.sftp",
+    kwargs=lambda: {"hostname": os.environ["PARTNER_HOST"], "username": "me"},  # read then
+    origin="my_package",                              # shown by `dcpy doctor -v`
+)
+versions.register_scheme(MyScheme, origin="my_package")
+groups.register_group(IngestGroup(name="weekly", cron="0 6 * * 1", templates=["a", "b"]))
 ```
 
-- `factory` is imported, and called with `kwargs`, when the connector is first looked up. The file
-  is read on first use of the registry, not at import.
-- `${VAR}` is filled from the environment at that point and fails if `VAR` is unset;
-  `${VAR:-default}` uses the default when it's unset or empty, `${VAR-default}` only when it's
-  unset. Defaults can nest (`${A:-${B:-x}}`). A connector missing a secret fails only when it's
-  used.
-- Top-level keys starting with `x-` are ignored, a place for YAML anchors.
-- Composite connectors (a storage connector wrapped in a datastore) get a factory function that
-  takes plain kwargs, like `ingest_datastore` above.
+Tests can `register` a connector over one that's set up; `connector_registry.reload()` clears the
+registry and runs the setups that ran again.
 
-The loader is generic (`dcpy.connectors.registry`); `dcpy.lifecycle.connector_registry.connectors`
-is the registry lifecycle uses. Tests can `register` a connector over a configured one;
-`connector_registry.reload()` goes back to the files.
+### Version schemes
 
-### Version schemes (`version_schemes:`)
+Version schemes say how version strings parse, order and bump (`dcpy.lifecycle.versions`:
+`parse`, `sort`, `bump`, `is_newer`, ...). Below lifecycle a version is an opaque string;
+connectors list and compare them as strings and never parse them. `dcpy.gde.setup()` registers,
+in order:
 
-A `DCPY_CONFIG` file can also list version schemes: how version strings parse, order and bump
-(`dcpy.lifecycle.versions`: `parse`, `sort`, `bump`, `is_newer`, ...). Below lifecycle a version
-is an opaque string; connectors list and compare them as strings and never parse them.
-
-```yaml
-version_schemes:
-  - dcpy.lifecycle.versions:MajorMinor  # 24v2, 24v2.1, 24v2.1.3
-  - dcpy.lifecycle.versions:Date        # 2024-01-01, 2024-01, 24Q1, FY2024 (+ .N patches)
-  - dcpy.gde.versions:CapitalBudget     # 24prelim, 24exec, 24adopt, 24adopt.1
+```
+MajorMinor         # 24v2, 24v2.1, 24v2.1.3
+Date               # 2024-01-01, 20240101, 2024-01, 202401, 2024, 24Q1, FY2024 (+ .N patches)
+SchoolYear         # 2025-26, 2025-2026
+CapitalBudget      # 24prelim, 24exec, 24adopt, 24adopt.1 (dcpy.gde.versions)
+GeosupportRelease  # 26a .. 26d (dcpy.gde.versions)
 ```
 
-- Each entry is a `Version` subclass, imported on first use. `parse` tries them in order and
-  takes the first match.
-- Lists from several files are concatenated in file order (repeats dropped). When no file has the
-  section, lifecycle's own `MajorMinor` and `Date` are used; DCP's `gde.yml` lists all three.
+- Each is a `Version` subclass, registered with `versions.register_scheme`. `parse` tries them in
+  order and takes the first match. Registering one again does nothing.
+- When none is registered, lifecycle's own `MajorMinor`, `Date` and `SchoolYear` are used.
+- A scheme's `cycle()` is the month or quarter a version is for, where the scheme alone tells:
+  `26b` is 2026 Q2; `26prelim` is 2026-01, `26exec` 2026-04 and `26adopt` 2026-06 (the capital
+  budget's releases in calendar year 2026, for fiscal year 2027; see
+  [the capital planning glossary](../glossary-capital-planning.md)).
+- A scheme's `next(cadence)` is the version after one (`versions.successors` iterates): `26b`
+  -> `26c` -> `26d` -> `27a`; `26prelim` -> `26exec` -> `26adopt` -> `27prelim`; `24Q4` -> `25Q1`.
+  `major_minor` and day dates (`2026-05-01`) take their rhythm from the product's `cadence`
+  (PLUTO's `{per_year: 4, minors: 2}`: `26v4.1` -> `26v4.2` -> `27v1`) and raise without one.
+  `dcpy.lifecycle.product_versions.grid` is a product's versions from its first published one
+  through today's, plus the cadence's `ahead` (default 1).
+- Each scheme has a name (`major_minor`, `date`, `school_year`, `capital_budget`,
+  `geosupport_release`; `dcpy doctor -v` lists them).
 - A scheme implements `try_parse` (return `None` for a string that isn't one of its versions),
   `label`, `bump`, and ordering. A `Date` orders against another scheme's version by
   `calendar_year`, and raises for two versions in the same year.
 - Draft and plan revisions (`1-my-draft`, `2_note`) aren't schemes; they have their own parsers.
 
-Other packages can own a top-level section the same way: `register_config_section` it, read it
-with `read_config_section` (both in `dcpy.connectors.registry`). The loader ignores a section no
-package registered, so a process that never imports the owner can still read the file;
-`dcpy doctor` flags it with a `[!]` naming the file and section.
+`latest` (most recently archived) and `freshest` (highest) choose only among a dataset's
+eligible versions (`versions.eligibility`):
+
+- A version no scheme parses (`test`, `$VERSION`, `2024_draft_5`) is skipped, with a warning.
+  It's an error only when nothing is left.
+- An ingest template can declare its scheme by name, `version_scheme: school_year`. Ingest then
+  refuses to archive a version outside it, and only that scheme's versions are eligible.
+  `validate_definitions` checks the name is registered.
+- Without one, only versions in the scheme of the most recently archived parseable version are
+  eligible: `dcp_facilities` (dates, then `23v2` .. `26v1`) compares only its `NNvN` versions.
+  Where there are no archive times (published products), it's the scheme whose newest version
+  falls in the latest year; a tie is an error.
+
+`dcpy doctor --versions` (and the QA app's Version Health page) lists the datasets that skip
+versions, recipe inputs first, with the recipes that would resolve their freshest version.
+
+### Ingest groups
+
+Templates ingested together, for a scheduler (`dcpy.lifecycle.ingest.groups`). DCP's are
+registered by `dcpy.gde.setup()`, taken from the GitHub Actions ingest workflows: `open_data` and
+`arcgis_feature_server` on their crons, `bytes_quarterly` without one (its templates need the
+quarter's version). A scheduler launches one ingest per template and relies on ingest's early
+exit: with `push` and no `overwrite`, ingest resolves the source's version first and stops
+before downloading anything when every dataset has it archived already.
+
+A group has `templates`, an optional `cron` and a `timezone` (default America/New_York).
+`dcpy lifecycle launch choices` lists them.
 
 ### `dcpy doctor`
 
@@ -141,26 +190,35 @@ Checks this process's config, one line per section, like `flutter doctor`:
 
 ```
 $ dcpy doctor
-[✓] Config (DCPY_CONFIG: 1 file)
-[✗] Connectors (25 of 32 build)
-    ✗ az.edm.recipes.datasets: ConnectorConfigError: Environment variable AZ_S3_ENDPOINT isn't set
+[✓] Setup (dcpy.gde)
+[✗] Connectors (25 of 26 build)
+    ✗ do.edm.recipes.datasets: ConnectorConfigError: Environment variable DO_S3_ACCESS_KEY_ID isn't set
     ...
 
 ! Doctor found issues in 1 section.
 ```
 
-- **Config**: `DCPY_CONFIG`, each file and whether it exists and parses, with a `[!]` for a
-  top-level section no package reads (a typo, say); `AWS_S3_ENDPOINT` and
+- **Setup**: the setups that ran, in order, and how (`dcpy.gde via DCPY_SETUP +
+  apps.stack.dcpy_setup:setup` from `python -m dcpy` in the stack), with a `[!]` pointing at
+  `DCPY_SETUP` and `python -m dcpy.gde` when none did; `AWS_S3_ENDPOINT` and
   `DCPY_S3_ENDPOINT_DENYLIST`.
 - **Connectors**: builds every registered connector; a failure names its cause, e.g. the missing
   env var.
-- **Version schemes**: the registered schemes in the order `parse` tries them, and the
-  `DCPY_CONFIG` file each came from (`-v`).
+- **Version schemes**: the registered schemes in the order `parse` tries them, and the setup
+  that registered each (`-v`).
+- **Version health**: only with `--versions`, which lists the recipes store: datasets whose
+  `latest`/`freshest` skip versions, recipe inputs first. `[✗]` for an unpinned recipe input
+  with no eligible version, `[!]` for one with skipped versions.
+- **Storage destinations**: each `type: storage` destination in product metadata, with a `[✗]`
+  for an invalid config or a connector that isn't registered (see
+  [Storage destinations](#storage-destinations)). Only with `--products`: it loads all product
+  metadata, which takes a few seconds.
 - **Stores**: the connector each stage uses for its stores (`DCPY_BUILDS_CONNECTOR` and the rest,
   see below), with a `[!]` for one that isn't registered; `-v` also lists the installed `dcpy-*`
   packages, so you can see whether a house package like dcpy-gde is there.
-- `-v` shows every check: each connector's class, the file it came from, and its kwargs with env
-  vars filled in and secrets masked (any key containing key, secret, password or token).
+- `-v` shows every check: each connector's class, the setup it came from, and its kwargs with env
+  vars filled in and secrets masked (any key containing key, secret, password or token). A
+  connector exempt from the denylist says `(exempt from DCPY_S3_ENDPOINT_DENYLIST)`.
 - No network calls by default. `--network` makes one call per storage connector (does its root
   exist?) and reports each.
 - Exits 1 on any `[✗]`; `[!]` is a warning.
@@ -177,38 +235,150 @@ overridden by env var:
 |---|---|---|
 | `DCPY_INGEST_RAW_CONNECTOR` | `edm.recipes.raw_datasets` | ingest: raw archive |
 | `DCPY_INGEST_DATASETS_CONNECTOR` | `edm.recipes.datasets` | ingest: processed archive |
-| `DCPY_RECIPES_CONNECTOR` | `edm.recipes.datasets` | builds: latest recipe versions |
+| `DCPY_RECIPES_CONNECTOR` | `edm.recipes.datasets` | builds: freshest recipe versions |
 | `DCPY_BUILDS_CONNECTOR` | `edm.publishing.builds` | builds |
 | `DCPY_DRAFTS_CONNECTOR` | `edm.publishing.drafts` | drafts |
 | `DCPY_PUBLISHED_CONNECTOR` | `edm.publishing.published` | published |
 | `DCPY_PLAN_CONNECTOR` | `edm.publishing.plan` | plans |
 
-With `gde_az.yml` added to `DCPY_CONFIG`, the registry also has an `az.*` copy of the
-storage connectors (`az.edm.recipes.datasets`, `az.edm.recipes.raw_datasets`, `az.edm.private`,
-`az.edm.publishing.builds|drafts|published|plan`) pointed at `AZ_S3_ENDPOINT` with
-`AZ_S3_ACCESS_KEY_ID` and `AZ_S3_SECRET_ACCESS_KEY` (Azure Blob through the versitygw gateway);
-looking one up without those set fails, naming the missing variable. Buckets default to the
-`edm.*` names; `AZ_RECIPES_BUCKET`, `AZ_PUBLISHING_BUCKET`, `AZ_PRIVATE_BUCKET` override them. One
-process can then read DigitalOcean and write Azure, e.g.
-`DCPY_CONFIG=.../gde.yml:.../gde_az.yml` with
-`DCPY_INGEST_DATASETS_CONNECTOR=az.edm.recipes.datasets`. Building a connector makes no network
-calls. A recipe's input `source` (default `edm.recipes.datasets`) is still a connector name of its
-own.
+A recipe's input `source` (default `edm.recipes.datasets`) is a connector name of its own. Build
+planning reads an input's version, file type, name, archive date and url through that connector,
+whenever it's an ingest archive (`dcpy.connectors.ingest_datastore.Connector`).
 
-Where in the buckets things go. All default to today's DigitalOcean layout:
+Where in the buckets things go:
 
 | Env var | Default | Effect |
 |---|---|---|
-| `RECIPES_BUCKET_ROOT_FOLDER` | empty | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket (`ingest` on Azure: `edm-recipes/ingest/datasets/...`). Applies to `edm.recipes.*` and to `dcpy.lifecycle.stores.recipes` (builds' file-type, archive-date and version lookups). Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
-| `AZ_RECIPES_BUCKET_ROOT_FOLDER` | unset: `RECIPES_BUCKET_ROOT_FOLDER` | the same for the `az.*` family; set it empty for the bucket root |
-| `PRIVATE_BUCKET` / `AZ_PRIVATE_BUCKET` | `edm-private` | bucket for `edm.private` / `az.edm.private`. Set to the recipes bucket (Azure has no `edm-private`) and private datasets share the recipes root folder, e.g. `edm-recipes/ingest/datasets/`. A separate private bucket keeps `datasets/` at its root. |
-| `INBOX_ROOT_FOLDER` | unset (off) | ingest templates with an `s3` source naming `bucket: edm-private` read `RECIPES_BUCKET/<INBOX_ROOT_FOLDER>/<key>` instead (`inbox` on Azure). The QA app's inbox upload follows it. Other buckets are untouched. |
+| `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `edm-recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*` and `dcpy.lifecycle.stores.recipes`, not `edm.private`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
+| `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`: private datasets, files other teams hand over that builds read as they are (no config.json; `source: edm.private` on a recipe input). In the recipes bucket they sit in the inbox, `edm-recipes/inbox/<id>/<version>/`, beside the inbox files ingest templates read; in a bucket of their own (DigitalOcean's `edm-private`), under `datasets/` at its root. Listing `edm.private`'s ids on Azure lists every inbox folder; builds only read `<id>/<version>`. |
+| `INBOX_ROOT_FOLDER` | `inbox` | the recipes bucket's inbox folder, where `edm.private` reads on Azure. Ingest templates name `inbox/` in their keys directly. |
+
+### Reading DigitalOcean's recipes
+
+Builds can read archives that stayed on DigitalOcean (edm-recipes, `datasets/` at the bucket
+root) through one read-only connector, `do.edm.recipes.datasets`. `dcpy.gde.setup()` always
+registers it; it's built on first lookup, so it needs its keys only when it's used. Point an
+input at it:
+
+```yaml
+inputs:
+  datasets:
+  - name: dcp_mappluto
+    version: 24v1
+    source: do.edm.recipes.datasets
+```
+
+| Env var | Default | |
+|---|---|---|
+| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | required | DigitalOcean keys. Never the `AWS_*` ones: looking the connector up without them fails, naming the variable. |
+| `DO_S3_ENDPOINT` | `https://nyc3.digitaloceanspaces.com` | |
+| `DO_RECIPES_BUCKET` | `edm-recipes` | |
+
+The connector refuses writes (`read_only=True`), and it's exempt from
+`DCPY_S3_ENDPOINT_DENYLIST` (`s3_denylist_exempt=True` in its kwargs): a process can deny
+DigitalOcean to everything else and still read these archives. The exemption is per connector, set
+where it's registered, and covers only the endpoint the connector names, never `AWS_S3_ENDPOINT`. Any
+ingest-datastore connector can carry it, but that's the only one that should.
+
+### Storage destinations
+
+Any registered storage connector (`filesystem`, `s3`, `sftp`, a `PathedStorageConnector`, …)
+can be a distribution destination. In product metadata, give the destination `type: storage`
+and name the connector in `custom`:
+
+```yaml
+destinations:
+  - id: partner_sftp
+    type: storage
+    custom:
+      connector: partner.sftp                 # a name in the connector registry
+      path: "{product}/{version}/{dataset}"   # the default; also {destination_id}
+    files:                                    # optional
+      - id: primary_csv
+      - id: readme
+```
+
+Distribute writes each listed file under `path`, by its destination filename. With no `files`,
+it writes the whole package folder there, keeping its layout. `--metadata-only` writes only
+metadata files (`is_metadata: true`, or, for a whole package, `attachments/` and the top-level
+files). `--publish` does nothing: plain storage has no publish step. Files are overwritten, and
+nothing is written if any is missing from the package.
+
+Where the storage is (bucket, host, credentials) belongs to the connector's registration;
+where in it the files go belongs to the destination. Product metadata validation checks the
+`custom` block, and `dcpy doctor --products` flags a storage destination whose connector isn't registered.
+
+### Publishing layout
+
+Every path in the publishing bucket is built by `PublishingLayout` in
+`dcpy.lifecycle.stores.models` (keys' `.path`, the store connectors, promotion):
+
+| What | Path |
+|---|---|
+| build | `builds/{product}/{build id}/{plan\|build\|package\|qa}/` |
+| draft | `{product}/{version}/draft/{revision}/{stage}/` |
+| published | `{product}/{version}/published/{stage}/` |
+
+A build id is `{timestamp}-{version}`, e.g. `20261205T1432-26v1` (`models.make_build_id`), and
+nothing else: it's the version string the builds and plan connectors take. Planning assigns
+it and writes it to the lock file's `build_name`, which upload and the build directory read. Branch, SHA and
+launcher go in the build's metadata, not its path.
+
+Promoting a build copies the whole build, stage folders and all, into the draft, and publishing
+copies the whole draft. Reading a file from a draft or published version reads its `build/`
+folder (`LAYOUT.files_path`; pass `stage=` to a connector for another), which is where a build's
+output and `build_metadata.json` are.
+
+Builds are disposable: on Azure, a lifecycle management rule on the storage account deletes blobs
+under `builds/` 90 days after they were last modified. That's storage account config, not dcpy
+code. Drafts and published versions are kept.
+
+DigitalOcean's layout (`{product}/{publish|draft|build|plan}/{version}/...`) appears only in
+`models.migrate_digitalocean_key`, which maps its keys for the copy. A DigitalOcean version is one
+build's output, so it lands in `build/`: `pluto/publish/25v1/x` to `pluto/25v1/published/build/x`,
+`pluto/draft/25v1/2/x` to `pluto/25v1/draft/2/build/x`. Builds, plans and `latest/` folders map
+to `None` and aren't copied.
+
+### Latest and freshest
+
+There are no pointer folders: nothing writes `latest/` (or `freshest/`), in the recipes store or
+in publishing, and listings skip the `latest/` folders still on DigitalOcean. Both are computed
+from what's archived:
+
+- **freshest**: the highest version by version order (`versions.freshest`, using the
+  [version schemes](#version-schemes-version_schemes)). Planning resolves a recipe input with no
+  version, or `version: freshest`, to it and pins it in the lock file. Versions no scheme parses
+  are skipped with a warning naming them, unless the most recently archived version (latest) is
+  one of them: then it's an error, since where the newest data sorts is unknown. Also an error:
+  nothing parses, or two versions can't be ordered (a `Date` and a `MajorMinor` in the same
+  year). Pin the input, or register a scheme. In publishing, which has no archive times, any
+  unparseable version is an error.
+- **latest**: the most recently archived version, by archive date (config.json's run timestamp,
+  then date-created, then last-modified): `ingest_datastore.Connector.get_latest_version`, and
+  the catalog's `is_latest`. For QA and debugging. A recipe input that asks for `latest` fails
+  validation.
+
+Both work on any ingest datastore connector, `do.edm.recipes.datasets` included, by listing, or
+through the catalog's `version_index` when planning is given one. A product's freshest release
+(`copy_freshest_release`, `bump_latest_release`) is computed from the published listing the same
+way.
+
+### Product names
+
+A product has one name: its `products/<name>` folder, which is also its product-metadata
+product (`product-metadata/products/<name>`), its recipe's `product:` and its prefix in the
+publishing store (`pluto/26v1/published/...`, `builds/pluto/<build id>/...`). Products with
+metadata and no folder go by their metadata name. `dcpy.lifecycle.products` lists them and
+holds the one exception (ceqr publishes as `db-ceqr`, pending a decision). DigitalOcean's
+`db-*` prefixes appear only in the copy's map, `DIGITALOCEAN_PRODUCT_PREFIXES` in
+`dcpy.lifecycle.stores.models`.
 
 ### Version catalog
 
 | Env var | Default | Effect |
 |---|---|---|
 | `DCPY_CATALOG_PG_URL` | unset (off) | Postgres URL of the version catalog (`dcpy.services.catalog`; the `de_apps` database on Azure, see `apps/docker/README.md`). Unset, nothing reads or writes it and everything lists the bucket, as before. |
+| `DCPY_CATALOG_STORES` | unset: the store ingest writes to | Comma-separated registry names of the ingest datastores a full refresh sweeps (the Dagster `version_catalog` asset, `catalog refresh`), e.g. `edm.recipes.datasets,do.edm.recipes.datasets` to also cache the read-only store builds still read inputs from. |
 
 The catalog lives in `dcpy-services`, above `dcpy-lifecycle`: lifecycle and connectors don't know
 it exists. Callers wire it in:
@@ -220,26 +390,125 @@ it exists. Callers wire it in:
   writes through, Dagster or GitHub Actions. Without dcpy-services, or with the catalog unset,
   nothing happens. A failing handler only logs a warning; the next full refresh catches up.
 - **Build planning** takes an optional `version_index` (`dcpy.lifecycle.builds.version_index`);
-  pass `dcpy.services.catalog.version_index.CatalogVersionIndex()` to resolve
-  `edm.recipes.datasets` inputs from one query. Without one, planning lists the bucket.
-- **A full refresh** of a datasets store: `catalog.ingest_versions.refresh_store`.
+  pass `dcpy.services.catalog.version_index.CatalogVersionIndex()` to resolve inputs from
+  ingest datastores, one query per input `source`. It answers for any store it has rows for.
+  Without one, planning lists the bucket.
+- **A full refresh** of a datasets store: `catalog.ingest_versions.refresh_store`, or
+  `catalog refresh --store <name>` (repeatable; default `DCPY_CATALOG_STORES`).
+- **Mirroring archives into an orchestrator**: `dcpy.lifecycle.dataset_versions.archived_since`
+  returns what's archived for some datasets, with a cursor for the next call. dcpy-services
+  registers a feed under the `dcpy.lifecycle.archive_feeds` entry point group that answers from
+  the catalog's rows first seen since the cursor, every dataset in one query. Without it (or
+  with the catalog unset or down), each call lists the store for the next 25 datasets,
+  round-robin.
+- **Destination and published versions**: `dcpy.lifecycle.destination_versions` answers which
+  version of a product's dataset a store has (`latest_versions(store, refs)`), and
+  `compare(product, dataset, source_store, dest_store)` whether two stores probably agree
+  (`FuzzyVersion`, so `24q2` matches `202406`). A store is a destination's connector (its product
+  metadata `type`, e.g. `open_data`, `bytes`) or the published connector. dcpy-services
+  registers an index under the `dcpy.lifecycle.destination_version_indexes` entry point group
+  that answers from the catalog's `destination` and `published` rows; whatever it can't answer,
+  and everything when the catalog is unset or down, is listed live from the connector.
+  `scripts/version_compare.py` (Bytes vs Open Data) reads through it.
+  - **Refresh**: `catalog.destination_versions.refresh` (nightly, the Dagster
+    `destination_versions` asset; by hand `catalog refresh-destinations [--product <name>]`)
+    asks each non-storage destination in product metadata, and the published connector for each
+    product, for its versions. A store that lists one version (Open Data: what's live) makes it
+    latest and keeps earlier ones, not latest, as a history. A store that lists many makes latest
+    the version the store itself states, when its connector has `stated_latest_version` (Bytes:
+    the page's "Latest Release"), else the newest by the product's `version_scheme`, never the
+    one seen last; none is latest if the scheme can't tell. An empty listing (an Open Data description
+    without a version) clears latest; a failed one leaves the rows alone.
+  - **After a distribute**, a successful push to a connector destination emits
+    `DatasetDistributed`; the services handler re-lists that destination and updates its rows.
+  - **After a publish**, `builds.run.publish` emits `VersionPublished(store, product, version)`;
+    the services handler re-lists that product's published versions.
 
 The catalog is a cache of the stores, keyed by `(domain, store, key, version)`, where `store` is
-the connector's registry name. A reader falls back to the bucket for anything it can't answer
-exactly, including rows written under another bucket or `RECIPES_BUCKET_ROOT_FOLDER`, and for
-everything when the database is unreachable, so a stale catalog slows planning down without
-changing its lock file. Its schema is the numbered SQL files in
-`python/services/dcpy/services/catalog/migrations/`, shipped as package data and applied by
-`migrate`.
+the connector's registry name. A row counts only if its location is where that connector reads
+now (its bucket and root folder). A reader falls back to the bucket for anything it can't answer
+exactly, including rows written while the connector pointed at another bucket or root folder and
+stores that aren't registered ingest datastores, and for everything when the database is
+unreachable, so a stale catalog slows planning down without
+changing its lock file. Its schema is the `catalog` migration set (revisions in
+`python/services/dcpy/services/catalog/migrations/versions/`); see
+[Database migrations](#database-migrations).
+
+Rows by domain: `ingest` (key = dataset, location = its folder); `destination` (key =
+`product.dataset.destination_id`, details `product`, `dataset`, `destination_id`, `uid` (the
+Socrata four-four), `url`); `published` (key = product, details `product`). An expression index
+on those details keys serves the destination lookups.
 
 ```bash
-python -m dcpy.services catalog migrate
 python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
+# refresh needs the stores registered: use DCP's CLI
+python -m dcpy.gde services catalog refresh --store do.edm.recipes.datasets
+python -m dcpy.gde services catalog refresh-destinations --product pluto
 ```
 
-The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client, so they follow
-`RECIPES_BUCKET_ROOT_FOLDER`, never the `AZ_*` settings. The same goes for `INBOX_ROOT_FOLDER`,
-which uses `RECIPES_BUCKET`.
+The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client and
+`RECIPES_BUCKET_ROOT_FOLDER`, so they only see the `edm.*` recipes, never DigitalOcean's.
+
+### Database migrations
+
+Our apps' Postgres schemas (the version catalog's, so far) are migrated with Alembic, by
+`dcpy.services.migrations`. A **migration set** is one schema owned by one package: its
+revisions, the env var holding its database URL, and the schema. Each set keeps its own
+`alembic_version` table inside its schema and takes its own advisory lock, so sets don't see each
+other and nothing goes in `public`. The runner creates the schema only when it's missing, so no
+superuser is needed. Revisions are hand-written, `upgrade()` and `downgrade()` with `op.execute`
+(or `op.create_table`); there are no SQLAlchemy models and no autogenerate.
+
+A package declares a set under the `dcpy.services.migration_sets` entry point group, named after
+the set:
+
+```toml
+[project.entry-points."dcpy.services.migration_sets"]
+catalog = "dcpy.services.catalog.migrations:MIGRATION_SET"
+```
+
+```python
+MIGRATION_SET = MigrationSet(
+    name="catalog",
+    schema="catalog",
+    versions_dir=Path(__file__).parent / "versions",   # 0001_<slug>.py, 0002_<slug>.py, ...
+    url_env_var="DCPY_CATALOG_PG_URL",
+)
+```
+
+Alembic is an install extra, not a hard dependency: `dcpy-services[migrations]`. Only
+`apps/dagster` (which runs migrations) and the integration tests install it; declaring a set, or
+reading the catalog (the QA app), doesn't need it. Every set's applied revision is still tracked
+in Postgres, in `<schema>.alembic_version`.
+
+**Add a migration:** `python -m dcpy.services migrations new --set catalog "add a column"`
+writes the next revision file; fill in `upgrade()` and a `downgrade()` that undoes it exactly.
+Unit tests fail a revision whose `downgrade()` does nothing, and
+`apps/dcpy_integration_tests/services/test_migrations.py` runs every set up to head, down to base
+and up again against Postgres.
+
+**How it's applied:** in Dagster. The `app_db_schemas_pending` sensor (running by default)
+compares each set's revision with its head and launches the `app_db_schemas` asset (partitioned
+by set) for those behind, so a deploy's new revisions apply without a manual step. Nothing runs
+migrations at container start. Jobs that use a schema check it's at head and fail with "run
+app_db_schemas" if not; catalog readers fall back to the bucket meanwhile. See
+`apps/docker/README.md` (Database migrations) for rolling back.
+
+```bash
+python -m dcpy.services migrations current                 # each set's revision and head
+python -m dcpy.services migrations history [--set catalog]
+python -m dcpy.services migrations upgrade [--set catalog] [--to <rev>]   # default: every set whose URL is set
+python -m dcpy.services migrations downgrade --set catalog --to <rev|base>
+```
+
+### Approvals
+
+Publishing a draft records its approval (approver, time, link) in the published version's
+`build_metadata.json`; it doesn't require one. Approvals come from the connector named by
+`DCPY_APPROVALS_CONNECTOR` (default `approvals`, a `dcpy.lifecycle.approvals.ApprovalSource`).
+DCP's (`dcpy.gde.setup()`) reads GitHub: GIS approves a draft by adding the label `approved`
+(`GDE_APPROVAL_LABEL` overrides it) to its QA issue, `<product> <version> QA Draft <revision>`.
+Listing approvals needs `GHP_TOKEN`. `dcpy lifecycle approvals list` shows them.
 
 ## Removed
 

@@ -8,7 +8,7 @@ from dcpy.lifecycle.stores.models import ProductKey
 from dcpy.utils import s3
 from shared.utils.publishing import read_csv_cached
 
-PRODUCT = "db-eddt"
+PRODUCT = "edde"
 assert PUBLISHING_BUCKET, "PUBLISHING_BUCKET must be defined"
 BUCKET = PUBLISHING_BUCKET
 

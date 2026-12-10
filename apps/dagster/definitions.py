@@ -1,12 +1,46 @@
-"""Single code location for every Dagster workflow (ingest + builds).
+"""The data-engineering code location: ingest, the version catalog's refresh, product
+builds (build, promote, publish, distribute), our apps' database schemas, and the temporary
+DigitalOcean -> Azure copy.
 
-Merges each package's own Definitions, so jobs, schedules, sensors and resources added there show
-up here too. workspace.yaml still loads ingest and builds as separate locations for local use; the
-runner (apps/docker/entrypoints/dagster-runner.sh) serves this one.
-"""
+Served by the runner (apps/docker/entrypoints/dagster-runner.sh); workspace.yaml loads it for
+local use. DCP's setup runs first: the ingest definitions read the registered ingest groups, and
+every run process loads this module."""
 
-from builds.definitions import defs as builds_defs
-from dagster import Definitions
-from ingest.definitions import defs as ingest_defs
+import dcpy.gde
 
-defs = Definitions.merge(ingest_defs, builds_defs)
+dcpy.gde.setup()
+
+from app_schemas import (  # noqa: E402
+    app_db_schemas,
+    app_db_schemas_job,
+    app_db_schemas_pending,
+    downgrade_app_schema,
+)
+from builds import definitions as builds  # noqa: E402
+from migration import assets as migration_assets  # noqa: E402
+
+from catalog import (  # noqa: E402
+    destination_versions,
+    destination_versions_nightly,
+    version_catalog,
+    version_catalog_daily,
+)
+from dagster import Definitions  # noqa: E402
+from ingest import definitions as ingest  # noqa: E402
+
+defs = Definitions.merge(
+    ingest.defs,
+    builds.defs,
+    Definitions(
+        assets=[
+            version_catalog,
+            destination_versions,
+            app_db_schemas,
+            *migration_assets,
+        ],
+        schedules=[version_catalog_daily, destination_versions_nightly],
+        sensors=[app_db_schemas_pending],
+        # downgrade_app_schema is manual only: no schedule or sensor targets it.
+        jobs=[app_db_schemas_job, downgrade_app_schema],
+    ),
+)

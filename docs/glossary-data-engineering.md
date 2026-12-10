@@ -12,6 +12,10 @@ Definitions for terms and concepts used across Data Engineering products and pip
 
 **Version**: A version is the identifier attached to a dataset or a data product **Release** (e.g. `20240105`, `24Q3`). Ingest archives a new version of a source dataset each time it changes; a product's own `version` in its `recipe.yml` identifies a specific release of that product.
 
+**Freshest**: The freshest version of a dataset is its highest version by version order: how the registered version schemes (`dcpy.lifecycle.versions`; DCP's are registered by `dcpy.gde.setup()`) sort its versions. It's what builds use: a recipe input with no version, or `version: freshest`, is pinned to the freshest version in the lock file. It chooses only among eligible versions: versions no scheme parses are skipped with a warning, and so are versions in a different scheme from the one the dataset's ingest template declares (`version_scheme:`) or, without one, from its most recently archived parseable version. Planning fails only when no version is eligible. Computed from what's archived (a listing, or the version catalog); there's no `freshest/` folder.
+
+**Latest**: The latest version of a dataset is the eligible one (see **Freshest**) most recently archived, by archive time (the run timestamp in its `config.json`, then its date-created metadata, then its last-modified time). Re-archiving an older version makes it latest, so latest is for QA and debugging, never for builds: a recipe that asks for `latest` is refused. There are no `latest/` folders; DigitalOcean's old ones are ignored.
+
 **Release**: A release is a product's output once it has been published and distributed to its configured **Destination**(s) — the outcome of the **Publish** stage.
 
 **Freshness check**: A freshness check is a manual judgment call on whether a source dataset is recent enough to use in a **Release**.
@@ -44,7 +48,7 @@ Definitions for terms and concepts used across Data Engineering products and pip
 
 **`dcpy`**: `dcpy` is the team's internal, product-agnostic Python package — utilities, connectors, and the `lifecycle` code that orchestrates a product from source to distribution.
 
-**`edm-recipes`**: `edm-recipes` is the team's data lake / long-term store (Digital Ocean S3-compatible). All ingested source datasets are versioned here and never deleted; it supplies almost all source data for builds.
+**`edm-recipes`**: `edm-recipes` is the team's data lake / long-term store (Azure Blob, through an S3 gateway). All ingested source datasets are versioned here and never deleted; it supplies almost all source data for builds.
 
 **`edm-data`**: `edm-data` is a Postgres cluster used as the build/transform engine (not for persistence) — a build loads source data into it, runs transforms, then exports results back to `edm-publishing`.
 

@@ -6,7 +6,7 @@ from shared.constants import COLOR_SCHEME
 from shared.utils.publishing import read_csv_cached
 from shared.utils.source_report import get_source_data_versions_cached
 
-PRODUCT = "db-zoningtaxlots"
+PRODUCT = "zoningtaxlots"
 
 ZONING_FIELD_CATEGORIES = {
     "Commercial Overlay": ["commercial_overlay_1", "commercial_overlay_2"],

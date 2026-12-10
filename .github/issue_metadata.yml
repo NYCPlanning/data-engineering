@@ -63,7 +63,7 @@ products:
   template:
     label: db-template
     patterns: ['\bdb-template\b']
-  zap-opendata:
+  zap:
     # Covers ZAP as both a product and a source feed, per team preference.
     label: db-zap
     patterns: ['\bzap\b']

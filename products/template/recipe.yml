@@ -1,5 +1,5 @@
 name: Template DB
-product: db-template
+product: template
 version: 24Q3
 env:
   BUILD_ENGINE_DB: db-template
@@ -17,13 +17,11 @@ inputs:
       # Newer versions put every landmark at the same point (-74, 41), in Socrata's own data.
       # Unpin once the source coordinates are fixed.
       version: "20260618"
-    - name: lion.borough_boundaries
-      source: bytes
-      file_type: shapefile
+    # Loaded as a file, not a table: nothing in the models reads it.
+    - name: dcp_boroboundaries_wi
+      version: 26c
       destination: file
-      custom:
-        file_id: shapefile
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
 
 stage_config:
   builds.build:
@@ -92,4 +90,4 @@ exports:
 
 distribution:
   destination_ids:
-  - template_db.template_db.socrata
+  - template.template.socrata

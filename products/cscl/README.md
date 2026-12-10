@@ -145,7 +145,7 @@ The numbers go into `validation_summary.csv`, the lines themselves into `file_or
 
 `v<V>_Districts.gdb.zip` holds the 43 district polygon feature classes defined by chapter 10 / table 39 of the ETL doc. Models live in `models/product/districts/`, one per feature class, named `gdb_<feature class>`.
 
-Feature class and field names follow **appendix D**, which is stale in places but was confirmed against the shapefiles DCP publishes on BYTES — those use appendix D's names exactly (`AssemDist`, `BoroCD`, `HCentDist`, `SchoolDist`, `StSenDist`). The `name` values in `product-metadata/products/lion/*` are friendly display names, not field names; don't build from them.
+Feature class and field names follow **appendix D**, which is stale in places but was confirmed against the shapefiles DCP publishes on BYTES — those use appendix D's names exactly (`AssemDist`, `BoroCD`, `HCentDist`, `SchoolDist`, `StSenDist`). The `name` values in `product-metadata/products/cscl/*` are friendly display names, not field names; don't build from them.
 
 38 of the layers also ship as shapefiles (`dataset_files/shapefiles/<layer>.zip`, BYTES and Open Data), written by packaging from the same linear parquet layers. Each gdb entry names its shapefile file in `custom.product_metadata.shapefile`. Field names are the layer's, cut to 10 characters the way ArcGIS exports an FGDB layer (`CENSUSBLOCK_2000_SUFFIX` -> `CENSUSBL_1`, `SHAPE_Length` -> `Shape_Leng`, shape fields last). That matches every prod 26c shapefile's names and order. Field widths don't match prod: ours are GDAL's defaults (String 80, Integer 9, Real 24.15), prod's are String(gdb width), Integer(5) and Real(19.11).
 
@@ -361,6 +361,12 @@ accounts for the difference only with the fix on: with it off, a diff on that fi
 unaccounted, since the build should match prod. Every build logs what the fix would change,
 whether it is on or not, so it isn't lost.
 
+Each flag is also declared in `recipe.yml`'s `config:` section, with the same default and a
+one-line description, so a build can turn it on without a code change (a build request's
+`config`, or `--config key=value`). The build passes the values to dbt as
+`--vars "$DBT_VARS"`; a plain `dbt run` uses `dbt_project.yml`'s defaults. A new flag goes in
+both places, and planning (and `tests/test_recipe_config.py`) fails if the defaults differ.
+
 | var | default | fixes | logged as |
 |---|---|---|---|
 | `fix_boe_lgc_pointer` | `false` | CSCL-LION-04: prod writes BOE LGC pointer 1 whenever the BOE-preferred LGC is above 9 (LION L10, LION gdb `BOE_LGC`) | CSCL-LOG-OURS-06: a count in `log.csv` (saying whether the fix is on), records in `log_boe_lgc_pointer.csv` |
@@ -415,7 +421,7 @@ A release has two inputs, and both have to be in place before you build:
    GDB. The prod snapshot also downloads `nyclion_<v>.zip` from the DCP website, so that
    has to be published too.
 2. **Ingest the source GDB** (`ingest_templates/dcp_cscl_gdb.yml`). The template reads
-   `edm-private/qa_app/inbox/dcp_cscl_gdb/<v>/ETL Working GDB.gdb.zip`. That's the QA
+   `edm-recipes/inbox/qa_app/inbox/dcp_cscl_gdb/<v>/ETL Working GDB.gdb.zip`. That's the QA
    app's inbox, not `cscl_etl/<v>/`, so upload the zip there too. Then either:
    - use the QA app's **Inbox Ingest** page (`dcp_cscl_gdb`, version `<v>`), **checking
      "Tag as latest"**, which is off by default; or
@@ -426,7 +432,7 @@ A release has two inputs, and both have to be in place before you build:
    `edm-recipes/raw/dcp_cscl_gdb/latest/` points to. Raw versions are named by ingest
    timestamp (the latest so far is `2026-09-17T14:26:25...`). The per-layer datasets
    (`edm-recipes/datasets/dcp_cscl_centerline/<v>/` etc.) carry the clean version.
-3. **Product metadata**: bump `current_version_lion` in
+3. **Product metadata**: bump `current_version_cscl` in
    [`product-metadata/snippets/strings.yml`](../../product-metadata/snippets/strings.yml)
    (it's `26c` today). The lion datasets' `current_version` and their BYTES links and
    descriptions read it. The build itself doesn't read it.
@@ -624,14 +630,14 @@ What exists today:
 - **Drafts**: `db-cscl/draft/26B/` and `db-cscl/draft/26C/` exist in `edm-publishing`,
   promoted from builds by hand. `db-cscl` isn't an option in the **Promote a Dataset to
   Draft** workflow (`promote_to_draft.yml`), so it's done with the CLI:
-  `python3 -m dcpy.lifecycle.stores.publishing promote_to_draft --product db-cscl --build <build_name> --draft-summary <note> --acl "$(python3 -m dcpy lifecycle builds build acl db-cscl)"`.
+  `python3 -m dcpy.lifecycle.stores.publishing promote_to_draft --product db-cscl --build <build_name> --draft-summary <note>`.
   `cscl_build.yml` has no promote step: it only uploads to `build/`.
 - **`db-cscl/draft_for_gss/26C/`** holds two hand-made zips (`26C_0923_flatfiles.zip`,
   `26C_0923_full.zip`, 2026-09-23). They look like a hand-off, but nothing in the repo
   writes them.
 - **Publish/package**: `db-cscl` isn't an option in `publish.yml` or `package.yml`.
   Nothing publishes our CSCL build today.
-- **Open Data**: LION datasets (`product-metadata/products/lion/*`, `socrata` destinations)
+- **Open Data**: LION datasets (`product-metadata/products/cscl/*`, `socrata` destinations)
   are distributed from **BYTES**, i.e. GR's legacy release on the DCP website, via the
   **Distribute Datasets** workflow (`distribute_socrata_from_bytes.yml`, `source: bytes`).
   The **Bytes Quarterly Updates** ingest (`ingest_bytes_quarterly.yml`) archives the BYTES

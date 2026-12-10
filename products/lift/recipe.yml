@@ -1,14 +1,12 @@
 name: LIFT
 product: lift
-# Some inputs are private datasets.
-acl: private
 version: 26v1
 
 inputs:
   dataset_defaults:
     destination: duckdb
     file_type: parquet
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     # Private CSV file from edm-private bucket
     - name: dcas_lift
@@ -71,16 +69,16 @@ inputs:
         filename: cityhall_public_sites_for_housing.csv
 
     # Capital Projects Database - specify single file from directory
-    - name: db-cpdb
+    - name: cpdb
       source: edm.publishing.published
-      version: latest
+      version: freshest
       file_type: shapefile
       import_as: cpdb_projects_poly
       custom:
         filename: cpdb_projects_poly.shp.zip
-    - name: db-cpdb
+    - name: cpdb
       source: edm.publishing.published
-      version: latest
+      version: freshest
       file_type: shapefile
       import_as: cpdb_projects_points
       custom:

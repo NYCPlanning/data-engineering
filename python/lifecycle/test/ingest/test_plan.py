@@ -58,9 +58,9 @@ class TestReadDefinition:
         ):
             plan.read_definition_file(_d_path("invalid_jinja"), version="dummy")
 
-    def test_public_acl_rejected(self, tmp_path):
-        definition = tmp_path / "public.yml"
-        definition.write_text("acl: public-read\n" + _d_path("simple").read_text())
+    def test_acl_rejected(self, tmp_path):
+        definition = tmp_path / "acl.yml"
+        definition.write_text("acl: private\n" + _d_path("simple").read_text())
         with pytest.raises(ValidationError, match="acl"):
             plan.read_definition_file(definition)
 
@@ -82,6 +82,23 @@ class TestResolveDefinition:
             local_file_path=file_path,
         )
         assert config.source == Source(type="local_file", key=str(file_path))
+
+    def test_source_version_fills_the_template(self):
+        """The source's name for the version goes in the url; ours is what's archived."""
+        config = plan.resolve_definition(
+            "jinja",
+            version="26d",
+            source_version="2026d",
+            definition_dir=INGEST_DEF_DIR,
+        )
+        assert config.version == "26d"
+        assert config.source.key.endswith("secret_file_2026d.csv")
+
+    def test_source_version_defaults_to_version(self):
+        config = plan.resolve_definition(
+            "jinja", version="26d", definition_dir=INGEST_DEF_DIR
+        )
+        assert config.source.key.endswith("secret_file_26d.csv")
 
     def test_simple(self):
         config = plan.resolve_definition("simple", definition_dir=INGEST_DEF_DIR)

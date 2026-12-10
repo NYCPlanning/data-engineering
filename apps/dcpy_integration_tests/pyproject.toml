@@ -11,7 +11,7 @@ dependencies = [
     "dcpy-connectors",
     "dcpy-lifecycle[geo]",
     "dcpy-gde",
-    "dcpy-services",
+    "dcpy-services[migrations]",
     "dcpy-utils",
 ]
 

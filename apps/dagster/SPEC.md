@@ -1,0 +1,179 @@
+# Dagster spec
+
+Everything built in Dagster so far is a proof of concept. This spec is what we build to.
+
+**Dagster is a super-thin wrapper around dcpy. Logic in Dagster is never GDE-specific, unless
+truly unavoidable.**
+
+## Assets
+
+An asset is something that persists: an ingested dataset, a product's builds, drafts and
+published versions. A partition is one version of it. Runs are jobs, not assets.
+Versions come from dcpy (the catalog when configured, otherwise the stores); sensors mirror
+them into Dagster as partitions and materializations.
+
+- Assets are nouns, keyed by what persists (`ingest/<dataset>`, `<product>/builds`,
+  `<product>/drafts`, `<product>/published`). Jobs are verbs (`ingest`, `build`, `publish`,
+  `distribute`).
+- No pointer folders (`latest/`). `latest` is the most recently archived eligible version;
+  `freshest` is the highest by version order. A version is eligible if it parses under the
+  dataset's scheme (declared, or else the newest archive's). Builds resolve `freshest` into the
+  lock file and refuse `latest`.
+- Blob storage is immutable: nothing overwrites or deletes an object, except under `builds/`,
+  where whole builds are deleted, never updated in place. Emergency fixes are manual.
+- A product or dataset with a declared version scheme has its whole grid of expected versions as
+  partitions: each version's successor (with the cadence where the scheme needs one), from its
+  first published version through today's plus ahead (default 1), e.g. PLUTO 22v1 … 27v1,
+  monthly. So a missing version shows. A schedule adds them, so partitions are never added by
+  hand. Patches (e.g. 26v2.1.1) aren't generated: each gains its partition when published, is
+  valid, and is never flagged or removed. Others gain partitions as versions are archived or
+  published.
+- Partitions are only ever added. A version outside the current scheme or cadence keeps its
+  partition and its data, and `dcpy doctor --versions` flags it.
+
+### Open: cycles
+Much of our data is produced per month or quarter, and products and ingested datasets share
+that cycle. Whether a partition is a version or a cycle, and how a build picks inputs for a
+cycle, is undecided. Triggers between products (e.g. PLUTO → ZTL) are out of scope for now.
+Direction: partitions are versions in each dataset's own scheme; every scheme maps a version to
+a shared cycle grid (months, grouped into quarters), and triggers between assets work on cycles.
+Our own products use `YYvN.P` with a declared cadence, except cpdb, which follows the capital
+budget's cycle (`26prelim`, `26exec`, `26adopt`).
+
+## Integration testing
+
+End-to-end tests run in CI against the `apps/stack` compose stack, one per module (ingest,
+builds → distribute, more as modules are added). No external sources, no mocking frameworks.
+Every check reads files or tables, never Python calls. Expected files are hardcoded, so a
+silent change in outputs fails the test.
+
+### Stack
+- Our services in compose: Dagster, PostGIS (Dagster, catalog with migrations applied, build engine),
+  versitygw over azurite, an SFTP server.
+- Seeded from a committed zip (a few kb): one or two rows of each file the tests read. Maintained by
+  hand; the inputs shouldn't change.
+- Tests run the `dagster` CLI in the runner container (jobs and assets). The daemon runs, with
+  sensor intervals of a few seconds.
+
+### Isolation
+- One stack per CI job.
+- Tests don't depend on each other or share data. Each clears its own destinations first.
+
+### CI
+- PRs touching `apps/dagster`, `python/*`, `uv.lock`, `apps/docker`, `products/template` or the
+  fixtures: the last published image, repo bind-mounted.
+- Merge to main: the newly built image; it's pushed only if the tests pass.
+
+### Ingest
+- An inbox template; two versions of its source file are seeded in azurite.
+- Ingest v2, then v1: both land in recipes storage, the catalog has both, and the dataset asset
+  has both partitions.
+- Ingest v2 again: dcpy exits early; no files rewritten, no new materialization.
+- Archive v3 with the dcpy CLI, outside Dagster: the mirror sensor adds its partition.
+- Dependencies: a child of the inbox template. Ingest the parent at v1: the child is archived at
+  v1 from the parent's v1, by one run, and later ticks launch no more.
+- An ingest group's schedule, over a template whose source reports its version: a tick launches
+  one run per template, which archives and reports the partition; the next tick's run exits
+  early, with nothing written or reported.
+
+### App database schemas
+- Smoke only (round trips are in apps/dcpy_integration_tests): with the catalog downgraded to
+  base, `app_db_schemas_pending` asks for `app_db_schemas` partition `catalog`, and materializing
+  it brings the tables back. Teardown restores head.
+
+### Version catalog
+- The daily refresh (on by default) sweeps every store in `DCPY_CATALOG_STORES`: seeded
+  versions get rows in `catalog.versions`, and a row whose archive is gone is removed.
+
+### Builds → distribute
+- template_db, its inputs seeded in recipes storage.
+- Two destinations: blob storage and SFTP.
+- Create a partition, then materialize plan → build → draft → review → internal_publish → distribute.
+- Pass: every asset materialized, the expected build files are in blob storage, and each
+  destination's files pull back through the connector that pushed them.
+
+## Ingest
+
+Ingest is one unpartitioned job: it runs dcpy's ingest for a template, at a version when the
+template takes one, and reports the versions it archived as partitions of the dataset assets.
+Schedules launch it per template group; dcpy exits early when the source's version is already
+archived. A sensor mirrors archives that arrive any other way.
+
+A template with `depends_on` (a child) is ingested at each version of its parents, its source
+reading them at that version. dcpy owns the graph (`dcpy.lifecycle.ingest.dependencies`): a
+child's versions are its parents', so its parents must share a version scheme and the child may
+only restate it; unknown parents and cycles are errors too, and CI fails on any of them. In
+Dagster a child's dataset asset is a real asset depending on its parents' assets, sharing their
+partitions (one partitions definition per family, named after its root). Its automation
+condition is eager: once every parent has v, partition v is materialized once, which ingests the
+child at v. A sensor per child launches those runs, tagged with the template. A child with
+invalid dependencies is logged and left as a reported asset, without parents or automation.
+
+## Product builds
+
+A build is one unpartitioned job for a product and version, one op per stage (plan, load,
+transform, package, QA), each a dcpy call. It reports the build as a partition of
+`<product>/builds` (its build id). Each draft is its own partition of `<product>/drafts`
+(`<version>/<revision>`); published versions are partitioned by the official version, the
+product's version grid. A patch is a new version, never an overwrite. Approval comes through dcpy (today, a label on the draft's
+GitHub issue, which promote requests unless told not to); a sensor launches publish when a draft is approved, and publish records the
+approval in the version's metadata. Distribution is its own job, later.
+
+### Storage layout
+- One container. Builds are disposable:
+  `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days.
+- Drafts and published versions are kept: `{product}/{version}/draft/{revision}/`,
+  `{product}/{version}/published/`.
+- Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
+
+### Later
+- Runs from a branch or SHA.
+
+## Launching runs
+
+Runs are launched from de-tools, not Dagster's UI. dcpy defines each job's request (e.g.
+product, version, git ref); the Dagster job's config is that model, and de-tools builds its
+forms from the model's schema and launches through Dagster's API. The CLI takes the same
+requests.
+
+- Anyone with de-tools access can launch any job; no per-user permissions.
+- A launch identical to a queued or running run returns that run instead of starting another;
+  runs for the same product or template never run at the same time.
+- de-tools has a connectors page: every configured connector and every source host, with a
+  button to check connectivity from inside the VNet (`dcpy doctor --network`).
+
+## Migration
+
+Product builds move first: on Azure they read recipes from DigitalOcean, reachable from our
+VNet for a year. Then recipes move. Each move is a hard cutover; we don't straddle. The POC is
+tagged, then deleted, when this work starts.
+
+### Builds
+- Every product listed gets its assets and jobs generated; making each one work is the next
+  step, product by product.
+- Config only: recipes connector on DigitalOcean, builds/drafts/published on Azure.
+- GitHub Actions ingest can't reach Azure's catalog; Dagster refreshes it from DigitalOcean on
+  a schedule until recipes move.
+- Cutover, once every product builds on Azure: disable the GitHub Actions build workflows, copy
+  `edm-publishing` to Azure (de-tools compares against past versions), switch over.
+
+### Recipes and ingest
+- Every ingest template gets its dataset assets generated, as for builds.
+- Cutover: disable GitHub Actions ingest, copy recipes to Azure without `latest/` folders,
+  switch the recipes connector, start Dagster ingest.
+- After the copy, refresh the version catalog (`version_catalog` asset); the mirror sensors then
+  report every copied version.
+
+### Out of scope
+- GIS's own migration. It gets a separate plan; they reuse our Dagster.
+
+## dbt builds
+
+dbt runs inside the build job's transform op, through dcpy. Its models aren't Dagster assets:
+build tables only last for a build. Per-model status and timing are reported as metadata on
+the build.
+
+## Later
+
+- Event log: a dcpy-services handler records lifecycle events (built, published, distributed, ...)
+  to Postgres; code emits them through `dcpy.lifecycle.events`.

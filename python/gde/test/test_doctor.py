@@ -1,51 +1,74 @@
-"""`dcpy doctor` on DCP's own connector files."""
+"""`dcpy doctor` through DCP's CLI (python -m dcpy.gde), after dcpy.gde.setup()."""
 
-import typer
+import pytest
 from typer.testing import CliRunner
 
-from dcpy.gde import config
-from dcpy.lifecycle import connector_registry, doctor
+from dcpy.gde import _cli
+from dcpy.lifecycle import connector_registry
 
 runner = CliRunner()
 
-
-def _app() -> typer.Typer:
-    app = typer.Typer()
-    app.command("doctor")(doctor.cli)
-    app.command("other")(lambda: None)  # so typer keeps "doctor" as a subcommand
-    return app
+DO_KEYS = {"DO_S3_ACCESS_KEY_ID": "do-id", "DO_S3_SECRET_ACCESS_KEY": "do-secret"}
 
 
-def test_doctor_passes_on_dcp_connectors(monkeypatch):
-    monkeypatch.setenv("DCPY_CONFIG", str(config.CONNECTORS))
+@pytest.fixture
+def env(monkeypatch):
     monkeypatch.setenv("AWS_S3_ENDPOINT", "https://s3.example.test")
+    monkeypatch.delenv("DCPY_S3_ENDPOINT_DENYLIST", raising=False)
+    for k, v in DO_KEYS.items():
+        monkeypatch.setenv(k, v)
     connector_registry.reload()
-    result = runner.invoke(_app(), ["doctor"])
+    yield monkeypatch
+    monkeypatch.undo()
+    connector_registry.reload()
+
+
+def test_doctor_passes_on_dcp_setup(env):
+    result = runner.invoke(_cli.app(), ["doctor"])
     assert result.exit_code == 0, result.output
-    assert "[✓] Config" in result.output
-    assert "[✓] Connectors (25 of 25 build)" in result.output
+    assert "[✓] Setup (dcpy.gde)" in result.output
+    assert "[✓] Connectors (27 of 27 build)" in result.output
 
-    verbose = runner.invoke(_app(), ["doctor", "-v"])
+    verbose = runner.invoke(_cli.app(), ["doctor", "-v"])
     assert (
-        "edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector"
+        "edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector from dcpy.gde"
         in verbose.output
     )
-    assert "gde/config/gde.yml" in verbose.output
-    assert "[✓] Stores (7 of 7 registered)" in verbose.output
+    assert "[✓] Stores (8 of 8 registered)" in verbose.output
     assert "dcpy-gde" in verbose.output
-    assert "[✓] Version schemes (MajorMinor, Date, CapitalBudget)" in verbose.output
     assert (
-        "3. dcpy.gde.versions:CapitalBudget (python/gde/dcpy/gde/config/gde.yml)"
+        "[✓] Version schemes (MajorMinor, Date, SchoolYear, CapitalBudget, GeosupportRelease)"
         in verbose.output
+    )
+    assert "4. capital_budget: dcpy.gde.versions:CapitalBudget (dcpy.gde)" in (
+        verbose.output
     )
 
 
-def test_doctor_fails_on_az_without_keys(monkeypatch):
-    monkeypatch.setenv("DCPY_CONFIG", f"{config.CONNECTORS}:{config.AZ_CONNECTORS}")
-    for var in ["AZ_S3_ENDPOINT", "AZ_S3_ACCESS_KEY_ID", "AZ_S3_SECRET_ACCESS_KEY"]:
-        monkeypatch.delenv(var, raising=False)
+def test_doctor_fails_on_do_without_keys(env):
+    for var in DO_KEYS:
+        env.delenv(var)
     connector_registry.reload()
-    result = runner.invoke(_app(), ["doctor"])
+    result = runner.invoke(_cli.app(), ["doctor"])
     assert result.exit_code == 1
-    assert "[✗] Connectors (25 of 32 build)" in result.output
-    assert "AZ_S3_ENDPOINT isn't set" in result.output
+    assert "[✗] Connectors (26 of 27 build)" in result.output
+    assert "DO_S3_ACCESS_KEY_ID isn't set" in result.output
+
+
+def test_doctor_passes_without_approval_settings(env):
+    """The approval label defaults to `approved`; the GitHub token is only read when used."""
+    env.delenv("GDE_APPROVAL_LABEL", raising=False)
+    env.delenv("GHP_TOKEN", raising=False)
+    connector_registry.reload()
+    result = runner.invoke(_cli.app(), ["doctor"])
+    assert result.exit_code == 0, result.output
+
+
+def test_doctor_marks_do_connector_denylist_exempt(env):
+    env.setenv("DCPY_S3_ENDPOINT_DENYLIST", "nyc3.digitaloceanspaces.com")
+    result = runner.invoke(_cli.app(), ["doctor", "-v"])
+    assert (
+        "do.edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector from dcpy.gde"
+        in result.output
+    )
+    assert "(exempt from DCPY_S3_ENDPOINT_DENYLIST)" in result.output

@@ -5,7 +5,6 @@
 # TYPE_CHECKING import below is only for mypy/pyright; it's never evaluated at runtime.
 from __future__ import annotations
 
-import json
 import tempfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,20 +14,19 @@ from zipfile import ZipFile
 import pandas as pd
 import yaml
 
-from dcpy.lifecycle import versions
+from dcpy.lifecycle import product_versions, versions
+from dcpy.lifecycle.approvals import Approval
 from dcpy.lifecycle.builds import connector as build_conns
+from dcpy.lifecycle.builds.artifacts.builds import set_metadata_field
 from dcpy.lifecycle.builds.artifacts.drafts import (
     get_dataset_version_revisions,
     resolve_full_version,
-)
-from dcpy.lifecycle.builds.artifacts.drafts import (
-    get_metadata as get_draft_metadata,
 )
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
 )
 from dcpy.lifecycle.builds.models import BuildMetadata
-from dcpy.lifecycle.stores.models import PublishKey
+from dcpy.lifecycle.stores.models import LAYOUT, PublishKey
 from dcpy.utils.logging import logger
 
 if TYPE_CHECKING:
@@ -44,7 +42,7 @@ def download(product: str, version: str) -> Path:
 
     Args:
         product: Product name
-        version: Version string (can be "latest" or specific version)
+        version: Version string
 
     Returns:
         Path to the downloaded build directory
@@ -56,21 +54,21 @@ def download(product: str, version: str) -> Path:
         key=product,
         version=version,
         destination_path=temp_dir,
+        stage=LAYOUT.CONTENT_STAGE,
     )
 
     logger.info(f"Downloaded published build {product}/{version} to {temp_dir}")
     return temp_dir
 
 
-def get_latest_version(product: str) -> str | None:
-    return get_published_default_connector().get_latest_version(product)
+def get_freshest_version(product: str) -> str:
+    """The highest published version of `product`, by version order."""
+    return versions.freshest(get_versions(product), key=product)
 
 
-def get_versions(product: str, exclude_latest: bool = True) -> list[str]:
+def get_versions(product: str) -> list[str]:
     """Get published versions using published connector."""
-    return get_published_default_connector().list_versions(
-        product, sort_desc=True, exclude_latest=exclude_latest
-    )
+    return get_published_default_connector().list_versions(product, sort_desc=True)
 
 
 def get_previous_version(
@@ -113,10 +111,7 @@ def get_previous_version(
 
 
 def fetch_metadata_file(product: str, folder_version: str, out_path: Path):
-    """Pulls the metadata file for a product.
-
-    Note: we pass the 'folder_version', which might be a normal version, or 'latest'
-    """
+    """Pulls the metadata file for a product."""
     meta_path = build_conns.get_published_default_connector().pull_versioned(
         key=product,
         version=folder_version,
@@ -168,42 +163,16 @@ def validate_or_patch_version(
     return version
 
 
-def patch_metadata(
-    product: str,
-    draft_version_revision: str,
-    patch_version: str,
-    publish_version: str,
-    tmp_dir: Path,
-    published_conn,
-    acl: str = "",
-) -> None:
-    """Update metadata with patched version and upload to published."""
-    logger.info(
-        f"Patching metadata version {draft_version_revision} with new version {publish_version}"
-    )
-    md = get_draft_metadata(product, draft_version_revision)
-    md.version = patch_version
-    patched_md_path = tmp_dir / "build_metadata_patched.json"
-    patched_md_path.write_text(json.dumps(md.model_dump(mode="json"), indent=4))
-
-    published_conn.push_versioned(
-        key=product,
-        version=publish_version,
-        source_path=str(patched_md_path),
-        target_path="build_metadata.json",
-        acl=acl,
-    )
-
-
 def _copy_draft_to_published(
     product: str,
     draft_version_revision: str,
     publish_version: str,
-    acl: str = "",
     is_patch: bool = False,
-    copy_to_latest: bool = False,
+    approval: Approval | None = None,
 ) -> None:
-    """Copy all files from draft to published using connectors."""
+    """Copy all files from draft to published using connectors, in one push to a new version.
+    Before the push, a patch's build_metadata.json gets its version, and `approval` (the
+    draft's) when there is one, so it's written once, with the files."""
     drafts_conn = build_conns.get_drafts_default_connector()
     published_conn = build_conns.get_published_default_connector()
     with TemporaryDirectory() as tmp_dir_str:
@@ -213,63 +182,39 @@ def _copy_draft_to_published(
         drafts_conn.pull_versioned(
             key=product, version=draft_version_revision, destination_path=tmp_dir
         )
+        if is_patch:
+            logger.info(
+                f"Patching metadata version {draft_version_revision} -> {publish_version}"
+            )
+            set_metadata_field(
+                tmp_dir / LAYOUT.CONTENT_STAGE / BUILD_METADATA_FILE,
+                "version",
+                publish_version,
+            )
+        if approval:
+            set_metadata_field(
+                tmp_dir / LAYOUT.CONTENT_STAGE / BUILD_METADATA_FILE,
+                "approval",
+                approval.model_dump(mode="json"),
+            )
 
         # Push entire folder to published
         published_conn.push_versioned(
-            key=product, version=publish_version, source_path=str(tmp_dir), acl=acl
+            key=product, version=publish_version, source_path=str(tmp_dir)
         )
         logger.info(
             f"Copied draft {product}/{draft_version_revision} to published {product}/{publish_version}"
         )
-        if is_patch:
-            logger.info(
-                f"Also patching published metadata versions: {draft_version_revision} -> {publish_version}"
-            )
-            patch_metadata(
-                product=product,
-                draft_version_revision=draft_version_revision,
-                patch_version=publish_version,
-                publish_version=publish_version,
-                tmp_dir=tmp_dir,
-                published_conn=published_conn,
-                acl=acl,
-            )
-
-        # TODO: TEMPORARY HACK - copy_to_latest is a workaround until we iron out
-        # proper s3/blob storage copying mechanisms. This should be refactored
-        # to use proper connector optimization when available.
-        if copy_to_latest:
-            published_conn.push_versioned(
-                key=product,
-                version="latest",
-                source_path=str(tmp_dir),
-                acl=acl,
-            )
-            logger.info(
-                f"Copied {product}/{publish_version} to latest folder (temporary hack)"
-            )
-            if is_patch:
-                logger.info(f"Also patching latest metadata to new version {is_patch}")
-                patch_metadata(
-                    product=product,
-                    draft_version_revision=draft_version_revision,
-                    patch_version=publish_version,
-                    publish_version="latest",  # Updated for latest
-                    tmp_dir=tmp_dir,
-                    published_conn=published_conn,
-                    acl=acl,
-                )
 
 
 def publish(
     product: str,
     version: str,
     draft_revision_num: int = 0,
-    acl: str = "",
-    latest: bool = False,
     is_patch: bool = False,
     metadata_file_dir: Path | None = None,
     skip_version_validation: bool = False,
+    approval: Approval | None = None,
 ) -> PublishKey:
     """
     Publishes a draft to the published datastore using connectors.
@@ -278,11 +223,12 @@ def publish(
         product: Data product name
         version: Data product release version
         draft_revision_num: Draft revision number to publish (if 0, uses latest)
-        acl: Access control level for uploaded files
-        latest: Whether to publish to latest folder as well
         is_patch: Whether to create a patched version if version already exists
         metadata_file_dir: dir to download metadata after publishing
-        skip_version_validation: Skip validation against existing versions (useful when published folder has old/invalid versions)
+        skip_version_validation: Publish the draft's version as is, without parsing the
+            published versions (useful when the published folder has old/invalid versions).
+            An already-published version is still refused.
+        approval: The draft's approval, recorded in the published build_metadata.json.
 
     Returns:
         PublishKey: The key for the published version
@@ -291,7 +237,7 @@ def publish(
         FileNotFoundError: If the draft does not exist.
         ValueError: If version validation fails.
     """
-    logger.info(f'Publishing {product} version {version} with ACL "{acl}"')
+    logger.info(f"Publishing {product} version {version}")
 
     # Get the full draft version information
     if draft_revision_num == 0:
@@ -311,41 +257,25 @@ def publish(
     if skip_version_validation:
         publish_version = draft_key.dataset_version
         logger.info(f"Skipping version validation, using: {publish_version}")
+        if publish_version in get_versions(product):
+            raise ValueError(
+                f"Version '{publish_version}' of {product} is already published. "
+                "Published versions are immutable: publish a patch (is_patch) instead."
+            )
     else:
         publish_version = validate_or_patch_version(
             product, draft_key.dataset_version, is_patch
         )
-    logger.info(f'Publishing {draft_key} as version {publish_version} with ACL "{acl}"')
-
-    # When "latest" is requested, determine if that's possible
-    if latest:
-        latest_published_version = (
-            build_conns.get_published_default_connector().get_latest_version(product)
-        )
-        if latest_published_version:
-            after_or_equals_latest_version = (
-                versions.is_newer(
-                    version_1=publish_version, version_2=latest_published_version
-                )
-                or publish_version == latest_published_version
-            )
-        else:
-            after_or_equals_latest_version = None
-
-        if after_or_equals_latest_version or latest_published_version is None:
-            logger.info(f"Updated 'latest' folder with version {publish_version}")
-        else:
-            raise ValueError(
-                f"Unable to update 'latest' folder: the version {publish_version} is older than 'latest' ({latest_published_version})"
-            )
+    # Never publish a version outside the product's declared scheme.
+    product_versions.validate_version(product, publish_version)
+    logger.info(f"Publishing {draft_key} as version {publish_version}")
 
     _copy_draft_to_published(
         product,
         draft_version_revision=f"{draft_key.dataset_version}.{draft_key.revision}",
         publish_version=publish_version,
-        acl=acl,
-        copy_to_latest=latest,
         is_patch=(version != publish_version),
+        approval=approval,
     )
 
     # Download metadata if requested

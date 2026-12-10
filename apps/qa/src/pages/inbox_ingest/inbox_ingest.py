@@ -25,15 +25,15 @@ def _dataset_index(st, helpers) -> None:
     st.markdown(
         """
         Each of these ingest templates reads its source from
-        `edm-private/qa_app/inbox/` - a template opts in just by pointing its source key
-        there. Pick one to see its uploaded versions and ingest status.
+        `inbox/qa_app/inbox/` in the recipes bucket - a template opts in just by pointing
+        its source key there. Pick one to see its uploaded versions and ingest status.
     """
     )
 
     datasets = helpers.list_inbox_datasets()
     if not datasets:
         st.info(
-            "No ingest templates currently point at `edm-private/qa_app/inbox/`. Point a "
+            "No ingest templates currently point at `inbox/qa_app/inbox/`. Point a "
             "template's `source.key` there to make it available here."
         )
         return
@@ -67,11 +67,6 @@ def _dataset_view(st, helpers, dataset_id: str) -> None:
             index=branches.index("main") if "main" in branches else 0,
             key=f"ingest_branch_{dataset_id}_{version}",
         )
-        latest = st.checkbox(
-            "Tag as latest",
-            value=False,
-            key=f"ingest_latest_{dataset_id}_{version}",
-        )
         if st.button("Dispatch", key=f"ingest_confirm_{dataset_id}_{version}"):
             try:
                 github.dispatch_workflow(
@@ -82,7 +77,8 @@ def _dataset_view(st, helpers, dataset_id: str) -> None:
                     version=version,
                     # Sent explicitly rather than relying on the workflow defaults, so a
                     # change to those defaults can't silently change what a click here does.
-                    latest=latest,
+                    # No `latest/` pointer: builds pick the freshest version themselves.
+                    latest=False,
                     overwrite=False,
                 )
             except Exception as e:
@@ -179,6 +175,13 @@ def _upload_form(st, helpers, dataset_id: str) -> None:
         "Upload", key=f"upload_btn_{dataset_id}"
     ):
         with st.spinner(f"Uploading to s3://{resolved.bucket}/{resolved.key} ..."):
-            helpers.upload(resolved.bucket, resolved.key, uploaded_file)
+            try:
+                helpers.upload(resolved, uploaded_file)
+            except helpers.VersionInInboxError:
+                st.error(
+                    f"Version `{version}` is already in the inbox. Uploads never replace "
+                    "a file: pick a new version."
+                )
+                return
         st.session_state[upload_state_key] = True
         st.rerun()

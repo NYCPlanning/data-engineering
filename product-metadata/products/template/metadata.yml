@@ -1,0 +1,10 @@
+id: template
+version_scheme: date
+# a version a quarter: 24Q3, 24Q4, ...
+cadence: quarterly
+
+dataset_defaults:
+  current_version: {{ current_version_template }}
+
+datasets:
+- template

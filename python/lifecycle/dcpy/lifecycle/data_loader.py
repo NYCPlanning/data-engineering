@@ -29,7 +29,7 @@ def pull_dataset(
 ) -> Path:
     logger.info(f"Pulling {ds.id} to destination: {ds.destination}")
 
-    if ds.version == "latest" or ds.version is None:
+    if not ds.is_resolved:
         raise Exception(f"Cannot import a dataset without a resolved version: {ds}")
     if ds.file_type is None:
         raise Exception(f"Cannot import a dataset without a resolved file type: {ds}")

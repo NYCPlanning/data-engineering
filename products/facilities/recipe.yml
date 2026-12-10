@@ -1,11 +1,10 @@
 name: Facilities
 version_strategy: bump_latest_release
-product: db-facilities
-acl: public-read
+product: facilities
 inputs:
   dataset_defaults:
     file_type: parquet
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: acs_facilities
     preprocessor:
