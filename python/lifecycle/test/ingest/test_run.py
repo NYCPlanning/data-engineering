@@ -129,6 +129,12 @@ class TestArchiveTransformedDatasets:
         run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
         assert True
 
+    def test_from_staging_dir_skips_another_runs_dir(self, tmp_path):
+        # Another run staging under this dir at the same time, its datasets not written yet.
+        (tmp_path / ".staging" / "other_run" / "its_dataset").mkdir(parents=True)
+        archived = run.archive_transformed_datasets(staging_dir=tmp_path / ".staging")
+        assert {a.key for a in archived} == {DATASET, "downstream_dataset_2"}
+
     def test_outputs_in_datastore(self, tmp_path, run_process_datasets):
         datastore = connectors.get_processed_datastore_connector()
         for dataset in run_process_datasets:
@@ -269,6 +275,26 @@ class TestIngest:
                     DATASOURCE, version=FAKE_VERSION, definition_dir=INGEST_DEF_DIR
                 )
             )
+
+    def test_default_staging_leaves_other_runs_alone(self, tmp_path, monkeypatch):
+        parent = tmp_path / "staging"
+        monkeypatch.setattr(run, "INGEST_STAGING_DIR", parent)
+        # Another run staging in the shared parent at the same time.
+        other = parent / "other_run"
+        (other / "its_dataset").mkdir(parents=True)
+        (other / run.RESOLVED_DEFINITION_FILENAME).write_text("{}")
+
+        result = run.ingest(
+            dataset_id=DATASOURCE,
+            version=FAKE_VERSION,
+            push=True,
+            definition_dir=INGEST_DEF_DIR,
+        )
+
+        assert (other / run.RESOLVED_DEFINITION_FILENAME).exists()
+        assert {a.key for a in result.archived} == {DATASET, "downstream_dataset_2"}
+        own = [p for p in parent.iterdir() if p != other]
+        assert len(own) == 1 and (own[0] / run.RESOLVED_DEFINITION_FILENAME).exists()
 
     def test_skip_archival(self, tmp_path):
         run_ingest = run.ingest(

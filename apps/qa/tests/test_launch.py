@@ -857,10 +857,10 @@ def test_build_without_config_shows_nothing(fake, monkeypatch):
     assert not [m for m in at.markdown if m.value.startswith("**Config:**")]
 
 
-def test_cscl_recipe_config_is_22_flags_all_off(fake):
+def test_cscl_recipe_config_is_23_flags_all_off(fake):
     """The real products/cscl recipe, through dcpy's declared_config."""
     declared = helpers.declared_config("cscl", "recipe")
-    assert len(declared) == 22
+    assert len(declared) == 23
     assert all(d["type"] == "bool" and d["default"] is False for d in declared.values())
     assert all(d["description"] for d in declared.values())
 
@@ -875,7 +875,7 @@ def test_cscl_recipe_config_is_22_flags_all_off(fake):
             for c in at.checkbox
             if c.key.startswith("launch_build_config_cscl_recipe_")
         ]
-        assert len(boxes) == 22
+        assert len(boxes) == 23
         assert not any(c.value for c in boxes)
         assert _config_summary(at) == "**Config:** All defaults"
     finally:

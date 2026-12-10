@@ -12,8 +12,8 @@ attributes:
 ingestion:
   source:
     type: s3
-    bucket: edm-private
-    key: dohmh/facilities/DOHMH_Buildings_AIMS_{{ version }}.xlsx
+    bucket: edm-recipes
+    key: inbox/dohmh/facilities/DOHMH_Buildings_AIMS_{{ version }}.xlsx
   file_format:
     type: xlsx
     sheet_name: dohmh buildings

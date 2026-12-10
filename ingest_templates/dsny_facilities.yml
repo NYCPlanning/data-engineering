@@ -11,8 +11,8 @@ attributes:
 ingestion:
   source:
     type: s3
-    bucket: edm-private
-    key: dsny/facilities/NYC_Agency_Facility_Inventory_DSNY_{{ version }}.xlsx
+    bucket: edm-recipes
+    key: inbox/dsny/facilities/NYC_Agency_Facility_Inventory_DSNY_{{ version }}.xlsx
   file_format:
     type: xlsx
     sheet_name: Agency Facility Inventory
