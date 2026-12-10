@@ -12,6 +12,8 @@ Each test clears the destinations it writes to before it starts, with `clear_blo
 import json
 import os
 import subprocess
+import time
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -106,9 +108,11 @@ class Stack:
     def run(
         self, *args: str, check: bool = True, input: str | None = None
     ) -> subprocess.CompletedProcess:
+        start = time.monotonic()
         result = subprocess.run(
             [*self.compose, *args], capture_output=True, text=True, input=input
         )
+        _record(args, time.monotonic() - start)
         if check and result.returncode != 0:
             raise AssertionError(
                 f"{' '.join(args)} exited {result.returncode}\n"
@@ -183,6 +187,42 @@ class Stack:
         self.exec(
             "sftp-server", "find", f"{SFTP_HOME}/{path}", "-mindepth", "1", "-delete"
         )
+
+
+# Seconds spent in each docker compose call, by test, for the summary at the end of the run.
+_calls: dict[str, list[tuple[float, str]]] = defaultdict(list)
+_current = {"test": "(setup)"}
+
+
+def _describe(args: tuple[str, ...]) -> str:
+    words = [a for a in args if a not in ("exec", "-T")]
+    if "-c" in words:  # an inline script: its first line says what it is
+        i = words.index("-c")
+        words[i + 1] = words[i + 1].strip().splitlines()[0][:40]
+    return " ".join(words)[:110]
+
+
+def _record(args: tuple[str, ...], seconds: float) -> None:
+    _calls[_current["test"]].append((seconds, _describe(args)))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    _current["test"] = item.nodeid.split("::")[-1]
+    try:
+        return (yield)
+    finally:
+        _current["test"] = "(between tests)"
+
+
+def pytest_terminal_summary(terminalreporter):
+    tr = terminalreporter
+    tr.section("stack calls (seconds)")
+    for test, calls in _calls.items():
+        tr.write_line(f"{sum(s for s, _ in calls):7.1f}  {test} ({len(calls)} calls)")
+        for seconds, what in calls:
+            if seconds >= 1:
+                tr.write_line(f"    {seconds:6.1f}  {what}")
 
 
 @pytest.fixture(scope="session")
