@@ -108,7 +108,7 @@ def script(instance, source, args=(), input=""):
     returns its stdout. Here it skips Python's start and dcpy's imports."""
     out = io.BytesIO()
     sys.argv = ["-c", *args]
-    sys.stdin = io.StringIO(input)
+    sys.stdin = io.TextIOWrapper(io.BytesIO(input.encode()), encoding="utf-8")
     sys.stdout = io.TextIOWrapper(out, encoding="utf-8")
     exec(compile(source, "<script>", "exec"), {"__name__": "__main__"})
     sys.stdout.flush()

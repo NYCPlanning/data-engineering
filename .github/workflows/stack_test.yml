@@ -71,24 +71,6 @@ jobs:
           docker inspect --format 'de-apps revision: {{index .Config.Labels "org.opencontainers.image.revision"}}' "$DE_APPS_IMAGE"
           ${{ inputs.command || 'apps/stack/test.sh -v' }}
 
-      - name: Run timings (temporary)
-        if: always()
-        run: |
-          docker compose -f apps/stack/docker-compose.yml exec -T postgres psql -U dagster -d dagster -c "
-            select r.pipeline_name, r.status, to_char(r.create_timestamp, 'HH24:MI:SS') created,
-              round((r.start_time - extract(epoch from r.create_timestamp))::numeric, 1) launch_s,
-              round((r.end_time - r.start_time)::numeric, 1) run_s
-            from runs r order by r.id" || true
-          docker compose -f apps/stack/docker-compose.yml exec -T postgres psql -U dagster -d dagster -c "
-            select e.run_id, r.pipeline_name, e.step_key, e.dagster_event_type, to_char(e.timestamp, 'HH24:MI:SS.MS') t
-            from event_logs e join runs r using (run_id)
-            where e.dagster_event_type in ('PIPELINE_START', 'RUN_START', 'STEP_START', 'STEP_SUCCESS', 'RUN_SUCCESS', 'PIPELINE_SUCCESS', 'STEP_WORKER_STARTING', 'STEP_WORKER_STARTED')
-            order by e.id" || true
-          docker compose -f apps/stack/docker-compose.yml exec -T postgres psql -U dagster -d dagster -c "
-            select tick_body::json->>'job_name' sensor, count(*), round(avg((tick_body::json->>'end_timestamp')::float - extract(epoch from timestamp))::numeric, 2) avg_s,
-              round(max((tick_body::json->>'end_timestamp')::float - extract(epoch from timestamp))::numeric, 2) max_s
-            from job_ticks group by 1 order by 1" || true
-
       - name: Stack logs
         if: failure()
         run: docker compose -f apps/stack/docker-compose.yml logs --no-color --tail 200

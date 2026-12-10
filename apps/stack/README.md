@@ -267,7 +267,7 @@ stores), `test_builds.py` (build, promote, approve, publish, distribute),
 
 Two tiers (see [docs/testing.md](../../docs/testing.md#test-tiers-smoke-and-comprehensive)):
 every new job, sensor or schedule gets a smoke round trip; thorough variants are marked
-`comprehensive`, often as a test's `thorough=True` case. CI splits the smoke tier across three
+`comprehensive`, often as a test's `thorough=True` case. CI splits the smoke tier across four
 runners, each with its own stack (`STACK_SHARD=k/n`, balanced by `FILE_SECONDS` in
 `tests/conftest.py`: update it when a file's time changes a lot). The comprehensive tier runs
 from `full_tests.yml` (nightly, by hand, or on a PR labeled `full-tests`). A summary of the

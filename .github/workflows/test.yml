@@ -275,9 +275,9 @@ jobs:
     uses: ./.github/workflows/stack_test.yml
     secrets: inherit
     with:
-      # The smoke tier, split across three runners. The comprehensive tier: full_tests.yml.
+      # The smoke tier, split across four runners. The comprehensive tier: full_tests.yml.
       command: apps/stack/test.sh -v -m 'not comprehensive'
-      shards: 3
+      shards: 4
 
   build:
     needs: docker_child_images
