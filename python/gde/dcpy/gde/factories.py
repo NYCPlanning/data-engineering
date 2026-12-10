@@ -78,19 +78,18 @@ def private_datastore(
     *,
     conn_type: str,
     bucket: str,
-    root_folder: str = "",
+    folder: str = "inbox",
     s3_endpoint_url: str | None = None,
     s3_access_key_id: str | None = None,
     s3_secret_access_key: str | None = None,
 ) -> EdmConnector:
-    """Private datasets at `bucket`/`root_folder`/datasets/."""
+    """Private datasets at `bucket`/`folder`/<id>/<version>/: files other teams hand over, read
+    by builds as they are (no config.json, not standardized by ingest). On Azure that's the
+    inbox, edm-recipes/inbox/; on DigitalOcean, edm-private/datasets/."""
     s3 = _s3(s3_endpoint_url, s3_access_key_id, s3_secret_access_key)
     return PrivateConnector.create(
         storage=_storage(
-            conn_type,
-            bucket,
-            configuration.join_root_folder(root_folder, "datasets"),
-            s3,
+            conn_type, bucket, configuration.normalize_root_folder(folder), s3
         ),
         conn_type=conn_type,
     )

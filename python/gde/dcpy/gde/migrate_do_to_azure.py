@@ -108,6 +108,11 @@ class Area:
     template_prefix: str = ""
 
 
+# The inbox on Azure: inbox files, and edm.private's <id>/<version>/ folders
+# (dcpy.gde.registrations.private_root_folder). Templates name it, so it's fixed.
+INBOX_FOLDER = "inbox/"
+
+
 def _folder(root: str) -> str:
     root = root.strip().strip("/")
     return f"{root}/" if root else ""
@@ -123,16 +128,17 @@ def mapping(buckets: Buckets, recipes_root_folder: str) -> dict[AreaName, Area]:
         # edm-recipes/raw/<id>/<timestamp>/  ->  edm-recipes/ingest/raw/<id>/<timestamp>/
         Area("raw", buckets.source_recipes, "raw/",
              buckets.dest_recipes, f"{ingest}raw/", "versioned"),
-        # edm-private/datasets/<id>/<version>/  ->  edm-recipes/ingest/datasets/<id>/<version>/
+        # edm-private/datasets/<id>/<version>/  ->  edm-recipes/inbox/<id>/<version>/: files
+        # other teams hand over, which builds read as they are (edm.private)
         Area("private", buckets.source_private, "datasets/",
-             buckets.dest_recipes, f"{ingest}datasets/", "versioned"),
+             buckets.dest_recipes, INBOX_FOLDER, "versioned"),
         # edm-private/<key>  ->  edm-recipes/inbox/<key>, for keys a template reads there
         Area("inbox", buckets.source_private, "",
-             buckets.dest_recipes, "inbox/", "inbox", exclude_prefixes=("datasets/",),
+             buckets.dest_recipes, INBOX_FOLDER, "inbox", exclude_prefixes=("datasets/",),
              template_bucket="edm-recipes", template_prefix="inbox/"),
         # edm-recipes/inbox/<key>  ->  edm-recipes/inbox/<key> (templates name it directly)
         Area("recipes_inbox", buckets.source_recipes, "inbox/",
-             buckets.dest_recipes, "inbox/", "inbox", template_bucket="edm-recipes"),
+             buckets.dest_recipes, INBOX_FOLDER, "inbox", template_bucket="edm-recipes"),
         # edm-publishing/<product>/publish|draft/...  ->  the new layout (publishing_key);
         # build/ and plan/ aren't copied; anything else is copied unchanged.
         Area("publishing", buckets.source_publishing, "",
@@ -585,8 +591,9 @@ def _marker(prefix: str, kind: FolderKind, keys: set[str]) -> str | None:
 
 
 def group_folders(area: Area, items: list[Item]) -> tuple[list[Folder], list[Item]]:
-    """(folders, loose items). A dataset version folder without a config.json at DigitalOcean
-    (some library-era ones) has no marker: its files are compared one by one."""
+    """(folders, loose items). A version folder without a config.json at DigitalOcean (some
+    library-era ones, and every private one) has no marker: its files are compared one by one,
+    key and size. Zero-byte `folder/` placeholders are never listed."""
     grouped: dict[tuple[str, FolderKind], list[Item]] = defaultdict(list)
     loose: list[Item] = []
     for i in items:
@@ -664,8 +671,9 @@ def _read(client, bucket: str, key: str) -> bytes:
 
 
 def catalog_covers(area: Area) -> bool:
-    """The catalog has processed dataset versions (`ingest` domain), not raw or the rest."""
-    return area.kind == "versioned" and area.name != "raw"
+    """The catalog has processed dataset versions (`ingest` domain), not raw, private or the
+    rest."""
+    return area.name == "datasets"
 
 
 def load_catalog(dest_bucket: str, dest_prefixes: Iterable[str]) -> dict | None:
@@ -722,8 +730,8 @@ def _plan_loose(
     """Files outside folders. Inbox and publishing ones can change at DigitalOcean, so present
     means same size and the destination's stamped source ETag is DigitalOcean's (a HEAD each);
     a stamped ETag that's different means DigitalOcean changed it since: copied again. Without
-    a stamp it was written some other way: a conflict. Elsewhere (library-era versions with no
-    config.json), same size is present, as before."""
+    a stamp it was written some other way: a conflict. Elsewhere (version folders with no
+    config.json: library-era ones, private), same key and size is present, as before."""
     strict = area.kind in ("inbox", "plain")
     heads = (
         _heads(dest, area.dest_bucket, [i.dest_key for i in loose if i.dest_key in index], workers)

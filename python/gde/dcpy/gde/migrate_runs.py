@@ -7,8 +7,10 @@ What's planned:
 - products: `<product>/publish/<version>/` for every product in migrate_root_set.PRODUCTS. Not
   drafts, builds, plans, or anything outside the layout.
 - recipes, by dataset id: the root set's versions in datasets/ (migrate_root_set), the raw/
-  folders they were ingested from, every version in edm-private's datasets/, and the inbox files
-  a template reads (in edm-private or edm-recipes/inbox/, to edm-recipes/inbox/).
+  folders they were ingested from, every version in edm-private's datasets/ (to
+  edm-recipes/inbox/<id>/<version>/, area `private`: handed-over files with no config.json,
+  complete when every source key is at the destination with its size), and the inbox files a template reads (in
+  edm-private or edm-recipes/inbox/, to edm-recipes/inbox/).
 
 The engine's safety net stays: a folder's marker (config.json, build_metadata.json, ...) goes up
 last, and a folder already complete at the destination is marked copied without copying.
@@ -127,6 +129,27 @@ def _raw_for_root(
     return [o for o in objects if (o.dataset_id, o.version) in keep]
 
 
+def check_inbox_collisions(
+    source, areas: dict[engine.AreaName, engine.Area], private: list[Row]
+) -> None:
+    """Private datasets land in the inbox as `inbox/<id>/`, beside the inbox files. Refuse a
+    plan where an id is also a top-level inbox folder on DigitalOcean: edm-recipes/inbox/<id>/,
+    or edm-private/<id>/ (which the inbox area copies to inbox/<id>/)."""
+    ids = {r.key for r in private}
+    taken: dict[str, str] = {}
+    for name in ("recipes_inbox", "inbox"):
+        area = areas[name]
+        for prefix in engine._top_level(source, area):
+            folder = prefix[len(area.source_prefix) :].strip("/")
+            if prefix.endswith("/") and folder in ids:
+                taken[folder] = f"{area.source_bucket}/{prefix}"
+    if taken:
+        raise engine.MigrationConfigError(
+            "Private dataset ids collide with inbox folders (both would land in inbox/<id>/): "
+            + ", ".join(f"{k} ({v})" for k, v in sorted(taken.items()))
+        )
+
+
 @dataclass
 class Planned:
     root_set: migrate_root_set.RootSet
@@ -191,9 +214,10 @@ def plan(
         areas["private"], listed(S(areas=("private",)), "private")
     )
     rows += private
+    check_inbox_collisions(source, areas, private)
     for name in ("inbox", "recipes_inbox"):
         rows += rows_from_objects(areas[name], listed(S(areas=(name,)), name))
-    # Inputs archived in edm-private aren't missing.
+    # Inputs in edm-private (`source: edm.private`) aren't missing.
     in_private = {(r.key, r.version) for r in private}
     for pair in set(root.unresolved) & in_private:
         del root.unresolved[pair]

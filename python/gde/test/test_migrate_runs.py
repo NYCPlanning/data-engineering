@@ -79,8 +79,11 @@ SOURCE = {
         "raw/dpr_parks/2023-01-01T00:00:00/parks.zip": "raw23",
     },
     "do-private": {
-        "datasets/private_ds/1/config.json": "{}",
-        "datasets/private_ds/1/f.parquet": "private",
+        # Placed by hand: no config.json, and the console's zero-byte folder placeholders.
+        "datasets/private_ds/": "",
+        "datasets/private_ds/1/": "",
+        "datasets/private_ds/1/outputs.zip": "private zip",
+        "datasets/private_ds/1/notes.csv": "a,b",
         # FacDB's HRA template reads edm-recipes inbox/hra/...; on DigitalOcean it's here.
         "hra/facilities/HRA_Buildings_AIMS_2025.xlsx": "hra",
         "hra/facilities/not_read.txt": "stray",
@@ -272,12 +275,12 @@ def test_copy_marks_rows_and_rerun_is_a_no_op(stores, templates, fake):
     ]
     assert _keys(dest, "edm-recipes") == [
         "inbox/hra/facilities/HRA_Buildings_AIMS_2025.xlsx",
+        "inbox/private_ds/1/notes.csv",
+        "inbox/private_ds/1/outputs.zip",
         "ingest/datasets/dpr_parks/20240101/config.json",
         "ingest/datasets/dpr_parks/20240101/dpr_parks.parquet",
         "ingest/datasets/dpr_parks/20250101/config.json",
         "ingest/datasets/dpr_parks/20250101/dpr_parks.parquet",
-        "ingest/datasets/private_ds/1/config.json",
-        "ingest/datasets/private_ds/1/f.parquet",
         "ingest/raw/dpr_parks/2024-01-01T00:00:00/config.json",
         "ingest/raw/dpr_parks/2024-01-01T00:00:00/parks.zip",
     ]
@@ -388,7 +391,7 @@ def test_buckets_of(fake):
         "do-private",
         "datasets/x/1/",
         "az-recipes",
-        "ingest/datasets/x/1/",
+        "inbox/x/1/",
         1,
         1,
         "f",
@@ -398,3 +401,50 @@ def test_buckets_of(fake):
         "do-private",
         "az-recipes",
     )
+
+
+def test_private_folder_complete_by_keys_and_sizes(stores, templates, fake):
+    """No config.json, so no marker: a folder is complete when every source key is at the
+    destination with its size. A partial copy is finished, not redone."""
+    _plan(stores, templates)
+    row = fake.items[("private", "do-private", "datasets/private_ds/1/")]
+    assert (row.objects, row.dest_prefix) == (2, "inbox/private_ds/1/")
+    source, dest = stores
+    dest.put_object(
+        Bucket="edm-recipes", Key="inbox/private_ds/1/notes.csv", Body="a,b"
+    )
+    result = _copy(stores, templates, "private_ds", execute_=True)
+    assert result.objects_copied == 1
+    assert fake.status("private", "datasets/private_ds/1/") == "copied"
+    head = dest.head_object(Bucket="edm-recipes", Key="inbox/private_ds/1/outputs.zip")
+    source_etag = source.head_object(
+        Bucket="do-private", Key="datasets/private_ds/1/outputs.zip"
+    )["ETag"].strip('"')
+    assert head["Metadata"][engine.SOURCE_ETAG] == source_etag
+
+    # A file of another size at the destination is a conflict, never overwritten.
+    fake.items[("private", "do-private", "datasets/private_ds/1/")].status = "pending"
+    dest.put_object(
+        Bucket="edm-recipes", Key="inbox/private_ds/1/notes.csv", Body="different"
+    )
+    _copy(stores, templates, "private_ds", execute_=True)
+    assert fake.status("private", "datasets/private_ds/1/") == "failed"
+
+
+@pytest.mark.parametrize(
+    "bucket, key",
+    [
+        ("do-recipes", "inbox/private_ds/2026/file.csv"),  # an inbox folder
+        (
+            "do-private",
+            "private_ds/file.csv",
+        ),  # an edm-private folder the inbox area copies
+    ],
+)
+def test_private_id_colliding_with_an_inbox_folder_fails(
+    stores, templates, fake, bucket, key
+):
+    stores[0].put_object(Bucket=bucket, Key=key, Body="x")
+    with pytest.raises(engine.MigrationConfigError, match="private_ds"):
+        _plan(stores, templates)
+    assert fake.items == {}

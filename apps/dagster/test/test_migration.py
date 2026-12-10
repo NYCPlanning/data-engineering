@@ -14,7 +14,7 @@ from dcpy.gde import migrate_manifest, migrate_root_set, migrate_runs
 def fakes(monkeypatch):
     calls: dict = {"copy": []}
     monkeypatch.setenv("DCPY_CATALOG_PG_URL", "postgresql://fake")
-    monkeypatch.setattr(migrate_manifest, "migrate", lambda: [])
+    monkeypatch.setattr(migrate_manifest, "ensure_schema", lambda: None)
     monkeypatch.setattr(migrate_manifest, "totals", lambda **_: [])
     monkeypatch.setattr(engine, "dagster_clients", lambda buckets=None: ("src", "dst"))
 

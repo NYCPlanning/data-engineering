@@ -68,6 +68,23 @@ def recipes_bucket() -> str:
     return env("RECIPES_BUCKET", "edm-recipes")
 
 
+def private_bucket() -> str:
+    return env("PRIVATE_BUCKET", recipes_bucket())
+
+
+def inbox_root_folder() -> str:
+    """The recipes bucket's inbox: files other teams hand over, templated or not. `inbox`
+    unless INBOX_ROOT_FOLDER says otherwise."""
+    return env("INBOX_ROOT_FOLDER", "inbox")
+
+
+def private_root_folder() -> str:
+    """Where edm.private's `<id>/<version>/` folders sit in PRIVATE_BUCKET: the inbox, in the
+    recipes bucket (Azure), or `datasets` at the root of a bucket of their own (DigitalOcean's
+    edm-private)."""
+    return inbox_root_folder() if private_bucket() == recipes_bucket() else "datasets"
+
+
 def recipes_root_folder() -> str:
     """Ingest's datasets/ and raw/ sit under it; `ingest` unless set (set it empty for the
     bucket root)."""
@@ -105,14 +122,16 @@ def register_connectors():
             root_folder=recipes_root_folder(),
         ),
     )
-    # private datasets: the recipes bucket's datasets/ unless PRIVATE_BUCKET says otherwise
+    # private datasets, handed over by other teams: the recipes bucket's inbox/, or datasets/
+    # in a PRIVATE_BUCKET of their own (private_root_folder). Listing its ids lists every
+    # inbox folder; reading <id>/<version> is all builds do.
     _register(
         "edm.private",
         factories.private_datastore,
         lambda: dict(
             conn_type="edm.private",
-            bucket=env("PRIVATE_BUCKET", recipes_bucket()),
-            root_folder=recipes_root_folder(),
+            bucket=private_bucket(),
+            folder=private_root_folder(),
         ),
     )
     # DigitalOcean's edm-recipes, read-only, for builds that still pin inputs archived there

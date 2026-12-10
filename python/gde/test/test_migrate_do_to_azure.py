@@ -209,7 +209,7 @@ def run(templates: Path, *args: str):
     [
         ("datasets", "datasets/dpr_parks/20250101/a.parquet", "edm-recipes", "ingest/datasets/dpr_parks/20250101/a.parquet"),
         ("raw", "raw/dpr_parks/20250101T000000/a.zip", "edm-recipes", "ingest/raw/dpr_parks/20250101T000000/a.zip"),
-        ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "ingest/datasets/dcp_zoning_private/1/a.parquet"),
+        ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "inbox/dcp_zoning_private/1/a.parquet"),
         ("inbox", "db-zap/20250101/dcp_projects/a.csv", "edm-recipes", "inbox/db-zap/20250101/dcp_projects/a.csv"),
         ("recipes_inbox", "inbox/dcp/x/2024/a.xlsx", "edm-recipes", "inbox/dcp/x/2024/a.xlsx"),
         ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "pluto/24v1/published/build/pluto.zip"),
@@ -500,7 +500,7 @@ def test_execute_copies_with_azure_metadata(stores, templates):
     assert "ingest/datasets/dpr_parks/20250101/dpr_parks.parquet" in _keys(
         "edm-recipes"
     )
-    assert "ingest/datasets/dcp_zoning_private/20250101/file.parquet" in _keys("edm-recipes")  # fmt: skip
+    assert "inbox/dcp_zoning_private/20250101/file.parquet" in _keys("edm-recipes")  # fmt: skip
     assert "ingest/raw/dpr_parks/20240101T000000/parks.zip" in _keys("edm-recipes")
     assert "inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv" in _keys("edm-recipes")  # fmt: skip
     assert "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx" in _keys("edm-recipes")  # fmt: skip
@@ -859,20 +859,20 @@ def test_catalog_and_listing_plan_the_same(stores, templates):
     })  # fmt: skip
     # Azure ingested a version DigitalOcean also has.
     _put(source, "do-private", {"datasets/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d"}'})  # fmt: skip
-    _put(dest, "edm-recipes", {"ingest/datasets/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d", "azure": 1}'})  # fmt: skip
+    _put(dest, "edm-recipes", {"inbox/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d", "azure": 1}'})  # fmt: skip
 
     areas = ("datasets", "private")
     listed = _full_plan(stores, templates, areas=areas)
     cataloged = _full_plan(stores, templates, areas=areas, catalog=catalog)
     assert listed.presence == {"datasets": "listing", "private": "listing"}
-    assert cataloged.presence == {"datasets": "catalog", "private": "catalog"}
+    assert cataloged.presence == {"datasets": "catalog", "private": "listing"}
     assert _signature(listed) == _signature(cataloged)
     status = {f.dest_prefix: f.status for f in listed.folders}
     assert status == {
         "ingest/datasets/dpr_parks/20250101/": "present",
         "ingest/datasets/dpr_parks/20260101/": "copy",
         "ingest/datasets/multi/1/": "copy",
-        "ingest/datasets/dcp_zoning_private/26d/": "conflict",
+        "inbox/dcp_zoning_private/26d/": "conflict",
     }
 
 

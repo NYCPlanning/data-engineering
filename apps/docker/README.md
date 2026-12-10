@@ -186,6 +186,7 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `RECIPES_BUCKET` | plain | defaults to `edm-recipes` |
 | `PUBLISHING_BUCKET` | plain | e.g. `edm-publishing`; no default |
 | `PRIVATE_BUCKET` | plain, optional | defaults to the recipes bucket (there's no `edm-private`) |
+| `INBOX_ROOT_FOLDER` | plain, optional | defaults to `inbox`: `edm.private` reads `edm-recipes/inbox/<id>/<version>/` |
 | `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/` |
 | `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role; see `docs/dcpy/README.md` |
 | `DCPY_SETUP` | plain, optional | `module.path:function` lifecycle runs on first use of a registry when nothing has set up; the image sets `dcpy.gde:setup` |
@@ -283,15 +284,71 @@ server by itself after 7 days.
 
 ## Migrating data from DigitalOcean
 
-`admin/ops/migrate_do_to_azure.py` copies DigitalOcean Spaces into Azure Blob through the gateway
-and remaps the layout. Every byte passes through the machine running it, from DO down and to the
-gateway up.
+Temporary: deleted after the cutover. The copy runs from Dagster (group `migration`), through a
+manifest in Postgres; the engine underneath is `dcpy.gde.migrate_do_to_azure`, which also has a
+CLI (`python -m dcpy.gde migrate-do-to-azure copy|root-set|show`) for runs from a laptop.
+
+### What's copied
+
+- **Products:** `<product>/publish/<version>/` only, for each product in
+  `dcpy.gde.migrate_root_set.PRODUCTS`. No `build/`, `draft/`, `plan/`, `latest/`, nor anything
+  outside the layout.
+- **Recipe datasets:** the *root set* (`dcpy.gde.migrate_root_set`), not everything: every
+  dataset version a published version used (its `build_metadata.json`'s
+  `recipe.inputs.datasets` and its `source_data_versions.csv`, unioned; inputs from
+  `edm.recipes.datasets`, the legacy `edm.recipes` or no source), every version archived on or
+  after `versions_since` (default 2025-01-01, by the archive timestamp in config.json, since
+  DigitalOcean's LastModified was rewritten in October 2026), and the freshest and latest
+  version of each dataset with an ingest template. Plus the `raw/` folders those versions were
+  ingested from (by the version in each raw config.json).
+- **Private datasets:** all of `edm-private/datasets/`, to the inbox,
+  `edm-recipes/inbox/<id>/<version>/`, where `edm.private` reads on Azure. These folders have no
+  config.json: a folder is complete when every source key is at the destination with its size.
+  Planning fails if a private id is also a top-level inbox folder on DigitalOcean.
+- **Inbox files** ingest templates read, from `edm-private/<key>` or `edm-recipes/inbox/<key>`,
+  to `edm-recipes/inbox/<key>`. FacDB's AIMS and facility-list templates read
+  `edm-recipes` `inbox/...` now; their files are still at `edm-private/...` on DigitalOcean and
+  are found there.
+
+### Running it in Dagster
+
+1. Materialize `migration_plan`. It lists DigitalOcean (reads only) and upserts one row per
+   folder (or inbox file) into `do_azure_migration.items`, in the catalog's database
+   (`DCPY_CATALOG_PG_URL`; it fails if unset), then registers a `migrated_recipes` partition
+   per dataset id. Its metadata has the root set's size, published versions with no traceable
+   inputs (copied all the same), and totals by area and status. Re-planning is an upsert: new
+   versions add pending rows, existing rows keep their status, and a row whose files changed
+   at DigitalOcean goes back to pending.
+2. Dry run a partition of `migrated_products` (one per product prefix) or `migrated_recipes`
+   (one per dataset id): it logs the rows it would copy and records no materialization.
+3. Launch with `execute: true`, per partition or as a backfill:
+
+   ```yaml
+   ops:
+     migrated_products:
+       config: {execute: true}
+   ```
+
+   Each row is marked `copied` as its folder finishes (or `failed`, with the error). A folder
+   already complete at the destination is marked copied without copying. A partition
+   materializes when all its rows finished; any failure fails the run. Re-running the partition
+   copies only what's still pending or failed; the marker logic below is the safety net for an
+   interrupted run.
+4. `verify: true` checks copied rows' stamped source ETags against DigitalOcean's and marks
+   them `verified`.
+
+Progress: `python -m dcpy.gde migrate-do-to-azure show [--key <partition>]`, or a query on
+`do_azure_migration.items`. DigitalOcean is `DO_S3_ENDPOINT` / `DO_S3_ACCESS_KEY_ID` /
+`DO_S3_SECRET_ACCESS_KEY` (as for `do.edm.recipes.datasets`), Azure the runner's own gateway.
+No schedule or sensor runs these. Afterwards, materialize `version_catalog`.
+
+### The layout
 
 | DigitalOcean | Azure | `--area` |
 |---|---|---|
 | `edm-recipes/datasets/<id>/<version>/` | `edm-recipes/ingest/datasets/<id>/<version>/` | `datasets` |
 | `edm-recipes/raw/<id>/<timestamp>/` | `edm-recipes/ingest/raw/<id>/<timestamp>/` | `raw` |
-| `edm-private/datasets/<id>/<version>/` | `edm-recipes/ingest/datasets/<id>/<version>/` | `private` |
+| `edm-private/datasets/<id>/<version>/` | `edm-recipes/inbox/<id>/<version>/` | `private` |
 | `edm-private/<key>`, for keys a template reads as `edm-recipes` `inbox/<key>` | `edm-recipes/inbox/<key>` | `inbox` |
 | `edm-recipes/inbox/<key>`, for keys a template reads | `edm-recipes/inbox/<key>` | `recipes_inbox` |
 | `edm-publishing/<product>/publish/<version>/...` | `edm-publishing/<product>/<version>/published/build/...` | `publishing` |
@@ -367,9 +424,9 @@ What the copy does:
 3. Dry run, then execute the same selection:
 
    ```bash
-   python admin/ops/migrate_do_to_azure.py -a datasets -a private -a inbox -a recipes_inbox \
+   python -m dcpy.gde migrate-do-to-azure copy -a datasets -a private -a inbox -a recipes_inbox \
      --datasets-file ids.txt
-   python admin/ops/migrate_do_to_azure.py -a datasets -a private -a inbox -a recipes_inbox \
+   python -m dcpy.gde migrate-do-to-azure copy -a datasets -a private -a inbox -a recipes_inbox \
      --datasets-file ids.txt --execute 2>&1 | tee migrate.log
    ```
 
@@ -395,9 +452,9 @@ copy what's new. A rerun costs a listing of the selected DigitalOcean folders, t
 either one catalog query or a destination listing, and one HEAD per version folder already there.
 
 ```bash
-python admin/ops/migrate_do_to_azure.py -a datasets -a raw -a private -a inbox -a recipes_inbox \
+python -m dcpy.gde migrate-do-to-azure copy -a datasets -a raw -a private -a inbox -a recipes_inbox \
   --datasets-file ids.txt                        # dry run: read the summary
-python admin/ops/migrate_do_to_azure.py ... --execute 2>&1 | tee -a migrate.log
+python -m dcpy.gde migrate-do-to-azure copy ... --execute 2>&1 | tee -a migrate.log
 ```
 
 Then materialize `version_catalog` in Dagster (group `catalog`), so the catalog, and then
@@ -406,7 +463,7 @@ the `ingest_mirror` sensor, see the new data. The script never writes to the cat
 but leaves older folders out of the plan, which saves their HEADs.
 
 **Where presence comes from.** With `DCPY_CATALOG_PG_URL` set and answering (10 s connect
-timeout), the datasets and private areas take the versions present on Azure from the catalog's
+timeout), the datasets area takes the versions present on Azure from the catalog's
 rows whose `location` is under `s3://<dest bucket>/<root folder>/datasets/` (DigitalOcean's rows
 share the store name, not the location). Folders the catalog doesn't have are found by listing,
 so a stale catalog costs listings, not correctness. Unset or unreachable, as from a CityNet laptop
@@ -436,4 +493,4 @@ were completed (marker written); any left are finished by the next run.
 To try it locally, run the `apps/stack/` stack, create `do-recipes` etc. in the local gateway
 as a stand-in for DO, and pass `--source-recipes-bucket do-recipes` (and the private and publishing
 ones), with `AWS_S3_ENDPOINT` and `AZ_S3_ENDPOINT` both the gateway under two different hostnames.
-Tests: `pytest admin/ops/tests`.
+Tests: `pytest python/gde/test/test_migrate_*.py`, and `apps/stack/tests/test_migration.py`.

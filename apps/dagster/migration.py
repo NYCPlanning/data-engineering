@@ -99,8 +99,7 @@ def migration_plan(context: AssetExecutionContext) -> MaterializeResult:
         migrate_manifest.pg_url()
     except migrate_manifest.ManifestNotConfigured as e:
         raise Failure(str(e)) from e
-    if applied := migrate_manifest.migrate():
-        context.log.info(f"Applied manifest migrations: {', '.join(applied)}")
+    migrate_manifest.ensure_schema()
     buckets = _buckets(config)
     source, _ = engine.dagster_clients(buckets)
     since = config["versions_since"]

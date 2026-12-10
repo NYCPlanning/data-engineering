@@ -7,8 +7,7 @@ their status unless what DigitalOcean holds changed since. Copying reads a parti
 marks each as it finishes. Progress is a query on the table (`totals`, the CLI's `show`).
 Temporary, like the migration: its own schema, so dropping it is one statement.
 
-Migrations are the numbered SQL files in ./migrate_manifest_migrations, applied by `migrate`,
-as the catalog's are.
+Its DDL is one idempotent SQL file, migrate_manifest_schema.sql, run by `ensure_schema`.
 """
 
 import os
@@ -22,12 +21,9 @@ from typing import Literal
 import psycopg2
 from psycopg2.extras import execute_values
 
-from dcpy.utils.logging import logger
-
 PG_URL_ENV_VAR = "DCPY_CATALOG_PG_URL"
 SCHEMA = "do_azure_migration"
-MIGRATIONS_DIR = Path(__file__).parent / "migrate_manifest_migrations"
-_MIGRATION_LOCK_ID = 4_172_635_101
+SCHEMA_FILE = Path(__file__).parent / "migrate_manifest_schema.sql"
 CONNECT_TIMEOUT_SECONDS = 10
 
 Status = Literal["pending", "copied", "verified", "failed"]
@@ -60,53 +56,11 @@ def connect(conn_url: str | None = None) -> Iterator["psycopg2.extensions.connec
         conn.close()
 
 
-def migration_files() -> list[Path]:
-    return sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-
-
-def migrate(conn_url: str | None = None) -> list[str]:
-    """Apply pending migrations in order, each in its own transaction, under an advisory lock.
-    Returns the files applied."""
-    applied: list[str] = []
-    with connect(conn_url) as conn, conn.cursor() as cur:
-        cur.execute("SELECT pg_advisory_lock(%s)", (_MIGRATION_LOCK_ID,))
-        conn.commit()
-        try:
-            cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", (SCHEMA,))
-            if cur.fetchone() is None:
-                cur.execute(f"CREATE SCHEMA {SCHEMA}")
-            cur.execute(
-                f"""CREATE TABLE IF NOT EXISTS {SCHEMA}.schema_migrations (
-                    version text PRIMARY KEY,
-                    name text NOT NULL,
-                    applied_at timestamptz NOT NULL DEFAULT now()
-                )"""
-            )
-            conn.commit()
-            cur.execute(f"SELECT version FROM {SCHEMA}.schema_migrations")
-            done = {r[0] for r in cur.fetchall()}
-            for path in migration_files():
-                version = path.name.split("_", 1)[0]
-                if version in done:
-                    continue
-                logger.info(f"Migration manifest: applying {path.name}")
-                try:
-                    cur.execute(path.read_text())
-                    cur.execute(
-                        f"INSERT INTO {SCHEMA}.schema_migrations (version, name) "
-                        "VALUES (%s, %s)",
-                        (version, path.name),
-                    )
-                    conn.commit()
-                except Exception:
-                    conn.rollback()
-                    raise
-                applied.append(path.name)
-        finally:
-            conn.rollback()
-            cur.execute("SELECT pg_advisory_unlock(%s)", (_MIGRATION_LOCK_ID,))
-            conn.commit()
-    return applied
+def ensure_schema(conn_url: str | None = None) -> None:
+    """Create the schema, table and index if they're missing (SCHEMA_FILE: all the manifest's
+    DDL, idempotent)."""
+    with connect(conn_url) as conn, conn, conn.cursor() as cur:
+        cur.execute(SCHEMA_FILE.read_text())
 
 
 @dataclass

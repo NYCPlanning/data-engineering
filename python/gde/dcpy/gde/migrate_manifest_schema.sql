@@ -1,6 +1,9 @@
 -- The DigitalOcean -> Azure migration's manifest: one row per version folder (or loose file)
 -- to copy. Temporary: dropped after the cutover. See dcpy.gde.migrate_manifest.
-CREATE TABLE do_azure_migration.items (
+-- All of its DDL, idempotent: dcpy.gde.migrate_manifest.ensure_schema runs it before each plan.
+CREATE SCHEMA IF NOT EXISTS do_azure_migration;
+
+CREATE TABLE IF NOT EXISTS do_azure_migration.items (
     -- migrate_do_to_azure's area: datasets, raw, private, inbox, recipes_inbox, publishing
     area text NOT NULL,
     -- the partition: DigitalOcean product prefix (publishing), else dataset or template id
@@ -25,4 +28,4 @@ CREATE TABLE do_azure_migration.items (
     PRIMARY KEY (area, source_bucket, source_prefix)
 );
 
-CREATE INDEX items_key_idx ON do_azure_migration.items (key, status);
+CREATE INDEX IF NOT EXISTS items_key_idx ON do_azure_migration.items (key, status);

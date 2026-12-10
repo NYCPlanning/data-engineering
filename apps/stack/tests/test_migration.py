@@ -10,6 +10,10 @@ at the gateway. The test seeds them:
 - datasets migtest_a 0 and 1, migtest_b 2 and 3, migtest_pub 1; raw/ for migtest_a 1.
 - FacDB's HRA facility list at do-private/hra/..., where DigitalOcean has it, though the
   template now reads edm-recipes/inbox/hra/...
+- a private dataset, migtest_private 26c: one zip, no config.json, and the zero-byte folder
+  placeholder the console leaves. It lands in the inbox, edm-recipes/inbox/migtest_private/26c/,
+  where `source: edm.private` reads it; on a private bucket of its own (DigitalOcean's layout),
+  edm.private reads datasets/ at its root.
 
 Only the published versions, the versions they used (and migtest_a 1's raw files) and the
 HRA inbox file arrive. Then 24v5 is published with migtest_b 3: re-planning adds just those
@@ -24,6 +28,7 @@ MANIFEST = "do_azure_migration.items"
 PRODUCT = "db-cdbg"
 PUBLISHED = "cdbg"  # its name on Azure
 DATASETS = ("migtest_a", "migtest_b", "migtest_pub")
+PRIVATE = "migtest_private"
 HRA = "hra/facilities/HRA_Buildings_AIMS_2025.xlsx"
 SOURCE_BUCKETS = {
     "source_recipes_bucket": "do-recipes",
@@ -84,7 +89,11 @@ SEED = {
         "raw/migtest_a/2024-01-02T00:00:00/config.json": _config("migtest_a", "1"),
         "raw/migtest_a/2024-01-02T00:00:00/migtest_a.zip": "raw",
     },
-    "do-private": {HRA: "hra"},
+    "do-private": {
+        HRA: "hra",
+        f"datasets/{PRIVATE}/26c/": "",
+        f"datasets/{PRIVATE}/26c/outputs.zip": "private zip",
+    },
 }
 
 PLANNED = {
@@ -95,6 +104,7 @@ PLANNED = {
     ("datasets", "datasets/migtest_b/2/"),
     ("raw", "raw/migtest_a/2024-01-02T00:00:00/"),
     ("inbox", HRA),
+    ("private", f"datasets/{PRIVATE}/26c/"),
 }
 COPIED_PUBLISHING = [
     f"{PUBLISHED}/24v1/published/build/build_metadata.json",
@@ -122,6 +132,7 @@ def _clear(stack: Stack) -> None:
         stack.clear_blob("edm-recipes", f"ingest/datasets/{d}/")
         stack.clear_blob("edm-recipes", f"ingest/raw/{d}/")
     stack.clear_blob("edm-recipes", "inbox/hra/")
+    stack.clear_blob("edm-recipes", f"inbox/{PRIVATE}/")
     stack.sql("de_apps", "drop schema if exists do_azure_migration cascade")
     stack.sql(
         "dagster",
@@ -176,8 +187,19 @@ def _arrived(stack: Stack) -> tuple[list[str], list[str], list[str]]:
     return (
         stack.list_blob("edm-publishing", f"{PUBLISHED}/"),
         sorted(recipes),
-        stack.list_blob("edm-recipes", "inbox/hra/"),
+        stack.list_blob("edm-recipes", "inbox/hra/")
+        + stack.list_blob("edm-recipes", f"inbox/{PRIVATE}/"),
     )
+
+
+def _private_versions(stack: Stack, *env: str) -> str:
+    """edm.private's versions of PRIVATE, through the CLI, with the runner's env plus `env`."""
+    opts = [arg for e in env for arg in ("-e", e)]
+    out = stack.run(
+        "exec", "-T", *opts, RUNNER, "python", "-m", "dcpy.gde",
+        "lifecycle", "connectors", "get_versions", "edm.private", PRIVATE,
+    ).stdout  # fmt: skip
+    return out.strip().splitlines()[-1]
 
 
 @pytest.fixture
@@ -197,7 +219,12 @@ def test_plan_copy_replan(seeded: Stack):
     # Plan: one pending row per folder (or inbox file), and a partition per dataset.
     _plan(stack)
     assert _rows(stack) == {k: "pending" for k in PLANNED}
-    assert _recipe_partitions(stack) == ["hra_facilities", "migtest_a", "migtest_b"]
+    assert _recipe_partitions(stack) == [
+        "hra_facilities",
+        "migtest_a",
+        "migtest_b",
+        PRIVATE,
+    ]
 
     # A dry run copies nothing and changes no row.
     _materialize(stack, "migrated_products", {}, PRODUCT)
@@ -206,7 +233,15 @@ def test_plan_copy_replan(seeded: Stack):
 
     # Copy every partition: only published versions and the versions they used arrive.
     _copy_all(stack)
-    assert _arrived(stack) == (COPIED_PUBLISHING, COPIED_RECIPES, [f"inbox/{HRA}"])
+    assert _arrived(stack) == (
+        COPIED_PUBLISHING,
+        COPIED_RECIPES,
+        [f"inbox/{HRA}", f"inbox/{PRIVATE}/26c/outputs.zip"],
+    )
+    # A recipe input with `source: edm.private` reads the inbox on Azure, and datasets/ at the
+    # root of a private bucket of its own.
+    assert _private_versions(stack) == "['26c']"
+    assert _private_versions(stack, "PRIVATE_BUCKET=do-private") == "['26c']"
     assert _rows(stack) == {k: "copied" for k in PLANNED}
     copied_at = stack.list_blob_times("edm-recipes", "ingest/datasets/migtest_b/")
 
