@@ -193,9 +193,3 @@ def test_not_configured(monkeypatch):
         catalog.query("ingest")
     monkeypatch.setenv(catalog.CATALOG_PG_URL_ENV_VAR, " ")
     assert not catalog.is_configured()
-
-
-def test_migration_files_are_numbered():
-    names = [p.name for p in catalog.migration_files()]
-    assert names[0] == "0001_create_versions.sql"
-    assert len({n.split("_", 1)[0] for n in names}) == len(names)

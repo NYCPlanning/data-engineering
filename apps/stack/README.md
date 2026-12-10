@@ -170,7 +170,7 @@ same request get that run back. It cancels the run afterwards. It also seeds a t
 | `de-tools` | `de-tools` app | `entrypoints/qa.sh`, the QA app; `DAGSTER_URL` is the webserver inside the stack, run links use the host port; http://127.0.0.1:8501 |
 | `sftp-server` | an SFTP destination | `atmoz/sftp`, user `dedev`, writable `upload/`; keys in `.devcontainer/sftp/` |
 | `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles and databases if missing (see `postgres-init/`) |
-| `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), applies the catalog's migrations |
+| `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), upgrades the app schemas (`dcpy.services migrations upgrade`); on Azure the `app_db_schemas_pending` sensor does |
 
 The Dagster services and de-tools run the `de-apps:local` image (or `DE_APPS_IMAGE`) with this repo mounted over
 `/app/data-engineering`. The dcpy installs are editable and point there, so a code change only

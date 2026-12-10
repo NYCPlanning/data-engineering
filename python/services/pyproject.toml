@@ -17,6 +17,12 @@ dependencies = [
     "typer",
 ]
 
+[project.optional-dependencies]
+# Running app schema migrations (dcpy.services.migrations), SQLAlchemy only as Alembic's
+# connection. Only what runs migrations (apps/dagster) installs it; importing the catalog, or
+# declaring a migration set, doesn't need it.
+migrations = ["alembic", "sqlalchemy"]
+
 [tool.uv.sources]
 dcpy-utils = { workspace = true }
 dcpy-connectors = { workspace = true }
@@ -41,6 +47,10 @@ catalog = "dcpy.services.catalog.version_index:archived_since"
 [project.entry-points."dcpy.lifecycle.destination_version_indexes"]
 catalog = "dcpy.services.catalog.destination_versions:index"
 
+# App database schemas, one per set, migrated by dcpy.services.migrations. Name = the set's name.
+[project.entry-points."dcpy.services.migration_sets"]
+catalog = "dcpy.services.catalog.migrations:MIGRATION_SET"
+
 [dependency-groups]
 dev = [
     "pytest",
@@ -53,4 +63,4 @@ include = ["dcpy*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-dcpy = ["services/catalog/migrations/*.sql"]
+dcpy = ["services/migrations/_alembic/script.py.mako"]

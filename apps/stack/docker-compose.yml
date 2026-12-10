@@ -166,7 +166,9 @@ services:
       retries: 30
 
   # One-shot, on every `up`: creates the buckets and loads seed/seed.zip into them through the
-  # gateway (seed/seed.py), then applies the version catalog's migrations. As on Azure, there's no
+  # gateway (seed/seed.py), then upgrades the app schemas (the version catalog's) to head, so tests
+  # start from a migrated database. On Azure, Dagster's app_db_schemas_pending sensor does that
+  # (apps/dagster/app_schemas.py); nothing migrates at container start. As on Azure, there's no
   # edm-private: private datasets use edm-recipes, and inbox templates read edm-recipes/inbox/.
   stack-init:
     <<: *de-apps
@@ -177,7 +179,7 @@ services:
       BUILD_ENGINE_SCHEMA: stack
     entrypoint: ["sh", "-c"]
     command:
-      - python /app/data-engineering/apps/stack/seed/seed.py && python -m dcpy.services catalog migrate
+      - python /app/data-engineering/apps/stack/seed/seed.py && python -m dcpy.services migrations upgrade
     depends_on:
       de-blob-gateway:
         condition: service_healthy
