@@ -111,7 +111,7 @@ transform, package, QA), each a dcpy call. It reports the build as a partition o
 `<product>/builds` (its build id). Each draft is its own partition of `<product>/drafts`
 (`<version>/<revision>`); published versions are partitioned by the official version, the
 product's version grid. A patch is a new version, never an overwrite. Approval comes through dcpy (today, a label on the draft's
-GitHub issue); a sensor launches publish when a draft is approved, and publish records the
+GitHub issue, which promote requests unless told not to); a sensor launches publish when a draft is approved, and publish records the
 approval in the version's metadata. Distribution is its own job, later.
 
 ### Storage layout

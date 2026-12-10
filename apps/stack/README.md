@@ -90,7 +90,8 @@ docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner \
 ```
 
 Promote writes `edm-publishing/template/24Q3/draft/1/` (partition `24Q3/1` of
-`template/drafts`). The approval is a marker object in the stack's blob storage
+`template/drafts`), then requests the draft's review: the stack's stand-in for the GitHub QA
+issue is `stack-destination/reviews/template/24Q3/1.json`. The approval is a marker object in the stack's blob storage
 (`stack-destination/approvals/template/24Q3/1.json`; the stack's stand-in for the label on the
 draft's GitHub QA issue, `dcpy lifecycle approvals list` lists them). Within a few seconds the
 sensor launches a `publish` run (Runs, tag `approver`), which writes
