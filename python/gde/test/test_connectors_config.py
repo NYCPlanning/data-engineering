@@ -18,6 +18,7 @@ DO_ENV = {
 ROOT_FOLDER_VARS = [
     "RECIPES_BUCKET_ROOT_FOLDER",
     "PRIVATE_BUCKET",
+    "INBOX_ROOT_FOLDER",
     "DO_S3_ENDPOINT",
     "DO_RECIPES_BUCKET",
 ]
@@ -159,11 +160,12 @@ def _root(conn) -> str:
 
 
 def test_default_root_folders(registry):
-    """Azure's layout: datasets/ and raw/ under ingest/, private datasets beside them."""
+    """Azure's layout: datasets/ and raw/ under ingest/, private datasets in the inbox
+    beside it."""
     conns = registry()
     assert _root(conns["edm.recipes.datasets"]) == f"s3://{RECIPES}/ingest/datasets"
     assert _root(conns["edm.recipes.raw_datasets"]) == f"s3://{RECIPES}/ingest/raw"
-    assert _root(conns["edm.private"]) == f"s3://{RECIPES}/ingest/datasets"
+    assert _root(conns["edm.private"]) == f"s3://{RECIPES}/inbox"
 
 
 @pytest.mark.parametrize(
@@ -174,9 +176,50 @@ def test_recipes_root_folder(registry, monkeypatch, root, expected):
     conns = registry()
     assert _root(conns["edm.recipes.datasets"]) == f"s3://{RECIPES}/{expected}datasets"
     assert _root(conns["edm.recipes.raw_datasets"]) == f"s3://{RECIPES}/{expected}raw"
-    assert _root(conns["edm.private"]) == f"s3://{RECIPES}/{expected}datasets"
+    # the inbox isn't under the ingest root
+    assert _root(conns["edm.private"]) == f"s3://{RECIPES}/inbox"
 
 
 def test_private_bucket(registry, monkeypatch):
+    """A bucket of its own (DigitalOcean's edm-private): datasets/ at its root."""
     monkeypatch.setenv("PRIVATE_BUCKET", "elsewhere")
-    assert _root(registry()["edm.private"]) == "s3://elsewhere/ingest/datasets"
+    assert _root(registry()["edm.private"]) == "s3://elsewhere/datasets"
+
+
+def test_private_in_inbox_root_folder(registry, monkeypatch):
+    monkeypatch.setenv("INBOX_ROOT_FOLDER", "/handed/over/")
+    assert _root(registry()["edm.private"]) == f"s3://{RECIPES}/handed/over"
+
+
+@pytest.mark.parametrize(
+    "private_bucket, key",
+    [
+        # Azure: the recipes bucket's inbox
+        (None, "inbox/private_ds/26c/outputs.zip"),
+        # a bucket of its own, as DigitalOcean's edm-private: datasets/ at its root
+        ("edm-private", "datasets/private_ds/26c/outputs.zip"),
+    ],
+)
+def test_recipe_input_from_edm_private(
+    registry, monkeypatch, tmp_path, private_bucket, key
+):
+    """A recipe input with `source: edm.private` pulls from where the private store sits."""
+    from moto import mock_aws
+
+    from dcpy.lifecycle.builds.models import InputDataset
+    from dcpy.utils import s3
+
+    monkeypatch.setenv("AWS_S3_ENDPOINT", "https://az.test")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    if private_bucket:
+        monkeypatch.setenv("PRIVATE_BUCKET", private_bucket)
+    bucket = private_bucket or RECIPES
+    with mock_aws():
+        s3.client().create_bucket(Bucket=bucket)
+        s3.client().put_object(Bucket=bucket, Key=key, Body=b"zip")
+        conns = registry()
+        ds = InputDataset(id="private_ds", version="26c", source="edm.private")
+        pulled = conns[ds.source].pull(
+            ds.id, version=ds.version, destination_path=tmp_path / ds.id / ds.version
+        )
+        assert (pulled["path"] / "outputs.zip").read_bytes() == b"zip"
