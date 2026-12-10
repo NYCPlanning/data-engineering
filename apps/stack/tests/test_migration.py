@@ -9,13 +9,13 @@ The stack has one S3 (the gateway), so DigitalOcean is do-recipes, do-private an
 do-publishing, named in the plan's config; the runner's DO_S3_* already point at the gateway.
 Seeded: db-cdbg 24v1, published with migtest_a 1; migtest_a 0 (older, unused) and 1; and a
 private dataset of the same id, migtest_a 26c (one zip, no config.json), which goes to the
-inbox. The three materializations run in one process in the runner, so the definitions load
-once."""
+inbox. The three materializations run in process, through the tests' session in the runner
+(conftest.Stack.python), where the definitions are already loaded."""
 
 import json
 
 import pytest
-from conftest import DAGSTER_DIR, RUNNER, Stack
+from conftest import Stack
 
 PRODUCT = "db-cdbg"
 PUBLISHED = "cdbg"  # its name on Azure
@@ -121,9 +121,7 @@ def _reset(stack: Stack, seed: dict) -> None:
         **DEST,
         **{bucket: [f"{PRODUCT}/", "datasets/", "raw/"] for bucket in SEED},
     }
-    stack.exec(
-        RUNNER, "python", "-c", _SEED, input=json.dumps({"seed": seed, "clear": clear})
-    )
+    stack.python(_SEED, input=json.dumps({"seed": seed, "clear": clear}))
     stack.sql("de_apps", "drop schema if exists do_azure_migration cascade")
     stack.sql(
         "dagster",
@@ -140,14 +138,9 @@ def seeded(stack: Stack):
 
 def test_plan_and_copy(seeded: Stack):
     stack = seeded
-    stack.exec(
-        RUNNER, "python", "-c", _MATERIALIZE, json.dumps(SOURCE_BUCKETS), PRODUCT, DATASET,
-        workdir=DAGSTER_DIR,
-    )  # fmt: skip
+    stack.python(_MATERIALIZE, json.dumps(SOURCE_BUCKETS), PRODUCT, DATASET)
 
-    arrived = json.loads(
-        stack.exec(RUNNER, "python", "-c", _LIST, json.dumps(DEST)).stdout
-    )
+    arrived = json.loads(stack.python(_LIST, json.dumps(DEST)))
     assert arrived == [
         f"edm-publishing/{PUBLISHED}/24v1/published/build/cdbg.csv",
         f"edm-publishing/{PUBLISHED}/24v1/published/build/source_data_versions.csv",
