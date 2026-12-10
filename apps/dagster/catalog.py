@@ -11,6 +11,8 @@ deletions) and runs daily. Unpartitioned, and independent of the ingest assets.
 
 import time
 
+from app_schemas import require_at_head
+
 from dagster import (
     AssetExecutionContext,
     DefaultScheduleStatus,
@@ -49,12 +51,10 @@ def version_catalog(context: AssetExecutionContext) -> MaterializeResult:
     if not catalog.is_configured():
         raise Failure(f"{catalog.CATALOG_PG_URL_ENV_VAR} isn't set on the runner")
 
+    # Migrated by app_db_schemas, never here.
+    require_at_head("catalog")
     start = time.monotonic()
-    applied = catalog.migrate()
-    if applied:
-        context.log.info(f"Applied catalog migrations: {', '.join(applied)}")
-
-    metadata: dict = {"migrations_applied": applied}
+    metadata: dict = {}
     failed: list[str] = []
     for store in catalog_stores():
         try:
@@ -110,7 +110,7 @@ def destination_versions(context: AssetExecutionContext) -> MaterializeResult:
 
     if not catalog.is_configured():
         raise Failure(f"{catalog.CATALOG_PG_URL_ENV_VAR} isn't set on the runner")
-    catalog.migrate()
+    require_at_head("catalog")
     results = dv.refresh()
     metadata = {
         domain: {
