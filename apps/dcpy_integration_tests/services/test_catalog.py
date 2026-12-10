@@ -5,14 +5,14 @@ recreates the `catalog` schema in that database, so never point it at a real cat
 """
 
 import os
-import threading
 from datetime import datetime
 
 import psycopg2
 import pytest
 
-from dcpy.services import catalog
+from dcpy.services import catalog, migrations
 from dcpy.services.catalog import VersionRow
+from dcpy.services.catalog.migrations import MIGRATION_SET
 
 URL = os.environ.get(
     "DCPY_CATALOG_TEST_PG_URL", "postgresql://postgres:postgres@postgis:5432/postgres"
@@ -31,7 +31,7 @@ def _drop():
 @pytest.fixture
 def db():
     _drop()
-    catalog.migrate(URL)
+    migrations.upgrade(MIGRATION_SET, url=URL)
     yield URL
     _drop()
 
@@ -47,42 +47,6 @@ def _row(key, version, **kwargs) -> VersionRow:
         archived_at=WHEN,
         **kwargs,
     )
-
-
-def test_migrate_is_idempotent(db):
-    assert catalog.migrate(db) == []
-    conn = psycopg2.connect(db)
-    with conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT table_schema, table_name FROM information_schema.tables "
-            "WHERE table_name IN ('versions', 'schema_migrations') ORDER BY 2"
-        )
-        assert cur.fetchall() == [
-            ("catalog", "schema_migrations"),
-            ("catalog", "versions"),
-        ]
-    conn.close()
-
-
-def test_migrate_concurrently():
-    _drop()
-    results: list = []
-    errors: list = []
-
-    def run():
-        try:
-            results.append(catalog.migrate(URL))
-        except Exception as e:
-            errors.append(e)
-
-    threads = [threading.Thread(target=run) for _ in range(4)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert not errors
-    assert sorted(len(r) for r in results) == [0, 0, 0, len(catalog.migration_files())]
-    _drop()
 
 
 def test_upsert_and_query(db):

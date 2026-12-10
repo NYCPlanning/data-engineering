@@ -1,5 +1,5 @@
-"""The data-engineering code location: ingest, the version catalog's refresh, and product
-builds (build, promote, publish, distribute).
+"""The data-engineering code location: ingest, the version catalog's refresh, product
+builds (build, promote, publish, distribute), and our apps' database schemas.
 
 Served by the runner (apps/docker/entrypoints/dagster-runner.sh); workspace.yaml loads it for
 local use. DCP's setup runs first: the ingest definitions read the registered ingest groups, and
@@ -9,6 +9,12 @@ import dcpy.gde
 
 dcpy.gde.setup()
 
+from app_schemas import (  # noqa: E402
+    app_db_schemas,
+    app_db_schemas_job,
+    app_db_schemas_pending,
+    downgrade_app_schema,
+)
 from builds import definitions as builds  # noqa: E402
 
 from catalog import (  # noqa: E402
@@ -24,7 +30,10 @@ defs = Definitions.merge(
     ingest.defs,
     builds.defs,
     Definitions(
-        assets=[version_catalog, destination_versions],
+        assets=[version_catalog, destination_versions, app_db_schemas],
         schedules=[version_catalog_daily, destination_versions_nightly],
+        sensors=[app_db_schemas_pending],
+        # downgrade_app_schema is manual only: no schedule or sensor targets it.
+        jobs=[app_db_schemas_job, downgrade_app_schema],
     ),
 )

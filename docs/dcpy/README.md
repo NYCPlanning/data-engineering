@@ -429,9 +429,9 @@ now (its bucket and root folder). A reader falls back to the bucket for anything
 exactly, including rows written while the connector pointed at another bucket or root folder and
 stores that aren't registered ingest datastores, and for everything when the database is
 unreachable, so a stale catalog slows planning down without
-changing its lock file. Its schema is the numbered SQL files in
-`python/services/dcpy/services/catalog/migrations/`, shipped as package data and applied by
-`migrate`.
+changing its lock file. Its schema is the `catalog` migration set (revisions in
+`python/services/dcpy/services/catalog/migrations/versions/`); see
+[Database migrations](#database-migrations).
 
 Rows by domain: `ingest` (key = dataset, location = its folder); `destination` (key =
 `product.dataset.destination_id`, details `product`, `dataset`, `destination_id`, `uid` (the
@@ -439,7 +439,6 @@ Socrata four-four), `url`); `published` (key = product, details `product`). An e
 on those details keys serves the destination lookups.
 
 ```bash
-python -m dcpy.services catalog migrate
 python -m dcpy.services catalog show --domain ingest --key dcp_ct2010
 # refresh needs the stores registered: use DCP's CLI
 python -m dcpy.gde services catalog refresh --store do.edm.recipes.datasets
@@ -448,6 +447,56 @@ python -m dcpy.gde services catalog refresh-destinations --product pluto
 
 The `dcpy.lifecycle.stores.recipes` functions use the default `AWS_*` client and
 `RECIPES_BUCKET_ROOT_FOLDER`, so they only see the `edm.*` recipes, never DigitalOcean's.
+
+### Database migrations
+
+Our apps' Postgres schemas (the version catalog's, so far) are migrated with Alembic, by
+`dcpy.services.migrations`. A **migration set** is one schema owned by one package: its
+revisions, the env var holding its database URL, and the schema. Each set keeps its own
+`alembic_version` table inside its schema and takes its own advisory lock, so sets don't see each
+other and nothing goes in `public`. The runner creates the schema only when it's missing, so no
+superuser is needed. Revisions are hand-written, `upgrade()` and `downgrade()` with `op.execute`
+(or `op.create_table`); there are no SQLAlchemy models and no autogenerate.
+
+A package declares a set under the `dcpy.services.migration_sets` entry point group, named after
+the set:
+
+```toml
+[project.entry-points."dcpy.services.migration_sets"]
+catalog = "dcpy.services.catalog.migrations:MIGRATION_SET"
+```
+
+```python
+MIGRATION_SET = MigrationSet(
+    name="catalog",
+    schema="catalog",
+    versions_dir=Path(__file__).parent / "versions",   # 0001_<slug>.py, 0002_<slug>.py, ...
+    url_env_var="DCPY_CATALOG_PG_URL",
+)
+```
+
+Running migrations needs Alembic, behind the `dcpy-services[migrations]` extra. Only
+`apps/dagster` installs it; declaring a set, or reading the catalog (the QA app), doesn't.
+
+**Add a migration:** `python -m dcpy.services migrations new --set catalog "add a column"`
+writes the next revision file; fill in `upgrade()` and a `downgrade()` that undoes it exactly.
+Unit tests fail a revision whose `downgrade()` does nothing, and
+`apps/dcpy_integration_tests/services/test_migrations.py` runs every set up to head, down to base
+and up again against Postgres.
+
+**How it's applied:** in Dagster. The `app_db_schemas_pending` sensor (running by default)
+compares each set's revision with its head and launches the `app_db_schemas` asset (partitioned
+by set) for those behind, so a deploy's new revisions apply without a manual step. Nothing runs
+migrations at container start. Jobs that use a schema check it's at head and fail with "run
+app_db_schemas" if not; catalog readers fall back to the bucket meanwhile. See
+`apps/docker/README.md` (Database migrations) for rolling back.
+
+```bash
+python -m dcpy.services migrations current                 # each set's revision and head
+python -m dcpy.services migrations history [--set catalog]
+python -m dcpy.services migrations upgrade [--set catalog] [--to <rev>]   # default: every set whose URL is set
+python -m dcpy.services migrations downgrade --set catalog --to <rev|base>
+```
 
 ### Approvals
 

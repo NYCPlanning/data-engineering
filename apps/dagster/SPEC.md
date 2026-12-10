@@ -76,6 +76,11 @@ silent change in outputs fails the test.
   one run per template, which archives and reports the partition; the next tick's run exits
   early, with nothing written or reported.
 
+### App database schemas
+- From an empty catalog schema, the `app_db_schemas_pending` sensor launches `app_db_schemas`
+  and the catalog's tables exist; the manual `downgrade_app_schema` job to base removes them;
+  materializing the partition brings them back.
+
 ### Version catalog
 - The daily refresh (on by default) sweeps every store in `DCPY_CATALOG_STORES`: seeded
   versions get rows in `catalog.versions`, and a row whose archive is gone is removed.

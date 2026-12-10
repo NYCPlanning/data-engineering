@@ -343,6 +343,9 @@ jobs:
           if [[ "$pkg" == "gde" || "$pkg" == "data" || "$pkg" == "lifecycle" || "$pkg" == "utils" ]]; then
             sync_extra+=(--extra geo)
           fi
+          if [[ "$pkg" == "services" ]]; then
+            sync_extra+=(--extra migrations)
+          fi
           docker exec --user root de \
             uv sync --package "dcpy-$pkg" "${sync_extra[@]}"
           docker exec --user root de bash -c \
