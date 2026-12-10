@@ -18,6 +18,11 @@ on:
       - '!**/*.md'
   workflow_dispatch:
     inputs:
+      ref:
+        description: "Branch, tag or SHA to build de-apps from. Only main is pushed as :latest; anything else is tagged with its own name."
+        type: string
+        required: false
+        default: main
       de-apps:
         description: "Build and push 'de-apps' image"
         type: boolean
@@ -44,6 +49,21 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      # A push to main, or a manual run of main, is :latest. Any other ref gets its own tag, so
+      # testing a branch never moves :latest.
+      - name: Pick image tag
+        run: |
+          REF="${{ inputs.ref || 'main' }}"
+          if [ "$REF" = main ]; then
+            TAG=latest
+          else
+            TAG=$(echo "$REF" | tr -c 'A-Za-z0-9_.\n-' '-' | cut -c1-128)
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "BUILD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Load Secrets
         uses: 1password/load-secrets-action@v5
@@ -69,28 +89,28 @@ jobs:
         run: |
           docker build --load \
             -f apps/docker/Dockerfile \
-            --build-arg GIT_SHA=${{ github.sha }} \
-            -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest \
+            --build-arg GIT_SHA=$BUILD_SHA \
+            -t ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:$TAG \
             .
 
       - name: Push de-apps to ACR
         run: |
-          docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:latest
+          docker push ${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps:$TAG
 
-      # Only :latest is pushed, so the digest is what pins a deploy to this build. The registry
-      # keeps the digest after :latest moves on, until untagged images are cleaned up.
+      # The digest is what pins a deploy to this build. The registry keeps it after the tag moves
+      # on, until untagged images are cleaned up.
       - name: Image info
         run: |
           IMAGE=${{ env.AZURE_ACR_LOGIN_SERVER }}/de-apps
-          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' $IMAGE:latest | cut -d@ -f2)
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' $IMAGE:$TAG | cut -d@ -f2)
           {
-            echo "### de-apps pushed"
-            echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Size: $(docker images $IMAGE:latest --format '{{.Size}}')"
+            echo "### de-apps:$TAG pushed"
+            echo "- Commit: \`$BUILD_SHA\`"
+            echo "- Size: $(docker images $IMAGE:$TAG --format '{{.Size}}')"
             echo "- Deploy:"
             echo '```bash'
             echo "az containerapp update --name de-tools --resource-group rg-azu-e2-dcp-de-nonprod \\"
-            echo "  --image $IMAGE@$DIGEST --revision-suffix ${GITHUB_SHA::7}"
+            echo "  --image $IMAGE@$DIGEST --revision-suffix ${BUILD_SHA::7}"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
