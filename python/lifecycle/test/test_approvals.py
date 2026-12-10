@@ -101,3 +101,32 @@ def test_approve_isnt_supported_everywhere():
 
     with pytest.raises(NotImplementedError):
         _ReadOnly(conn_type="x").approve("p", "v", "1", "me")
+
+
+def test_review_requests_are_optional():
+    class _ReadOnly(approvals.ApprovalSource):
+        def approvals(self, product=None):
+            return []
+
+    source = _ReadOnly(conn_type="x")
+    source.check_review_requests()  # nothing to check
+    request = approvals.ReviewRequest(
+        product="p", version="v", revision="1", location="bucket/p/v/draft/1/"
+    )
+    assert source.request_review(request) is None
+
+
+def test_request_review_goes_to_the_source(source: _Source, monkeypatch):
+    seen: list[approvals.ReviewRequest] = []
+
+    def request_review(self, r):
+        seen.append(r)
+        return "link"
+
+    monkeypatch.setattr(_Source, "request_review", request_review)
+    request = approvals.ReviewRequest(
+        product="pluto", version="26v1", revision="2-fixes", location="x/"
+    )
+    assert approvals.request_review(request) == "link"
+    assert seen == [request]
+    assert request.draft == "26v1/2-fixes"

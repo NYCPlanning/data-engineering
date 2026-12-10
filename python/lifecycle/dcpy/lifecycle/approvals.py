@@ -5,6 +5,11 @@ come from is a connector, an `ApprovalSource`, registered like any other and loo
 `DCPY_APPROVALS_CONNECTOR`, by default `approvals`. Publishing records the approval of the draft
 it publishes in the published version's build metadata.
 
+Promoting a build asks the same source for a review of the new draft (`request_review`), so
+reviewers find it where they approve it. A source that takes no requests ignores it. A request
+that fails raises: promote checks first (`check_review_requests`), so a source missing its
+configuration fails before anything is promoted.
+
     dcpy lifecycle approvals list template
     dcpy lifecycle approvals approve template 24Q3 1 --approver me
 """
@@ -17,6 +22,7 @@ from pydantic import BaseModel
 
 from dcpy.connectors.registry import GenericConnector
 from dcpy.lifecycle import config
+from dcpy.utils.logging import logger
 
 
 class Approval(BaseModel, extra="forbid"):
@@ -39,6 +45,22 @@ class Approval(BaseModel, extra="forbid"):
         return f"{self.version}/{self.revision}"
 
 
+class ReviewRequest(BaseModel, extra="forbid"):
+    """A new draft revision, for review."""
+
+    product: str
+    version: str
+    revision: str
+    location: str  # where the draft is, e.g. its folder in the drafts store
+    build_id: str | None = None  # the build promoted to it
+    link: str | None = None  # the run that promoted it
+
+    @property
+    def draft(self) -> str:
+        """`<version>/<revision>`."""
+        return f"{self.version}/{self.revision}"
+
+
 class ApprovalSource(GenericConnector, ABC):
     """Where approvals of drafts are recorded."""
 
@@ -51,6 +73,21 @@ class ApprovalSource(GenericConnector, ABC):
     ) -> Approval:
         """Record an approval. Not every source takes one."""
         raise NotImplementedError(f"{type(self).__name__} doesn't take approvals")
+
+    def check_review_requests(self) -> None:
+        """Raise if `request_review` can't work as configured (e.g. a missing token), so a
+        promote fails before it copies anything. By default, nothing to check."""
+
+    def request_review(self, request: ReviewRequest) -> str | None:
+        """Ask for a review of a new draft revision, where it's approved. Returns where the
+        request is (a link), or None when nothing was requested. Asking again for the same
+        revision returns the first request rather than making another. Not every source
+        takes requests: by default, nothing is requested."""
+        logger.info(
+            f"{type(self).__name__} takes no review requests: none made for "
+            f"{request.product} {request.draft}"
+        )
+        return None
 
 
 def source_name() -> str:
@@ -67,6 +104,16 @@ def source() -> ApprovalSource:
             f"Connector {name!r} is a {type(conn).__name__}, not an ApprovalSource"
         )
     return conn
+
+
+def check_review_requests() -> None:
+    """Raise if the approvals source can't take review requests as configured."""
+    source().check_review_requests()
+
+
+def request_review(request: ReviewRequest) -> str | None:
+    """Ask the approvals source for a review of a new draft revision."""
+    return source().request_review(request)
 
 
 def approval_for(product: str, version: str, revision: str) -> Approval | None:

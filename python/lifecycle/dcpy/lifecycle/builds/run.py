@@ -12,7 +12,8 @@ directory, and the build engine schema and dbt's target follow from the build id
     run.package(build)
     run.qa(build)
     run.upload(build, output)
-    run.promote(build.product, build.build_id)
+    draft = run.promote(build.product, build.build_id)
+    run.request_review(draft, build.build_id)
     run.publish(build.product, build.version)
 """
 
@@ -202,6 +203,30 @@ def promote(product: str, build_id: str, summary: str = "") -> DraftKey:
 
     return builds.promote_to_draft(
         product=product, build=build_id, draft_revision_summary=summary
+    )
+
+
+def request_review(
+    draft: DraftKey, build_id: str | None = None, link: str | None = None
+) -> str | None:
+    """Ask the approvals source (dcpy.lifecycle.approvals) for a review of a promoted draft.
+    Returns where the request is, or None when none was made. `link`: the run that promoted
+    it. Asking twice for the same draft makes one request."""
+    from dcpy.configuration import PUBLISHING_BUCKET
+    from dcpy.lifecycle import approvals
+
+    location = f"{draft.path}/"
+    if PUBLISHING_BUCKET:
+        location = f"{PUBLISHING_BUCKET}/{location}"
+    return approvals.request_review(
+        approvals.ReviewRequest(
+            product=draft.product,
+            version=draft.version,
+            revision=draft.revision,
+            location=location,
+            build_id=build_id,
+            link=link,
+        )
     )
 
 
