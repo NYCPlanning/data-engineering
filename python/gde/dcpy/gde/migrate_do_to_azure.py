@@ -1,5 +1,11 @@
 """Copy data from DigitalOcean Spaces into Azure Blob, through the versitygw S3 gateway, remapping
-the layout on the way. See "Migrating data from DigitalOcean" in apps/docker/README.md.
+the layout on the way. See "Migrating data from DigitalOcean" in apps/docker/README.md. Temporary:
+deleted after the cutover.
+
+Two ways in: the CLI (`python -m dcpy.gde migrate-do-to-azure copy`), and Dagster's migration
+assets (apps/dagster/migration.py), which plan into a Postgres manifest and copy from it, one
+product or dataset per partition (dcpy.gde.migrate_runs; the root set is
+dcpy.gde.migrate_root_set).
 
 Dry run by default: lists both ends and prints what would be copied. `--execute` copies.
 
@@ -21,24 +27,34 @@ import re
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
-import pytz
 import typer
 import yaml
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 
+from dcpy import configuration
 from dcpy.utils import s3, s3_metadata
 from dcpy.utils.logging import logger
 
-REPO_ROOT = Path(__file__).parent.parent.parent
-DEFAULT_TEMPLATES_DIR = REPO_ROOT / "ingest_templates"
+
+def default_templates_dir() -> Path:
+    """TEMPLATE_DIR when it's a directory (it's relative to the working directory unless set),
+    else the checkout's ingest_templates/."""
+    configured = Path(configuration.INGEST_DEF_DIR)
+    if configured.is_dir():
+        return configured
+    return configuration.PROJECT_ROOT_PATH / "ingest_templates"
+
+
+DEFAULT_TEMPLATES_DIR = default_templates_dir()
 
 # Stamped on every copied object: the DigitalOcean ETag, so a later `--verify` can tell the
 # copy matches its source (gateway ETags aren't MD5s, and multipart ETags never are).
@@ -265,6 +281,21 @@ class Selection:
     datasets: tuple[str, ...] = ()
     versions_since: date | None = None
     include_unmatched_inbox: bool = False
+    # Versioned areas: only these (id, version folder) pairs, when set (the root set's
+    # versions, and the raw folders they came from).
+    folders: frozenset[tuple[str, str]] | None = None
+    # Publishing: only `<product>/publish/<version>/` folders; drafts and keys outside the
+    # layout are left out (and counted), and only `<product>/publish/` is listed.
+    publish_only: bool = False
+    # Only objects in these folders (source folder prefixes, as Folder.source_prefix) or with
+    # these keys, when set: a manifest's rows.
+    only: frozenset[str] | None = None
+
+    def keeps(self, area: "Area", key: str) -> bool:
+        if self.only is None:
+            return True
+        found = _folder_of(area, key)
+        return key in self.only or (found is not None and found[0] in self.only)
 
     def wants(self, dataset_id: str) -> bool:
         return not self.datasets or any(
@@ -409,8 +440,9 @@ def list_area(
         return
 
     if selection.literal_datasets:
+        sub = "publish/" if area.kind == "plain" and selection.publish_only else ""
         prefixes = [
-            f"{area.source_prefix}{d}/" for d in sorted(set(selection.datasets))
+            f"{area.source_prefix}{d}/{sub}" for d in sorted(set(selection.datasets))
         ]
     else:
         prefixes = [area.source_prefix]
@@ -427,14 +459,18 @@ def filter_versions(
     client, area: Area, objects: list[SourceObject], selection: Selection, workers: int
 ) -> list[SourceObject]:
     """--versions-since: version folders with an object written on or after that date
-    (DigitalOcean's LastModified)."""
-    if area.kind != "versioned" or not selection.versions_since:
+    (DigitalOcean's LastModified). `selection.folders`: only those (id, version) folders."""
+    if area.kind != "versioned" or not (
+        selection.versions_since or selection.folders is not None
+    ):
         return objects
     by_version: dict[tuple[str, str], list[SourceObject]] = defaultdict(list)
     for o in objects:
         by_version[(o.dataset_id, o.version)].append(o)
 
     keep = {k for k in by_version if k[1]}
+    if selection.folders is not None:
+        keep &= selection.folders
     if selection.versions_since:
         since = selection.versions_since
         keep = {
@@ -518,6 +554,8 @@ class Plan:
     # Publishing: build/ and plan/ objects left out, and the keys outside the layout (copied
     # unchanged) by prefix: (count, bytes).
     publishing_skipped: int = 0
+    # publish_only: draft objects and keys outside the layout left out.
+    publishing_not_published: int = 0
     # SKIPPED_PUBLISHING_PREFIXES left out, by prefix: (count, bytes).
     publishing_retired: dict[str, tuple[int, int]] = field(default_factory=dict)
     publishing_other: dict[str, tuple[int, int]] = field(default_factory=dict)
@@ -819,9 +857,10 @@ def _verify(dest, items: list[Item], workers: int) -> None:
 
 
 def _sort_publishing(
-    area: Area, objects: list[SourceObject], result: Plan
+    area: Area, objects: list[SourceObject], result: Plan, publish_only: bool = False
 ) -> list[SourceObject]:
-    """Drops build/, plan/ and retired products, and records what's outside the layout."""
+    """Drops build/, plan/ and retired products, and records what's outside the layout.
+    `publish_only` drops drafts and what's outside the layout too."""
     kept = []
     other: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     retired: dict[str, list[int]] = defaultdict(lambda: [0, 0])
@@ -836,6 +875,9 @@ def _sort_publishing(
         kind, _ = publishing_key(rest)
         if kind == "skip":
             result.publishing_skipped += 1
+            continue
+        if publish_only and (kind != "layout" or rest.split("/")[1] != "publish"):
+            result.publishing_not_published += 1
             continue
         if kind == "other":
             cell = other[outside_layout_prefix(rest)]
@@ -878,10 +920,14 @@ def plan(
         found = None
         if unmatched is not None and area.kind == "inbox":
             found = unmatched.setdefault(name, Unmatched())
-        objects = list(list_area(source, area, selection, sources, found))
+        objects = [
+            o
+            for o in list_area(source, area, selection, sources, found)
+            if selection.keeps(area, o.key)
+        ]
         objects = filter_versions(source, area, objects, selection, workers)
         if area.kind == "plain":
-            objects = _sort_publishing(area, objects, result)
+            objects = _sort_publishing(area, objects, result, selection.publish_only)
         logger.info(f"{name}: {len(objects)} objects selected in {area.source_bucket}")
         area_catalog = catalog if catalog_covers(area) else None
         result.presence[name] = "catalog" if area_catalog is not None else "listing"
@@ -927,7 +973,7 @@ def copy_metadata(source_metadata: dict, last_modified: datetime, etag: str) -> 
     metadata = s3_metadata.for_write(s3_metadata.for_read(source_metadata))
     if s3_metadata.DATE_CREATED not in metadata:
         metadata[s3_metadata.DATE_CREATED] = last_modified.astimezone(
-            pytz.timezone("America/New_York")
+            ZoneInfo("America/New_York")
         ).isoformat()
     metadata[SOURCE_ETAG] = etag
     return metadata
@@ -1024,9 +1070,11 @@ def execute(
     part_size_mb: int,
     threads_per_file: int = 4,
     log_every_seconds: float = 30,
+    on_item: Callable[[Item, Exception | None], None] | None = None,
 ) -> list[tuple[Item, Exception]]:
     """Copy every `copy` item. A folder's marker is only submitted once the folder's other
-    files have all copied, so concurrency can't put it up first; a failed file holds it back."""
+    files have all copied, so concurrency can't put it up first; a failed file holds it back.
+    `on_item` hears about each item as it finishes (None, or its error), in this thread."""
     todo = [i for i in items if i.status == "copy"]
     markers = {i.folder: i for i in todo if i.is_marker and i.folder is not None}
     files = [i for i in todo if not i.is_marker]
@@ -1061,8 +1109,12 @@ def execute(
                     failures.append((item, e))
                     if folder is not None:
                         blocked.add(folder)
+                    if on_item:
+                        on_item(item, e)
                     continue
                 progress.add(item.source.size)
+                if on_item:
+                    on_item(item, None)
                 if folder is None:
                     continue
                 if item.is_marker:
@@ -1175,6 +1227,11 @@ def summary(
         lines.append(
             f"Publishing build/ and plan/: {result.publishing_skipped} objects, not copied."
         )
+    if result.publishing_not_published:
+        lines.append(
+            f"Publishing drafts and keys outside the layout: "
+            f"{result.publishing_not_published} objects, not copied (published only)."
+        )
     if result.publishing_retired:
         lines.append("Publishing, retired products, not copied:")
         for prefix, (n, size) in result.publishing_retired.items():
@@ -1283,12 +1340,64 @@ def clients(dest_endpoint: str | None, ca_bundle: str | None):
     return source, dest
 
 
+def dagster_clients(buckets: Buckets | None = None):
+    """(source, destination) clients for a process configured as the runner is: DigitalOcean
+    through DO_S3_ENDPOINT / DO_S3_ACCESS_KEY_ID / DO_S3_SECRET_ACCESS_KEY (as the
+    do.edm.recipes.datasets connector reads it, exempt from DCPY_S3_ENDPOINT_DENYLIST), and the
+    gateway through the AWS_* environment. One host for both (the stack's stand-in) is allowed
+    only when no source bucket is a destination bucket."""
+    source_endpoint = os.environ.get("DO_S3_ENDPOINT") or DIGITALOCEAN_ENDPOINT
+    source = s3.client(
+        endpoint=source_endpoint,
+        access_key_id=_required("DO_S3_ACCESS_KEY_ID"),
+        secret_access_key=_required("DO_S3_SECRET_ACCESS_KEY"),
+        denylist_exempt=True,
+    )
+    dest = s3.client()
+    same_host = s3.endpoint_host(source_endpoint) == s3.endpoint_host(
+        dest.meta.endpoint_url
+    )
+    if buckets is None:
+        return source, dest
+    sources = {
+        buckets.source_recipes,
+        buckets.source_private,
+        buckets.source_publishing,
+    }
+    shared = sources & {buckets.dest_recipes, buckets.dest_publishing}
+    if same_host and shared:
+        raise MigrationConfigError(
+            f"Source and destination are the same host ({source_endpoint}) and share "
+            f"bucket(s) {', '.join(sorted(shared))}"
+        )
+    return source, dest
+
+
+DIGITALOCEAN_ENDPOINT = "https://nyc3.digitaloceanspaces.com"
+
+
+def buckets_from_env() -> Buckets:
+    """DigitalOcean's buckets (DO_RECIPES_BUCKET, DO_PRIVATE_BUCKET, DO_PUBLISHING_BUCKET) and
+    Azure's (RECIPES_BUCKET, PUBLISHING_BUCKET), each defaulting to the edm-* name."""
+    env = os.environ.get
+    return Buckets(
+        source_recipes=env("DO_RECIPES_BUCKET") or "edm-recipes",
+        source_private=env("DO_PRIVATE_BUCKET") or "edm-private",
+        source_publishing=env("DO_PUBLISHING_BUCKET") or "edm-publishing",
+        dest_recipes=env("RECIPES_BUCKET") or "edm-recipes",
+        dest_publishing=env("PUBLISHING_BUCKET") or "edm-publishing",
+    )
+
+
 # --- CLI -------------------------------------------------------------------------------------
 
-app = typer.Typer(add_completion=False)
+app = typer.Typer(
+    add_completion=False,
+    help="Copy DigitalOcean Spaces into Azure Blob through the gateway (temporary).",
+)
 
 
-@app.command()
+@app.command("copy")
 def migrate(
     area: list[str] = typer.Option(
         list(ALL_AREAS), "--area", "-a", help=f"Repeatable. One of {', '.join(ALL_AREAS)}."
@@ -1403,6 +1512,70 @@ def migrate(
     if failures:
         typer.echo(f"{len(failures)} objects failed; rerun to retry them.", err=True)
         raise typer.Exit(1)
+
+
+@app.command("root-set")
+def root_set_command(
+    versions_since: datetime = typer.Option(
+        "2025-01-01", formats=["%Y-%m-%d"], help="Versions archived on or after it are in the set."
+    ),
+    templates_dir: Path = typer.Option(DEFAULT_TEMPLATES_DIR),
+    source_recipes_bucket: str = typer.Option("edm-recipes"),
+    source_publishing_bucket: str = typer.Option("edm-publishing"),
+    show: int = typer.Option(20, help="Untraceable and unresolved entries to list."),
+):  # fmt: skip
+    """The root set on DigitalOcean (reads only; AWS_* is DigitalOcean here, as for `copy`):
+    the dataset versions published products used, plus recent and freshest/latest ones."""
+    from dcpy.gde import migrate_root_set, setup
+
+    setup()  # version schemes, for freshest
+    source = s3.client(
+        endpoint=_required("AWS_S3_ENDPOINT"),
+        access_key_id=_required("AWS_ACCESS_KEY_ID"),
+        secret_access_key=_required("AWS_SECRET_ACCESS_KEY"),
+    )
+    found, archived = migrate_root_set.gather(
+        source,
+        recipes_bucket=source_recipes_bucket,
+        publishing_bucket=source_publishing_bucket,
+        since=versions_since.date(),
+        templates_dir=templates_dir,
+    )
+    typer.echo(root_set_summary(found, archived, show))
+
+
+@app.command("show")
+def show_command(
+    key: str | None = typer.Option(None, help="One product prefix or dataset id."),
+):
+    """The manifest's progress (DCPY_CATALOG_PG_URL): rows, objects and bytes by area and
+    status."""
+    from dcpy.gde import migrate_runs
+
+    typer.echo(migrate_runs.show(key))
+
+
+def root_set_summary(found, archived, show: int = 20) -> str:
+    total = sum(len(v) for v in archived.values())
+    published = found.published_pairs
+    lines = [
+        f"Root set: {len(found.pairs)} of {total} archived dataset versions "
+        f"({len(found.versions)} of {len(archived)} datasets).",
+        f"  used by a published version: {len(published)}",
+        f"  only recent or freshest/latest: {len(found.pairs - published)}",
+        f"Published versions with no traceable inputs: {len(found.untraceable)}",
+        *(f"  {p}" for p in found.untraceable[:show]),
+        f"Inputs not archived on DigitalOcean: {len(found.unresolved)}",
+        *(
+            f"  {d} {v} (used by {', '.join(sorted(by))})"
+            for (d, v), by in sorted(found.unresolved.items())[:show]
+        ),
+    ]
+    if found.undecidable:
+        lines.append(
+            f"Datasets whose freshest couldn't be told (latest kept): {len(found.undecidable)}"
+        )
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
