@@ -145,12 +145,16 @@ def register_connectors():
     _register("edm.publishing.gis", GisDatasetsConnector.create)
 
     # approvals of drafts (dcpy.lifecycle.approvals): GIS adds the label `approved` to a draft's
-    # QA issue (GDE_APPROVAL_LABEL overrides it). GHP_TOKEN is read when approvals are listed.
+    # QA issue (GDE_APPROVAL_LABEL overrides it). Promote requests a review by dispatching the
+    # Create QA Issue workflow at GDE_QA_ISSUE_WORKFLOW_REF (default main; GitHub dispatches
+    # only workflows on the default branch). GHP_TOKEN is read when it's used.
     _register(
         "approvals",
         GitHubIssueApprovals,
         lambda: dict(
-            conn_type="approvals", label=env("GDE_APPROVAL_LABEL", "approved")
+            conn_type="approvals",
+            label=env("GDE_APPROVAL_LABEL", "approved"),
+            workflow_ref=env("GDE_QA_ISSUE_WORKFLOW_REF", "main"),
         ),
     )
 

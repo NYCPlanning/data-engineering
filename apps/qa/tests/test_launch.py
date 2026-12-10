@@ -948,6 +948,7 @@ def test_promote_lists_builds_and_launches_from_the_dialog(fake):
         "product": "template",
         "build_id": "20261208T1200-2025",
         "summary": "fixes",
+        "request_review": True,
     }
     # The dialog and the page both link to the run; the page's runs are promote's, collapsed.
     assert any(f"Launched: promote [{run['runId']}]" in s.value for s in at.success)
@@ -973,6 +974,25 @@ def test_promote_lists_builds_and_launches_from_the_dialog(fake):
         f"Already queued or running: promote [{run['runId']}]" in s.value
         for s in at.success
     )
+
+
+def test_promote_opens_a_qa_issue_unless_unchecked(fake):
+    at = _page("promote").run()
+    at.selectbox(key="launch_promote_product").set_value("template").run()
+    at.button(key="launch_promote_build_20261208T1200-2025").click().run()
+    box = at.checkbox(key="launch_promote_request_review")
+    assert box.value is True  # checked by default
+    box.uncheck().run()
+    at.button(key="launch_promote_submit").click().run()
+    assert not at.exception
+    assert fake.launched[-1]["request"]["request_review"] is False
+
+    # A fresh dialog starts checked again.
+    at.button(key="launch_promote_close").click().run()
+    at.button(key="launch_promote_build_20261207T1200-2025").click().run()
+    assert at.checkbox(key="launch_promote_request_review").value is True
+    at.button(key="launch_promote_submit").click().run()
+    assert fake.launched[-1]["request"]["request_review"] is True
 
 
 def _links(container) -> list[tuple[str, str]]:

@@ -104,6 +104,11 @@ class PromoteRequest(_Request):
         max_length=50,
         description="Draft revision summary: part of the revision's name, e.g. 2-fixes",
     )
+    request_review: bool = Field(
+        True,
+        description="Ask the approvals source for a review of the new draft, where it's "
+        "approved (e.g. a QA issue)",
+    )
 
 
 class PublishRequest(_Request):
