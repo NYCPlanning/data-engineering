@@ -472,14 +472,17 @@ jobs:
     # before it moved there, it now declares its own real dependencies (dcpy-connectors,
     # dcpy-lifecycle, dcpy-utils) - so it gets its own scoped isolated sync,
     # instead of needing the whole workspace.
+    # PRs run the smoke tier; pushes, manual runs and PRs labeled full-tests run everything,
+    # the `comprehensive` tests too (docs/testing.md).
     - name: dcpy integration pytests
       run: |
         docker exec --user root de \
           uv sync --package dcpy_integration_tests
         docker exec --user root de bash -c \
-          "COVERAGE_FILE=.coverage.integration uv run --no-sync python3 -m pytest apps/dcpy_integration_tests -v --cov=python --cov-report=xml:coverage-integration.xml --cov-config=pyproject.toml"
+          "COVERAGE_FILE=.coverage.integration uv run --no-sync python3 -m pytest apps/dcpy_integration_tests -v ${MARKERS:+-m '$MARKERS'} --cov=python --cov-report=xml:coverage-integration.xml --cov-config=pyproject.toml"
       env:
         RECIPES_BUCKET: "test-recipes"
+        MARKERS: ${{ (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-tests')) && 'not comprehensive' || '' }}
 
     - name: Upload integration coverage to Codecov
       uses: codecov/codecov-action@v7
