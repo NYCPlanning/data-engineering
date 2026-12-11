@@ -34,6 +34,7 @@ INPUTS:
         * bbl,
         house_number,
         street_name,
+        alternate_address,
         parcel_name,
         agency,
         primary_use_code,
@@ -105,23 +106,11 @@ geo_merge AS (
                 THEN b.geo_bbl
             ELSE b.bill_bbl
         END) AS mapbbl,
-        -- Include cleaned house number from source data
-        CASE
-            WHEN a.house_number = '0' THEN NULL
-            ELSE nullif(
-                ltrim(
-                    ltrim(
-                        regexp_replace(
-                            replace(a.house_number, '&', ' AND '),
-                            '[^a-zA-Z0-9 /-]+', '', 'g'
-                        ),
-                        '-'
-                    ),
-                    ' '
-                ),
-                ''
-            )
-        END AS hnum,
+        -- Cleaned house number. Anything that doesn't start with a digit
+        -- (e.g. PIER, O, #NAME?) isn't a house number, so leave it blank (#414)
+        (CASE
+            WHEN hnum_clean.hnum ~ '^[0-9]' THEN hnum_clean.hnum
+        END) AS hnum,
         -- Temporarily include source data sname
         a.street_name AS _sname,
         a.parcel_name AS _parcelname,
@@ -173,6 +162,46 @@ geo_merge AS (
     FROM bbl_merge AS a
     LEFT JOIN dcas_ipis_geocodes AS b
         ON a.geo_bbl = b.input_bbl
+    -- DCAS's house number sometimes comes through Excel-damaged, e.g. "10-46"
+    -- becomes "Oct-46". ALTERNATE ADDRESS is house number + street and isn't
+    -- affected, so take the number from there when we can (#414)
+    CROSS JOIN
+        LATERAL (
+            SELECT
+                (CASE
+                    WHEN
+                        coalesce(trim(a.house_number), '') !~* (
+                            '^([0-9]{1,2}-(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)'
+                            || '|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)-[0-9]{2})$'
+                        )
+                        THEN a.house_number
+                    WHEN
+                        split_part(trim(a.alternate_address), ' ', 1) ~ '^[0-9]'
+                        AND trim(a.alternate_address)
+                        = split_part(trim(a.alternate_address), ' ', 1) || ' ' || trim(a.street_name)
+                        THEN split_part(trim(a.alternate_address), ' ', 1)
+                END) AS house_number
+        ) AS hnum_source
+    CROSS JOIN
+        LATERAL (
+            SELECT
+                (CASE
+                    WHEN hnum_source.house_number = '0' THEN NULL
+                    ELSE nullif(
+                        ltrim(
+                            ltrim(
+                                regexp_replace(
+                                    replace(hnum_source.house_number, '&', ' AND '),
+                                    '[^a-zA-Z0-9 /-]+', '', 'g'
+                                ),
+                                '-'
+                            ),
+                            ' '
+                        ),
+                        ''
+                    )
+                END) AS hnum
+        ) AS hnum_clean
     WHERE a.owner <> 'R'
 ),
 
