@@ -128,6 +128,68 @@ delete comes back at the next start. To keep a notebook in the repo, download it
 > the password can use, and read, those credentials. Give it less to limit that. Either way, treat
 > `MARIMO_PASSWORD` like the credentials it unlocks.
 
+#### Querying Postgres from marimo
+
+`notebooks/marimo/postgres.py` (seeded as `postgres.py`) lets colleagues browse and query our
+Postgres server without credentials of their own: pick a database (from `pg_database`) and a
+schema, see its tables with row estimates, and edit a SQL cell (`mo.sql` on a SQLAlchemy engine,
+psycopg2). It reads `MARIMO_PG_SERVER`, a server URL with no database:
+`postgresql://de_readonly:<pw>@psql-azu-e2-dcp-de-nonprod.postgres.database.azure.com:5432?sslmode=require`
+(URL-encode the password; a database in the path only picks where it starts). Unset, the notebook
+says so and stops.
+
+Give the `marimo` container `MARIMO_PG_SERVER` with a read-only role, not `BUILD_ENGINE_SERVER` or
+`DCPY_CATALOG_PG_URL`: those roles can write, create databases and drop tables, and anyone with the
+password can read them out of the environment. Each of the notebook's connections sets
+`default_transaction_read_only=on` and a 5 minute `statement_timeout` through libpq `options`, but
+a session can turn read-only off again, so that only guards against accidents. The role is what
+keeps the data safe.
+
+The role, created once by a server admin (a member of `azure_pg_admin`; Postgres 14+ for
+`pg_read_all_data`):
+
+```sql
+CREATE ROLE de_readonly LOGIN;
+\password de_readonly
+GRANT pg_read_all_data TO de_readonly;
+```
+
+`pg_read_all_data` is `SELECT` on every table and view and `USAGE` on every schema, in every
+database, including ones created later: Dagster's and the catalog's as well as the build engine's.
+It doesn't grant `CONNECT`, which every role has by default (`PUBLIC`); if a database revoked it,
+`GRANT CONNECT ON DATABASE <db> TO de_readonly`.
+
+Whether the admin can run that `GRANT` on Azure isn't documented outright. Since Postgres 16 granting
+a role takes `ADMIN OPTION` on it. Microsoft's docs say `pg_read_all_data` is granted to
+`azure_pg_admin` automatically on 16 and 17 (and on 14 and 15 customers can grant it to
+`azure_pg_admin` themselves), and that `pg_write_all_data` can't be granted to anyone; they don't
+say whether `azure_pg_admin` holds `ADMIN OPTION` on `pg_read_all_data` (["Considerations when
+using extensions", pgstattuple](https://learn.microsoft.com/en-us/azure/postgresql/extensions/concepts-extensions-considerations#pgstattuple),
+[Access management](https://learn.microsoft.com/en-us/azure/postgresql/security/security-access-control)).
+So run it and see. If it fails with `permission denied to grant role "pg_read_all_data"`, grant per
+database instead, as the admin, in each database colleagues should read:
+
+```sql
+GRANT CONNECT ON DATABASE <db> TO de_readonly;
+\connect <db>
+-- what's there now
+GRANT USAGE ON SCHEMA <schema> TO de_readonly;               -- each schema
+GRANT SELECT ON ALL TABLES IN SCHEMA <schema> TO de_readonly;
+-- what <owner> (e.g. de_build) creates in this database later, schemas included
+ALTER DEFAULT PRIVILEGES FOR ROLE <owner> GRANT USAGE ON SCHEMAS TO de_readonly;
+ALTER DEFAULT PRIVILEGES FOR ROLE <owner> GRANT SELECT ON TABLES TO de_readonly;
+```
+
+That's weaker. `ON ALL TABLES` covers only tables that exist now. Default privileges apply only in
+the database they're set in, and only to objects the named owner creates afterwards: a schema or
+table another role creates, or a database created later (the `postgres_schemas` asset creates build
+databases), gets nothing until someone grants again. And `FOR ROLE <owner>` needs the admin to be
+a member of `<owner>` (`GRANT <owner> TO <admin>` first, if it isn't).
+
+The local stack creates `de_readonly` with `pg_read_all_data` (`apps/stack/postgres-init/`) and
+gives marimo its URL, and `apps/stack/tests/test_de_tools_postgres_notebook.py` runs the notebook
+there and checks that writes are refused.
+
 Sizes: on Consumption, the containers' CPU and memory add up to one of the allowed pairs (memory
 = 2 × CPU, at most 4 CPU / 8 GiB per app). marimo gets the bulk: each open notebook is a kernel
 process, often with geopandas loaded. Below adds up to 2.5 CPU / 5 GiB.
@@ -153,7 +215,8 @@ A replica is ready only when all three containers are. If `marimo` crash-loops (
    rg-azu-e2-dcp-de-nonprod -o yaml > de-tools.yaml`, then edit it to match the outline below.
    `update --yaml` replaces the whole template, so keep the existing secrets and the `qa`
    container's env vars (today's single container, renamed `qa`) as they are, and copy what
-   marimo should have. `MARIMO_PASSWORD` is new, in 1Password next to the other de-tools secrets.
+   marimo should have. `MARIMO_PASSWORD` is new, in 1Password next to the other de-tools secrets,
+   and so is `MARIMO_PG_SERVER`, once the `de_readonly` role exists.
 
    ```yaml
    properties:
@@ -167,6 +230,8 @@ A replica is ready only when all three containers are. If `marimo` crash-loops (
          # ... the existing secrets, unchanged
          - name: marimo-password
            value: <MARIMO_PASSWORD>
+         - name: marimo-pg-server
+           value: postgresql://de_readonly:<pw>@<server>.postgres.database.azure.com:5432?sslmode=require
      template:
        containers:
          - name: proxy
@@ -198,7 +263,10 @@ A replica is ready only when all three containers are. If `marimo` crash-loops (
                value: /notebooks
              - name: MARIMO_ALLOW_ORIGINS
                value: https://de-tools.itd-data.dcp.nycnet
-             # ... what notebooks should reach, e.g. the qa container's S3 and BUILD_ENGINE_* vars
+             - name: MARIMO_PG_SERVER   # the read-only role: see "Querying Postgres from marimo"
+               secretRef: marimo-pg-server
+             # ... what else notebooks should reach, e.g. the qa container's S3 vars. Not
+             # BUILD_ENGINE_SERVER or DCPY_CATALOG_PG_URL: MARIMO_PG_SERVER is for reading Postgres.
            volumeMounts:
              - volumeName: notebooks
                mountPath: /notebooks
