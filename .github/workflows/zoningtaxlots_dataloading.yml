@@ -58,6 +58,8 @@ jobs:
         - dof_dtm
         - dof_shoreline
         - dof_condo
+        # last month's published ZTL, which the build compares against
+        - dcp_zoningtaxlots
     steps:
     - uses: actions/checkout@v7
 

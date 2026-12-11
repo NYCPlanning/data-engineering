@@ -74,6 +74,9 @@ jobs:
         working-directory: ./
         run: source ./bash/export_recipe_env.sh products/zoningtaxlots/${{ inputs.recipe_file }}.lock.yml 
 
+      - name: Check previous version is last month
+        run: ./bash/check_previous_version.sh ${{ inputs.recipe_file }}.yml
+
       - name: Dataloading
         run: uv run python3 -m dcpy lifecycle builds load load --recipe-path ${{ inputs.recipe_file }}.lock.yml
 
