@@ -9,6 +9,7 @@ def colp():
         RecordsByUsetype,
     )
     from .components.geospatial_check import GeospatialCheck
+    from .components.hnum_fixes_report import HnumFixesReport
     from .components.manual_correction_report import ManualCorrection
     from .components.outlier_report import OutlierReport
     from .components.usetype_version_comparison_report import (
@@ -45,6 +46,7 @@ def colp():
             records_by_agency_usetype=data["records_by_agency_usetype"]
         )()
         OutlierReport(data=data)()
+        HnumFixesReport(data=data)()
         ManualCorrection(data=data)()
         GeospatialCheck(data=data)()
 
