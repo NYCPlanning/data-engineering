@@ -9,9 +9,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dob_cofos/{{ version }}/dob_cofos.csv
+    type: inbox
+    key: dob_cofos/{{ version }}/dob_cofos.csv
   file_format:
     type: csv
     dtype: str

@@ -15,7 +15,7 @@ import pytest
 from conftest import DAGSTER_DIR, RUNNER, Stack
 
 PRODUCT = "template"
-PUBLISHING = "edm-publishing"
+PUBLISHING = "products"
 FIRST = (2024, 3)  # 24Q3, the version the marker publishes
 PARTITIONS_DEF = f"{PRODUCT}__published"
 METADATA = "/tmp/grid-metadata"

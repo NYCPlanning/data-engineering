@@ -44,8 +44,8 @@ BUCKETS = migrate.Buckets(
     source_recipes="do-recipes",
     source_private="do-private",
     source_publishing="do-publishing",
-    dest_recipes="edm-recipes",
-    dest_publishing="edm-publishing",
+    dest_recipes="recipes",
+    dest_publishing="products",
 )
 BUCKET_ARGS = [
     "--source-recipes-bucket", BUCKETS.source_recipes,
@@ -58,26 +58,23 @@ TEMPLATES = {
 id: dcp_projects
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/db-zap/{{ version }}/dcp_projects/dcp_projects_internal.csv
+    type: inbox
+    key: zap/{{ version }}/dcp_projects/dcp_projects_internal.csv
 """,
     "dob_cofos.yml": """
 id: dob_cofos
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dob_cofos/{{ version }}/dob_cofos.csv
+    type: inbox
+    key: dob_cofos/{{ version }}/dob_cofos.csv
 """,
     # Not valid YAML before jinja renders it: read with the regex fallback.
     "dcp_projectbbls_cy.yml": """
 id: dcp_projectbbls_cy
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dcp/dcp_projectbbls_cy/{{ version }}/Multiple BBL {{ version }} CDBG.xlsx
+    type: inbox
+    key: dcp/dcp_projectbbls_cy/{{ version }}/Multiple BBL {{ version }} CDBG.xlsx
   file_format:
     sheet_name: {{ version }} CDBG
 """,
@@ -114,7 +111,7 @@ SOURCE_OBJECTS = {
         # Disposable: never copied.
         "db-pluto/build/my-branch/pluto.zip": b"build",
         "db-pluto/plan/my-branch/recipe.lock.yml": b"plan",
-        # Outside the layout: copied unchanged, and reported.
+        # Outside the layout: copied (db-* folders renamed), and reported.
         "gru/qaqc/report.csv": b"gru",
         # Retired: never copied, and reported.
         "db-checkbook/publish/test/x.csv": b"checkbook",
@@ -207,17 +204,19 @@ def run(templates: Path, *args: str):
 @pytest.mark.parametrize(
     "area, source_key, dest_bucket, dest_key",
     [
-        ("datasets", "datasets/dpr_parks/20250101/a.parquet", "edm-recipes", "ingest/datasets/dpr_parks/20250101/a.parquet"),
-        ("raw", "raw/dpr_parks/20250101T000000/a.zip", "edm-recipes", "ingest/raw/dpr_parks/20250101T000000/a.zip"),
-        ("private", "datasets/dcp_zoning_private/1/a.parquet", "edm-recipes", "inbox/dcp_zoning_private/1/a.parquet"),
-        ("inbox", "db-zap/20250101/dcp_projects/a.csv", "edm-recipes", "inbox/db-zap/20250101/dcp_projects/a.csv"),
-        ("recipes_inbox", "inbox/dcp/x/2024/a.xlsx", "edm-recipes", "inbox/dcp/x/2024/a.xlsx"),
-        ("publishing", "db-pluto/publish/24v1/pluto.zip", "edm-publishing", "pluto/24v1/published/build/pluto.zip"),
-        ("publishing", "db-pluto/draft/24v1/2-fix/gis/a.zip", "edm-publishing", "pluto/24v1/draft/2-fix/build/gis/a.zip"),
-        ("publishing", "db-eddt/publish/2023/a.csv", "edm-publishing", "edde/2023/published/build/a.csv"),
-        ("publishing", "db-ceqr/publish/2024/a.csv", "edm-publishing", "db-ceqr/2024/published/build/a.csv"),
-        ("publishing", "gru/qaqc/report.csv", "edm-publishing", "gru/qaqc/report.csv"),
-        ("publishing", "db-pluto/publish/notes.txt", "edm-publishing", "db-pluto/publish/notes.txt"),
+        ("datasets", "datasets/dpr_parks/20250101/a.parquet", "recipes", "ingest/datasets/dpr_parks/20250101/a.parquet"),
+        ("raw", "raw/dpr_parks/20250101T000000/a.zip", "recipes", "ingest/raw/dpr_parks/20250101T000000/a.zip"),
+        ("private", "datasets/dcp_zoning_private/1/a.parquet", "recipes", "inbox/dcp_zoning_private/1/a.parquet"),
+        ("inbox", "db-zap/20250101/dcp_projects/a.csv", "recipes", "inbox/zap/20250101/dcp_projects/a.csv"),
+        ("inbox", "dob_cofos/2025-06/a.csv", "recipes", "inbox/dob_cofos/2025-06/a.csv"),
+        ("recipes_inbox", "inbox/dcp/x/2024/a.xlsx", "recipes", "inbox/dcp/x/2024/a.xlsx"),
+        ("publishing", "db-pluto/publish/24v1/pluto.zip", "products", "pluto/24v1/published/build/pluto.zip"),
+        ("publishing", "db-pluto/draft/24v1/2-fix/gis/a.zip", "products", "pluto/24v1/draft/2-fix/build/gis/a.zip"),
+        ("publishing", "db-eddt/publish/2023/a.csv", "products", "edde/2023/published/build/a.csv"),
+        ("publishing", "db-ceqr/publish/2024/a.csv", "products", "ceqr/2024/published/build/a.csv"),
+        ("publishing", "gru/qaqc/report.csv", "products", "gru/qaqc/report.csv"),
+        ("publishing", "db-pluto/publish/notes.txt", "products", "pluto/publish/notes.txt"),
+        ("publishing", "db-gru-qaqc/24a/x.csv", "products", "gru-qaqc/24a/x.csv"),
     ],
 )  # fmt: skip
 def test_mapping(area, source_key, dest_bucket, dest_key):
@@ -243,8 +242,8 @@ def test_mapping_root_folders_follow_arguments():
     assert (
         migrate.dest_key(areas["datasets"], "datasets/a/1/f") == "azure/datasets/a/1/f"
     )
-    # Templates name inbox/ directly, so it doesn't move with the root folder.
-    assert migrate.dest_key(areas["inbox"], "db-zap/f") == "inbox/db-zap/f"
+    # The inbox doesn't move with the root folder; db-zap/ is zap/ on Azure.
+    assert migrate.dest_key(areas["inbox"], "db-zap/f") == "inbox/zap/f"
 
 
 def test_dest_key_outside_area():
@@ -265,25 +264,31 @@ def test_root_folders_from_env(monkeypatch):
 def test_inbox_sources(templates):
     sources = {s.template_id: s for s in migrate.inbox_sources(templates)}
     assert set(sources) == {"dcp_projects", "dob_cofos", "dcp_projectbbls_cy"}
+    # Keys are relative to the inbox, as templates name them.
     zap = sources["dcp_projects"]
-    assert zap.static_prefix == "inbox/db-zap/"
-    assert zap.matches("inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv")
-    assert not zap.matches("inbox/db-zap/20250101/dcp_projects/notes.txt")
+    assert zap.static_prefix == "zap/"
+    assert zap.matches("zap/20250101/dcp_projects/dcp_projects_internal.csv")
+    assert not zap.matches("zap/20250101/dcp_projects/notes.txt")
     cdbg = sources["dcp_projectbbls_cy"]
-    assert cdbg.bucket == "edm-recipes"
-    assert cdbg.matches("inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx")
+    assert cdbg.matches("dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx")
 
 
-def test_area_sources_take_off_the_template_prefix(templates):
-    area = _areas()["inbox"]
+def test_area_sources_have_digitalocean_keys(templates):
     sources = migrate.inbox_sources(templates)
+    area = _areas()["inbox"]
     private = {s.template_id: s for s in migrate.area_sources(area, sources)}
     key = "db-zap/20250101/dcp_projects/dcp_projects_internal.csv"
-    assert private["dcp_projects"].bucket == area.source_bucket
     assert private["dcp_projects"].static_prefix == "db-zap/"
     assert private["dcp_projects"].matches(key)
-    # The template reads the file where the migration puts it.
-    assert any(s.matches(migrate.dest_key(area, key)) for s in sources)
+    # The template reads the file where the migration puts it, relative to the inbox.
+    dest = migrate.dest_key(area, key)
+    assert dest == "inbox/zap/20250101/dcp_projects/dcp_projects_internal.csv"
+    assert any(s.matches(dest.removeprefix(migrate.INBOX_FOLDER)) for s in sources)
+    recipes_inbox = _areas()["recipes_inbox"]
+    in_recipes = {
+        s.template_id: s for s in migrate.area_sources(recipes_inbox, sources)
+    }
+    assert in_recipes["dob_cofos"].static_prefix == "inbox/dob_cofos/"
 
 
 REAL_TEMPLATES = configuration.PROJECT_ROOT_PATH / "ingest_templates"
@@ -291,10 +296,20 @@ REAL_TEMPLATES = configuration.PROJECT_ROOT_PATH / "ingest_templates"
 
 def test_real_templates_parse():
     sources = migrate.inbox_sources(REAL_TEMPLATES)
-    # Azure has no edm-private: inbox templates read edm-recipes/inbox/.
-    assert not any(s.bucket == "edm-private" for s in sources)
     private = migrate.area_sources(_areas()["inbox"], sources)
     assert "dob_cofos" in {s.template_id for s in private}
+    # Keys are relative to the inbox, and Azure has no db-* folders.
+    assert not any(s.key_template.startswith(("inbox/", "db-")) for s in sources)
+
+
+def test_no_template_names_a_bucket():
+    """Azure's buckets aren't DigitalOcean's: templates read the inbox (`type: inbox`)."""
+    named = [
+        p.name
+        for p in REAL_TEMPLATES.glob("*.yml")
+        if "bucket:" in p.read_text() or "edm-recipes/" in p.read_text()
+    ]
+    assert named == []
 
 
 # --- selection -------------------------------------------------------------------------------
@@ -405,7 +420,7 @@ def test_publishing_outside_layout_reported(stores, templates):
     assert result.exit_code == 0, result.output
     assert "Publishing build/ and plan/: 2 objects, not copied." in result.output
     assert (
-        "Publishing outside the layout, copied unchanged (1 prefix(es)):"
+        "Publishing outside the layout, copied with db-* folders renamed (1 prefix(es)):"
         in result.output
     )
     assert "gru/qaqc/" in result.output
@@ -435,7 +450,7 @@ def test_latest_folders_never_copied(stores, templates):
 def test_latest_folders_never_copied_by_execute(stores, templates):
     result = run(templates, "--execute", "--include-unmatched-inbox")
     assert result.exit_code == 0, result.output
-    for bucket in ("edm-recipes", "edm-publishing"):
+    for bucket in ("recipes", "products"):
         keys = _keys(bucket)
         assert keys
         assert not [k for k in keys if "/latest/" in f"/{k}"]
@@ -487,9 +502,9 @@ def test_dry_run_copies_nothing(stores, templates):
     assert "Dry run: nothing copied" in result.output
     assert "Total to copy:" in result.output
     assert "do-recipes/datasets/dpr_parks/" in result.output
-    assert "-> edm-recipes/ingest/datasets/" in result.output
-    assert _keys("edm-recipes") == []
-    assert _keys("edm-publishing") == []
+    assert "-> recipes/ingest/datasets/" in result.output
+    assert _keys("recipes") == []
+    assert _keys("products") == []
 
 
 def test_execute_copies_with_azure_metadata(stores, templates):
@@ -497,14 +512,12 @@ def test_execute_copies_with_azure_metadata(stores, templates):
     result = run(templates, "--execute")
     assert result.exit_code == 0, result.output
 
-    assert "ingest/datasets/dpr_parks/20250101/dpr_parks.parquet" in _keys(
-        "edm-recipes"
-    )
-    assert "inbox/dcp_zoning_private/20250101/file.parquet" in _keys("edm-recipes")  # fmt: skip
-    assert "ingest/raw/dpr_parks/20240101T000000/parks.zip" in _keys("edm-recipes")
-    assert "inbox/db-zap/20250101/dcp_projects/dcp_projects_internal.csv" in _keys("edm-recipes")  # fmt: skip
-    assert "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx" in _keys("edm-recipes")  # fmt: skip
-    assert _keys("edm-publishing") == [
+    assert "ingest/datasets/dpr_parks/20250101/dpr_parks.parquet" in _keys("recipes")
+    assert "inbox/dcp_zoning_private/20250101/file.parquet" in _keys("recipes")  # fmt: skip
+    assert "ingest/raw/dpr_parks/20240101T000000/parks.zip" in _keys("recipes")
+    assert "inbox/zap/20250101/dcp_projects/dcp_projects_internal.csv" in _keys("recipes")  # fmt: skip
+    assert "inbox/dcp/dcp_projectbbls_cy/2024/Multiple BBL 2024 CDBG.xlsx" in _keys("recipes")  # fmt: skip
+    assert _keys("products") == [
         "facilities/25v1/draft/1-init/build/facdb.csv",
         "gru/qaqc/report.csv",
         "pluto/24v1/published/build/pluto.zip",
@@ -512,7 +525,7 @@ def test_execute_copies_with_azure_metadata(stores, templates):
 
     # date-created renamed, value kept
     old = dest.get_object(
-        Bucket="edm-recipes", Key="ingest/datasets/dpr_parks/20240101/dpr_parks.parquet"
+        Bucket="recipes", Key="ingest/datasets/dpr_parks/20240101/dpr_parks.parquet"
     )
     assert old["Body"].read() == b"old parks"
     assert old["ContentType"] == "application/x-test"
@@ -521,7 +534,7 @@ def test_execute_copies_with_azure_metadata(stores, templates):
 
     # run-url renamed; date_created backfilled from DigitalOcean's LastModified
     key = "datasets/dpr_parks/20250101/dpr_parks.parquet"
-    new = dest.get_object(Bucket="edm-recipes", Key=f"ingest/{key}")
+    new = dest.get_object(Bucket="recipes", Key=f"ingest/{key}")
     original = source.head_object(Bucket="do-recipes", Key=key)
     assert new["Metadata"]["run_url"] == "https://example.test/run/1"
     assert (
@@ -553,14 +566,14 @@ def test_resumes_after_partial_copy(stores, templates):
 def test_conflicts_left_alone_without_overwrite(stores, templates):
     source, dest = stores
     key = "ingest/datasets/dcp_mappluto/24v1/dcp_mappluto.sql"
-    dest.put_object(Bucket="edm-recipes", Key=key, Body=b"something else")
+    dest.put_object(Bucket="recipes", Key=key, Body=b"something else")
     result = run(templates, "--execute", "-a", "datasets")
     assert result.exit_code == 0, result.output
     assert "Conflicts" in result.output
-    assert dest.get_object(Bucket="edm-recipes", Key=key)["Body"].read() == b"something else"  # fmt: skip
+    assert dest.get_object(Bucket="recipes", Key=key)["Body"].read() == b"something else"  # fmt: skip
 
     assert run(templates, "--execute", "-a", "datasets", "--overwrite").exit_code == 0
-    assert dest.get_object(Bucket="edm-recipes", Key=key)["Body"].read() == b"pluto"
+    assert dest.get_object(Bucket="recipes", Key=key)["Body"].read() == b"pluto"
 
 
 def test_verify_checks_stored_source_etag(stores, templates):
@@ -570,10 +583,10 @@ def test_verify_checks_stored_source_etag(stores, templates):
     )
     key = "ingest/datasets/dpr_parks/20250101/dpr_parks.parquet"
     # Same size, different bytes, as a copy made some other way might be.
-    dest.put_object(Bucket="edm-recipes", Key=key, Body=b"new parks?", Metadata={migrate.SOURCE_ETAG: "x"})  # fmt: skip
+    dest.put_object(Bucket="recipes", Key=key, Body=b"new parks?", Metadata={migrate.SOURCE_ETAG: "x"})  # fmt: skip
     config = "ingest/datasets/dpr_parks/20250101/config.json"
-    body = dest.get_object(Bucket="edm-recipes", Key=config)["Body"].read()
-    dest.put_object(Bucket="edm-recipes", Key=config, Body=body)  # no source_etag
+    body = dest.get_object(Bucket="recipes", Key=config)["Body"].read()
+    dest.put_object(Bucket="recipes", Key=config, Body=body)  # no source_etag
 
     source_client, dest_client = stores
     items = migrate.plan(
@@ -596,7 +609,7 @@ def test_multipart_copy_streams_large_objects(stores, templates):
     source.put_object(Bucket="do-recipes", Key="datasets/big/1/big.bin", Body=body)
     result = run(templates, "--execute", "-a", "datasets", "-d", "big", "--part-size-mb", "5")  # fmt: skip
     assert result.exit_code == 0, result.output
-    copied = dest.get_object(Bucket="edm-recipes", Key="ingest/datasets/big/1/big.bin")
+    copied = dest.get_object(Bucket="recipes", Key="ingest/datasets/big/1/big.bin")
     assert copied["Body"].read() == body
     assert "-" in copied["ETag"]  # multipart
     assert "date_created" in copied["Metadata"]
@@ -664,7 +677,7 @@ def _config(version: str, timestamp: str | None = None) -> bytes:
     return json.dumps(config).encode()
 
 
-def _body(key: str, bucket: str = "edm-recipes") -> bytes:
+def _body(key: str, bucket: str = "recipes") -> bytes:
     dest = s3.client(endpoint=DEST_ENDPOINT, access_key_id="x", secret_access_key="y")
     return dest.get_object(Bucket=bucket, Key=key)["Body"].read()
 
@@ -727,7 +740,7 @@ def test_interrupted_folder_is_redone(stores, templates, record_copies):
     fail.add("datasets/multi/1/part3.parquet")
     result = run(templates, "--execute", "-a", "datasets", "-d", "multi")
     assert result.exit_code == 1
-    assert "ingest/datasets/multi/1/config.json" not in _keys("edm-recipes")
+    assert "ingest/datasets/multi/1/config.json" not in _keys("recipes")
     assert "Folders completed: 0 of 1" in result.output
 
     fail.clear()
@@ -750,9 +763,7 @@ def test_data_files_without_config_json_are_redone(stores, templates):
     source, dest = stores
     _put(source, "do-recipes", MULTI)
     # Every data file there, from some earlier copy, but no config.json: not complete.
-    _put(
-        dest, "edm-recipes", {f"ingest/{k}": v for k, v in MULTI.items() if "part" in k}
-    )
+    _put(dest, "recipes", {f"ingest/{k}": v for k, v in MULTI.items() if "part" in k})
     plan = _full_plan(stores, templates, areas=("datasets",), datasets=("multi",))
     assert [i.source.key for i in plan.items if i.status == "copy"] == [
         "datasets/multi/1/config.json"
@@ -795,10 +806,10 @@ def _catalog_for(dest, prefix: str = "ingest/datasets/") -> dict:
     from types import SimpleNamespace
 
     rows = {}
-    for o in migrate._list(dest, "edm-recipes", prefix):
+    for o in migrate._list(dest, "recipes", prefix):
         parts = o["Key"][len(prefix) :].split("/")
         if len(parts) == 3 and parts[2] == "config.json":
-            location = f"s3://edm-recipes/{prefix}{parts[0]}/{parts[1]}/"
+            location = f"s3://recipes/{prefix}{parts[0]}/{parts[1]}/"
             rows[location] = SimpleNamespace(location=location, details={}, archived_at=None)  # fmt: skip
     return rows
 
@@ -850,8 +861,8 @@ def test_catalog_and_listing_plan_the_same(stores, templates):
     assert run(templates, "--execute", "-a", "datasets", "-a", "private").exit_code == 0
     # A stale catalog: it hasn't seen 20250101 copied, and still has multi/1, which is gone.
     catalog = _catalog_for(dest)
-    del catalog["s3://edm-recipes/ingest/datasets/dpr_parks/20250101/"]
-    dest.delete_object(Bucket="edm-recipes", Key="ingest/datasets/multi/1/config.json")
+    del catalog["s3://recipes/ingest/datasets/dpr_parks/20250101/"]
+    dest.delete_object(Bucket="recipes", Key="ingest/datasets/multi/1/config.json")
     # New at DigitalOcean since, and an interrupted folder.
     _put(source, "do-recipes", {
         "datasets/dpr_parks/20260101/dpr_parks.parquet": b"newest",
@@ -859,7 +870,7 @@ def test_catalog_and_listing_plan_the_same(stores, templates):
     })  # fmt: skip
     # Azure ingested a version DigitalOcean also has.
     _put(source, "do-private", {"datasets/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d"}'})  # fmt: skip
-    _put(dest, "edm-recipes", {"inbox/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d", "azure": 1}'})  # fmt: skip
+    _put(dest, "recipes", {"inbox/dcp_zoning_private/26d/config.json": b'{"id": "z", "version": "26d", "azure": 1}'})  # fmt: skip
 
     areas = ("datasets", "private")
     listed = _full_plan(stores, templates, areas=areas)
@@ -882,7 +893,7 @@ def test_load_catalog(monkeypatch):
     from dcpy.services import catalog
 
     monkeypatch.delenv(catalog.CATALOG_PG_URL_ENV_VAR, raising=False)
-    assert migrate.load_catalog("edm-recipes", ["ingest/datasets/"]) is None
+    assert migrate.load_catalog("recipes", ["ingest/datasets/"]) is None
 
     monkeypatch.setenv(catalog.CATALOG_PG_URL_ENV_VAR, "postgresql://nowhere/de_apps")
 
@@ -890,28 +901,28 @@ def test_load_catalog(monkeypatch):
         raise RuntimeError("timeout")
 
     monkeypatch.setattr(catalog, "query", unreachable)
-    assert migrate.load_catalog("edm-recipes", ["ingest/datasets/"]) is None
+    assert migrate.load_catalog("recipes", ["ingest/datasets/"]) is None
 
     rows = [
-        SimpleNamespace(location="s3://edm-recipes/ingest/datasets/a/1/"),
-        SimpleNamespace(location="s3://edm-recipes/datasets/a/1/"),  # DigitalOcean's
+        SimpleNamespace(location="s3://recipes/ingest/datasets/a/1/"),
+        SimpleNamespace(location="s3://recipes/datasets/a/1/"),  # DigitalOcean's
         SimpleNamespace(location=None),
     ]
     monkeypatch.setattr(catalog, "query", lambda *a, **k: rows)
-    found = migrate.load_catalog("edm-recipes", ["ingest/datasets/"])
-    assert list(found) == ["s3://edm-recipes/ingest/datasets/a/1/"]
+    found = migrate.load_catalog("recipes", ["ingest/datasets/"])
+    assert list(found) == ["s3://recipes/ingest/datasets/a/1/"]
 
 
 def test_version_conflict_reported_and_never_overwritten(stores, templates):
     source, dest = stores
     prefix = "ingest/datasets/dpr_parks/20250101/"
     azure = {f"{prefix}config.json": _config("20250101", "2025-01-02T00:00:00-05:00"), f"{prefix}dpr_parks.parquet": b"azure's own"}  # fmt: skip
-    _put(dest, "edm-recipes", azure)
+    _put(dest, "recipes", azure)
     for flag in ([], ["--overwrite"]):
         result = run(templates, "--execute", "-a", "datasets", "-d", "dpr_parks", *flag)
         assert result.exit_code == 0, result.output
         assert "Version conflicts" in result.output
-        assert f"edm-recipes/{prefix}" in result.output
+        assert f"recipes/{prefix}" in result.output
         for key, body in azure.items():
             assert _body(key) == body
 
@@ -924,13 +935,13 @@ def test_inbox_same_size_new_etag_recopied(stores, templates):
     items = {i.source.key: i.status for i in _plan(stores, templates, areas=("inbox",))}
     assert items == {key: "copy", "dob_cofos/2025-06/dob_cofos.csv": "present"}
     assert run(templates, "--execute", "-a", "inbox").exit_code == 0
-    assert _body(f"inbox/{key}") == b"zaq"
+    assert _body(f"inbox/{migrate.inbox_key_to_azure(key)}") == b"zaq"
 
 
 def test_inbox_written_at_azure_is_a_conflict(stores, templates):
     source, dest = stores
     key = "inbox/dob_cofos/2025-06/dob_cofos.csv"
-    dest.put_object(Bucket="edm-recipes", Key=key, Body=b"azure")  # no source_etag
+    dest.put_object(Bucket="recipes", Key=key, Body=b"azure")  # no source_etag
     items = {i.dest_key: i.status for i in _plan(stores, templates, areas=("inbox",))}
     assert items[key] == "conflict"
 
@@ -940,14 +951,14 @@ def test_unstamped_version_same_size_different_bytes_is_a_conflict(stores, templ
     key = "ingest/datasets/dpr_parks/20250101/config.json"
     body = b'{"id": "dpr_parks", "version": "20250102"}'  # as long as DigitalOcean's
     assert len(body) == len(SOURCE_OBJECTS["do-recipes"]["datasets/dpr_parks/20250101/config.json"])  # fmt: skip
-    dest.put_object(Bucket="edm-recipes", Key=key, Body=body)
+    dest.put_object(Bucket="recipes", Key=key, Body=body)
     plan = _full_plan(stores, templates, areas=("datasets",), datasets=("dpr_parks",))
     folder = next(f for f in plan.folders if f.dest_prefix.endswith("/20250101/"))
     assert folder.status == "conflict" and folder.complete
 
 
-# FacDB's AIMS and facility-list templates moved from `bucket: edm-private, key: X` to
-# `bucket: edm-recipes, key: inbox/X`; on DigitalOcean the files are still at edm-private/X.
+# FacDB's AIMS and facility-list templates read the inbox (`type: inbox, key: X`); on
+# DigitalOcean the files are still at edm-private/X.
 FACDB_INBOX = {
     "hra_facilities": "hra/facilities/HRA_Buildings_AIMS_2025.xlsx",
     "omb_aims_buildings": "omb/aims/buildings_2025.csv",
@@ -960,13 +971,12 @@ FACDB_INBOX = {
 
 @pytest.mark.parametrize("template_id", sorted(FACDB_INBOX))
 def test_facdb_inbox_files_found_at_edm_private(template_id):
-    """Each template reads edm-recipes/inbox/X, and the inbox area finds X in edm-private and
-    writes it to edm-recipes/inbox/X, which the template then matches."""
+    """Each template reads X in the inbox, and the inbox area finds X in edm-private and
+    writes it to recipes/inbox/X, which the template then matches."""
     sources = [
         s for s in migrate.inbox_sources(REAL_TEMPLATES) if s.template_id == template_id
     ]
-    assert [s.bucket for s in sources] == ["edm-recipes"]
-    assert sources[0].key_template.startswith("inbox/")
+    assert len(sources) == 1
     area = _areas()["inbox"]
     private = migrate.area_sources(area, sources)
     assert [s.template_id for s in private] == [template_id]
@@ -975,7 +985,7 @@ def test_facdb_inbox_files_found_at_edm_private(template_id):
     )
     assert private[0].matches(key)
     assert migrate.dest_key(area, key) == f"inbox/{key}"
-    assert sources[0].matches(f"inbox/{key}")
+    assert sources[0].matches(key)
 
 
 def test_dagster_clients_refuse_shared_buckets(endpoints, monkeypatch):
@@ -984,7 +994,7 @@ def test_dagster_clients_refuse_shared_buckets(endpoints, monkeypatch):
     monkeypatch.setenv("DO_S3_ACCESS_KEY_ID", "do")
     monkeypatch.setenv("DO_S3_SECRET_ACCESS_KEY", "do")
     with pytest.raises(migrate.MigrationConfigError, match="share"):
-        migrate.dagster_clients(migrate.Buckets())
+        migrate.dagster_clients(migrate.Buckets(dest_recipes="edm-recipes"))
     # One host, separate buckets: the stack's stand-in.
     migrate.dagster_clients(BUCKETS)
 
@@ -1009,4 +1019,4 @@ def test_buckets_from_env(monkeypatch):
     assert buckets.source_publishing == "do-publishing"
     assert buckets.source_recipes == "edm-recipes"
     assert buckets.dest_recipes == "az-recipes"
-    assert buckets.dest_publishing == "edm-publishing"
+    assert buckets.dest_publishing == "products"  # Azure's, never an edm-* name

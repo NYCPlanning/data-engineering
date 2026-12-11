@@ -47,9 +47,10 @@ def test_buildable(products_dir):
 
 def test_publishing_name():
     assert products.publishing_name("pluto") == "pluto"
-    assert products.publishing_name("ceqr") == "db-ceqr"
-    assert products.publishing_name("db-ceqr") == "db-ceqr"
-    assert _map_product_name("ceqr") == "db-ceqr"
+    # ceqr was db-ceqr on DigitalOcean; nothing here has a db-* name.
+    assert products.publishing_name("ceqr") == "ceqr"
+    assert _map_product_name("ceqr") == "ceqr"
+    assert products.product_name("ceqr") == "ceqr"
 
 
 @pytest.mark.skipif(not PRODUCTS_DIR.is_dir(), reason="needs the repo's products/")

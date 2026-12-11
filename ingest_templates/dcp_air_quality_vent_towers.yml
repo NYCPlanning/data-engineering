@@ -7,9 +7,8 @@ attributes:
 ingestion:
   target_crs: EPSG:4326
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dcp/dcp_air_quality_vent_towers/{{ version }}/vent_tower.zip
+    type: inbox
+    key: dcp/dcp_air_quality_vent_towers/{{ version }}/vent_tower.zip
   file_format:
     type: shapefile
     unzipped_filename: vents.shp

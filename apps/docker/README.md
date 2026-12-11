@@ -56,9 +56,10 @@ az containerapp create \
 
 Use `/_stcore/health` on port 8501 for the health probe.
 
-`de-tools` reads the same stores as `de-dagster-runner`, so give it the same bucket layout:
-`RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes` (see the runner's env table
-below).
+`de-tools` reads the same stores as `de-dagster-runner`, so give it the same buckets and layout:
+`RECIPES_BUCKET=recipes`, `PUBLISHING_BUCKET=products`, `PRIVATE_BUCKET=recipes`,
+`RECIPES_BUCKET_ROOT_FOLDER=ingest` (see the runner's env table below). No bucket, folder or
+database on Azure has an `edm-` or `db-` name.
 
 The launcher at `/lifecycle` (a page per job, `/lifecycle-<job>`) starts runs on Dagster through its GraphQL API: the run backend `dcpy.gde.setup()` registers (`dcpy.gde.dagster`), behind `dcpy.lifecycle.launch`.
 set `DAGSTER_URL` to the webserver as de-tools reaches it (inside the environment,
@@ -124,7 +125,7 @@ daemon queues the rest), and the cap only applies with Postgres storage.
 #### Version catalog
 
 `catalog.versions` lists which versions of each asset exist, per store (`ingest` rows for now:
-processed datasets in `edm-recipes/ingest/datasets/`). Build planning and `ingest_mirror`
+processed datasets in `recipes/ingest/datasets/`). Build planning and `ingest_mirror`
 read it instead of listing the bucket, ingests write their archives through to it, and the
 `version_catalog` asset (group `catalog`) sweeps the store into it daily at 06:00 New York
 (`version_catalog_daily`, on by default). It's a cache: a missing row or an unreachable database
@@ -183,11 +184,11 @@ Env vars for `de-dagster-runner` (what ingest reads; builds also need `BUILD_ENG
 | `AWS_ACCESS_KEY_ID` | secret | gateway access key |
 | `AWS_SECRET_ACCESS_KEY` | secret | gateway secret key |
 | `AWS_DEFAULT_REGION` | plain | `us-east-1`; the signing region, should match the gateway's |
-| `RECIPES_BUCKET` | plain | defaults to `edm-recipes` |
-| `PUBLISHING_BUCKET` | plain | e.g. `edm-publishing`; no default |
-| `PRIVATE_BUCKET` | plain, optional | defaults to the recipes bucket (there's no `edm-private`) |
-| `INBOX_ROOT_FOLDER` | plain, optional | defaults to `inbox`: `edm.private` reads `edm-recipes/inbox/<id>/<version>/` |
-| `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `edm-recipes/ingest/datasets/` and `ingest/raw/` |
+| `RECIPES_BUCKET` | plain | `recipes` (the default): ingest archives under `ingest/`, the inbox under `inbox/` |
+| `PUBLISHING_BUCKET` | plain | `products`: the publishing store. Required, no default in lifecycle |
+| `PRIVATE_BUCKET` | plain | `recipes`: there's no private bucket on Azure (unset means the recipes bucket too) |
+| `INBOX_ROOT_FOLDER` | plain, optional | defaults to `inbox`: `edm.private` reads `recipes/inbox/<id>/<version>/`, and `type: inbox` template sources read `recipes/inbox/<key>` |
+| `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `recipes/ingest/datasets/` and `ingest/raw/` |
 | `DCPY_INGEST_RAW_CONNECTOR`, `DCPY_INGEST_DATASETS_CONNECTOR`, `DCPY_*_CONNECTOR` | plain, optional | pick a registered connector per role; see `docs/dcpy/README.md` |
 | `DCPY_SETUP` | plain, optional | `module.path:function` lifecycle runs on first use of a registry when nothing has set up; the image sets `dcpy.gde:setup` |
 | `DCPY_SETUP_EXTRA` | plain, optional | `module.path:function` run after `dcpy.gde.setup()`, for a process's own registrations (the local stack's destinations); see `docs/dcpy/README.md` |
@@ -204,9 +205,9 @@ All S3 access in dcpy (boto3, cloudpathlib, DuckDB, pyarrow) resolves its endpoi
 endpoint is checked when a client is made, not at import, so the apps start without secrets. Object
 metadata goes through `dcpy.utils.s3_metadata`: names are written lowercase with underscores
 (`date_created`, `commit`, `run_url`), since Azure rejects `date-created`, and read ignoring case and
-`-` vs `_`, since Azure capitalizes them and older DigitalOcean archives use hyphens. Ingest templates with an `s3` source name
-their bucket and key directly: inbox files (sent to us, uploaded by hand) are in
-`edm-recipes/inbox/<key>`.
+`-` vs `_`, since Azure capitalizes them and older DigitalOcean archives use hyphens. Inbox files
+(sent to us, uploaded by hand) are in `recipes/inbox/<key>`; ingest templates read them with a
+`type: inbox` source, whose key is relative to the inbox, so no template names a bucket.
 `dcp_developments` and `dcp_housing` download from the public DigitalOcean URL and keep doing so.
 
 ```bash
@@ -221,6 +222,7 @@ az containerapp create --name de-dagster-runner \
   --env-vars DAGSTER_PG_URL=secretref:dagster-pg-url DCPY_CATALOG_PG_URL=secretref:catalog-pg-url \
     AWS_S3_ENDPOINT=https://de-blob-gateway.itd-data.dcp.nycnet AWS_DEFAULT_REGION=us-east-1 \
     AWS_ACCESS_KEY_ID=secretref:s3-key AWS_SECRET_ACCESS_KEY=secretref:s3-secret \
+    RECIPES_BUCKET=recipes PUBLISHING_BUCKET=products PRIVATE_BUCKET=recipes \
     DCPY_CATALOG_STORES=edm.recipes.datasets,do.edm.recipes.datasets # etc.
 
 # on an existing runner
@@ -307,13 +309,13 @@ CLI (`python -m dcpy.gde migrate-do-to-azure copy|root-set|show`) for runs from 
   - the `raw/` folders those versions were ingested from (by the version in each raw
     config.json).
 - **Private datasets:** all of `edm-private/datasets/`, to the inbox,
-  `edm-recipes/inbox/<id>/<version>/`, where `edm.private` reads on Azure. These folders have no
+  `recipes/inbox/<id>/<version>/`, where `edm.private` reads on Azure. These folders have no
   config.json: a folder is complete when every source key is at the destination with its size.
   Planning fails if a private id is also a top-level inbox folder on DigitalOcean.
-- **Inbox files** ingest templates read, from `edm-private/<key>` or `edm-recipes/inbox/<key>`,
-  to `edm-recipes/inbox/<key>`. FacDB's AIMS and facility-list templates read
-  `edm-recipes` `inbox/...` now; their files are still at `edm-private/...` on DigitalOcean and
-  are found there.
+- **Inbox files** `type: inbox` templates read, from `edm-private/<key>` or
+  `edm-recipes/inbox/<key>`, to `recipes/inbox/<key>`. FacDB's AIMS and facility-list templates'
+  files are still at `edm-private/...` on DigitalOcean and are found there. ZAP's exports,
+  `edm-private/db-zap/...`, land in `inbox/zap/...` (`INBOX_RENAMES`).
 
 ### Running it in Dagster
 
@@ -353,18 +355,23 @@ No schedule or sensor runs these. Afterwards, materialize `version_catalog`.
 
 | DigitalOcean | Azure | `--area` |
 |---|---|---|
-| `edm-recipes/datasets/<id>/<version>/` | `edm-recipes/ingest/datasets/<id>/<version>/` | `datasets` |
-| `edm-recipes/raw/<id>/<timestamp>/` | `edm-recipes/ingest/raw/<id>/<timestamp>/` | `raw` |
-| `edm-private/datasets/<id>/<version>/` | `edm-recipes/inbox/<id>/<version>/` | `private` |
-| `edm-private/<key>`, for keys a template reads as `edm-recipes` `inbox/<key>` | `edm-recipes/inbox/<key>` | `inbox` |
-| `edm-recipes/inbox/<key>`, for keys a template reads | `edm-recipes/inbox/<key>` | `recipes_inbox` |
-| `edm-publishing/<product>/publish/<version>/...` | `edm-publishing/<product>/<version>/published/build/...` | `publishing` |
-| `edm-publishing/<product>/draft/<version>/<revision>/...` | `edm-publishing/<product>/<version>/draft/<revision>/build/...` | `publishing` |
+| `edm-recipes/datasets/<id>/<version>/` | `recipes/ingest/datasets/<id>/<version>/` | `datasets` |
+| `edm-recipes/raw/<id>/<timestamp>/` | `recipes/ingest/raw/<id>/<timestamp>/` | `raw` |
+| `edm-private/datasets/<id>/<version>/` | `recipes/inbox/<id>/<version>/` | `private` |
+| `edm-private/<key>`, for keys an inbox template reads | `recipes/inbox/<key>` (`db-zap/` becomes `zap/`) | `inbox` |
+| `edm-recipes/inbox/<key>`, for keys an inbox template reads | `recipes/inbox/<key>` | `recipes_inbox` |
+| `edm-publishing/db-<product>/publish/<version>/...` | `products/<product>/<version>/published/build/...` | `publishing` |
+| `edm-publishing/db-<product>/draft/<version>/<revision>/...` | `products/<product>/<version>/draft/<revision>/build/...` | `publishing` |
 | `edm-publishing/<product>/build/...`, `.../plan/...` | not copied (disposable) | `publishing` |
-| any other `edm-publishing/<key>` | `edm-publishing/<key>`, unchanged | `publishing` |
+| any other `edm-publishing/<folder>/<key>` | `products/<folder>/<key>`, with a `db-` folder renamed (`db-gru-qaqc` to `gru-qaqc`) | `publishing` |
+
+The destination buckets are `RECIPES_BUCKET` and `PUBLISHING_BUCKET` (`recipes` and `products`
+unset; the CLI's `--dest-*-bucket`, `AZ_RECIPES_BUCKET`, `AZ_PUBLISHING_BUCKET`). The sources keep
+DigitalOcean's names: `DO_RECIPES_BUCKET`, `DO_PRIVATE_BUCKET`, `DO_PUBLISHING_BUCKET`, defaulting
+to `edm-recipes`, `edm-private`, `edm-publishing`.
 
 `ingest` comes from `AZ_RECIPES_BUCKET_ROOT_FOLDER` / `RECIPES_BUCKET_ROOT_FOLDER`, defaulting to
-that value; `inbox/` is fixed, since templates name it. The mapping is `mapping()` in the script;
+that value; `inbox/` is fixed. The mapping is `mapping()` in the script;
 publishing keys are classified first (`publishing_key`), then the publish and draft ones are
 mapped by `dcpy.lifecycle.stores.models.migrate_digitalocean_key`, so a key the layout doesn't
 know is copied unchanged, never an error. The dry run lists those, by their first two folders

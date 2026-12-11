@@ -223,10 +223,11 @@ LAYOUT = PublishingLayout()
 
 
 # DigitalOcean publishing prefixes -> product names (dcpy.lifecycle.products). Prefixes not
-# listed keep their name: db-ceqr (pending a decision), lift, and anything outside the layout.
+# listed keep their name: lift, and anything outside the layout.
 DIGITALOCEAN_PRODUCT_PREFIXES = {
     "db-cbbr": "cbbr",
     "db-cdbg": "cdbg",
+    "db-ceqr": "ceqr",
     "db-colp": "colp",
     "db-cpdb": "cpdb",
     "db-cscl": "cscl",

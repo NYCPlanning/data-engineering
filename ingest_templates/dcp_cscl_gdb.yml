@@ -4,9 +4,8 @@ attributes:
   name: CSCL - gdb
 
 source:
-  type: s3
-  bucket: edm-recipes
-  key: inbox/qa_app/inbox/dcp_cscl_gdb/{{ version }}/ETL Working GDB.gdb.zip
+  type: inbox
+  key: qa_app/inbox/dcp_cscl_gdb/{{ version }}/ETL Working GDB.gdb.zip
 
 dataset_defaults:
   file_format:

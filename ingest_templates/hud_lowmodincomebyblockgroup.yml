@@ -33,9 +33,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/omb/20241227/ACS-2020-Low-Mod-Summarized-All-Block-Groups-2023.csv
+    type: inbox
+    key: omb/20241227/ACS-2020-Low-Mod-Summarized-All-Block-Groups-2023.csv
   file_format:
     type: csv
 

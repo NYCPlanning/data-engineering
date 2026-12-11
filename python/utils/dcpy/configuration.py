@@ -30,7 +30,8 @@ DEV_FLAG = env.get("DEV_FLAG") == "true"
 # Defaulting this is maybe not ideal. However, it does enable us ensure
 # that we're NOT using the default bucket in integration tests.
 # This should also probably eventually live in pyproject.
-_DEFAULT_RECIPES_BUCKET = "edm-recipes"
+# Azure's recipes bucket. DigitalOcean's (edm-recipes) is set by its workflows' env.
+_DEFAULT_RECIPES_BUCKET = "recipes"
 RECIPES_BUCKET = env.get("RECIPES_BUCKET", _DEFAULT_RECIPES_BUCKET)
 
 # Folder in the recipes bucket that ingest's datasets/ and raw/ sit under: `ingest` unless set;
@@ -70,7 +71,6 @@ PRIVATE_BUCKET = env.get("PRIVATE_BUCKET", RECIPES_BUCKET)
 PUBLISHING_BUCKET = env.get("PUBLISHING_BUCKET")
 PUBLISHING_BUCKET_ROOT_FOLDER: str = env.get("PUBLISHING_BUCKET_ROOT_FOLDER", "")
 
-LOGGING_DB = "edm-qaqc"
 LOGGING_SCHEMA = "product_data"
 LOGGING_TABLE_NAME = "event_logging"
 PRODUCTS_TO_LOG = [

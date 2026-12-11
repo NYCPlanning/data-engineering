@@ -9,9 +9,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/hpd/historical_units_by_building/{{ version }}/06_20_2023_Lookback Legislation.xlsx
+    type: inbox
+    key: hpd/historical_units_by_building/{{ version }}/06_20_2023_Lookback Legislation.xlsx
   file_format:
     type: xlsx
     sheet_name: LookBack Legislation (2)

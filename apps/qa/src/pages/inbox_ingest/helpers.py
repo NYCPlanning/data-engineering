@@ -3,23 +3,33 @@ from pathlib import Path
 
 from streamlit.runtime.uploaded_file_manager import UploadedFile
 
+from dcpy.connectors.s3 import S3Connector
+from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.ingest import get_template_directory, list_ingest_templates
 from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
 from dcpy.lifecycle.ingest.models import DataSourceDefinition
 from dcpy.lifecycle.ingest.plan import read_definition_file
 from dcpy.utils import s3
 
-# A template opts into this upload flow just by pointing its source key under this prefix
-# (in the recipes bucket) - no separate registry of "inbox-enabled" datasets to keep in sync.
-INBOX_MARKER = "inbox/qa_app/inbox/"
+# The connector `type: inbox` template sources read through: the recipes bucket's inbox
+# (dcpy.gde registers it on RECIPES_BUCKET and INBOX_ROOT_FOLDER).
+INBOX_CONNECTOR = "inbox"
+
+# A template opts into this upload flow just by pointing its inbox key under this prefix - no
+# separate registry of "inbox-enabled" datasets to keep in sync.
+INBOX_MARKER = "qa_app/inbox/"
+
+
+def inbox_connector() -> S3Connector:
+    return connectors[INBOX_CONNECTOR, S3Connector]
 
 
 def list_inbox_datasets() -> list[str]:
-    """Ingest template ids whose source key lives under inbox/qa_app/inbox/."""
+    """Ingest template ids whose `inbox` source key lives under qa_app/inbox/."""
     return sorted(
         template.name
         for template in list_ingest_templates()
-        if INBOX_MARKER in template.path.read_text()
+        if f"key: {INBOX_MARKER}" in template.path.read_text()
     )
 
 
@@ -48,14 +58,13 @@ def _processed_check_id(definition) -> str:
     )
 
 
-def get_inbox_bucket(dataset_id: str) -> str:
-    """The bucket this dataset's template uploads to - a static field, so any placeholder
-    version resolves it without needing a real one."""
-    definition = _read_definition(dataset_id, version="_probe_")
-    bucket = getattr(definition.source, "bucket", None)
-    if not bucket:
-        raise ValueError(f"Ingest template '{dataset_id}' has no source.bucket set")
-    return bucket
+def _inbox_source(definition, dataset_id: str):
+    source = definition.source
+    if source.type != INBOX_CONNECTOR:
+        raise ValueError(
+            f"Ingest template '{dataset_id}' reads a '{source.type}' source, not '{INBOX_CONNECTOR}'"
+        )
+    return source
 
 
 def list_inbox_versions(dataset_id: str) -> list[str]:
@@ -66,23 +75,18 @@ def list_inbox_versions(dataset_id: str) -> list[str]:
     a wildly different value than its same-letters counterpart - e.g. "26a" and "26A" should
     land next to each other, not at opposite ends of the list.
     """
-    return sorted(
-        s3.get_subfolders(get_inbox_bucket(dataset_id), f"{INBOX_MARKER}{dataset_id}/"),
-        key=str.lower,
-        reverse=True,
-    )
+    bucket, prefix = inbox_connector().locate(f"{INBOX_MARKER}{dataset_id}/")
+    return sorted(s3.get_subfolders(bucket, prefix), key=str.lower, reverse=True)
 
 
 def resolve_destination(dataset_id: str, version: str) -> ResolvedInboxUpload:
     """Resolve where this dataset+version's ingest template expects its source uploaded."""
     definition = _read_definition(dataset_id, version)
-    source = definition.source
-    bucket = getattr(source, "bucket", None)
-    if not bucket:
-        raise ValueError(f"Ingest template '{dataset_id}' has no source.bucket set")
+    source = _inbox_source(definition, dataset_id)
+    bucket, key = inbox_connector().locate(source.key)
     return ResolvedInboxUpload(
         bucket=bucket,
-        key=source.key,
+        key=key,
         processed_check_id=_processed_check_id(definition),
     )
 

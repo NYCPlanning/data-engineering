@@ -28,7 +28,7 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
     monkeypatch.setenv("AXWAY_SFTP_HOST", "sftp.example.test")
 
     results = {c.name: c.result for c in checks.check_connectors(registry())}
-    assert len(results) == 27
+    assert len(results) == 28
 
     not_implemented = {
         n for n, r in results.items() if r.status is CheckStatus.NOT_IMPLEMENTED
@@ -39,6 +39,7 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
     tcp_checked = {n for n, r in results.items() if r.stage == "tcp"}
     assert {n for n in results if n.startswith(("edm.", "do."))} | {
         "s3",
+        "inbox",
         "axway",
     } == tcp_checked
     assert ("s3.example.test", 443) in tcp

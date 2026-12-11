@@ -15,6 +15,7 @@ from .constants import (
     INGEST_REPO,
     INGEST_WORKFLOW,
     INGEST_WORKFLOW_URL,
+    RESULTS_FOLDER,
     bucket,
     qa_checks,
 )
@@ -113,7 +114,7 @@ def check_table(
 
             name.write(check["display_name"])
 
-            s3_folder = f"db-gru-qaqc/{geosupport_version}/{action_name}/latest"
+            s3_folder = f"{RESULTS_FOLDER}/{geosupport_version}/{action_name}/latest"
 
             if not running:
                 with sources:

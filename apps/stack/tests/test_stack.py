@@ -12,7 +12,7 @@ def test_dcpy_doctor(stack: Stack):
     # covered by the push tests below.
     out = stack.dcpy("doctor", "--verbose").stdout
     assert "[✓] Setup (dcpy.gde + apps.stack.dcpy_setup:setup)" in out
-    assert "[✓] Connectors (29 of 29 build)" in out
+    assert "[✓] Connectors (30 of 30 build)" in out
     assert (
         "stack.blob: dcpy.connectors.s3.S3Connector from apps.stack.dcpy_setup" in out
     )
@@ -32,13 +32,13 @@ def test_generic_cli_sets_up_through_dcpy_setup(stack: Stack):
     # python -m dcpy (what product scripts call) gets DCP's config from DCPY_SETUP
     out = stack.exec(RUNNER, "python", "-m", "dcpy", "doctor").stdout
     assert "[✓] Setup (dcpy.gde via DCPY_SETUP + apps.stack.dcpy_setup:setup)" in out
-    assert "[✓] Connectors (29 of 29 build)" in out
+    assert "[✓] Connectors (30 of 30 build)" in out
 
 
 DO_RECIPE = """
 name: stack_do
 version: "1"
-product: db-stack
+product: stack
 env:
   VERSION_PREV: "0"
 inputs:
@@ -51,7 +51,7 @@ inputs:
 
 def test_plan_do_sourced_input(stack: Stack):
     """A recipe input from do.edm.recipes.datasets (in the stack, a stand-in on the gateway at
-    edm-recipes/datasets/) resolves its freshest version and file type through that connector,
+    digitalocean-recipes/datasets/) resolves its freshest version and file type through that connector,
     by listing: the seed has no latest/ folder."""
     folder = "/tmp/stack_do"
     stack.exec(
@@ -101,13 +101,11 @@ def test_build_engine_has_postgis(stack: Stack):
 
 
 def test_seed_loaded(stack: Stack):
-    assert (
-        stack.read_blob("edm-recipes", "stack/seed_check.csv") == "id,name\n1,stack\n"
-    )
+    assert stack.read_blob("recipes", "stack/seed_check.csv") == "id,name\n1,stack\n"
 
 
 def test_ingest_reads_inbox(stack: Stack):
-    """An inbox template reads its seeded source file from edm-recipes/inbox/. No --push:
+    """An inbox template reads its seeded source file from recipes/inbox/. No --push:
     this only checks the read, not the archive."""
     stack.dcpy(
         "lifecycle", "ingest", "ingest", "bpl_libraries_inbox_test", "-v", "20261201"

@@ -75,8 +75,8 @@ def _root_folder() -> str:
         "build used plus each dataset's latest (dcpy.gde.migrate_root_set)."
     ),
     config_schema={
-        # DigitalOcean's buckets, when they aren't DO_*_BUCKET or the edm-* defaults (the
-        # stack's stand-ins).
+        # DigitalOcean's buckets, when they aren't DO_*_BUCKET or DigitalOcean's edm-* names
+        # (the stack's stand-ins).
         "source_recipes_bucket": Field(str, default_value=""),
         "source_private_bucket": Field(str, default_value=""),
         "source_publishing_bucket": Field(str, default_value=""),

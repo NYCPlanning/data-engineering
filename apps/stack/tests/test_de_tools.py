@@ -14,7 +14,7 @@ from conftest import RUNNER, Stack
 TOOLS = "de-tools"
 QA_DIR = "/app/data-engineering/apps/qa"
 PRODUCT = "template"
-PUBLISHING = "edm-publishing"
+PUBLISHING = "products"
 
 # Runs in de-tools: two people open the page and ask for the same build; then a third launcher
 # (the CLI, an API caller) asks too, through dcpy's helper. Prints what each saw.

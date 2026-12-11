@@ -14,7 +14,7 @@ docker compose -f apps/stack/docker-compose.yml up -d --wait     # about a minut
 ```
 
 Open http://127.0.0.1:3000. Then launch an ingest that runs entirely inside the stack: its source
-files are in the seed (`edm-recipes/inbox/qa_app/inbox/bpl_libraries_inbox_test/<version>/`, for
+files are in the seed (`recipes/inbox/qa_app/inbox/bpl_libraries_inbox_test/<version>/`, for
 20261201, 20261202 and 20261203).
 
 ```bash
@@ -24,7 +24,7 @@ python apps/stack/launch_ingest.py bpl_libraries_inbox_test --version 20261201
 It launches the `ingest` job with the request `{"template": ..., "version": ..., "push": true}`
 (the job's config is that one field, `request`: `dcpy lifecycle launch schema ingest`), prints the
 run's URL and waits (about 30 seconds). The archive lands in
-`edm-recipes/ingest/datasets/bpl_libraries_inbox_test/20261201/` (see
+`recipes/ingest/datasets/bpl_libraries_inbox_test/20261201/` (see
 [Check what landed](#archives-dagster-didnt-write)) and in the catalog, and the run reports it as
 partition `20261201` of the asset `ingest/bpl_libraries_inbox_test` (Assets, group `ingest`).
 Launch the same version again and dcpy exits before downloading: the run succeeds and reports
@@ -51,7 +51,7 @@ One command: it brings the stack up, then runs template's build in the runner (p
 transform, export, upload; `template_build_in_runner.sh`) and `products/template`'s end-to-end
 tests against it. Inputs come from the seed (see [Seed data](#seed-data)), the build engine is the
 `de_build` database (schema `db_template`), and the build lands in
-`edm-publishing/builds/template/<build id>/`. It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
+`products/builds/template/<build id>/`. It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
 log as it goes. `TEMPLATE_PLAN_ARGS` replaces the plan's arguments (default `recipe`). This is what
 CI runs for template (`template_test.yml`, `template_build.yml`, through `stack_test.yml`), so
 template never touches DigitalOcean, Azure storage or a real build database.
@@ -63,7 +63,7 @@ docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_build -
   -c "select borough, places_count from db_template.templatedb_boroughs"
 ```
 
-and list `edm-publishing/builds/template/` as in [Check what landed](#archives-dagster-didnt-write).
+and list `products/builds/template/` as in [Check what landed](#archives-dagster-didnt-write).
 
 ## Build, promote, approve, publish and distribute template through Dagster
 
@@ -75,7 +75,7 @@ python apps/stack/launch.py build '{"product": "template"}'
 ```
 
 It prints the run's URL and waits (a few minutes; dbt runs in `transform`). The build lands in
-`edm-publishing/builds/template/<build id>/build/` and shows as partition `<build id>` of
+`products/builds/template/<build id>/build/` and shows as partition `<build id>` of
 `template/builds` (Assets, group `template`); the build engine is the `db-template` database
 (template's recipe names it), schema `template_<build id>`. Its `build_metadata.json` has every
 dbt node's status and timing (`dbt_nodes`). If an op fails, re-execute from it in the UI.
@@ -89,13 +89,13 @@ docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner \
   python -m dcpy.gde lifecycle approvals approve template 24Q3 1 --approver me
 ```
 
-Promote writes `edm-publishing/template/24Q3/draft/1/` (partition `24Q3/1` of
+Promote writes `products/template/24Q3/draft/1/` (partition `24Q3/1` of
 `template/drafts`), then requests the draft's review: the stack's stand-in for the GitHub QA
 issue is `stack-destination/reviews/template/24Q3/1.json`. The approval is a marker object in the stack's blob storage
 (`stack-destination/approvals/template/24Q3/1.json`; the stack's stand-in for the label on the
 draft's GitHub QA issue, `dcpy lifecycle approvals list` lists them). Within a few seconds the
 sensor launches a `publish` run (Runs, tag `approver`), which writes
-`edm-publishing/template/24Q3/published/` with the approval in its `build_metadata.json`, and
+`products/template/24Q3/published/` with the approval in its `build_metadata.json`, and
 reports partition `24Q3` of `template/published`. Published versions are immutable: to publish
 24Q3 again, clear `template/24Q3/` first, as the test does.
 
@@ -193,12 +193,15 @@ All S3 traffic from the runner goes to `http://de-blob-gateway:7070` with the lo
 `local` / `local-secret`. Nothing in the stack has DigitalOcean or Azure credentials.
 `DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse DigitalOcean outright.
 
-The runner uses the defaults, as on Azure: ingest archives land in `edm-recipes/ingest/datasets/`
-and `edm-recipes/ingest/raw/`, and `edm.private` (files other teams hand over) uses the inbox, `edm-recipes/inbox/`.
-Inbox templates name `bucket: edm-recipes` and a key under `inbox/` directly.
+The runner uses Azure's buckets and layout: `RECIPES_BUCKET=recipes`, `PUBLISHING_BUCKET=products`,
+`PRIVATE_BUCKET=recipes`. Ingest archives land in `recipes/ingest/datasets/` and
+`recipes/ingest/raw/`, and `edm.private` (files other teams hand over) uses the inbox,
+`recipes/inbox/`. Inbox templates (`type: inbox`) name no bucket; their keys are relative to the
+inbox.
 
 `do.edm.recipes.datasets` (DigitalOcean's edm-recipes, read-only) points at the gateway too
-(`DO_S3_*`), so it reads `edm-recipes/datasets/` at the bucket root, DigitalOcean's layout. The
+(`DO_S3_*`, `DO_RECIPES_BUCKET=digitalocean-recipes`), so it reads `digitalocean-recipes/datasets/`
+at the bucket root, DigitalOcean's layout. The
 seed puts one dataset there, `stack_do_seed`, for a recipe input with
 `source: do.edm.recipes.datasets` (see `tests/test_stack.py`).
 
@@ -207,7 +210,7 @@ seed puts one dataset there, `stack_do_seed`, for a recipe input with
 `seed/seed.zip` is loaded into the buckets on every `up`. Each member is `<bucket>/<key>`. It's
 maintained by hand and kept small (about 70 KB): one or two rows of each file the tests read.
 
-template's inputs are in `edm-recipes/ingest/datasets/<id>/<version>/`, at the versions
+template's inputs are in `recipes/ingest/datasets/<id>/<version>/`, at the versions
 `products/template/recipe.yml` asks for (unpinned ones resolve to their freshest, the only
 version seeded). Each is one or two
 real rows of the archive on DigitalOcean with that archive's own `config.json`: nypl_libraries and
@@ -219,8 +222,8 @@ To change it:
 
 ```bash
 cd "$(mktemp -d)" && unzip -q ~/path/to/repo/apps/stack/seed/seed.zip
-# add or edit files under edm-recipes/..., then
-rm -f seed.zip && zip -qrX seed.zip edm-recipes && cp seed.zip ~/path/to/repo/apps/stack/seed/
+# add or edit files under recipes/... (or digitalocean-recipes/...), then
+rm -f seed.zip && zip -qrX seed.zip recipes digitalocean-recipes && cp seed.zip ~/path/to/repo/apps/stack/seed/
 docker compose -f apps/stack/docker-compose.yml up -d --wait     # reloads it
 ```
 
@@ -298,7 +301,7 @@ python -c "
 import boto3
 s3 = boto3.client('s3', endpoint_url='http://127.0.0.1:17070', region_name='us-east-1',
                   aws_access_key_id='local', aws_secret_access_key='local-secret')
-for o in s3.list_objects_v2(Bucket='edm-recipes', Prefix='ingest/datasets/bpl_libraries/')['Contents']:
+for o in s3.list_objects_v2(Bucket='recipes', Prefix='ingest/datasets/bpl_libraries/')['Contents']:
     print(o['Key'])
 "
 ```
@@ -312,7 +315,7 @@ from azure.storage.blob import BlobServiceClient
 svc = BlobServiceClient(
     'https://127.0.0.1:10000/devstoreaccount1', connection_verify='/tmp/azurite.pem',
     credential={'account_name': 'devstoreaccount1', 'account_key': 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=='})
-for b in svc.get_container_client('edm-recipes').list_blobs():
+for b in svc.get_container_client('recipes').list_blobs():
     print(b.name)
 "
 ```
@@ -322,7 +325,7 @@ for b in svc.get_container_client('edm-recipes').list_blobs():
 The runner's `DCPY_CATALOG_PG_URL` points at the `de_apps` database (role and password
 `de_apps`), created by `postgres-init/01-de-apps.sql`: at first init, and by `db-init` on every
 `up`, so an older volume gets it too. As on Azure, `public` there isn't writable by the owner.
-Materialize `version_catalog` (group `catalog`) to fill it from `edm-recipes/ingest/datasets/`;
+Materialize `version_catalog` (group `catalog`) to fill it from `recipes/ingest/datasets/`;
 ingest runs add their own archives as they go. To look:
 
 ```bash

@@ -8,7 +8,7 @@ Definitions for terms and concepts used across Data Engineering products and pip
 
 **Product**: A product is a body of work the team builds and maintains under `products/<name>/`, carrying data through the Ingest → Build → Draft → QA → Publish pipeline to public distribution. See **Recipe** for how a product declares its inputs and outputs.
 
-**Dataset**: A dataset is a single named, versioned unit of data — either a source dataset consumed as input to a build, or a product's exported output in a given format. It's the unit that **Ingest**, `edm-recipes`, and a product's `recipe.yml` all operate on.
+**Dataset**: A dataset is a single named, versioned unit of data — either a source dataset consumed as input to a build, or a product's exported output in a given format. It's the unit that **Ingest**, `recipes`, and a product's `recipe.yml` all operate on.
 
 **Version**: A version is the identifier attached to a dataset or a data product **Release** (e.g. `20240105`, `24Q3`). Ingest archives a new version of a source dataset each time it changes; a product's own `version` in its `recipe.yml` identifies a specific release of that product.
 
@@ -22,19 +22,19 @@ Definitions for terms and concepts used across Data Engineering products and pip
 
 **Destination**: A destination is a named target a product's output is distributed to (e.g. a specific Socrata dataset, an Open Data endpoint) — declared in `recipe.yml` under `distribution.destination_ids` and configured in that product's metadata.
 
-**Recipe**: A recipe is a product's `recipe.yml` — it declares the product's input datasets and versions, the build stage's commands and destination, its exported file formats, and its distribution destinations, and is read by `dcpy.lifecycle.builds` to plan and run a build. Not to be confused with `edm-recipes`, the S3 store: a recipe is a per-product config file, while `edm-recipes` is where the datasets it references are archived.
+**Recipe**: A recipe is a product's `recipe.yml` — it declares the product's input datasets and versions, the build stage's commands and destination, its exported file formats, and its distribution destinations, and is read by `dcpy.lifecycle.builds` to plan and run a build. Not to be confused with `recipes`, the S3 store: a recipe is a per-product config file, while `recipes` is where the datasets it references are archived.
 
 **Product metadata**: Product metadata is a product's dataset specifications (`metadata.yml`), living under `product-metadata/products/<name>/` in this repo — it describes destinations, columns, and overrides for distribution.
 
 ### Pipeline stages
 
-**Ingest**: Ingest is the pipeline stage that extracts a source dataset (from an API or file) and archives it to `edm-recipes`, versioned. Implemented in `dcpy.lifecycle.ingest`.
+**Ingest**: Ingest is the pipeline stage that extracts a source dataset (from an API or file) and archives it to `recipes`, versioned. Implemented in `dcpy.lifecycle.ingest`.
 
 **Ingest template**: An ingest template is a YAML spec under `ingest_templates/` describing how to fetch and archive a given source dataset — what the Ingest stage runs against.
 
-**Build**: A build is the pipeline stage that loads a product's archived source datasets from `edm-recipes` into Postgres (`edm-data`) and runs its dbt/SQL transforms. Implemented in `dcpy.lifecycle.builds`.
+**Build**: A build is the pipeline stage that loads a product's archived source datasets from `recipes` into Postgres (the build engine) and runs its dbt/SQL transforms. Implemented in `dcpy.lifecycle.builds`.
 
-**Draft**: A draft is the pipeline stage that promotes a build's output to the S3 `draft` folder in `edm-publishing` and runs automated **QA checks**. Roughly corresponds to `dcpy.lifecycle.package`, which bundles a build's outputs and metadata for distribution.
+**Draft**: A draft is the pipeline stage that promotes a build's output to a `draft` folder in `products` and runs automated **QA checks**. Roughly corresponds to `dcpy.lifecycle.package`, which bundles a build's outputs and metadata for distribution.
 
 **QA**: QA is the pipeline stage where domain experts and the GIS team review a product's draft output; issues found here send it back for rebuild. Not to be confused with **QA checks** (automated, run earlier) or the **`qaqc` app** (a tool used during this stage).
 
@@ -48,11 +48,11 @@ Definitions for terms and concepts used across Data Engineering products and pip
 
 **`dcpy`**: `dcpy` is the team's internal, product-agnostic Python package — utilities, connectors, and the `lifecycle` code that orchestrates a product from source to distribution.
 
-**`edm-recipes`**: `edm-recipes` is the team's data lake / long-term store (Azure Blob, through an S3 gateway). All ingested source datasets are versioned here and never deleted; it supplies almost all source data for builds.
+**`recipes`**: `recipes` (`RECIPES_BUCKET`) is the team's data lake / long-term store (Azure Blob, through an S3 gateway). All ingested source datasets are versioned here, under `ingest/`, and never deleted; it supplies almost all source data for builds. Files other teams hand over sit in its `inbox/`. On DigitalOcean it was `edm-recipes`.
 
-**`edm-data`**: `edm-data` is a Postgres cluster used as the build/transform engine (not for persistence) — a build loads source data into it, runs transforms, then exports results back to `edm-publishing`.
+**Build engine**: The build engine is a Postgres server used as the build/transform engine (not for persistence) — a build loads source data into it, runs transforms, then exports results back to `products`. On DigitalOcean it was the `edm-data` cluster.
 
-**`edm-publishing`**: `edm-publishing` is where build outputs land — it holds the full product "package" (multiple datasets, multiple formats) per version, organized into `draft` and `publish` folders.
+**`products`**: `products` (`PUBLISHING_BUCKET`) is where build outputs land — it holds the full product "package" (multiple datasets, multiple formats) per version, with builds, drafts and published versions. On DigitalOcean it was `edm-publishing`.
 
 ## See also
 
