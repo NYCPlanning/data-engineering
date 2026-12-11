@@ -364,6 +364,7 @@ FILE_SECONDS: dict[str, float] = {
     "test_ingest_schedule.py": 12,
     "test_catalog.py": 10,
     "test_postgres_schemas.py": 10,
+    "test_de_tools_postgres_notebook.py": 10,
 }
 DEFAULT_SECONDS = 30
 
