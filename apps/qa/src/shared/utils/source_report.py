@@ -7,9 +7,9 @@ import streamlit as st
 from app_globals import QAQC_DB_SCHEMA_SOURCE_DATA
 from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.lifecycle import data_loader
-from dcpy.lifecycle.builds import builds, published
+from dcpy.lifecycle.builds import builds, drafts, published
 from dcpy.lifecycle.builds.models import InputDataset
-from dcpy.lifecycle.stores.models import BuildKey, ProductKey, PublishKey
+from dcpy.lifecycle.stores.models import BuildKey, DraftKey, ProductKey, PublishKey
 from shared.constants import construct_dataset_by_version
 
 
@@ -19,9 +19,13 @@ def dataframe_style_source_report_results(value) -> str:
 
 
 def get_source_data_versions(product_key: ProductKey) -> pd.DataFrame:
-    """Get source data versions from any lifecycle stage (builds or published)."""
+    """Get source data versions from any lifecycle stage."""
     if isinstance(product_key, BuildKey):
         return builds.get_source_data_versions(product_key.product, product_key.build)
+    elif isinstance(product_key, DraftKey):
+        return drafts.get_source_data_versions(
+            product_key.product, product_key.version, product_key.revision
+        )
     elif isinstance(product_key, PublishKey):
         return published.get_source_data_versions(
             product_key.product, product_key.version
