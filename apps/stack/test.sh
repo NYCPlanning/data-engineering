@@ -8,4 +8,4 @@ set -euo pipefail
 source "$(dirname "$0")/compose.sh"
 
 "${compose[@]}" up -d --wait --quiet-pull
-exec "${PYTHON:-python3}" -m pytest "${dir}/tests" -p no:cacheprovider "$@"
+exec "${PYTHON:-python3}" -m pytest "${dir}/tests" -p no:cacheprovider --durations=0 "$@"

@@ -168,7 +168,12 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 xfail_strict = true
 addopts = "--strict-markers"
-markers = ["end_to_end"]
+markers = [
+    "end_to_end",
+    # Thorough round trips (apps/stack, apps/dcpy_integration_tests): PR runs skip them
+    # (-m "not comprehensive"); see docs/testing.md.
+    "comprehensive",
+]
 
 [tool.coverage.run]
 # Measure branch coverage (https://coverage.readthedocs.io/en/latest/branch.html)

@@ -8,7 +8,37 @@ How tests are organized across the repo, how to run them, and the conventions we
 |---|---|---|
 | **dcpy unit (per package)** | `python/*/test/` | Mocked externals (`moto` for S3/AWS), **no repo secrets**; each package synced **in isolation** in CI — see [Isolated packages](#isolated-packages-package-boundaries) |
 | **dcpy integration** | `apps/dcpy_integration_tests/` | Live infrastructure (Postgres, SFTP, S3) and real credentials, loaded from 1Password in its own CI job (`pytest_dcpy_integration`); its own `pyproject.toml` declares exactly which dcpy-* packages it needs, so it gets a scoped sync (`uv sync --package dcpy_integration_tests`) like the unit suites, despite spanning packages by design |
+| **stack** | `apps/stack/tests/` | The local stack (Dagster, gateway, Postgres, SFTP) up in Docker; tests drive it from the host. See [apps/stack/README.md](../apps/stack/README.md#tests) |
 | **product / app** | `products/*`, `apps/qa/` | Per-product; matrix-driven |
+
+## Test tiers: smoke and comprehensive
+
+The stack and dcpy integration suites have two tiers:
+
+- **Smoke** (the default): one round trip per Dagster job, sensor and schedule, and per
+  integration path. Every PR runs it (`-m "not comprehensive"`).
+- **Comprehensive** (`@pytest.mark.comprehensive`): the thorough round trips: migrations up and
+  down revision by revision, an ingest's early exit and out-of-order versions, a second schedule
+  tick, the grid at several `ahead`s, dry runs. A test that covers both usually takes a
+  `thorough` parameter, its `True` case marked comprehensive.
+
+Where the comprehensive tier runs:
+
+| Suite | Runs it |
+|---|---|
+| stack | `full_tests.yml`: nightly, by hand (workflow_dispatch), and on a PR labeled `full-tests` (on labeling and each push). Also before main pushes a new de-apps image (`azure_acr_publish.yml`, every test) |
+| dcpy integration | `test.yml` on pushes to main and ar-cutover, by hand, and on a PR labeled `full-tests` (from its next push) |
+
+GitHub fires `schedule` only from the default branch, so there's no nightly run from a long-lived
+branch such as ar-cutover until it's merged; use the label or workflow_dispatch there.
+
+Locally:
+
+```bash
+apps/stack/test.sh                           # both tiers
+apps/stack/test.sh -m "not comprehensive"    # what a PR runs
+apps/stack/test.sh -m comprehensive
+```
 
 ### dcpy unit tests (`python/*/test/`)
 
@@ -91,9 +121,10 @@ Defined as a matrix in [`.github/workflows/data/pytest.yml`](../.github/workflow
   "incidentally executed by a downstream consumer's tests". `dcpy-utils` (a foundation) targets
   **>90%** — alter with care.
 - **Strict markers:** `addopts = "--strict-markers"` — every marker must be declared in
-  `[tool.pytest.ini_options].markers`. The only custom marker is `end_to_end`, used to split fast
-  vs. slow runs in the **`template` product suite** (`-m 'not end_to_end'` / `-m 'end_to_end'`); it
-  is declared but unused inside `python/*/test`.
+  `[tool.pytest.ini_options].markers`. The custom markers are `end_to_end`, used to split fast
+  vs. slow runs in the **`template` product suite** (`-m 'not end_to_end'` / `-m 'end_to_end'`;
+  declared but unused inside `python/*/test`), and `comprehensive`
+  ([Test tiers](#test-tiers-smoke-and-comprehensive)).
 - **`xfail_strict = true`:** an `xfail` that unexpectedly passes is a failure — keep xfails honest.
   A known package-boundary deviation, if one comes back, is tracked the same way: an
   `xfail`-marked `test_package_boundary.py` case that starts passing means the coupling was fixed
