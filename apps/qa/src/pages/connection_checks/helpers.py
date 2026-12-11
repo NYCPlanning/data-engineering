@@ -29,7 +29,7 @@ REQUIRED_ENV_VARS = [
 ]
 OPTIONAL_ENV_VARS = ["RECIPES_BUCKET"]
 
-# The only Postgres the app used is edm-qaqc (the ZTL source report), which the app can't reach.
+# The only Postgres the app uses is QAQC_DB (the ZTL source report), which the app can't reach.
 # Off until the app has a Postgres it needs.
 POSTGRES_CHECK_ENABLED = False
 

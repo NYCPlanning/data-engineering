@@ -5,11 +5,21 @@ import pandas as pd
 import streamlit as st
 
 from dcpy.configuration import PUBLISHING_BUCKET
+from dcpy.connectors.s3 import S3Connector
 from dcpy.lifecycle.builds import builds
+from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils import s3
 
 PRODUCT = "cscl"
-PROD_BUCKET = "edm-private"
+# The legacy pipeline's outputs, cscl_etl/<version>/, in the recipes bucket's inbox (the
+# `inbox` connector; edm-private/cscl_etl/ on DigitalOcean).
+PROD_FOLDER = "cscl_etl"
+
+
+def prod_location(version: str, filename: str) -> tuple[str, str]:
+    """Bucket and key of a legacy production file."""
+    inbox = connectors["inbox", S3Connector]
+    return inbox.locate(f"{PROD_FOLDER}/{version}/{filename}")
 
 
 def get_builds() -> list[str]:
@@ -74,9 +84,7 @@ def get_diff_rows(build: str, filename: str) -> list[str]:
     dev_bytes = s3.get_file_as_stream(PUBLISHING_BUCKET, key).read()
 
     prod_version = get_build_version(build)
-    prod_bytes = s3.get_file_as_stream(
-        PROD_BUCKET, f"cscl_etl/{prod_version}/{filename}"
-    ).read()
+    prod_bytes = s3.get_file_as_stream(*prod_location(prod_version, filename)).read()
     return sorted(set(_lines(dev_bytes)) - set(_lines(prod_bytes)))
 
 

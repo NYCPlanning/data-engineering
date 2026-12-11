@@ -1,5 +1,5 @@
 name: CEQR
-product: db-ceqr
+product: ceqr
 version_strategy: today
 
 inputs:

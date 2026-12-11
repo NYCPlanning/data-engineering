@@ -4,14 +4,13 @@ attributes:
   name: ZAP Project BBLs
   description: >-
     The dcp_projectbbls table from DCP's ZAP CRM, as the version recoded for open data (the `_internal` export).
-    The weekly zap_export workflow pulls it from the CRM, archives it, and writes the same file to edm-private (copied to edm-recipes/inbox/db-zap/ on Azure).
+    The weekly zap_export workflow pulls it from the CRM, archives it, and writes the same file to edm-private/db-zap/ on DigitalOcean (the inbox's zap/ on Azure).
     This source lets ingest_single re-archive a past week from that copy.
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/db-zap/{{ version }}/dcp_projectbbls/dcp_projectbbls_internal.csv
+    type: inbox
+    key: zap/{{ version }}/dcp_projectbbls/dcp_projectbbls_internal.csv
   file_format:
     type: csv
     dtype: str

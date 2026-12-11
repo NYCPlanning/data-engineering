@@ -13,7 +13,7 @@ from conftest import RUNNER, Stack
 PARENT = "bpl_libraries_inbox_test"
 CHILD = "bpl_libraries_inbox_test_child"
 V1 = "20261201"
-BUCKET = "edm-recipes"
+BUCKET = "recipes"
 # The family's partitions: the child shares its parent's.
 PARTITIONS_DEF = f"ingest__{PARENT}"
 # Seconds to wait for the child's run: a few sensor ticks (5s in the stack) and an ingest.

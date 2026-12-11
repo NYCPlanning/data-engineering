@@ -41,6 +41,7 @@ from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 
 from dcpy import configuration
+from dcpy.gde.registrations import DEFAULT_PUBLISHING_BUCKET, DEFAULT_RECIPES_BUCKET
 from dcpy.utils import s3, s3_metadata
 from dcpy.utils.logging import logger
 
@@ -75,11 +76,14 @@ ALL_AREAS: tuple[AreaName, ...] = (
 
 @dataclass(frozen=True)
 class Buckets:
+    """DigitalOcean's buckets (the source) keep their edm-* names; Azure's (the destination)
+    are the gateway's `recipes` and `products`. Azure has no private bucket."""
+
     source_recipes: str = "edm-recipes"
     source_private: str = "edm-private"
     source_publishing: str = "edm-publishing"
-    dest_recipes: str = "edm-recipes"
-    dest_publishing: str = "edm-publishing"
+    dest_recipes: str = DEFAULT_RECIPES_BUCKET
+    dest_publishing: str = DEFAULT_PUBLISHING_BUCKET
 
 
 @dataclass(frozen=True)
@@ -89,7 +93,7 @@ class Area:
 
     kind:
       versioned  <id>/<version>/...; filters by id, --versions-since
-      inbox      files read by ingest templates with an `s3` source on this bucket
+      inbox      files read by ingest templates with an `inbox` source
       plain      <id>/...; filters by id (the product, for publishing). Publishing's keys are
                  remapped to the new layout, see publishing_key.
     """
@@ -102,15 +106,41 @@ class Area:
     kind: Literal["versioned", "inbox", "plain"]
     # Keys under these prefixes belong to another area.
     exclude_prefixes: tuple[str, ...] = ()
-    # inbox: the bucket ingest templates name for these files, and the folder their keys add in
-    # front of the source key (templates read the destination, edm-recipes/inbox/<key>).
-    template_bucket: str = ""
-    template_prefix: str = ""
 
 
 # The inbox on Azure: inbox files, and edm.private's <id>/<version>/ folders
-# (dcpy.gde.registrations.private_root_folder). Templates name it, so it's fixed.
+# (dcpy.gde.registrations.private_root_folder). Inbox templates' keys are relative to it.
 INBOX_FOLDER = "inbox/"
+
+# Inbox folders that change name on the way: DigitalOcean's -> Azure's. Azure has no db-* names.
+INBOX_RENAMES = {"db-zap/": "zap/"}
+
+
+def inbox_key_to_azure(key: str) -> str:
+    """A DigitalOcean inbox key (relative to its area's source prefix) as Azure's inbox has it."""
+    for do, azure in INBOX_RENAMES.items():
+        if key.startswith(do):
+            return azure + key[len(do) :]
+    return key
+
+
+def inbox_key_from_azure(key: str) -> str:
+    """An inbox key as templates name it (Azure's), as DigitalOcean has it."""
+    for do, azure in INBOX_RENAMES.items():
+        if key.startswith(azure):
+            return do + key[len(azure) :]
+    return key
+
+
+def publishing_folder_to_azure(key: str) -> str:
+    """A publishing key outside the layout, with its first folder renamed as a product's is
+    (DIGITALOCEAN_PRODUCT_PREFIXES), or without its `db-` prefix: `db-gru-qaqc/x` ->
+    `gru-qaqc/x`. Azure has no db-* names."""
+    from dcpy.lifecycle.stores.models import DIGITALOCEAN_PRODUCT_PREFIXES
+
+    first, sep, rest = key.partition("/")
+    renamed = DIGITALOCEAN_PRODUCT_PREFIXES.get(first) or first.removeprefix("db-")
+    return f"{renamed}{sep}{rest}" if renamed else key
 
 
 def _folder(root: str) -> str:
@@ -122,25 +152,25 @@ def mapping(buckets: Buckets, recipes_root_folder: str) -> dict[AreaName, Area]:
     """The DigitalOcean -> Azure layout. Change it here."""
     ingest = _folder(recipes_root_folder)
     rows = [
-        # edm-recipes/datasets/<id>/<version>/  ->  edm-recipes/ingest/datasets/<id>/<version>/
+        # edm-recipes/datasets/<id>/<version>/  ->  recipes/ingest/datasets/<id>/<version>/
         Area("datasets", buckets.source_recipes, "datasets/",
              buckets.dest_recipes, f"{ingest}datasets/", "versioned"),
-        # edm-recipes/raw/<id>/<timestamp>/  ->  edm-recipes/ingest/raw/<id>/<timestamp>/
+        # edm-recipes/raw/<id>/<timestamp>/  ->  recipes/ingest/raw/<id>/<timestamp>/
         Area("raw", buckets.source_recipes, "raw/",
              buckets.dest_recipes, f"{ingest}raw/", "versioned"),
-        # edm-private/datasets/<id>/<version>/  ->  edm-recipes/inbox/<id>/<version>/: files
+        # edm-private/datasets/<id>/<version>/  ->  recipes/inbox/<id>/<version>/: files
         # other teams hand over, which builds read as they are (edm.private)
         Area("private", buckets.source_private, "datasets/",
              buckets.dest_recipes, INBOX_FOLDER, "versioned"),
-        # edm-private/<key>  ->  edm-recipes/inbox/<key>, for keys a template reads there
+        # edm-private/<key>  ->  recipes/inbox/<key>, for keys an inbox template reads
         Area("inbox", buckets.source_private, "",
-             buckets.dest_recipes, INBOX_FOLDER, "inbox", exclude_prefixes=("datasets/",),
-             template_bucket="edm-recipes", template_prefix="inbox/"),
-        # edm-recipes/inbox/<key>  ->  edm-recipes/inbox/<key> (templates name it directly)
+             buckets.dest_recipes, INBOX_FOLDER, "inbox", exclude_prefixes=("datasets/",)),
+        # edm-recipes/inbox/<key>  ->  recipes/inbox/<key>
         Area("recipes_inbox", buckets.source_recipes, "inbox/",
-             buckets.dest_recipes, INBOX_FOLDER, "inbox", template_bucket="edm-recipes"),
-        # edm-publishing/<product>/publish|draft/...  ->  the new layout (publishing_key);
-        # build/ and plan/ aren't copied; anything else is copied unchanged.
+             buckets.dest_recipes, INBOX_FOLDER, "inbox"),
+        # edm-publishing/<product>/publish|draft/...  ->  products/, in the new layout
+        # (publishing_key); build/ and plan/ aren't copied; anything else is copied with its
+        # first folder renamed (publishing_folder_to_azure).
         Area("publishing", buckets.source_publishing, "",
              buckets.dest_publishing, "", "plain"),
     ]  # fmt: skip
@@ -155,6 +185,10 @@ def dest_key(area: Area, source_key: str) -> str:
         kind, mapped = publishing_key(rest)
         if kind == "layout" and mapped is not None:
             rest = mapped
+        elif kind == "other":
+            rest = publishing_folder_to_azure(rest)
+    elif area.kind == "inbox":
+        rest = inbox_key_to_azure(rest)
     return area.dest_prefix + rest
 
 
@@ -171,7 +205,8 @@ def publishing_key(key: str) -> tuple[PublishingKind, str | None]:
               mapped by dcpy.lifecycle.stores.models.migrate_digitalocean_key
       skip    `<product>/build/...`, `<product>/plan/...` (disposable), `latest/` folders and
               SKIPPED_PUBLISHING_PREFIXES
-      other   anything else: copied unchanged, listed in the dry run
+      other   anything else: copied with its first folder renamed
+              (publishing_folder_to_azure), listed in the dry run
 
     Classified before mapping, so a key the mapper doesn't know is `other`, never an error.
     Works on folder prefixes too (`pluto/publish/25v1/`)."""
@@ -217,8 +252,10 @@ def recipes_root_folder_from_env() -> str:
 
 @dataclass(frozen=True)
 class InboxSource:
+    """A template's `inbox` source. `key_template` is relative to the inbox (as templates name
+    it), or, from area_sources, the key in an area's source bucket."""
+
     template_id: str
-    bucket: str
     key_template: str
 
     @property
@@ -230,50 +267,45 @@ class InboxSource:
         return re.fullmatch(".+?".join(re.escape(p) for p in parts), key) is not None
 
 
-_S3_SOURCE = re.compile(
-    r"type:\s*s3\s*\n\s*bucket:\s*(?P<bucket>\S+)\s*\n\s*key:\s*(?P<key>.+)"
-)
+_INBOX_SOURCE = re.compile(r"type:\s*inbox\s*\n\s*key:\s*(?P<key>.+)")
 
 
-def _walk_s3_sources(node, found: list[tuple[str, str]]) -> None:
+def _walk_inbox_sources(node, found: list[str]) -> None:
     if isinstance(node, dict):
-        if node.get("type") == "s3" and "bucket" in node and "key" in node:
-            found.append((str(node["bucket"]), str(node["key"])))
+        if node.get("type") == "inbox" and "key" in node:
+            found.append(str(node["key"]))
         for value in node.values():
-            _walk_s3_sources(value, found)
+            _walk_inbox_sources(value, found)
     elif isinstance(node, list):
         for value in node:
-            _walk_s3_sources(value, found)
+            _walk_inbox_sources(value, found)
 
 
 def inbox_sources(templates_dir: Path) -> list[InboxSource]:
-    """Every `s3` source in the ingest templates. Templates that aren't valid YAML before
+    """Every `inbox` source in the ingest templates. Templates that aren't valid YAML before
     jinja rendering are read with a regex instead."""
     sources = []
     for path in sorted(templates_dir.glob("*.yml")):
         text = path.read_text()
-        found: list[tuple[str, str]] = []
+        found: list[str] = []
         try:
-            _walk_s3_sources(yaml.safe_load(text), found)
+            _walk_inbox_sources(yaml.safe_load(text), found)
         except yaml.YAMLError:
             found = [
-                (m["bucket"], m["key"].strip().strip("'\""))
-                for m in _S3_SOURCE.finditer(text)
+                m["key"].strip().strip("'\"") for m in _INBOX_SOURCE.finditer(text)
             ]
-        sources += [InboxSource(path.stem, bucket, key) for bucket, key in found]
+        sources += [InboxSource(path.stem, key) for key in found]
     return sources
 
 
 def area_sources(area: Area, sources: list[InboxSource]) -> list[InboxSource]:
-    """The templates that read an inbox area's files, with keys as the source bucket has them
-    (`template_prefix` taken off)."""
-    prefix = area.template_prefix
+    """The templates that read an inbox area's files, with keys as the area's source bucket
+    has them: under its source prefix, with DigitalOcean's folder names (INBOX_RENAMES)."""
     return [
-        InboxSource(s.template_id, area.source_bucket, s.key_template[len(prefix) :])
+        InboxSource(
+            s.template_id, area.source_prefix + inbox_key_from_azure(s.key_template)
+        )
         for s in sources
-        if s.bucket == area.template_bucket
-        and s.key_template.startswith(prefix)
-        and s.static_prefix.startswith(prefix + area.source_prefix)
     ]
 
 
@@ -1246,7 +1278,7 @@ def summary(
             lines.append(f"  {prefix:<40} {n} ({_size(size)})")
     if result.publishing_other:
         lines.append(
-            "Publishing outside the layout, copied unchanged "
+            "Publishing outside the layout, copied with db-* folders renamed "
             f"({len(result.publishing_other)} prefix(es)):"
         )
         for prefix, (n, size) in result.publishing_other.items():
@@ -1385,15 +1417,17 @@ DIGITALOCEAN_ENDPOINT = "https://nyc3.digitaloceanspaces.com"
 
 
 def buckets_from_env() -> Buckets:
-    """DigitalOcean's buckets (DO_RECIPES_BUCKET, DO_PRIVATE_BUCKET, DO_PUBLISHING_BUCKET) and
-    Azure's (RECIPES_BUCKET, PUBLISHING_BUCKET), each defaulting to the edm-* name."""
+    """DigitalOcean's buckets (DO_RECIPES_BUCKET, DO_PRIVATE_BUCKET, DO_PUBLISHING_BUCKET),
+    defaulting to their edm-* names, and Azure's (RECIPES_BUCKET, PUBLISHING_BUCKET),
+    defaulting to `recipes` and `products`."""
     env = os.environ.get
+    defaults = Buckets()
     return Buckets(
-        source_recipes=env("DO_RECIPES_BUCKET") or "edm-recipes",
-        source_private=env("DO_PRIVATE_BUCKET") or "edm-private",
-        source_publishing=env("DO_PUBLISHING_BUCKET") or "edm-publishing",
-        dest_recipes=env("RECIPES_BUCKET") or "edm-recipes",
-        dest_publishing=env("PUBLISHING_BUCKET") or "edm-publishing",
+        source_recipes=env("DO_RECIPES_BUCKET") or defaults.source_recipes,
+        source_private=env("DO_PRIVATE_BUCKET") or defaults.source_private,
+        source_publishing=env("DO_PUBLISHING_BUCKET") or defaults.source_publishing,
+        dest_recipes=env("RECIPES_BUCKET") or defaults.dest_recipes,
+        dest_publishing=env("PUBLISHING_BUCKET") or defaults.dest_publishing,
     )
 
 
@@ -1447,10 +1481,10 @@ def migrate(
     source_private_bucket: str = typer.Option("edm-private", rich_help_panel="Buckets"),
     source_publishing_bucket: str = typer.Option("edm-publishing", rich_help_panel="Buckets"),
     dest_recipes_bucket: str = typer.Option(
-        "edm-recipes", envvar="AZ_RECIPES_BUCKET", rich_help_panel="Buckets"
+        DEFAULT_RECIPES_BUCKET, envvar="AZ_RECIPES_BUCKET", rich_help_panel="Buckets"
     ),
     dest_publishing_bucket: str = typer.Option(
-        "edm-publishing", envvar="AZ_PUBLISHING_BUCKET", rich_help_panel="Buckets"
+        DEFAULT_PUBLISHING_BUCKET, envvar="AZ_PUBLISHING_BUCKET", rich_help_panel="Buckets"
     ),
 ):  # fmt: skip
     """Copy DigitalOcean Spaces into Azure Blob through the gateway. Dry run unless --execute."""

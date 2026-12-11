@@ -111,7 +111,7 @@ def test_build_ids():
         ("db-kpdb/publish/2026-10-01/x", "knownprojects/2026-10-01/published/build/x"),
         ("db-green-fast-track/publish/v1/x", "green_fast_track/v1/published/build/x"),
         ("db-factfinder-qa/publish/v1/x", "factfinder/v1/published/build/x"),
-        ("db-ceqr/publish/2024/x", "db-ceqr/2024/published/build/x"),
+        ("db-ceqr/publish/2024/x", "ceqr/2024/published/build/x"),
     ],
 )
 def test_migrate_digitalocean_key(old, new):
