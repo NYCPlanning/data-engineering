@@ -14,3 +14,10 @@ services:
       - ../../.devcontainer/sftp:/stack/sftp:ro
   de-tools:
     volumes: !reset []
+  de-tools-marimo:
+    volumes: !override
+      - notebooks:/notebooks
+  de-tools-proxy:
+    image: ${DE_APPS_IMAGE:-de-apps:local}
+    platform: linux/amd64
+    volumes: !reset []

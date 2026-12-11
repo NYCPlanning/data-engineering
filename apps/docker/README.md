@@ -12,6 +12,8 @@ apps/docker/
 ├── Dockerfile.dockerignore  # allowlist of what gets copied in
 └── entrypoints/
     ├── qa.sh                # streamlit on :8501, served at the root path
+    ├── marimo.sh            # de-tools' marimo editor on 127.0.0.1:2718, at /notebooks
+    ├── tools-proxy.sh       # de-tools' nginx on :8080 in front of both (nginx/tools-proxy.conf)
     ├── dagster.sh           # webserver on :3000 + daemon; user code from a runner if DAGSTER_CODE_SERVER_HOST is set
     ├── dagster-runner.sh    # code server on :4000 for the data-engineering location; runs execute here
     └── dagster-common.sh    # sourced by both: TEMPLATE_DIR default, dagster.yaml / SQLite fallback
@@ -27,6 +29,7 @@ docker run --rm --env-file apps/.env -p 8501:8501 de-apps apps/docker/entrypoint
 ```
 
 Then open http://localhost:8501. See `apps/env.1pw` for the env vars the apps expect.
+`apps/stack/` runs de-tools as on Azure, with marimo and the proxy (http://127.0.0.1:18080).
 
 For the Dagster apps with the S3 gateway and Azurite, see `apps/stack/`.
 
@@ -39,7 +42,9 @@ tests pass on it, run as built (no repo mount; see `apps/stack/README.md`).
 
 ## Deploying to Azure Container Apps
 
-Run one revision, one replica — streamlit sessions are in-memory:
+Run one revision, one replica — streamlit sessions are in-memory. `de-tools` started as a single
+container; it's now three (see [de-tools: QA app and marimo](#de-tools-qa-app-and-marimo)). The
+original single-container create, for reference:
 
 ```bash
 az containerapp create \
@@ -54,7 +59,7 @@ az containerapp create \
   --env-vars AWS_S3_ENDPOINT=... BUILD_ENGINE_SERVER=... # etc.
 ```
 
-Use `/_stcore/health` on port 8501 for the health probe.
+Use `/_stcore/health` on port 8501 for the QA container's health probe.
 
 `de-tools` reads the same stores as `de-dagster-runner`, so give it the same bucket layout:
 `RECIPES_BUCKET_ROOT_FOLDER=ingest`, `PRIVATE_BUCKET=edm-recipes` (see the runner's env table
@@ -88,6 +93,131 @@ starts, so a later push changes what's running without a deploy.
 The image records its commit as `GIT_SHA` (env var, and the `org.opencontainers.image.revision`
 label); the QA app shows it on the Connection Checks page. Local builds show `unknown` unless
 built with `--build-arg GIT_SHA=$(git rev-parse HEAD)`.
+
+### de-tools: QA app and marimo
+
+`de-tools` is one Container App with three containers from the same image, sharing localhost
+(sidecars), at one hostname:
+
+| Container | Entrypoint | Listens on | Serves |
+|---|---|---|---|
+| `proxy` | `tools-proxy.sh` | `:8080`, the ingress target | nginx (`nginx/tools-proxy.conf`): `/notebooks/` to marimo, everything else to streamlit; websockets upgrade, reads time out after a day |
+| `qa` | `qa.sh` | `:8501` | the QA streamlit app, at `/` |
+| `marimo` | `marimo.sh` | `127.0.0.1:2718` | marimo's editor, at https://de-tools.itd-data.dcp.nycnet/notebooks/ |
+
+marimo runs `marimo --quiet edit <dir> --headless --host 127.0.0.1 --port 2718 --base-url
+/notebooks --skip-update-check --no-sandbox --token-password-file -`, with `MARIMO_PASSWORD` on
+stdin: the login page asks for it. Without `MARIMO_PASSWORD` the container exits. Edit mode over a
+directory: the home page lists its notebooks, and you can create, edit and run them.
+
+Notebooks live in `MARIMO_NOTEBOOK_DIR` (default `/notebooks`), an Azure Files share, so they
+survive new revisions. At each start `marimo.sh` copies the repo's `notebooks/marimo/` (baked into
+the image) into it, file by file, never over an existing file: a notebook added to the repo shows
+up on the next revision, and edits to the copies are kept. A changed repo notebook doesn't replace
+an existing copy; delete or rename the copy and restart to get the new one. A seeded notebook you
+delete comes back at the next start. To keep a notebook in the repo, download it and commit it to
+`notebooks/marimo/`.
+
+> [!WARNING]
+> marimo runs arbitrary Python as the container, with whatever env the `marimo` container has.
+> Give it the same env as `qa` (S3 gateway keys, `BUILD_ENGINE_*`, Socrata, ...) and anyone with
+> the password can use, and read, those credentials. Give it less to limit that. Either way, treat
+> `MARIMO_PASSWORD` like the credentials it unlocks.
+
+Sizes: on Consumption, the containers' CPU and memory add up to one of the allowed pairs (memory
+= 2 × CPU, at most 4 CPU / 8 GiB per app). marimo gets the bulk: each open notebook is a kernel
+process, often with geopandas loaded. Below adds up to 2.5 CPU / 5 GiB.
+
+A replica is ready only when all three containers are. If `marimo` crash-loops (e.g. no
+`MARIMO_PASSWORD`), the QA app goes out of rotation too, so set the secret before rolling out.
+
+#### For devops: moving de-tools to three containers
+
+1. A file share for the notebooks, registered on the environment (once). Any storage account in
+   the resource group works; the share needs a few GB at most.
+
+   ```bash
+   az storage share-rm create --resource-group rg-azu-e2-dcp-de-nonprod \
+     --storage-account <account> --name de-tools-notebooks --quota 10
+   az containerapp env storage set --name ace-azu-e2-dcp-de-nonprod \
+     --resource-group rg-azu-e2-dcp-de-nonprod --storage-name de-tools-notebooks \
+     --azure-file-account-name <account> --azure-file-account-key <key> \
+     --azure-file-share-name de-tools-notebooks --access-mode ReadWrite
+   ```
+
+2. The app, from its current definition: `az containerapp show --name de-tools --resource-group
+   rg-azu-e2-dcp-de-nonprod -o yaml > de-tools.yaml`, then edit it to match the outline below.
+   `update --yaml` replaces the whole template, so keep the existing secrets and the `qa`
+   container's env vars (today's single container, renamed `qa`) as they are, and copy what
+   marimo should have. `MARIMO_PASSWORD` is new, in 1Password next to the other de-tools secrets.
+
+   ```yaml
+   properties:
+     configuration:
+       activeRevisionsMode: Single
+       ingress:
+         external: true
+         targetPort: 8080          # was 8501: the proxy now takes the ingress
+         transport: auto           # http/1.1 + websockets
+       secrets:
+         # ... the existing secrets, unchanged
+         - name: marimo-password
+           value: <MARIMO_PASSWORD>
+     template:
+       containers:
+         - name: proxy
+           image: <acr>.azurecr.io/de-apps@sha256:<digest>
+           command: [/app/data-engineering/apps/docker/entrypoints/tools-proxy.sh]
+           resources: {cpu: 0.25, memory: 0.5Gi}
+           probes:
+             - type: Liveness
+               httpGet: {path: /_proxy/health, port: 8080}
+             - type: Readiness
+               httpGet: {path: /_proxy/health, port: 8080}
+         - name: qa
+           image: <acr>.azurecr.io/de-apps@sha256:<digest>
+           command: [/app/data-engineering/apps/docker/entrypoints/qa.sh]
+           resources: {cpu: 0.75, memory: 1.5Gi}
+           env:
+             # ... the existing env vars, unchanged
+           probes:
+             - type: Readiness
+               httpGet: {path: /_stcore/health, port: 8501}
+         - name: marimo
+           image: <acr>.azurecr.io/de-apps@sha256:<digest>
+           command: [/app/data-engineering/apps/docker/entrypoints/marimo.sh]
+           resources: {cpu: 1.5, memory: 3Gi}
+           env:
+             - name: MARIMO_PASSWORD
+               secretRef: marimo-password
+             - name: MARIMO_NOTEBOOK_DIR
+               value: /notebooks
+             # ... what notebooks should reach, e.g. the qa container's S3 and BUILD_ENGINE_* vars
+           volumeMounts:
+             - volumeName: notebooks
+               mountPath: /notebooks
+       volumes:
+         - name: notebooks
+           storageType: AzureFile
+           storageName: de-tools-notebooks
+       scale:
+         minReplicas: 1
+         maxReplicas: 1
+   ```
+
+   ```bash
+   az containerapp update --name de-tools --resource-group rg-azu-e2-dcp-de-nonprod \
+     --yaml de-tools.yaml
+   ```
+
+   marimo listens only on localhost, so its probes can't reach it directly; it has none (the
+   proxy's `/notebooks/health` reaches it, for a manual check). Keep `minReplicas: 1`: streamlit
+   sessions and marimo kernels are in memory.
+
+3. Afterwards, roll out a new image to all three containers in one revision: edit the three
+   `image:` lines and `update --yaml` again. The publish run's one-line `update --image` command
+   changes a single container (`--container-name`), and running it once per container makes
+   three revisions, two of them with mixed images.
 
 ### Dagster
 
