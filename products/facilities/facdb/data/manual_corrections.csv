@@ -50,3 +50,55 @@ da1f1380ebde078305b2673b36b3ae4d,remove,,,omb_aims_buildings: remove (demolished
 2433500859aa16987b2e9c167b19716e,remove,,,"omb_aims_buildings: remove (demolished): 275 Atlantic Ave; demolished 2024 for Brooklyn borough-based jail, due spring 2029; no BIN in AIMS"
 7759f4f7e385e178dacb5aa3ea62ef83,remove,,,omb_aims_buildings: remove (demolished): Jail barge at Hunts Point decommissioned 2023; towed away for scrap Nov 3 2025; no BIN in AIMS
 7babf310aa23de8796ed766b582df202,remove,,,"omb_aims_buildings: remove (being replaced): 249-01 Northern Blvd; Douglaston branch building is being replaced (construction began July 2026), so its AIMS survey is out of date. QPL's library record stays"
+fa46655b256155b88b7184ec38e0c688,address,12 Richmond Terrace Staten Island,100 Richmond Terrace Staten Island,acs_facilities SI Family Court: Richmond Family Court is at 100 Richmond Terrace (COLP lot 5000090022)
+57c5948a13c15120498e45576dc10c8e,address1,161-169 110TH STREET  ,161 East 110th Street,dohmh_facilities East Harlem Asthma Center of Excellence: address is 161 East 110th Street
+57c5948a13c15120498e45576dc10c8e,asset_name,EHACE,East Harlem Asthma Center of Excellence,dohmh_facilities EHACE: full name is East Harlem Asthma Center of Excellence
+4237907f5f0996ca621ca1b3c24795be,bbl,,3086870020,"dot_facilities Brighton Beach, Field: on Brooklyn block 8687 lots 20 and 50 (tax map); lot 20 is COLP Brighton Beach Muni Lot. One lot only, since DOT has no BIN to pick between two"
+55a0be2ae5ea6c0d5547a6c3b6f51545,remove,,,"dot_facilities Far Rockaway No. 2, Field: no longer a parking lot, redeveloped in the 2020s; DOT still lists it as active"
+3c1cfafce0754162166a4b6722a04f73,bbl,,2056490001,dot_facilities Hart Island Ferry: Hart Island lot (COLP Hart Island - Potters Field)
+81dc95a777d6db037cc4c27e8db74804,bbl,,3074600070,"dot_facilities Sheepshead Bay No. 1, Field: Brooklyn block 7460 lot 70 (tax map); address 2602 East 17th Street is correct"
+7ac88242872806402d6931acb07654bb,address,Steinway Street @ 31st Avenue,31-30 Steinway Street,"dot_facilities Steinway No. 2, Field: address is 31-30 Steinway St, Astoria 11103"
+8cce08f10f04b88777a6f24edf650c55,bbl,"1002490001, 1002490056",1002490056,"dsny_facilities South Street & Pike St Salt: one of the two listed lots, DSNY Pike Slip drop-off is on it"
+2a101991adf960b7ad0feae2b542693e,address,43 Ave between Vernon Blvd & East River,43-00 Vernon Blvd,"dsny_facilities Vernon Blvd Salt: no BBL in the Property Information Portal; address is 43-00 Vernon Blvd. Check next build: if 43-00 Vernon Blvd does not geocode, the record stays unmapped"
+7be1cf1152b577fd7103e982768b4567,bbl,3070720014,3070730101,omb_aims_buildings Abe Stark Skating Rink Indoor Facility: DPR Abe Stark Skating Rink lot
+d9200efae359945100ccda48679971df,bbl,4000000000,4078600020,"omb_aims_buildings Alley Pond Athletic Park Storage: 79-20 Winchester Blvd, Queens block 7860 lot 20 (Property Information Portal)"
+d9200efae359945100ccda48679971df,address,WINCHESTER BLVD & U. TURNPIKE,79-20 Winchester Boulevard,"omb_aims_buildings Alley Pond Athletic Park Storage: address is 79-20 Winchester Blvd, 11427"
+446a2acc08639a1df9d099bb26466aa4,bbl,2000000000,2027880001,omb_aims_buildings Claremont Park Administration Building: same address as AIMS Claremont Park Intermediate Pool
+58e0840533b97fb3a63c230da7c6f616,bbl,2000000000,2027880001,omb_aims_buildings Claremont Park Men's Bath House: same address as AIMS Claremont Park Intermediate Pool
+6fbb45c27539a341ea14fbffd02ac199,bbl,2000000000,2027880001,omb_aims_buildings Claremont Park Wading Pool & Pavilion: same address as AIMS Claremont Park Intermediate Pool
+b1837565ee9b242575544de39ca978b0,bbl,2000000000,2027880001,omb_aims_buildings Claremont Park Women's Bath House: same address as AIMS Claremont Park Intermediate Pool
+ae391450a8ed3bf568fdec5b0e787f8d,bbl,3070730001,3070730101,omb_aims_buildings Coney Island Parachute Jump: NYS historic places and DPR lot for 1904 Surf Ave
+bbcb7cffe4b4ca2ff9afb9136228a6b2,bbl,4000000000,4072900001,omb_aims_buildings Cunningham Park Maintenance And Shop - 0003: lot the other Cunningham Park AIMS addresses geocode to
+023226c92d1aae8ee090acbfbe3077ed,bbl,1000000000,1018190040,"omb_aims_buildings Fire Academy Probie Pavilion: lot of AIMS Fire Academy Bldg #8, Wards Island"
+8646de3fd75261ce6c4e6944ed8ef7a9,bbl,4000000000,4059170001,omb_aims_buildings Fort Totten - Bldg. # 502 Visitors Center: lot of the other Fort Totten AIMS buildings
+8563095c6d10b55522d70717ce074270,bbl,4000000000,4059170001,omb_aims_buildings Fort Totten - Bldg. # 601 Quartermaster Comm. Store House: lot of the other Fort Totten AIMS buildings
+80a95b408117ec51dfc25d02ecf714eb,bbl,4000000000,4059170001,omb_aims_buildings Fort Totten - Bldg. # 635 Field Officer's Quarters: lot of the other Fort Totten AIMS buildings
+c6cf5d91fa066a928b3f8de229ba70d2,bbl,4000000000,4059170001,omb_aims_buildings Fort Totten Storage Building/Torpedo Battery: lot of the other Fort Totten AIMS buildings
+2232c83858d84f9be9917c2e41e0ba84,bbl,1000000000,1003400001,omb_aims_buildings Hamilton Fish Park Locker/Storage: DPR Hamilton Fish Park lot
+220c163f080013dcdfdf969fa52dabe0,bbl,1000000000,1003400001,omb_aims_buildings Hamilton Fish Park Media Lab: DPR Hamilton Fish Park lot
+5620c778d869aface137a0a3a95db064,bbl,5004870110,5004870099,"omb_aims_buildings Joseph H Lyons Pool Bathhouse: DPR Lyons Pool lot, other Lyons Pool AIMS rows geocode here"
+f5258836a4e066590edc2f8dac73cace,bbl,4000000000,4071170300,omb_aims_buildings Kissena Corridor Park Comfort Station: Parks Kissena Corridor Park lot (DPR parks properties); park spans several lots
+089c58518226cd199de1d4bd88412b31,bbl,4000000000,4051560001,omb_aims_buildings Kissena Corridor Park West Comfort Station: lot of AIMS Kissena Corridor Park West storage shed
+e21ef397cfc3a0c8f72db29a62d39d3c,bbl,4000000000,4051560001,omb_aims_buildings Kissena Corridor Park West Comfort Station: lot of AIMS Kissena Corridor Park West storage shed
+225cbfa09cbebda0d4b193216bdefb8f,bbl,3000000000,3086980001,omb_aims_buildings NY Aquarium Seaside Cafe: lot of AIMS NY Aquarium Sea Cliffs Exhibit
+88399279bc837b42ee79455150059b1f,bbl,3085900190,3085900600,"omb_aims_buildings NYPD Highway 2 Motorcycle Division: Brooklyn block 8590 lot 600 (tax map), the Marine Park lot shared with DOT Flatbush yards; lot is large, so the point is the lot center; address 2920 Flatbush Ave is correct"
+1a3fbb7b64cfd88b1679fec76f6291c3,bbl,2000000000,2026050040,omb_aims_buildings Rikers Island Facilities North Infirmary Center Annex: lot of AIMS North Infirmary Center (NIC)
+50b3b47bd65fe4829931d4098569e39f,bbl,1000000000,1018970019,omb_aims_buildings Riverside Park 105th Street Concession Bldg: DPR Riverside Park lot near 102nd St field house
+936b8cdfa4d8b9666b907fabad11d65f,bbl,1000000000,1011870001,"omb_aims_buildings Riverside Park Enforcement Bldg & Comfort Sta.: W 76th St & Riverside Dr, Manhattan block 1187 lot 1 (tax map)"
+7d71ed56b04a82773daf403af6f9c839,bbl,4156120005,4156490001,"omb_aims_buildings Rockaway Beach and Boardwalk Comfort Station (Beach 9 St): nothing found at Beach 9 St; attached to Queens block 15649 lot 1, 9-01 Seagirt Blvd (tax map)"
+7d71ed56b04a82773daf403af6f9c839,address,BOARDWALK @ BEACH 9 ST.,9-01 Seagirt Boulevard,omb_aims_buildings Rockaway Beach and Boardwalk Comfort Station (Beach 9 St): address of the lot it is attached to
+e53c692cc9a9c01cee70f5948f8cb6e7,bbl,4000000000,4161890090,"omb_aims_buildings Rockaway Beach And Boardwalk Men / Women Comfort Sta. Modules: Boardwalk and Beach 116 St, Queens block 16189 lot 90 (tax map)"
+f3a8ac5818ad68321889f88d9034a1c0,bbl,4000000000,4159390001,"omb_aims_buildings Rockaway Beach and Boardwalk Men / Women Comfort Sta. Modules (Beach 67 St): Queens block 15939 lot 1, lot address 115 Beach 67 Street 11692 (tax map)"
+e95c3a5680cedbdc0abc9b48c3117914,bbl,4000000000,4161890090,"omb_aims_buildings Rockaway Beach And Boardwalk Three Lifeguard Modules: Boardwalk and Beach 116 St, Queens block 16189 lot 90 (tax map)"
+805ca325c7b1905eff7f18d6fb5670bc,bbl,4000000000,4160930001,"omb_aims_buildings Rockaway Beach and Boardwalk Twin Lifeguard Modules (Beach 73 St): Queens block 16093 lot 1, lot address Beach Front Road (tax map)"
+854288f26d2b106d51ab4dbdfd81df8f,bbl,4000000000,4159260100,"omb_aims_buildings Rockaway Beach and Boardwalk Twin Lifeguard Modules (Beach 59 St): Queens block 15926 lot 100, lot address Shore Front Parkway 11691 (tax map)"
+a02a0183a959cd62d9b79d90f8874b5e,bbl,4000000000,4161890050,"omb_aims_buildings Rockaway Beach and Boardwalk Twin Lifeguard Modules (Beach 97 St): Queens block 16189 lot 50, same lot as Beach 106 St (tax map); further east on the lot than Beach 106 St, both map to the same lot point"
+b17bead76e0a2fc4719a7d8b330f9968,bbl,4000000000,4158230001,"omb_aims_buildings Rockaway Beach and Boardwalk Twin Lifeguard Modules (Beach 32 St): Queens block 15823 lot 1, lot address 102 Beach 32 Street 11691 (tax map)"
+e1b96ae2be9c693853288c7a9ecf1c09,bbl,4000000000,4161890050,"omb_aims_buildings Rockaway Beach and Boardwalk Twin Lifeguard Modules (Beach 106 St): Queens block 16189 lot 50, lot address 158 Shorefront Parkway 11694 (tax map)"
+f7b3a9625abd2ec08972c4a660b24cfe,bbl,4000000000,4161500100,"omb_aims_buildings Rockaway Beach and Boardwalk Twin Lifeguard Modules (Beach 86 St): Queens block 16150 lot 100, lot address 93-01 Shore Front Parkway 11693 (tax map)"
+2c21596625fe917af83b66cfb590d189,bbl,5000000000,5002400001,omb_aims_buildings Silver Lake Park Employee Trailer / Office: DPR Silver Lake Park lot
+57e7da17d149487b6511fc819972c0c2,bbl,2000000000,2059000001,omb_aims_buildings Van Cortlandt Park Mosholu Clubhouse - 0014: Mosholu golf course is on Van Cortlandt Park lot 1 (tax map)
+b4ac5fae9698424a26967fce61e6b7b0,bbl,2000000000,2059000001,omb_aims_buildings Van Cortlandt Park Mosholu Golf Maintenance - 0009: Mosholu golf course is on Van Cortlandt Park lot 1 (tax map)
+2d2e5781d93a2a24e782233f4d04b675,bbl,2000000000,2059000150,omb_aims_buildings Van Cortlandt Park Wading Pool And Pavilion: wading pool is on Van Cortlandt Park lot 150 (tax map)
+80ade684058f7735ea5beed8284a9d24,bbl,2000000000,2059000150,omb_aims_buildings Van Cortlandt Park Women's Bathhouse: women's bathhouse is on Van Cortlandt Park lot 150 (tax map)
+64651f0190d38ecd48f498ddbaf5218f,bbl,1000000000,1018010005,omb_aims_buildings Wagner Houses Pool Entrance Booth: DPR Wagner Houses Pool lot
