@@ -474,13 +474,13 @@ CLI (`python -m dcpy.gde migrate-do-to-azure copy|root-set|show`) for runs from 
    at DigitalOcean goes back to pending.
 2. Dry run a partition of `migrated_products` (one per product prefix) or `migrated_recipes`
    (one per dataset id): it logs the rows it would copy and records no materialization.
-3. Launch with `execute: true`, per partition or as a backfill:
-
-   ```yaml
-   ops:
-     migrated_products:
-       config: {execute: true}
-   ```
+3. Copy with the jobs `migrate_products` and `migrate_recipes` (Jobs, then Partitions to pick
+   partitions or launch a backfill). They set `execute: true`; `workers` (objects copied at once)
+   defaults to 4. Both can be changed in the launchpad. Each run is one process (in-process
+   executor), and the `migration` tag's limit in `dagster.yaml` runs one copy at a time; a backfill
+   queues the rest. Materializing the assets directly runs without either, so don't back-fill
+   them that way: every run, with its copy buffers (workers x 5 x 16 MB), lives on the runner, and
+   one that runs it out of memory restarts it, killing every run on it.
 
    Each row is marked `copied` as its folder finishes (or `failed`, with the error). A folder
    already complete at the destination is marked copied without copying. A partition

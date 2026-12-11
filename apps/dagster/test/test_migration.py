@@ -2,9 +2,12 @@
 materialization, a copy that finishes does, and one with failures fails. dcpy.gde.migrate_runs
 is faked: its own tests cover planning and copying."""
 
+from pathlib import Path
+
 import migration
 import pytest
-from dagster import AssetKey, DagsterInstance, materialize
+import yaml
+from dagster import AssetKey, DagsterInstance, in_process_executor, materialize
 
 from dcpy.gde import migrate_do_to_azure as engine
 from dcpy.gde import migrate_manifest, migrate_root_set, migrate_runs
@@ -98,3 +101,23 @@ def test_execute_materializes(fakes):
 def test_products_partitions():
     assert "db-pluto" in migration.products_partitions.get_partition_keys()
     assert "db-checkbook" not in migration.products_partitions.get_partition_keys()
+
+
+def test_copy_jobs_copy_one_at_a_time_in_one_process():
+    """The copy jobs: one process per run, `execute: true` unless the launchpad says otherwise,
+    and tagged for dagster.yaml's limit of one migration run at a time."""
+    from definitions import defs
+
+    with open(Path(migration.__file__).parent / "dagster.yaml") as f:
+        limits = yaml.safe_load(f)["concurrency"]["runs"]["tag_concurrency_limits"]
+    assert {"key": "migration", "limit": 1} in limits
+
+    for name, asset_name, partition in (
+        ("migrate_products", "migrated_products", "db-pluto"),
+        ("migrate_recipes", "migrated_recipes", "dpr_parks"),
+    ):
+        job = defs.resolve_job_def(name)
+        assert job.executor_def is in_process_executor
+        assert job.tags["migration"] == "copy"
+        config = job.partitioned_config.get_run_config_for_partition_key(partition)
+        assert config == {"ops": {asset_name: {"config": {"execute": True}}}}
