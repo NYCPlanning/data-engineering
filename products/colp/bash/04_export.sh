@@ -24,6 +24,7 @@ mkdir -p output/qaqc && (
     csv_export ipis_colp_geoerrors
     csv_export ipis_sname_errors
     csv_export ipis_hnum_errors
+    csv_export ipis_hnum_fixes
     csv_export ipis_bbl_errors
     csv_export ipis_cd_errors
     csv_export ipis_modified_hnums
