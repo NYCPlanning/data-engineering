@@ -270,6 +270,9 @@ services:
       DAGSTER_PUBLIC_URL: http://127.0.0.1:3000
     ports:
       - "127.0.0.1:8501:8501"
+      # de-tools-proxy's port: it shares this container's network, as sidecars share localhost on
+      # Azure, so its port is published here.
+      - "127.0.0.1:18080:8080"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
       interval: 5s
@@ -280,7 +283,53 @@ services:
       stack-init:
         condition: service_completed_successfully
 
+  # de-tools' other two containers on Azure (apps/docker/README.md, de-tools): marimo on
+  # 127.0.0.1:2718 and nginx on :8080 in front of both apps, all on de-tools' network namespace.
+  # http://127.0.0.1:18080 is the QA app, http://127.0.0.1:18080/notebooks/ marimo (password
+  # `stack`).
+  de-tools-marimo:
+    <<: *de-apps
+    network_mode: service:de-tools
+    command: ["/app/data-engineering/apps/docker/entrypoints/marimo.sh"]
+    environment:
+      <<: *s3-env
+      BUILD_ENGINE_SCHEMA: stack
+      MARIMO_PASSWORD: stack
+      MARIMO_NOTEBOOK_DIR: /notebooks
+    volumes:
+      - ../..:/app/data-engineering
+      # Stands in for the Azure Files share.
+      - notebooks:/notebooks
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:2718/notebooks/health')"]
+      interval: 2s
+      timeout: 5s
+      start_period: 60s
+      retries: 60
+    depends_on:
+      de-tools:
+        condition: service_started
+
+  # The stack runs the last published de-apps image, which may predate nginx in it, so the proxy
+  # runs in stock nginx with the same entrypoint and config. docker-compose.image.yml runs it in
+  # the image under test.
+  de-tools-proxy:
+    image: nginx:1.28-alpine
+    network_mode: service:de-tools
+    command: ["/app/data-engineering/apps/docker/entrypoints/tools-proxy.sh"]
+    volumes:
+      - ../..:/app/data-engineering:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/_proxy/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      de-tools:
+        condition: service_started
+
 volumes:
+  notebooks:
   pg-data:
   azurite-data:
   certs:

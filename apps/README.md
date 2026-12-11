@@ -7,13 +7,15 @@ deployed is in [`docker/README.md`](docker/README.md).
 | App | Container app | Entrypoint | Description |
 |---|---|---|---|
 | **QA** ([`qa/`](qa/)) | `de-tools` | `qa.sh` | Streamlit QA/QAQC app: product comparison pages for PLUTO, DevDB, FacDB, and others |
+| **Notebooks** | `de-tools`, at `/notebooks/` | `marimo.sh` | marimo's editor over a shared notebooks folder, seeded from [`../notebooks/marimo/`](../notebooks/marimo/) |
+| proxy | `de-tools` | `tools-proxy.sh` | nginx in front of QA and Notebooks; de-tools runs all three as one app ([`docker/README.md`](docker/README.md#de-tools-qa-app-and-marimo)) |
 | **Dagster** ([`dagster/`](dagster/)) | `de-dagster`, `de-dagster-runner` | `dagster.sh`, `dagster-runner.sh` | Webserver and daemon; the runner is the code server, where runs execute |
 
 Each container app's URL is `https://<app-name>.itd-data.dcp.nycnet`, e.g. the QA app is at
 https://de-tools.itd-data.dcp.nycnet. They're reachable only from CityNet or the VPN.
 
 Also in this folder: [`stack/`](stack/) (a local copy of the Azure Dagster stack),
-[`notebook-server/`](notebook-server/) (marimo notebook server) and
+[`notebook-server/`](notebook-server/) (only the marimo container's dependencies, in the image) and
 [`dcpy_integration_tests/`](dcpy_integration_tests/).
 
 ## Running locally

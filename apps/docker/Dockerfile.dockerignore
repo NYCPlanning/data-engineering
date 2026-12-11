@@ -8,10 +8,12 @@
 !product-metadata
 !products
 !ingest_templates
+!notebooks/marimo
 
 **/.env
 **/.venv
 **/__pycache__
+**/__marimo__
 **/.DS_Store
 **/.lifecycle
 **/.user.yml

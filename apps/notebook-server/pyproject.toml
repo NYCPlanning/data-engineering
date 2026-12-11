@@ -1,7 +1,7 @@
 [project]
 name = "dcpy-app-notebook-server"
 version = "0.0.1"
-description = "DCP Data Engineering - marimo notebook server"
+description = "DCP Data Engineering - marimo notebook editor (de-tools' marimo container, apps/docker/entrypoints/marimo.sh)"
 requires-python = ">=3.12"
 dependencies = [
     # A general-purpose notebook server for ad hoc data exploration - keep full
@@ -10,7 +10,6 @@ dependencies = [
     "dcpy-gde",
     "marimo>=0.8.0",
     "marimo-lens",
-    "uvicorn>=0.20.0",
 ]
 
 [tool.uv.sources]

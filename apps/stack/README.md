@@ -158,6 +158,14 @@ container: one launch from the page starts one run, and a second page and a dire
 same request get that run back. It cancels the run afterwards. It also seeds a template build
 (files only) and promotes it from the promote page, then checks the draft landed.
 
+As on Azure, de-tools is three containers on one localhost: `de-tools` (the QA app),
+`de-tools-marimo` and `de-tools-proxy`, which share `de-tools`' network. Through the proxy,
+http://127.0.0.1:18080 is the QA app and http://127.0.0.1:18080/notebooks/ is marimo's editor
+(password `stack`), over the `notebooks` volume seeded from `notebooks/marimo/`.
+`tests/test_de_tools_proxy.py` checks the routes through the proxy (streamlit's health and
+websocket at `/`, marimo's login and password at `/notebooks/`), the seeding, and that marimo
+won't start without a password.
+
 ## Services
 
 | Service | Azure counterpart | Notes |
@@ -168,6 +176,8 @@ same request get that run back. It cancels the run afterwards. It also seeds a t
 | `azurite` | storage account (flat, no HNS) | HTTPS with a self-signed cert from `certs`; host port 127.0.0.1:10000 |
 | `postgres` | Dagster's Postgres flexible server | PostGIS 3.6 on Postgres 18; host port 127.0.0.1:15432; databases `dagster`, `de_apps` (catalog), `de_build` (build engine) |
 | `de-tools` | `de-tools` app | `entrypoints/qa.sh`, the QA app; `DAGSTER_URL` is the webserver inside the stack, run links use the host port; http://127.0.0.1:8501 |
+| `de-tools-marimo` | `de-tools`' `marimo` container | `entrypoints/marimo.sh` on de-tools' network, 127.0.0.1:2718; notebooks in the `notebooks` volume (the Azure Files share) |
+| `de-tools-proxy` | `de-tools`' `proxy` container, the ingress target | `entrypoints/tools-proxy.sh` on de-tools' network, :8080; host port 127.0.0.1:18080. Runs in `nginx:1.28-alpine`, since the stack's published image may predate nginx in it; `docker-compose.image.yml` runs it in the image under test |
 | `sftp-server` | an SFTP destination | `atmoz/sftp`, user `dedev`, writable `upload/`; keys in `.devcontainer/sftp/` |
 | `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles and databases if missing (see `postgres-init/`) |
 | `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), upgrades the app schemas (`dcpy.services migrations upgrade`); on Azure the `app_db_schemas_pending` sensor does |
@@ -239,7 +249,9 @@ few seconds (`DAGSTER_SENSOR_INTERVAL_SECONDS=5`). `test_stack.py` checks the st
 itself; module tests go in their own files: `test_ingest.py` (ingest v2 then v1, the early
 exit, the mirror sensor), `test_ingest_schedule.py` (an ingest group's schedule: a run per
 template, then the early exit on the next tick), `test_catalog.py` (the daily catalog refresh of
-both recipes stores), `test_builds.py` (build, promote, approve, publish, distribute).
+both recipes stores), `test_builds.py` (build, promote, approve, publish, distribute),
+`test_de_tools.py` and `test_de_tools_proxy.py` (de-tools; see
+[Launch from de-tools](#launch-from-de-tools)).
 
 `apps/stack/dcpy_setup.py` registers a test ingest group, `stack_test` (schedule
 `ingest_stack_test`, stopped), of one template, `stack_scheduled_ingest_test`, which reads the
