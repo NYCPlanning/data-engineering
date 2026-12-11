@@ -42,14 +42,11 @@ ccc037caad08bd8adacb1011b6980b02,bin,,4044596,omb_aims_buildings: correct (wrong
 bc86da67bf21f98863e47c289cf2edc8,bbl,4161350001,4161350013,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 92-25 ROCKAWAY BEACH BLVD
 bc86da67bf21f98863e47c289cf2edc8,bin,,4303629,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 92-25 ROCKAWAY BEACH BLVD
 d391c8bcc66e77395b1f445ed6991343,remove,,,"omb_aims_buildings: remove (demolished): 126-02 82nd Ave, Kew Gardens; demolished for Queens borough-based jail, due 2031; no BIN in AIMS"
-f26bf7a2c4a41e2d7f34633345f41ac9,remove,,,"omb_aims_buildings: remove (demolished): 91-41 63rd Dr; existing branch being demolished and replaced with new 18,000 sf library (groundbreaking Dec 2025, completion expected end of 2028). Confirm demolition is complete"
+f26bf7a2c4a41e2d7f34633345f41ac9,remove,,,"omb_aims_buildings: remove (being replaced): 91-41 63rd Dr; Rego Park branch building is being replaced (groundbreaking Dec 2025), so its AIMS survey is out of date. QPL's library record stays"
 628d317f1afcaaba0809939615082d8b,bbl,4169480008,4117500057,omb_aims_buildings: correct (wrong_location): AIMS BBL does not match PLUTO; same building as PLUTO record at 128-16 ROCKAWAY BOULEVARD
 628d317f1afcaaba0809939615082d8b,bin,,4254814,omb_aims_buildings: correct (wrong_location): BIN missing in AIMS; taken from PLUTO record at 128-16 ROCKAWAY BOULEVARD
 da1f1380ebde078305b2673b36b3ae4d,remove,,,omb_aims_buildings: remove (demolished): Demolished 2024 for Manhattan borough-based jail at 124-125 White St
 6253ac3734c90bf592e6bc6672326db7,facname,40 PRECINCT,PATROL BOROUGH BRONX SOUTH (FORMER 40TH PRECINCT),omb_aims_buildings: correct (repurposed): 40th Precinct moved to new station house at 567 E 149th St in Nov 2024; NYPD restaffed this building in 2026 as Bronx Patrol Borough South HQ
 2433500859aa16987b2e9c167b19716e,remove,,,"omb_aims_buildings: remove (demolished): 275 Atlantic Ave; demolished 2024 for Brooklyn borough-based jail, due spring 2029; no BIN in AIMS"
 7759f4f7e385e178dacb5aa3ea62ef83,remove,,,omb_aims_buildings: remove (demolished): Jail barge at Hunts Point decommissioned 2023; towed away for scrap Nov 3 2025; no BIN in AIMS
-9b075e305e2072ba9cf8461c71116771,remove,,,"qpl_libraries: remove (demolished): 249-01 Northern Blvd; DDC project to demolish 1962 branch and build new library (construction began July 2026, reopening summer 2030). Confirm demolition is complete"
-7babf310aa23de8796ed766b582df202,remove,,,omb_aims_buildings: remove (demolished): 249-01 Northern Blvd; 1962 branch closed to be replaced with a new library (construction began July 2026)
-a180873c5487b9061878b959c3756d14,remove,,,qpl_libraries: remove (demolished): 91-41 63rd Dr; branch closed and being replaced with a new library (groundbreaking Dec 2025)
-94ee0e8760b22a70fc4ee0bd80f9f5a3,remove,,,nysed_activeinstitutions: remove (demolished): 91-41 63rd Dr; QPL Rego Park branch closed and being replaced with a new library (groundbreaking Dec 2025)
+7babf310aa23de8796ed766b582df202,remove,,,"omb_aims_buildings: remove (being replaced): 249-01 Northern Blvd; Douglaston branch building is being replaced (construction began July 2026), so its AIMS survey is out of date. QPL's library record stays"
