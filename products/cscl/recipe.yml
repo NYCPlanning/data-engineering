@@ -116,7 +116,7 @@ inputs:
     load_engine: gdal
   missing_versions_strategy: find_freshest # TODO - they should all match
   # dcp_cscl_gdb is pinned to the 26D ETL Working GDB on every entry below: the production
-  # edm-recipes ingest from qa_app/inbox/dcp_cscl_gdb/26D/ (version 26D, tagged latest);
+  # ingest from the inbox's qa_app/inbox/dcp_cscl_gdb/26D/ (version 26D, tagged latest);
   # 26c was 2026-09-17T14:26:25.600024-04:00. Repin all of them together each release.
   datasets:
   # segment source layers - backbone

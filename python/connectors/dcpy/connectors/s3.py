@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from dcpy import configuration
 from dcpy.connectors import checks
 from dcpy.connectors.registry import StorageConnector
 from dcpy.utils import s3
@@ -31,6 +32,10 @@ class S3Connector(StorageConnector):
         """Bucket and key to use, after the prefix."""
         return self._bucket(bucket), self._apply_prefix(key)
 
+    def locate(self, key: str, bucket: str | None = None) -> tuple[str, str]:
+        """The bucket and full key `key` resolves to, e.g. to upload where `pull` reads."""
+        return self._locate(key, bucket)
+
     def check(
         self, timeout: float = checks.DEFAULT_TIMEOUT_SECONDS
     ) -> checks.CheckResult:
@@ -43,7 +48,9 @@ class S3Connector(StorageConnector):
         failed, _ = checks.check_tcp(*checks.host_port(endpoint), timeout)
         if failed:
             return failed
-        bucket = self.bucket or os.environ.get("RECIPES_BUCKET", "edm-recipes")
+        bucket = self.bucket or os.environ.get(
+            "RECIPES_BUCKET", configuration._DEFAULT_RECIPES_BUCKET
+        )
         prefix = self.prefix or ""
 
         def list_one() -> str:

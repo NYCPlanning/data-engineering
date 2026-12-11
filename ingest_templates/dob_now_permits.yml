@@ -9,9 +9,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dob_now/dob_now_permits/DOB_Now_Permit_Filing_Data_for_DCP_{{ version }}.csv
+    type: inbox
+    key: dob_now/dob_now_permits/DOB_Now_Permit_Filing_Data_for_DCP_{{ version }}.csv
   file_format:
     type: csv
     dtype: str

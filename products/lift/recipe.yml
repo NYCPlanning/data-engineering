@@ -8,7 +8,7 @@ inputs:
     file_type: parquet
   missing_versions_strategy: find_freshest
   datasets:
-    # Private CSV file from edm-private bucket
+    # Private CSV file (edm.private)
     - name: dcas_lift
       source: edm.private
       file_type: csv
@@ -26,7 +26,7 @@ inputs:
     # Community district boundaries (shoreline-clipped), for the map's AHFT layer
     - name: dcp_cdboundaries
 
-    # DRI subindices and indicators from edm-private
+    # DRI subindices and indicators (edm.private)
     - name: dcp_dri_subindices_indicators
       source: edm.private
       file_type: csv
@@ -34,7 +34,7 @@ inputs:
       custom:
         filename: dcp_dri_subindices_indicators.csv
 
-    # HPD Limited Affordability Areas from edm-private
+    # HPD Limited Affordability Areas (edm.private)
     - name: hpd_limited_affordability_areas
       source: edm.private
       file_type: shapefile
@@ -42,7 +42,7 @@ inputs:
       custom:
         filename: hpd_limited_affordability_areas.shp
 
-    # HPD Points of Agreement (POA) commitments tracker, by bbl, from edm-private
+    # HPD Points of Agreement (POA) commitments tracker, by bbl (edm.private)
     - name: hpd_poa_commitments
       source: edm.private
       file_type: csv
@@ -51,7 +51,7 @@ inputs:
         filename: hpd_poa_commitments.csv
 
     # DCP's Affordable Housing Fair Share (AHFT) tracker - housing production stats
-    # and rank by community district, from edm-private
+    # and rank by community district (edm.private)
     - name: dcp_housing_ahft
       source: edm.private
       file_type: csv
@@ -60,7 +60,7 @@ inputs:
         filename: dcp_housing_ahft.csv
 
     # City Hall's "Public Sites for Housing" tracker - redevelopment strategy/priority/
-    # cost fields for LIFT sites, from edm-private
+    # cost fields for LIFT sites (edm.private)
     - name: cityhall_public_sites_for_housing
       source: edm.private
       file_type: csv

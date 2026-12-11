@@ -99,6 +99,22 @@ def test_replan_keeps_statuses_and_reopens_changed_rows(db):
         "f2",
     )
 
+    # A new destination (a renamed bucket): a verified row is pending again, with a note.
+    moved = _row("datasets", "dpr_parks", "datasets/dpr_parks/1/")
+    moved.dest_bucket = "recipes"
+    counts = manifest.upsert([moved], conn_url=db)
+    assert counts.reopened == 1
+    row = next(
+        r
+        for r in manifest.rows(key="dpr_parks", conn_url=db)
+        if r.source_prefix == "datasets/dpr_parks/1/"
+    )
+    assert (row.status, row.error, row.dest_bucket) == (
+        "pending",
+        "destination changed since it was verified",
+        "recipes",
+    )
+
 
 def test_marks_stamp_times(db):
     manifest.upsert(ROWS, conn_url=db)

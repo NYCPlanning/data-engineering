@@ -51,8 +51,8 @@ SEED = {
 }
 # Where the test writes at the destination, cleared before and after.
 DEST = {
-    "edm-publishing": [f"{PUBLISHED}/"],
-    "edm-recipes": [
+    "products": [f"{PUBLISHED}/"],
+    "recipes": [
         f"ingest/datasets/{DATASET}/",
         f"ingest/raw/{DATASET}/",
         f"inbox/{DATASET}/",
@@ -149,11 +149,11 @@ def test_plan_and_copy(seeded: Stack):
         stack.exec(RUNNER, "python", "-c", _LIST, json.dumps(DEST)).stdout
     )
     assert arrived == [
-        f"edm-publishing/{PUBLISHED}/24v1/published/build/cdbg.csv",
-        f"edm-publishing/{PUBLISHED}/24v1/published/build/source_data_versions.csv",
-        f"edm-recipes/inbox/{DATASET}/26c/outputs.zip",
-        f"edm-recipes/ingest/datasets/{DATASET}/1/config.json",
-        f"edm-recipes/ingest/datasets/{DATASET}/1/{DATASET}.csv",
+        f"products/{PUBLISHED}/24v1/published/build/cdbg.csv",
+        f"products/{PUBLISHED}/24v1/published/build/source_data_versions.csv",
+        f"recipes/inbox/{DATASET}/26c/outputs.zip",
+        f"recipes/ingest/datasets/{DATASET}/1/config.json",
+        f"recipes/ingest/datasets/{DATASET}/1/{DATASET}.csv",
     ]
     rows = stack.sql(
         "de_apps",

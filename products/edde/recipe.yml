@@ -65,7 +65,7 @@ inputs:
     version: 2020
     file_type: csv
 
-  # Former products/edde/resources/ files, now pushed to edm-private as
+  # Former products/edde/resources/ files, now in the private store (edm.private) as
   # individual versioned datasets (datasets/<name>/<version>/<name>.<ext>)
   - name: dcp_pop_acs_08_12 # 1.02-1.04, 2.01, 2.04-2.06, 3.01-3.04, 3.06, 3.08, 5.10, 5.11 (ACS 2008-2012)
     source: edm.private

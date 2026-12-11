@@ -2,7 +2,7 @@
 GitHub Actions ingests to DigitalOcean can't write through to Azure's catalog, so the
 `version_catalog_daily` schedule (on by default) materializes `version_catalog`, which sweeps
 every store in DCPY_CATALOG_STORES into catalog.versions: in the stack, edm.recipes.datasets
-(edm-recipes/ingest/datasets/) and do.edm.recipes.datasets (edm-recipes/datasets/, standing in
+(recipes/ingest/datasets/) and do.edm.recipes.datasets (digitalocean-recipes/datasets/, standing in
 for DigitalOcean).
 
 Seeded: qpl_libraries 20260708 in the first, stack_do_seed 20250601 in the second."""

@@ -27,7 +27,7 @@ def test_doctor_passes_on_dcp_setup(env):
     result = runner.invoke(_cli.app(), ["doctor"])
     assert result.exit_code == 0, result.output
     assert "[✓] Setup (dcpy.gde)" in result.output
-    assert "[✓] Connectors (27 of 27 build)" in result.output
+    assert "[✓] Connectors (28 of 28 build)" in result.output
 
     verbose = runner.invoke(_cli.app(), ["doctor", "-v"])
     assert (
@@ -51,7 +51,7 @@ def test_doctor_fails_on_do_without_keys(env):
     connector_registry.reload()
     result = runner.invoke(_cli.app(), ["doctor"])
     assert result.exit_code == 1
-    assert "[✗] Connectors (26 of 27 build)" in result.output
+    assert "[✗] Connectors (27 of 28 build)" in result.output
     assert "DO_S3_ACCESS_KEY_ID isn't set" in result.output
 
 

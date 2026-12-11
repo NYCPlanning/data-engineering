@@ -10,9 +10,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/hra/facilities/HRA_Buildings_AIMS_{{ version }}.xlsx
+    type: inbox
+    key: hra/facilities/HRA_Buildings_AIMS_{{ version }}.xlsx
   file_format:
     type: xlsx
     sheet_name: HRA Facilities

@@ -192,6 +192,38 @@ def test_private_in_inbox_root_folder(registry, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "inbox_root, key",
+    [
+        (None, "inbox/zap/26/a.csv"),  # Azure: recipes/inbox/
+        ("/handed/over/", "handed/over/zap/26/a.csv"),
+    ],
+)
+def test_inbox_source_reads_the_recipes_bucket_inbox(
+    registry, monkeypatch, tmp_path, inbox_root, key
+):
+    """`type: inbox` template sources name no bucket: the key is relative to the inbox."""
+    from dcpy.connectors.s3 import S3Connector
+    from dcpy.gde import registrations
+
+    if inbox_root is not None:
+        monkeypatch.setenv("INBOX_ROOT_FOLDER", inbox_root)
+    inbox = registry()["inbox", S3Connector]
+    assert inbox.locate("zap/26/a.csv") == (RECIPES, key)
+    with pytest.raises(Exception, match="cannot provide bucket"):
+        inbox.locate("zap/26/a.csv", bucket="edm-recipes")
+    pulled = []
+    monkeypatch.setattr(
+        "dcpy.connectors.s3.s3.download_file",
+        lambda bucket, key, path: pulled.append((bucket, key)) or path,
+    )
+    inbox.pull("zap/26/a.csv", tmp_path / "a.csv")
+    assert pulled == [(RECIPES, key)]
+    # Azure's bucket when RECIPES_BUCKET is unset, never an edm-* one
+    monkeypatch.delenv("RECIPES_BUCKET")
+    assert registrations.recipes_bucket() == "recipes"
+
+
+@pytest.mark.parametrize(
     "private_bucket, key",
     [
         # Azure: the recipes bucket's inbox

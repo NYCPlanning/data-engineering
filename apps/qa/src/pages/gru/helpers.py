@@ -51,9 +51,9 @@ def presigned_url(key: str) -> str:
 
 
 def _read_in_place(source: SourceDataset) -> tuple[str, datetime | None]:
-    """The version of a GIS upload the checks would read out of edm-publishing.
+    """The version of a GIS upload the checks would read out of products.
 
-    Nothing archives these to edm-recipes, so there is no config to ask for a version. The
+    Nothing archives these to recipes, so there is no config to ask for a version. The
     upload timestamp is the closest thing to an archival date.
     """
     prefix = f"gru/{source.id}/"

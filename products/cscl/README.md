@@ -421,7 +421,7 @@ A release has two inputs, and both have to be in place before you build:
    GDB. The prod snapshot also downloads `nyclion_<v>.zip` from the DCP website, so that
    has to be published too.
 2. **Ingest the source GDB** (`ingest_templates/dcp_cscl_gdb.yml`). The template reads
-   `edm-recipes/inbox/qa_app/inbox/dcp_cscl_gdb/<v>/ETL Working GDB.gdb.zip`. That's the QA
+   `recipes/inbox/qa_app/inbox/dcp_cscl_gdb/<v>/ETL Working GDB.gdb.zip` (`edm-recipes/inbox/...` on DigitalOcean). That's the QA
    app's inbox, not `cscl_etl/<v>/`, so upload the zip there too. Then either:
    - use the QA app's **Inbox Ingest** page (`dcp_cscl_gdb`, version `<v>`), **checking
      "Tag as latest"**, which is off by default; or

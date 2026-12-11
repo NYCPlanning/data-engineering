@@ -94,28 +94,33 @@ _PLANNED = _COLUMNS[:10]
 @dataclass
 class UpsertCounts:
     added: int = 0
-    reopened: int = 0  # copied or verified, changed at the source since: pending again
+    reopened: int = 0  # copied or verified, changed at the source or destination since: pending again
     unchanged: int = 0
 
 
 def upsert(rows: Iterable[Row], conn_url: str | None = None) -> UpsertCounts:
-    """Record planned rows. New rows are pending; an existing row keeps its status, unless its
-    fingerprint changed (DigitalOcean holds something else now) and it isn't pending: then
-    it's pending again, with a note in `error`."""
+    """Record planned rows. New rows are pending; an existing row keeps its status, unless it
+    isn't pending and its fingerprint changed (DigitalOcean holds something else now) or its
+    destination did (e.g. a bucket renamed): then it's pending again, with a note in `error`."""
     rows = list(rows)
     counts = UpsertCounts()
     if not rows:
         return counts
     planned = ", ".join(_PLANNED)
-    changed = (
-        "i.fingerprint IS DISTINCT FROM EXCLUDED.fingerprint AND i.status <> 'pending'"
+    source_changed = "i.fingerprint IS DISTINCT FROM EXCLUDED.fingerprint"
+    dest_changed = (
+        "(i.dest_bucket, i.dest_prefix) IS DISTINCT FROM "
+        "(EXCLUDED.dest_bucket, EXCLUDED.dest_prefix)"
     )
+    changed = f"({source_changed} OR {dest_changed}) AND i.status <> 'pending'"
     with connect(conn_url) as conn, conn, conn.cursor() as cur:
         cur.execute(
-            f"SELECT area, source_bucket, source_prefix, status, fingerprint "
-            f"FROM {SCHEMA}.items"
+            f"SELECT area, source_bucket, source_prefix, status, fingerprint, "
+            f"dest_bucket, dest_prefix FROM {SCHEMA}.items"
         )
-        existing = {(a, b, p): (st, fp) for a, b, p, st, fp in cur.fetchall()}
+        existing = {
+            (a, b, p): (st, (fp, db, dp)) for a, b, p, st, fp, db, dp in cur.fetchall()
+        }
         execute_values(
             cur,
             f"""INSERT INTO {SCHEMA}.items AS i ({planned}) VALUES %s
@@ -129,8 +134,11 @@ def upsert(rows: Iterable[Row], conn_url: str | None = None) -> UpsertCounts:
                 fingerprint = EXCLUDED.fingerprint,
                 planned_at = now(),
                 status = CASE WHEN {changed} THEN 'pending' ELSE i.status END,
-                error = CASE WHEN {changed}
+                error = CASE
+                    WHEN {changed} AND {source_changed}
                     THEN 'changed at DigitalOcean since it was ' || i.status
+                    WHEN {changed}
+                    THEN 'destination changed since it was ' || i.status
                     ELSE i.error END""",
             [tuple(getattr(r, c) for c in _PLANNED) for r in rows],
             page_size=1000,
@@ -139,7 +147,10 @@ def upsert(rows: Iterable[Row], conn_url: str | None = None) -> UpsertCounts:
         old = existing.get((r.area, r.source_bucket, r.source_prefix))
         if old is None:
             counts.added += 1
-        elif old[1] != r.fingerprint and old[0] != "pending":
+        elif (
+            old[1] != (r.fingerprint, r.dest_bucket, r.dest_prefix)
+            and old[0] != "pending"
+        ):
             counts.reopened += 1
         else:
             counts.unchanged += 1

@@ -8,14 +8,14 @@ inputs:
     file_type: csv
   missing_versions_strategy: find_freshest
   datasets:
-    # Raw pipe-delimited Melissa vendor address file. Pushed to edm-private the
+    # Raw pipe-delimited Melissa vendor address file. Pushed to the private store (edm.private) the
     # same way products/lift pushes dcas_lift.csv: datasets/melissa/<version>/melissa.txt
     # in the private bucket (currently version 20260206). DuckDB's CSV loader
     # auto-detects the delimiter, so the pipe-delimited file doesn't need to be
     # converted to comma-CSV first.
     #
     # melissa_corrections/melissa_outsideofnyc aren't listed here -- they
-    # haven't been pushed to edm-private yet, so pipeline.py always loads them
+    # haven't been pushed to the private store yet, so pipeline.py always loads them
     # from the local data/*.csv files in this directory instead (see
     # load_reference_data in pipeline.py).
     - name: melissa

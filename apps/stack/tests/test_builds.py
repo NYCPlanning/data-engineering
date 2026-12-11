@@ -16,7 +16,7 @@ PRODUCT = "template"
 DATASET = "template"
 VERSION = "24Q3"
 REVISION = "1"
-PUBLISHING = "edm-publishing"
+PUBLISHING = "products"
 DESTINATION = "stack-destination"
 APPROVER = "stack-test"
 # Seconds to wait for the approvals sensor to launch publish and the run to finish.

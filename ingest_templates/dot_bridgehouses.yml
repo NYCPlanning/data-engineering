@@ -10,9 +10,8 @@ attributes:
 ingestion:
   target_crs: EPSG:4326
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dot/{{ version }}.zip
+    type: inbox
+    key: dot/{{ version }}.zip
   file_format:
     type: shapefile
     # DOT ships the bundle inside a folder named DCP<MMDDYYYY>. Derived from the

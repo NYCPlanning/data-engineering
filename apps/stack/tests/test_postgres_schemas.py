@@ -12,7 +12,7 @@ from conftest import Stack
 
 EXPECTED = "template"
 DATABASE = "db-template"
-PUBLISHING = "edm-publishing"
+PUBLISHING = "products"
 # Both well past the grace period, so only the builds store decides.
 STALE_BUILD = "20200101T0000-24Q3"
 LIVE_BUILD = "20200102T0000-24Q3"

@@ -41,7 +41,7 @@ def test_an_unreadable_version_is_unknown_not_behind(archived, upstream):
 
 
 def test_a_source_with_no_archive_step_is_read_in_place():
-    """dcp_saf is read straight out of edm-publishing, so it can never be behind."""
+    """dcp_saf is read straight out of the publishing store, so it can never be behind."""
     assert helpers.classify(_source(upstream_kind=None), "26C", None) == (
         helpers.READ_IN_PLACE
     )
@@ -79,10 +79,10 @@ def test_presigned_url(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-id")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
     monkeypatch.delenv("DCPY_S3_ENDPOINT_DENYLIST", raising=False)
-    url = helpers.presigned_url("db-gru-qaqc/26c/housing/latest/versions.csv")
+    url = helpers.presigned_url("gru-qaqc/26c/housing/latest/versions.csv")
     assert url.startswith(
-        "http://gateway.example.test:7070/edm-publishing/"
-        "db-gru-qaqc/26c/housing/latest/versions.csv?"
+        "http://gateway.example.test:7070/products/"
+        "gru-qaqc/26c/housing/latest/versions.csv?"
     )
     assert "Signature=" in url or "X-Amz-Signature=" in url
 

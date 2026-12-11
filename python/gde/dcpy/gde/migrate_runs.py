@@ -9,9 +9,9 @@ What's planned:
 - recipes, by dataset id: the root set's versions in datasets/ (migrate_root_set: what builds
   used, and each dataset's latest), the raw/
   folders they were ingested from, every version in edm-private's datasets/ (to
-  edm-recipes/inbox/<id>/<version>/, area `private`: handed-over files with no config.json,
+  recipes/inbox/<id>/<version>/, area `private`: handed-over files with no config.json,
   complete when every source key is at the destination with its size), and the inbox files a template reads (in
-  edm-private or edm-recipes/inbox/, to edm-recipes/inbox/).
+  edm-private or edm-recipes/inbox/, to recipes/inbox/).
 
 The engine's safety net stays: a folder's marker (config.json, build_metadata.json, ...) goes up
 last, and a folder already complete at the destination is marked copied without copying.
@@ -134,13 +134,15 @@ def check_inbox_collisions(
 ) -> None:
     """Private datasets land in the inbox as `inbox/<id>/`, beside the inbox files. Refuse a
     plan where an id is also a top-level inbox folder on DigitalOcean: edm-recipes/inbox/<id>/,
-    or edm-private/<id>/ (which the inbox area copies to inbox/<id>/)."""
+    or edm-private/<id>/ (which the inbox area copies to inbox/<id>/, renamed as
+    engine.INBOX_RENAMES says)."""
     ids = {r.key for r in private}
     taken: dict[str, str] = {}
     for name in ("recipes_inbox", "inbox"):
         area = areas[name]
         for prefix in engine._top_level(source, area):
-            folder = prefix[len(area.source_prefix) :].strip("/")
+            folder = engine.inbox_key_to_azure(prefix[len(area.source_prefix) :])
+            folder = folder.strip("/")
             if prefix.endswith("/") and folder in ids:
                 taken[folder] = f"{area.source_bucket}/{prefix}"
     if taken:
