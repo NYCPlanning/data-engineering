@@ -58,7 +58,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # Creates the de_apps, de_build and de_readonly roles and the databases if they're missing, as
+  # Creates the de_apps and de_build roles and the databases if they're missing, as
   # the superuser. The same scripts run at first init; this covers volumes initialized before them.
   db-init:
     image: imresamu/postgis:18-3.6-alpine
@@ -312,8 +312,8 @@ services:
       MARIMO_NOTEBOOK_DIR: /notebooks
       # Exercises the flag; the stack's own origin is accepted without it.
       MARIMO_ALLOW_ORIGINS: http://127.0.0.1:18080
-      # notebooks/marimo/postgres.py's server: the read-only role from postgres-init/03-readonly.sql
-      MARIMO_PG_SERVER: postgresql://de_readonly:de_readonly@postgres:5432
+      # notebooks/marimo/postgres.py's server
+      BUILD_ENGINE_SERVER: postgresql://de_build:de_build@postgres:5432
     volumes:
       - ../..:/app/data-engineering
       # Stands in for the Azure Files share.
