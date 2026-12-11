@@ -72,9 +72,15 @@ def get_revision_label(product: str, version: str, revision_num: int) -> str:
     raise ValueError(f"Draft revision {revision_num} not found in {revisions}")
 
 
-def get_source_data_versions(
-    product: str, version: str, revision_num: int
-) -> pd.DataFrame:
+def normalize_source_data_versions(df: pd.DataFrame) -> pd.DataFrame:
+    """Index a source_data_versions.csv by dataset, renaming the dataset column
+    (schema_name or dataset) to datalibrary_name and v to version."""
+    dataset_column = "schema_name" if "schema_name" in df.columns else "dataset"
+    df = df.rename(columns={dataset_column: "datalibrary_name", "v": "version"})
+    return df.sort_values(by="datalibrary_name").set_index("datalibrary_name")
+
+
+def get_source_data_versions(product: str, version: str, revision: str) -> pd.DataFrame:
     """Get source data versions for a draft."""
 
     drafts_conn = get_drafts_default_connector()
@@ -83,7 +89,7 @@ def get_source_data_versions(
         def pull(source_path: str) -> dict:
             return drafts_conn.pull_versioned(
                 key=product,
-                version=f"{version}.{revision_num}",
+                version=f"{version}.{revision}",
                 source_path=source_path,
                 destination_path=Path(_dir),
             )
@@ -94,8 +100,8 @@ def get_source_data_versions(
         except FileNotFoundError:
             result = pull("attachments/source_data_versions.csv")
 
-        df = pd.read_csv(result["path"])
-    return df
+        df = pd.read_csv(result["path"], dtype=str)
+    return normalize_source_data_versions(df)
 
 
 @dataclass
