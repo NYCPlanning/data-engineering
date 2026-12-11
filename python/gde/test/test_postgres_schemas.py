@@ -9,6 +9,7 @@ import pytest
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.gde import postgres_schemas
 from dcpy.gde.postgres_schemas import BuildEngine
+from dcpy.lifecycle.builds.models import Recipe
 from dcpy.lifecycle.builds.run import PlannedBuild
 
 NOW = datetime(2026, 12, 9, 12, 0)
@@ -147,9 +148,11 @@ def test_databases(monkeypatch):
     engine = BuildEngine(server_url="postgresql://u:p@h:5432")
     existing = {"postgres", "pluto", "db-pluto", "db-cscl", "db-checkbook", "other"}
     monkeypatch.setattr(engine, "existing", lambda: existing)
+    # The runner's BUILD_ENGINE_DB, if it had one, isn't kept up: only the yml's are.
     monkeypatch.setenv("BUILD_ENGINE_DB", "de_build")
     kept_up = engine.kept_up()
-    assert {"de_build", "pluto", "ztl", "kpdb", "devdb"} <= set(kept_up)
+    assert {"pluto", "ztl", "kpdb", "devdb"} <= set(kept_up)
+    assert "de_build" not in kept_up
     # The legacy db-* databases are never created.
     assert not [db for db in kept_up if db.startswith("db-")]
     # Pruned: existing ones only, the expected and the legacy build databases, never a
@@ -157,9 +160,7 @@ def test_databases(monkeypatch):
     assert engine.pruned() == ["db-checkbook", "db-pluto", "pluto"]
     # A dry run creates nothing and makes no connection.
     missing = engine.ensure(dry_run=True)
-    assert (
-        "de_build" in missing and "pluto" not in missing and "db-pluto" not in missing
-    )
+    assert "ztl" in missing and "pluto" not in missing and "db-pluto" not in missing
 
 
 def test_expected_file_validates(tmp_path):
@@ -190,6 +191,86 @@ def test_expected_products_build_on_postgres():
             f"BUILD_ENGINE_DB={prefix}{database.name}\n" in envrc
             for prefix in ("db-", "")
         ), database.product
+
+
+### A product's build database
+def test_build_database_from_the_yml():
+    # by the product's folder, not its recipe's `product`
+    assert postgres_schemas.build_database("developments") == "devdb"
+    assert postgres_schemas.build_database("knownprojects") == "kpdb"
+    assert postgres_schemas.build_database("template") == "template"
+    # DuckDB, and neither
+    assert postgres_schemas.build_database("cscl") is None
+    assert postgres_schemas.build_database("edde") is None
+
+
+def _profile(folder: Path, kind: str) -> None:
+    folder.mkdir(parents=True)
+    (folder / "profiles.yml").write_text(
+        f"config:\n  fail-fast: true\nprofile:\n  target: dev\n  outputs:\n"
+        f"    dev:\n      type: {kind}\n      dbname: \"{{{{ env_var('BUILD_ENGINE_DB') }}}}\"\n"
+    )
+
+
+def test_build_database_unlisted_postgres_product(tmp_path):
+    _profile(tmp_path / "newdb", "postgres")
+    _profile(tmp_path / "ducky", "duckdb")
+    with pytest.raises(
+        postgres_schemas.BuildDatabaseError, match="postgres_schemas.yml"
+    ):
+        postgres_schemas.build_database("newdb", products_dir=tmp_path)
+    assert postgres_schemas.build_database("ducky", products_dir=tmp_path) is None
+    # no profile at all
+    assert postgres_schemas.build_database("nothing", products_dir=tmp_path) is None
+
+
+def test_every_postgres_profile_has_a_build_database():
+    """A product whose dbt profile targets Postgres has a database in postgres_schemas.yml, so
+    Dagster can build it."""
+    on_postgres = sorted(
+        p.parent.name
+        for p in Path(PRODUCTS_DIR).glob("*/profiles.yml")
+        if postgres_schemas.targets_postgres(p.parent)
+    )
+    assert on_postgres, "no products found"
+    listed = {d.product for d in postgres_schemas.expected().databases}
+    assert [p for p in on_postgres if p not in listed] == []
+
+
+def _recipe(env=None, stage_env=None, command_env=None) -> Recipe:
+    return Recipe.model_validate(
+        {
+            "name": "t",
+            "product": "template",
+            "inputs": {},
+            "env": env or {},
+            "stage_config": {
+                "builds.build": {
+                    "env": stage_env or {},
+                    "commands": [
+                        {"name": "c", "run": "true", "env": command_env or {}}
+                    ],
+                }
+            },
+        }
+    )
+
+
+def test_check_recipe_env():
+    db = "BUILD_ENGINE_DB"
+    postgres_schemas.check_recipe_env(_recipe(env={"VERSION": "1"}), "template")
+    # the same database is no conflict
+    postgres_schemas.check_recipe_env(_recipe(env={db: "template"}), "template")
+    for recipe in (
+        _recipe(env={db: "db-template"}),
+        _recipe(stage_env={db: "db-template"}),
+        _recipe(command_env={db: "db-template"}),
+    ):
+        with pytest.raises(postgres_schemas.BuildDatabaseError, match="db-template"):
+            postgres_schemas.check_recipe_env(recipe, "template")
+    # a product not on Postgres has no database for a recipe to name
+    with pytest.raises(postgres_schemas.BuildDatabaseError):
+        postgres_schemas.check_recipe_env(_recipe(env={db: "x"}), None)
 
 
 ### Sync

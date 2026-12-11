@@ -214,9 +214,9 @@ services:
       DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
       # Stores the version_catalog asset sweeps, so planning answers do.* inputs from the catalog.
       DCPY_CATALOG_STORES: edm.recipes.datasets,do.edm.recipes.datasets
-      # The build engine.
+      # The build engine. No BUILD_ENGINE_DB, as on Azure: a build's database comes from
+      # dcpy/gde/postgres_schemas.yml.
       BUILD_ENGINE_SERVER: postgresql://de_build:de_build@postgres:5432
-      BUILD_ENGINE_DB: de_build
       BUILD_ENGINE_SCHEMA: stack
       # Set by the entrypoint too; here so `docker compose exec ... dagster` finds the templates.
       TEMPLATE_DIR: /app/data-engineering/ingest_templates

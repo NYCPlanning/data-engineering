@@ -1,10 +1,15 @@
-# The build databases we expect on the Postgres build engine (dcpy.gde.postgres_schemas): one per
-# product that builds on Postgres. Each is created, with PostGIS, when it's missing. Products on
-# DuckDB (cscl, green_fast_track, lift, melissa) and on neither (edde, factfinder) aren't listed.
+# The build databases on the Postgres build engine (dcpy.gde.postgres_schemas): one per product
+# that builds on Postgres. Each is created, with PostGIS, when it's missing. Products on DuckDB
+# (cscl, green_fast_track, lift, melissa) and on neither (edde, factfinder) aren't listed.
 #
-# Names drop the old `db-` prefix. Products' .envrc and recipes still name the db-* databases
-# (e.g. pluto's BUILD_ENGINE_DB=db-pluto) until each moves over; those are pruned as before
-# (stores.connectors.BUILD_DBS) but never created.
+# This is where a product's build database is decided: Dagster's build job sets BUILD_ENGINE_DB
+# from it (postgres_schemas.build_database), and fails a build whose dbt profile targets Postgres
+# without an entry here, or whose recipe sets BUILD_ENGINE_DB itself. `product` is the product's
+# folder under products/.
+#
+# Names drop the old `db-` prefix. Products' .envrc (local builds) and GitHub Actions workflows
+# still name the db-* databases (e.g. pluto's BUILD_ENGINE_DB=db-pluto); those are pruned as
+# before (stores.connectors.BUILD_DBS) but never created.
 #
 # evidence: why the product is on Postgres (dbt profile, scripts).
 databases:

@@ -9,6 +9,9 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
 - `build` (BuildRequest): one op per stage, each a dcpy.lifecycle.builds.run call: plan, load,
   transform (dbt runs here), package, qa, then upload, which reports the build as a partition
   of `<product>/builds`. Re-executing from a failed op picks up from the stages before it.
+  Each stage runs with BUILD_ENGINE_DB set to the product's build database, from
+  dcpy/gde/postgres_schemas.yml (none for a product that isn't on Postgres); plan fails a
+  Postgres product that isn't listed there, or a recipe that sets BUILD_ENGINE_DB itself.
 - `promote` (PromoteRequest): an uploaded build to a new draft revision, reported as a
   partition of `<product>/drafts`, then (unless `request_review` is off) a review of it
   requested from the approvals source, in its own op.
@@ -76,19 +79,51 @@ def _request(context: OpExecutionContext, model):
 
 ### build
 def _planned(build: dict):
+    """The PlannedBuild, with the build's BUILD_ENGINE_DB set for the stage about to run."""
     from dcpy.lifecycle.builds.run import PlannedBuild
 
-    return PlannedBuild.model_validate(build)
+    return PlannedBuild.model_validate(_build_engine_env(build))
+
+
+def _build_database(product_folder: str) -> str | None:
+    """The product's build database (dcpy.gde.postgres_schemas.yml), as a Failure when its dbt
+    profile targets Postgres without one."""
+    from dcpy.gde import postgres_schemas
+
+    try:
+        return postgres_schemas.build_database(product_folder)
+    except postgres_schemas.BuildDatabaseError as e:
+        raise Failure(str(e)) from e
+
+
+def _build_engine_env(build: dict) -> dict:
+    """Sets BUILD_ENGINE_DB to the product's build database, or unsets it for a product that
+    doesn't build on Postgres, before a stage runs. Each op runs in its own process, so every
+    stage sets it. Returns `build`."""
+    database = _build_database(Path(build["product_path"]).name)
+    if database:
+        os.environ["BUILD_ENGINE_DB"] = database
+    else:
+        os.environ.pop("BUILD_ENGINE_DB", None)
+    return build
 
 
 @op(name="plan", config_schema=REQUEST_CONFIG, out=Out(dict))
 def plan_op(context: OpExecutionContext) -> dict:
+    from dcpy.gde import postgres_schemas
     from dcpy.lifecycle.builds import recipe_config, run
     from dcpy.lifecycle.launch import CONFIG_TAG
 
     request = _request(context, BuildRequest)
+    # Before planning: a Postgres product without a build database fails here, not in load.
+    database = _build_database(request.product)
     build = run.plan(request)
     context.log.info(f"Build id {build.build_id}, lock file {build.lock_path}")
+    try:
+        postgres_schemas.check_recipe_env(build.recipe(), database)
+    except postgres_schemas.BuildDatabaseError as e:
+        raise Failure(str(e)) from e
+    context.log.info(f"Build database: {database or 'none (not on Postgres)'}")
     custom = recipe_config.custom(build.recipe())
     if custom:
         # Launchers tag it up front; this covers runs started some other way.
@@ -99,6 +134,7 @@ def plan_op(context: OpExecutionContext) -> dict:
             "build_id": build.build_id,
             "version": build.version,
             "schema": build.schema_name,
+            "database": database or "",
             "config": custom,
         }
     )

@@ -1,8 +1,7 @@
 """The `postgres_schemas` asset: materializing it creates an expected build database
 (`template`, in dcpy/gde/postgres_schemas.yml) when it's missing, and drops a build's schema
 whose build is gone from the builds store, keeping one whose build is there and a schema of
-neither kind. The schemas are in db-template, where template's recipe still sends its builds:
-a legacy database, pruned but never created.
+neither kind. The schemas are in that database, where template's builds go.
 
 Branch-named schemas are left alone: the runner has no GHP_TOKEN."""
 
@@ -10,8 +9,7 @@ import json
 
 from conftest import Stack
 
-EXPECTED = "template"
-DATABASE = "db-template"
+EXPECTED = DATABASE = "template"
 PUBLISHING = "products"
 # Both well past the grace period, so only the builds store decides.
 STALE_BUILD = "20200101T0000-24Q3"

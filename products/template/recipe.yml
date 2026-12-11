@@ -1,8 +1,6 @@
 name: Template DB
 product: template
 version: 24Q3
-env:
-  BUILD_ENGINE_DB: db-template
 
 inputs:
   datasets:
@@ -25,8 +23,6 @@ inputs:
 
 stage_config:
   builds.build:
-    env:
-      BUILD_ENGINE_DB: db-template
     commands:
     - name: transform
       run: python3 build_scripts/transform.py
