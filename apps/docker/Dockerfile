@@ -1,4 +1,4 @@
-# Shared image for the data-engineering apps (qa, dagster, notebook-server), pushed to ACR as
+# Shared image for the data-engineering apps (qa, marimo, dagster), pushed to ACR as
 # de-apps:latest. The repo is baked in at /app/data-engineering with every app's dependencies
 # installed, so each app is just a startup script: apps/docker/entrypoints/<app>.sh.
 #
@@ -20,6 +20,11 @@ RUN uv export --frozen --no-dev --no-hashes --no-emit-workspace \
 
 FROM nycplanning/build-geosupport:latest
 
+# nginx for de-tools' proxy container (entrypoints/tools-proxy.sh). A couple of MB.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends nginx && \
+    rm -rf /var/lib/apt/lists/*
+
 COPY --from=requirements /requirements.txt /tmp/requirements.txt
 RUN uv pip install --system -r /tmp/requirements.txt
 
@@ -36,7 +41,7 @@ ENV DCPY_SETUP=dcpy.gde:setup
 ENV DAGSTER_HOME=/opt/dagster/dagster_home
 RUN mkdir -p ${DAGSTER_HOME}
 
-EXPOSE 3000 4000 8501
+EXPOSE 3000 4000 8080 8501
 
 # The commit the image was built from, so a running app can say what it's running. Last, so a new
 # SHA doesn't invalidate the layers above.
