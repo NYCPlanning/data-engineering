@@ -18,8 +18,8 @@ def _():
     mo.stop(
         not SERVER, mo.callout("`BUILD_ENGINE_SERVER` isn't set here.", kind="warn")
     )
-    with sa.create_engine(f"{SERVER}/postgres").connect() as conn:
-        databases = conn.execute(
+    with sa.create_engine(f"{SERVER}/postgres").connect() as _conn:
+        databases = _conn.execute(
             sa.text(
                 "select datname from pg_database"
                 " where not datistemplate and datallowconn order by datname"
@@ -32,7 +32,31 @@ def _():
 
 @app.cell(hide_code=True)
 def _(database):
-    engine = sa.create_engine(f"{SERVER}/{database.value}")
+    with sa.create_engine(f"{SERVER}/{database.value}").connect() as _conn:
+        schemas = _conn.execute(
+            sa.text(
+                "select nspname from pg_namespace"
+                " where nspname not like 'pg\\_%' and nspname <> 'information_schema'"
+                " order by nspname"
+            )
+        ).scalars()
+        schemas = list(schemas)
+    schema = mo.ui.dropdown(
+        schemas,
+        value="public" if "public" in schemas else (schemas or [None])[0],
+        label="Schema",
+    )
+    schema
+    return (schema,)
+
+
+@app.cell(hide_code=True)
+def _(database, schema):
+    # Unqualified names resolve in the chosen schema, then public (PostGIS lives there).
+    engine = sa.create_engine(
+        f"{SERVER}/{database.value}",
+        connect_args={"options": f'-c search_path="{schema.value}",public'},
+    )
     return (engine,)
 
 
@@ -40,10 +64,10 @@ def _(database):
 def _(engine):
     result = mo.sql(
         """
-        select table_schema, table_name
+        select table_name, table_type
         from information_schema.tables
-        where table_schema not in ('pg_catalog', 'information_schema')
-        order by 1, 2
+        where table_schema = current_schema()
+        order by 1
         """,
         engine=engine,
     )

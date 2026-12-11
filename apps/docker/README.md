@@ -130,9 +130,10 @@ delete comes back at the next start. To keep a notebook in the repo, download it
 
 #### Querying Postgres from marimo
 
-`notebooks/marimo/postgres.py` (seeded as `postgres.py`): pick a database, then query it in a SQL
-cell. It connects with the marimo container's `BUILD_ENGINE_SERVER`, the build user, so nobody sets
-up credentials; that user can also write and drop, which we accept for now.
+`notebooks/marimo/postgres.py` (seeded as `postgres.py`): pick a database and a schema, then query
+in a SQL cell, where unqualified names resolve in that schema, then `public`. It connects with the
+marimo container's `BUILD_ENGINE_SERVER`, the build user, so nobody sets up credentials; that user
+can also write and drop, which we accept for now.
 
 Sizes: on Consumption, the containers' CPU and memory add up to one of the allowed pairs (memory
 = 2 × CPU, at most 4 CPU / 8 GiB per app). marimo gets the bulk: each open notebook is a kernel
