@@ -108,7 +108,10 @@ built with `--build-arg GIT_SHA=$(git rev-parse HEAD)`.
 
 marimo runs `marimo --quiet edit <dir> --headless --host 127.0.0.1 --port 2718 --base-url
 /notebooks --skip-update-check --no-sandbox --token-password-file -`, with `MARIMO_PASSWORD` on
-stdin: the login page asks for it. Without `MARIMO_PASSWORD` the container exits. Edit mode over a
+stdin: the login page asks for it. Without `MARIMO_PASSWORD` the container exits. Set
+`MARIMO_ALLOW_ORIGINS` to the app's public origin (`https://<app-name>.itd-data.dcp.nycnet`;
+space-separated for more than one): marimo rejects kernel websockets from an origin it doesn't
+recognize, and behind the ingress it doesn't recognize that one. Edit mode over a
 directory: the home page lists its notebooks, and you can create, edit and run them.
 
 Notebooks live in `MARIMO_NOTEBOOK_DIR` (default `/notebooks`), an Azure Files share, so they
@@ -193,6 +196,8 @@ A replica is ready only when all three containers are. If `marimo` crash-loops (
                secretRef: marimo-password
              - name: MARIMO_NOTEBOOK_DIR
                value: /notebooks
+             - name: MARIMO_ALLOW_ORIGINS
+               value: https://de-tools.itd-data.dcp.nycnet
              # ... what notebooks should reach, e.g. the qa container's S3 and BUILD_ENGINE_* vars
            volumeMounts:
              - volumeName: notebooks
