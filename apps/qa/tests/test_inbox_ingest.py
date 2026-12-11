@@ -66,11 +66,39 @@ def inbox_connector():
     connector_registry.reload()
 
 
-def test_inbox_templates_are_listed():
-    assert "bpl_libraries_inbox_test" in helpers.list_inbox_datasets()
+INBOX_TEMPLATE = """
+id: bpl_libraries_inbox_test
+attributes:
+  name: BPL Libraries (Inbox Test)
+ingestion:
+  source:
+    type: inbox
+    key: qa_app/inbox/bpl_libraries_inbox_test/{{ version }}/bpl_libraries.csv
+  file_format:
+    type: csv
+"""
 
 
-def test_resolve_destination_goes_through_the_inbox_connector(inbox_connector):
+@pytest.fixture
+def templates(tmp_path, monkeypatch):
+    """A templates directory with one inbox template."""
+    from dcpy.lifecycle import ingest
+
+    (tmp_path / "bpl_libraries_inbox_test.yml").write_text(INBOX_TEMPLATE)
+    (tmp_path / "other.yml").write_text(
+        INBOX_TEMPLATE.replace("qa_app/inbox/", "elsewhere/")
+    )
+    monkeypatch.setattr(ingest, "INGEST_DEF_DIR", tmp_path)
+    return tmp_path
+
+
+def test_inbox_templates_are_listed(templates):
+    assert helpers.list_inbox_datasets() == ["bpl_libraries_inbox_test"]
+
+
+def test_resolve_destination_goes_through_the_inbox_connector(
+    templates, inbox_connector
+):
     """The template names no bucket: its key resolves against the recipes bucket's inbox."""
     resolved = helpers.resolve_destination("bpl_libraries_inbox_test", "26a")
     assert resolved.bucket == "recipes"
