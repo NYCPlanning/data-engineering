@@ -183,6 +183,8 @@ def _merge_base_recipe_inputs(
             )
     # stage_config: per stage, the child's entry (if any) replaces the base's
     recipe.stage_config = {**base_recipe.stage_config, **recipe.stage_config}
+    # env: the child's values win, so inherited inputs can read the base's version vars
+    recipe.env = {**base_recipe.env, **recipe.env}
 
 
 def _resolve_from_index(
@@ -306,11 +308,11 @@ def plan_recipe(
         recipe.env.update(env_vars)
         logger.info(f"Added env_vars to recipe.env: {env_vars}")
 
+    _merge_base_recipe_inputs(recipe, recipe_path, vars)
+
     # Add env vars to environ so they can be accessed during planning
     logger.info(f"Export envars: {recipe.env}")
     os.environ.update(recipe.env)
-
-    _merge_base_recipe_inputs(recipe, recipe_path, vars)
 
     # Fill in omitted versions
     previous_versions = {}

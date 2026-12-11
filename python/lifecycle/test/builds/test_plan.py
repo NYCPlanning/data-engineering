@@ -28,6 +28,7 @@ RECIPE_W_VERSION_TYPE = RESOURCES_DIR / "recipe_w_version_type.yml"
 RECIPE_W_MULTIPLE_SOURCES = RESOURCES_DIR / "recipe_edm_custom.yml"
 RECIPE_W_STAGES = RESOURCES_DIR / "recipe_w_stages.yml"
 RECIPE_W_UNRESOLVABLE_STAGES = RESOURCES_DIR / "recipe_w_unresolvable_var.yml"
+RECIPE_CHILD_OF_BASE_W_ENV = RESOURCES_DIR / "recipe_child_of_base_w_env.yml"
 BUILD_METADATA_PATH = RESOURCES_DIR / "build_metadata.json"
 SOURCE_VERSIONS_PATH = RESOURCES_DIR / "source_data_versions.csv"
 
@@ -271,6 +272,13 @@ class TestRecipeVars(TestCase):
         assert planned.env["VERSION_TYPE"] == os.environ["VERSION_TYPE"], (
             "'version_type' recipe variable mismatch with 'VERSION_TYPE' env variable"
         )
+
+    @patch.dict(os.environ)
+    def test_child_recipe_inherits_base_env(self):
+        planned = plan.plan_recipe(RECIPE_CHILD_OF_BASE_W_ENV, version="test_version")
+        versions_by_id = {ds.id: ds.version for ds in planned.inputs.datasets}
+        assert versions_by_id["has_version_from_base_env"] == "base_version"
+        assert planned.env["SHARED_VAR"] == "from_child"
 
 
 def build_metadata_exists(key, file):
