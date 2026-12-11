@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 from dcpy.configuration import BUILD_NAME
 from dcpy.lifecycle import versions
-from dcpy.lifecycle.builds.artifacts import drafts
+from dcpy.lifecycle.builds.artifacts import drafts, source_data_versions
 from dcpy.lifecycle.builds.connector import (
     get_builds_default_connector,
     get_drafts_default_connector,
@@ -345,23 +345,7 @@ def get_source_data_versions(product: str, build: str) -> pd.DataFrame:
     except FileNotFoundError:
         df = read_csv(product, build, "attachments/source_data_versions.csv", dtype=str)
 
-    # Transform columns (handles both old and new formats)
-    rename_map = {}
-    if "schema_name" in df.columns:
-        rename_map["schema_name"] = "datalibrary_name"
-    elif "dataset" in df.columns:
-        rename_map["dataset"] = "datalibrary_name"
-
-    if "v" in df.columns:
-        rename_map["v"] = "version"
-
-    if rename_map:
-        df.rename(columns=rename_map, inplace=True)
-
-    df.sort_values(by=["datalibrary_name"], ascending=True, inplace=True)
-    df.set_index("datalibrary_name", inplace=True)
-
-    return df
+    return source_data_versions.normalize(df)
 
 
 def read_shapefile(product: str, build: str, filepath: str) -> gpd.GeoDataFrame:

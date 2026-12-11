@@ -57,11 +57,13 @@ def read_dbt_test_results(product_key: ProductKey) -> tuple[pd.DataFrame, str] |
 
 
 @st.cache_data(show_spinner=False, ttl=CACHE_TTL_SECONDS)
-def read_failing_rows(relation_name: str) -> pd.DataFrame:
+def read_failing_rows(relation_name: str, server: str) -> pd.DataFrame:
     database, schema, table = relation_name.strip('"').split('"."')
     # A plain engine rather than PostgresClient, which creates its schema if it's missing
     engine = sqlalchemy.create_engine(
-        postgres.generate_engine_uri(os.environ["BUILD_ENGINE_SERVER"], database)
+        postgres.generate_engine_uri(server, database),
+        # each failing test connects, so an unreachable server would stall the page per test
+        connect_args={"connect_timeout": 5},
     )
     with engine.connect() as conn:
         return pd.read_sql(
@@ -72,14 +74,16 @@ def read_failing_rows(relation_name: str) -> pd.DataFrame:
         )
 
 
-def failing_rows(test: pd.Series) -> None:
+def failing_rows(test: pd.Series, server: str | None) -> None:
     if not test["relation_name"]:
         st.info("This test didn't store its failing rows.")
         return
+    if not server:
+        return
     try:
-        rows = read_failing_rows(test["relation_name"])
-    except pd.errors.DatabaseError as e:
-        # Usually the build schema has been dropped since
+        rows = read_failing_rows(test["relation_name"], server)
+    # A dropped build schema raises the first. A bad connection raises the second.
+    except (pd.errors.DatabaseError, sqlalchemy.exc.SQLAlchemyError) as e:
         st.warning(f"Couldn't read `{test['relation_name']}`: {e}")
         return
     # The build schema holds whatever ran there last, which may not be this build
@@ -108,10 +112,15 @@ def dbt_tests_report(product_key: ProductKey) -> None:
             f"{len(flagged)} of {len(tests)} tests didn't pass. "
             f"Failing rows come from the build database, up to {MAX_FAILING_ROWS} per test."
         )
+        server = os.environ.get("BUILD_ENGINE_SERVER")
+        if not server:
+            st.warning(
+                "`BUILD_ENGINE_SERVER` isn't set, so failing rows can't be read."
+            )
         for _, test in flagged.iterrows():
             label = test["description"] or f"`{test['test']}`"
             with st.expander(f"{label} ({test['status']}, {test['failures']} rows)"):
                 st.caption(f"`{test['test']}`")
-                failing_rows(test)
+                failing_rows(test, server)
     with st.expander("All tests"):
         st.dataframe(tests.drop(columns="relation_name"), hide_index=True)

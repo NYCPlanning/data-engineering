@@ -15,6 +15,7 @@ from zipfile import ZipFile
 import pandas as pd
 import yaml
 
+from dcpy.lifecycle.builds.artifacts import source_data_versions
 from dcpy.lifecycle.builds.connector import get_drafts_default_connector
 from dcpy.lifecycle.builds.models import BuildMetadata
 
@@ -72,9 +73,7 @@ def get_revision_label(product: str, version: str, revision_num: int) -> str:
     raise ValueError(f"Draft revision {revision_num} not found in {revisions}")
 
 
-def get_source_data_versions(
-    product: str, version: str, revision_num: int
-) -> pd.DataFrame:
+def get_source_data_versions(product: str, version: str, revision: str) -> pd.DataFrame:
     """Get source data versions for a draft."""
 
     drafts_conn = get_drafts_default_connector()
@@ -83,7 +82,7 @@ def get_source_data_versions(
         def pull(source_path: str) -> dict:
             return drafts_conn.pull_versioned(
                 key=product,
-                version=f"{version}.{revision_num}",
+                version=f"{version}.{revision}",
                 source_path=source_path,
                 destination_path=Path(_dir),
             )
@@ -94,8 +93,8 @@ def get_source_data_versions(
         except FileNotFoundError:
             result = pull("attachments/source_data_versions.csv")
 
-        df = pd.read_csv(result["path"])
-    return df
+        df = pd.read_csv(result["path"], dtype=str)
+    return source_data_versions.normalize(df)
 
 
 @dataclass

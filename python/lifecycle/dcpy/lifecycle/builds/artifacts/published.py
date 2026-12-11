@@ -17,6 +17,7 @@ import yaml
 
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds import connector as build_conns
+from dcpy.lifecycle.builds.artifacts import source_data_versions
 from dcpy.lifecycle.builds.artifacts.drafts import (
     get_dataset_version_revisions,
     resolve_full_version,
@@ -550,20 +551,4 @@ def get_source_data_versions(product: str, version: str) -> pd.DataFrame:
             product, version, "attachments/source_data_versions.csv", dtype=str
         )
 
-    # Transform columns (handles both old and new formats)
-    rename_map = {}
-    if "schema_name" in df.columns:
-        rename_map["schema_name"] = "datalibrary_name"
-    elif "dataset" in df.columns:
-        rename_map["dataset"] = "datalibrary_name"
-
-    if "v" in df.columns:
-        rename_map["v"] = "version"
-
-    if rename_map:
-        df.rename(columns=rename_map, inplace=True)
-
-    df.sort_values(by=["datalibrary_name"], ascending=True, inplace=True)
-    df.set_index("datalibrary_name", inplace=True)
-
-    return df
+    return source_data_versions.normalize(df)
