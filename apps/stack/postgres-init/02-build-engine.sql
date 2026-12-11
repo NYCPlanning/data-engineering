@@ -17,10 +17,11 @@ WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'de_build')\gexec
 \connect de_build
 CREATE EXTENSION IF NOT EXISTS postgis;
 
--- A build applies its recipe's env, and template's recipe names its own database
--- (BUILD_ENGINE_DB: db-template): the build job's builds of template land there.
-SELECT 'CREATE DATABASE "db-template" OWNER de_build'
-WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'db-template')\gexec
+-- template's build database, from dcpy/gde/postgres_schemas.yml: Dagster's build job and
+-- template_build_in_runner.sh build template there. The postgres_schemas asset would create it
+-- too; here so a build doesn't depend on that having run.
+SELECT 'CREATE DATABASE template OWNER de_build'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'template')\gexec
 
-\connect "db-template"
+\connect template
 CREATE EXTENSION IF NOT EXISTS postgis;
