@@ -166,10 +166,9 @@ http://127.0.0.1:18080 is the QA app and http://127.0.0.1:18080/notebooks/ is ma
 (password `stack`), over the `notebooks` volume seeded from `notebooks/marimo/`.
 `tests/test_de_tools_proxy.py` checks the routes through the proxy (streamlit's health and
 websocket at `/`, marimo's login and password at `/notebooks/`), the seeding, and that marimo
-won't start without a password. marimo's `MARIMO_PG_SERVER` is the read-only `de_readonly` role
-(`postgres-init/03-readonly.sql`). `tests/test_de_tools_postgres_notebook.py` runs
-`notebooks/marimo/postgres.py` headless in `de-tools-marimo` and checks that it lists the
-databases, runs its default query, and can't write.
+won't start without a password. `tests/test_de_tools_postgres_notebook.py` runs
+`notebooks/marimo/postgres.py` headless in `de-tools-marimo` (as `de_build`, through
+`BUILD_ENGINE_SERVER`) and checks that it lists the databases and runs its query.
 
 ## Services
 
@@ -184,7 +183,7 @@ databases, runs its default query, and can't write.
 | `de-tools-marimo` | `de-tools`' `marimo` container | `entrypoints/marimo.sh` on de-tools' network, 127.0.0.1:2718; notebooks in the `notebooks` volume (the Azure Files share) |
 | `de-tools-proxy` | `de-tools`' `proxy` container, the ingress target | `entrypoints/tools-proxy.sh` on de-tools' network, :8080; host port 127.0.0.1:18080. Runs in `nginx:1.28-alpine`, since the stack's published image may predate nginx in it; `docker-compose.image.yml` runs it in the image under test |
 | `sftp-server` | an SFTP destination | `atmoz/sftp`, user `dedev`, writable `upload/`; keys in `.devcontainer/sftp/` |
-| `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles, their databases and `template`, and the read-only `de_readonly` role (marimo's `MARIMO_PG_SERVER`), if missing (see `postgres-init/`) |
+| `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles, their databases and `template` if missing (see `postgres-init/`) |
 | `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), upgrades the app schemas (`dcpy.services migrations upgrade`); on Azure the `app_db_schemas_pending` sensor does |
 
 The Dagster services and de-tools run the `de-apps:local` image (or `DE_APPS_IMAGE`) with this repo mounted over
