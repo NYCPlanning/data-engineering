@@ -18,6 +18,7 @@ from app_schemas import (  # noqa: E402
 )
 from builds import definitions as builds  # noqa: E402
 from migration import assets as migration_assets  # noqa: E402
+from migration import jobs as migration_jobs  # noqa: E402
 
 from catalog import (  # noqa: E402
     destination_versions,
@@ -41,6 +42,6 @@ defs = Definitions.merge(
         schedules=[version_catalog_daily, destination_versions_nightly],
         sensors=[app_db_schemas_pending],
         # downgrade_app_schema is manual only: no schedule or sensor targets it.
-        jobs=[app_db_schemas_job, downgrade_app_schema],
+        jobs=[app_db_schemas_job, downgrade_app_schema, *migration_jobs],
     ),
 )

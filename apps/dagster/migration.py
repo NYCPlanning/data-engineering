@@ -10,7 +10,10 @@ cutover. The logic is dcpy.gde.migrate_runs; these only wire it to Dagster.
   private versions and inbox files.
 
 Copies are dry runs unless `execute: true`; a dry run logs the rows it would copy and records
-no materialization. A partition materializes when every row it copied finished; any failure
+no materialization. The jobs `migrate_products` and `migrate_recipes` copy by default
+(`execute: true`), run in one process each, and carry the `migration` tag, which dagster.yaml lets
+run one at a time: launch and backfill copies from them. Every run's process, with its copy
+buffers, sits on the runner, and running out of memory there kills every run on it. A partition materializes when every row it copied finished; any failure
 fails the run, and re-running the partition copies only what's still pending or failed.
 No schedules or sensors: launched by hand.
 
@@ -28,6 +31,8 @@ from dagster import (
     MaterializeResult,
     StaticPartitionsDefinition,
     asset,
+    define_asset_job,
+    in_process_executor,
 )
 from dcpy.gde import migrate_root_set
 
@@ -42,7 +47,7 @@ _COPY_CONFIG = {
         default_value=False,
         description="Also check copied rows' stamped source ETags; they become verified",
     ),
-    "workers": Field(int, default_value=8, description="Objects copied at once"),
+    "workers": Field(int, default_value=4, description="Objects copied at once"),
 }
 
 
@@ -195,3 +200,25 @@ def migrated_recipes(context: AssetExecutionContext):
 
 
 assets = [migration_plan, migrated_products, migrated_recipes]
+
+
+def _copy_job(name: str, asset_def, partitions_def):
+    return define_asset_job(
+        name,
+        selection=[asset_def],
+        partitions_def=partitions_def,
+        # One step per run: a step subprocess would only double the run's memory.
+        executor_def=in_process_executor,
+        tags={"migration": "copy"},
+        config={"ops": {asset_def.key.to_user_string(): {"config": {"execute": True}}}},
+        description=(
+            f"Copies {asset_def.key.to_user_string()} partitions (execute: true; set it false "
+            "for a dry run). One at a time: the `migration` tag's limit in dagster.yaml."
+        ),
+    )
+
+
+jobs = [
+    _copy_job("migrate_products", migrated_products, products_partitions),
+    _copy_job("migrate_recipes", migrated_recipes, recipes_partitions),
+]
