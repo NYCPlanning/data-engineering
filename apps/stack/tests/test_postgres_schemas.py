@@ -50,13 +50,18 @@ def _materializations(stack: Stack) -> int:
     ids=["smoke", "comprehensive"],
 )
 def test_postgres_schemas(stack: Stack, thorough: bool):
-    """Smoke: one materialization creates the database and prunes. Comprehensive: a dry run
-    first, which drops nothing."""
+    """Smoke: one materialization creates the database, the next prunes. Comprehensive: a dry
+    run before the pruning one, which drops nothing."""
     live_prefix = f"builds/template/{LIVE_BUILD}/"
     stack.clear_blob(PUBLISHING, f"builds/template/{STALE_BUILD}/")
     stack.clear_blob(PUBLISHING, live_prefix)
     stack.sql("postgres", f'drop database if exists "{EXPECTED}" with (force)')
     before = _materializations(stack)
+
+    # The missing expected database is created, with PostGIS. The schemas below go in it.
+    _materialize(stack)
+    assert EXPECTED in _databases(stack)
+    assert ["postgis"] in stack.sql(EXPECTED, "select extname from pg_extension")
 
     # A build in the store, and schemas owned by the build engine's role, as a build's are.
     stack.put_blob(PUBLISHING, f"{live_prefix}build/build_metadata.json", "{}")
@@ -76,10 +81,7 @@ def test_postgres_schemas(stack: Stack, thorough: bool):
 
     _materialize(stack)
     try:
-        # The missing expected database is created, with PostGIS.
-        assert EXPECTED in _databases(stack)
-        assert ["postgis"] in stack.sql(EXPECTED, "select extname from pg_extension")
-        assert _materializations(stack) == before + (2 if thorough else 1)
+        assert _materializations(stack) == before + (3 if thorough else 2)
         # The stale build's schemas are dropped; the live build's and the other stay.
         assert _schemas(stack) == {LIVE, OTHER}
         assert DATABASE in _databases(stack)
