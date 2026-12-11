@@ -10,9 +10,8 @@ attributes:
 ingestion:
   target_crs: EPSG:4326
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/ddc_capitalprojects/DDCProjects_{{ version }}.zip
+    type: inbox
+    key: ddc_capitalprojects/DDCProjects_{{ version }}.zip
   file_format:
     type: shapefile
     unzipped_filename: PBProjects.shp

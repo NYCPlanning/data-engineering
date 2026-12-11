@@ -2,7 +2,7 @@
 reports them as partitions of its dataset asset, exits early for a version that's archived
 already, and the mirror sensor picks up a version archived outside Dagster.
 
-The template's source files are in the seed: edm-recipes/inbox/qa_app/inbox/
+The template's source files are in the seed: recipes/inbox/qa_app/inbox/
 bpl_libraries_inbox_test/<version>/bpl_libraries.csv, for 20261201 (v1), 20261202 (v2) and
 20261203 (v3, archived with the dcpy CLI)."""
 
@@ -15,7 +15,7 @@ from conftest import RUNNER, Stack
 TEMPLATE = "bpl_libraries_inbox_test"
 DATASET = TEMPLATE
 V1, V2, V3 = "20261201", "20261202", "20261203"
-BUCKET = "edm-recipes"
+BUCKET = "recipes"
 DATASETS_PREFIX = f"ingest/datasets/{DATASET}/"
 RAW_PREFIX = f"ingest/raw/{TEMPLATE}/"
 ASSET_KEY = json.dumps(["ingest", DATASET])

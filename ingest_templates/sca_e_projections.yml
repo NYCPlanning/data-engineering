@@ -9,9 +9,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/sca/sca_e_projections/{{ version }}/sca_e_projections.csv
+    type: inbox
+    key: sca/sca_e_projections/{{ version }}/sca_e_projections.csv
   file_format:
     type: csv
     dtype: str

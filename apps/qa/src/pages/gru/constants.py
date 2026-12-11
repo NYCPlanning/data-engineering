@@ -3,7 +3,13 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-bucket = "edm-publishing"
+from dcpy.configuration import PUBLISHING_BUCKET
+
+# The publishing store (`products` on Azure), where GIS uploads and the checks' outputs sit.
+bucket = PUBLISHING_BUCKET
+# The checks' outputs: <geosupport version>/<check>/latest|<run date>/ under it. It was
+# db-gru-qaqc on DigitalOcean; Azure has no db-* names (the copy renames it).
+RESULTS_FOLDER = "gru-qaqc"
 
 CHECKS_REPO = "data-engineering"
 CHECKS_WORKFLOW = "gru_qaqc.yml"
@@ -72,14 +78,14 @@ class SourceDataset:
 
     id: str
     refresh: str
-    """How a new version reaches edm-recipes, in a reviewer's terms."""
+    """How a new version reaches recipes, in a reviewer's terms."""
 
     upstream_kind: str | None = None
     """Which connector holds the newest version at the origin: "template" (ask the ingest
     template's own source connector), "bytes", or "publishing".
 
     None means there is no archive step that can fall behind, so there is nothing to compare
-    against. Only dcp_saf, which the checks read straight out of edm-publishing.
+    against. Only dcp_saf, which the checks read straight out of products.
     """
 
     upstream_key: str | None = None
@@ -87,9 +93,7 @@ class SourceDataset:
 
 
 BYTES_QUARTERLY = "Bytes quarterly release. Archived by ingest_bytes_quarterly.yml, dispatched by hand."
-GIS_UPLOAD = (
-    "GIS drops a new version to edm-publishing/datasets. Archiving it is manual."
-)
+GIS_UPLOAD = "GIS drops a new version to products/datasets. Archiving it is manual."
 OPEN_DATA_WEEKLY = (
     "Open Data. Archived automatically by ingest_open_data.yml every Sunday."
 )
@@ -131,8 +135,8 @@ source_datasets = {
         SourceDataset(
             id="dcp_saf",
             refresh=(
-                "GIS uploads to edm-publishing/gru/dcp_saf. The checks read it from there, so "
-                "it is never archived to edm-recipes and cannot fall behind a newer version."
+                "GIS uploads to products/gru/dcp_saf. The checks read it from there, so "
+                "it is never archived to recipes and cannot fall behind a newer version."
             ),
         ),
         SourceDataset(
@@ -150,14 +154,14 @@ source_datasets = {
 
 readme_markdown_text = """### Source data
 
-The checks read source data from `edm-recipes`, archived there by ingest. The table above compares what is archived against the newest version at each
+The checks read source data from `recipes`, archived there by ingest. The table above compares what is archived against the newest version at each
 origin, so a stale source shows up before a check runs on it rather than after.
 
 Three of the eight need a person to archive them:
 
-+ **`dcp_addresspoints`** and **`dcp_dcmstreetcenterline`** land in `edm-publishing/datasets` when
++ **`dcp_addresspoints`** and **`dcp_dcmstreetcenterline`** land in `products/datasets` when
   the GIS team drops them. Nothing archives them on a schedule.
-+ **`dcp_developments`** comes from a DevDB build published to `edm-publishing`. The workflow that
++ **`dcp_developments`** comes from a DevDB build published to `products`. The workflow that
   used to archive it on publish now sits in `.github/workflows/archive`.
 
 The rest are on a schedule:
@@ -170,7 +174,7 @@ The rest are on a schedule:
   and are archived every Sunday by
   [`ingest_open_data.yml`](https://github.com/NYCPlanning/data-engineering/actions/workflows/ingest_open_data.yml).
   Nothing to run by hand.
-+ **`dcp_saf`** is a GIS upload to `edm-publishing/gru/dcp_saf`. The checks read it straight from
++ **`dcp_saf`** is a GIS upload to `products/gru/dcp_saf`. The checks read it straight from
   there, so it is never archived and never behind.
 
 Not every source a check name mentions is a dataset in this table. The checks named "vs PAD"

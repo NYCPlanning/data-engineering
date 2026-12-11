@@ -64,8 +64,15 @@ def require(name: str) -> str:
     return value
 
 
+# Azure's buckets (the gateway's): ingest archives and the inbox in `recipes`, the publishing store
+# in `products` (PUBLISHING_BUCKET has no default in lifecycle; the copy defaults to this).
+# DigitalOcean's edm-* names appear only in the DO_* settings and the copy's sources.
+DEFAULT_RECIPES_BUCKET = "recipes"
+DEFAULT_PUBLISHING_BUCKET = "products"
+
+
 def recipes_bucket() -> str:
-    return env("RECIPES_BUCKET", "edm-recipes")
+    return env("RECIPES_BUCKET", DEFAULT_RECIPES_BUCKET)
 
 
 def private_bucket() -> str:
@@ -78,10 +85,16 @@ def inbox_root_folder() -> str:
     return env("INBOX_ROOT_FOLDER", "inbox")
 
 
+def inbox_prefix() -> str:
+    """The inbox folder as a key prefix: `inbox/`."""
+    folder = inbox_root_folder().strip().strip("/")
+    return f"{folder}/" if folder else ""
+
+
 def private_root_folder() -> str:
     """Where edm.private's `<id>/<version>/` folders sit in PRIVATE_BUCKET: the inbox, in the
-    recipes bucket (Azure), or `datasets` at the root of a bucket of their own (DigitalOcean's
-    edm-private)."""
+    recipes bucket (Azure, which has no private bucket), or `datasets` at the root of a bucket
+    of their own (DigitalOcean's edm-private)."""
     return inbox_root_folder() if private_bucket() == recipes_bucket() else "datasets"
 
 
@@ -134,6 +147,14 @@ def register_connectors():
             folder=private_root_folder(),
         ),
     )
+    # Inbox files ingest templates read (`type: inbox`): the template's key is relative to the
+    # recipes bucket's inbox, RECIPES_BUCKET/INBOX_ROOT_FOLDER/<key>, so no template names a
+    # bucket. Azure: recipes/inbox/<key>; DigitalOcean: edm-recipes/inbox/<key>.
+    _register(
+        "inbox",
+        S3Connector,
+        lambda: dict(conn_type="inbox", bucket=recipes_bucket(), prefix=inbox_prefix()),
+    )
     # DigitalOcean's edm-recipes, read-only, for builds that still pin inputs archived there
     # (`source: do.edm.recipes.datasets` on a recipe input). Its own endpoint and keys (DO_S3_*),
     # never the AWS_* ones, and exempt from DCPY_S3_ENDPOINT_DENYLIST, so a process can deny
@@ -156,7 +177,7 @@ def register_connectors():
         ),
     )
 
-    # edm-publishing (PUBLISHING_BUCKET)
+    # the publishing store (PUBLISHING_BUCKET)
     _register("edm.publishing.builds", BuildsConnector.create)
     _register("edm.publishing.drafts", DraftsConnector.create)
     _register("edm.publishing.published", PublishedConnector.create)

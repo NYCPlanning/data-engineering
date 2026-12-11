@@ -12,7 +12,9 @@ from pathlib import Path
 
 from dcpy.utils import s3
 
-BUCKETS = ["edm-recipes", "edm-publishing", "stack-destination"]
+# Azure's recipes and products, the stand-in for DigitalOcean's recipes (do.edm.recipes.datasets,
+# DO_RECIPES_BUCKET), and the stack's own destination.
+BUCKETS = ["recipes", "products", "digitalocean-recipes", "stack-destination"]
 SEED_ZIP = Path(__file__).parent / "seed.zip"
 
 

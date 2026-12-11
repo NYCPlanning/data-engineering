@@ -16,12 +16,10 @@ from dcpy.configuration import PRODUCTS_DIR
 
 RECIPE_FILE = "recipe.yml"
 
-# Publishing names that differ from the product's name.
-_PUBLISHING_NAMES = {
-    # Pending a decision: ceqr keeps its names for now. recipe.yml publishes as db-ceqr, and
-    # ceqr_app/schools_recipe.yml as ceqr-app-data (its own layout, outside lifecycle).
-    "ceqr": "db-ceqr",
-}
+# Publishing names that differ from the product's name. None today: ceqr published as db-ceqr
+# on DigitalOcean, and is `ceqr` here (DIGITALOCEAN_PRODUCT_PREFIXES maps the copy).
+# ceqr_app/schools_recipe.yml publishes as ceqr-app-data (its own layout, outside lifecycle).
+_PUBLISHING_NAMES: dict[str, str] = {}
 
 
 @dataclass(frozen=True)

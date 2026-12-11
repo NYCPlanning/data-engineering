@@ -53,15 +53,19 @@ the isolated per-package CI job and each package's `test/test_package_boundary.p
 `lifecycle` and `connectors` read and write three stores, on Azure (Blob through the versitygw S3
 gateway, and Postgres):
 
-- **`edm-recipes`** — our data lake / long-term store. All ingested source data is versioned
-  here and never deleted; completed build outputs are archived here too. Supplies (almost) all
-  source data for builds.
-- **`edm-publishing`** — where build outputs land for other teams, packaging, and distribution;
-  holds the full product "package" (multiple datasets, multiple formats) per version.
-- **`edm-data`** — a PostgreSQL cluster used as the **build/transform engine**, not for
-  persistence. A build loads source data from `edm-recipes` into it, runs transforms (mostly
-  PostGIS SQL), then exports results back to `edm-publishing`. Tables persist only through a
-  build cycle (useful for QA/debugging).
+- **`recipes`** (`RECIPES_BUCKET`; `edm-recipes` on DigitalOcean) — our data lake / long-term
+  store. All ingested source data is versioned here (under `ingest/`) and never deleted, and
+  files handed to us sit in its `inbox/`. Supplies (almost) all source data for builds.
+- **`products`** (`PUBLISHING_BUCKET`; `edm-publishing` on DigitalOcean) — where build outputs
+  land for other teams, packaging, and distribution; holds the full product "package" (multiple
+  datasets, multiple formats) per version.
+- **The build engine** — a PostgreSQL server used as the **build/transform engine**, not for
+  persistence (`edm-data` on DigitalOcean). A build loads source data from the recipes bucket
+  into it, runs transforms (mostly PostGIS SQL), then exports results back to the publishing
+  store. Tables persist only through a build cycle (useful for QA/debugging).
+
+Azure has no private bucket: `PRIVATE_BUCKET` is the recipes bucket. No bucket, folder or
+database on Azure has an `edm-` or `db-` name.
 
 Full cloud inventory (apps, compute, Azure plans) is on the Cloud Infrastructure wiki page.
 
@@ -249,9 +253,22 @@ Where in the buckets things go:
 
 | Env var | Default | Effect |
 |---|---|---|
-| `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `edm-recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*` and `dcpy.lifecycle.stores.recipes`, not `edm.private`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
-| `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`: private datasets, files other teams hand over that builds read as they are (no config.json; `source: edm.private` on a recipe input). In the recipes bucket they sit in the inbox, `edm-recipes/inbox/<id>/<version>/`, beside the inbox files ingest templates read; in a bucket of their own (DigitalOcean's `edm-private`), under `datasets/` at its root. Listing `edm.private`'s ids on Azure lists every inbox folder; builds only read `<id>/<version>`. |
-| `INBOX_ROOT_FOLDER` | `inbox` | the recipes bucket's inbox folder, where `edm.private` reads on Azure. Ingest templates name `inbox/` in their keys directly. |
+| `RECIPES_BUCKET` | `recipes` | the recipes bucket: ingest's archives and the inbox. DigitalOcean's workflows set `edm-recipes`. |
+| `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*` and `dcpy.lifecycle.stores.recipes`, not `edm.private`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
+| `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`: private datasets, files other teams hand over that builds read as they are (no config.json; `source: edm.private` on a recipe input). In the recipes bucket they sit in the inbox, `recipes/inbox/<id>/<version>/`, beside the inbox files ingest templates read; in a bucket of their own (DigitalOcean's `edm-private`), under `datasets/` at its root. Listing `edm.private`'s ids on Azure lists every inbox folder; builds only read `<id>/<version>`. |
+| `INBOX_ROOT_FOLDER` | `inbox` | the recipes bucket's inbox folder, where `edm.private` reads on Azure, and where `type: inbox` template sources read (see below). |
+
+Files handed to us that ingest templates read sit in the inbox. Such a template names no bucket:
+
+```yaml
+ingestion:
+  source:
+    type: inbox
+    key: dep_wwtc/{{ version }}/dep_wwtc.csv   # RECIPES_BUCKET/INBOX_ROOT_FOLDER/<key>
+```
+
+`inbox` is an `S3Connector` dcpy-gde registers on `RECIPES_BUCKET` with `INBOX_ROOT_FOLDER/` as
+its prefix: `recipes/inbox/<key>` on Azure, `edm-recipes/inbox/<key>` with DigitalOcean's env.
 
 ### Reading DigitalOcean's recipes
 
@@ -368,9 +385,10 @@ way.
 A product has one name: its `products/<name>` folder, which is also its product-metadata
 product (`product-metadata/products/<name>`), its recipe's `product:` and its prefix in the
 publishing store (`pluto/26v1/published/...`, `builds/pluto/<build id>/...`). Products with
-metadata and no folder go by their metadata name. `dcpy.lifecycle.products` lists them and
-holds the one exception (ceqr publishes as `db-ceqr`, pending a decision). DigitalOcean's
-`db-*` prefixes appear only in the copy's map, `DIGITALOCEAN_PRODUCT_PREFIXES` in
+metadata and no folder go by their metadata name. `dcpy.lifecycle.products` lists them, and
+would hold any exception; there are none (ceqr, `db-ceqr` on DigitalOcean, is `ceqr`). Nothing
+on Azure has an `edm-` or `db-` name: not a bucket, folder or database. DigitalOcean's `db-*`
+prefixes appear only in the copy's map, `DIGITALOCEAN_PRODUCT_PREFIXES` in
 `dcpy.lifecycle.stores.models`.
 
 ### Version catalog
