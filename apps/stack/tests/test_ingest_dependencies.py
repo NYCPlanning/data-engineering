@@ -8,7 +8,7 @@ import json
 import time
 
 import pytest
-from conftest import RUNNER, Stack
+from conftest import Stack
 
 PARENT = "bpl_libraries_inbox_test"
 CHILD = "bpl_libraries_inbox_test_child"
@@ -19,7 +19,7 @@ PARTITIONS_DEF = f"ingest__{PARENT}"
 # Seconds to wait for the child's run: a few sensor ticks (5s in the stack) and an ingest.
 CHILD_TIMEOUT = 240
 # Ticks to wait for a second run that shouldn't come.
-SETTLE_SECONDS = 30
+SETTLE_TICKS = 2
 SENSOR = f"ingest_after_parents__{CHILD}"
 
 
@@ -33,13 +33,9 @@ def _raw_prefix(template: str) -> str:
 
 def _ingest_parent(stack: Stack, version: str) -> None:
     request = {"template": PARENT, "version": version, "push": True}
-    config = {"ops": {"run_ingest": {"config": {"request": request}}}}
-    path = f"/tmp/ingest_deps_{version}.json"
-    stack.exec(RUNNER, "sh", "-c", f"cat > {path}", input=json.dumps(config))
-    stack.dagster(
-        "job", "execute", "-m", "definitions", "-a", "defs", "-j", "ingest",
-        "--config", path,
-    )  # fmt: skip
+    stack.execute_job(
+        "ingest", {"ops": {"run_ingest": {"config": {"request": request}}}}
+    )
 
 
 def _child_runs(stack: Stack, after: int = 0) -> list[tuple[str, str]]:
@@ -69,22 +65,18 @@ def _child_materializations(stack: Stack, after: int) -> list[tuple[str, str]]:
     return [(r[0], r[1]) for r in rows]
 
 
-def _sensor(stack: Stack, action: str) -> None:
-    stack.dagster("sensor", action, "-m", "definitions", "-a", "defs", SENSOR)
-
-
 def _wait_for_child_runs_to_finish(stack: Stack) -> None:
     """Child runs launched earlier (test_ingest archives the parent) mustn't write while this
     test runs. With the sensor stopped, wait out the ones in flight."""
+    stack.wait_for_tick_in_flight(SENSOR)  # a tick already under way submits its runs
     deadline = time.time() + CHILD_TIMEOUT
-    time.sleep(10)  # a tick already under way submits its runs
     while time.time() < deadline:
         if not any(
             s in ("QUEUED", "NOT_STARTED", "STARTING", "STARTED")
             for _, s in _child_runs(stack)
         ):
             return
-        time.sleep(2)
+        time.sleep(1)
     raise AssertionError(f"{CHILD} runs still in flight: {_child_runs(stack)}")
 
 
@@ -92,7 +84,7 @@ def _wait_for_child_runs_to_finish(stack: Stack) -> None:
 def cleared(stack: Stack):
     """Nothing archived, catalogued or reported for the parent or the child, no child runs in
     flight. Yields the last run and event ids before the test."""
-    _sensor(stack, "stop")
+    stack.sensor_status(SENSOR, "STOPPED")
     try:
         _wait_for_child_runs_to_finish(stack)
         for template in (PARENT, CHILD):
@@ -101,10 +93,7 @@ def cleared(stack: Stack):
             stack.sql(
                 "de_apps", f"delete from catalog.versions where key = '{template}'"
             )
-            stack.exec(
-                RUNNER, "dagster", "asset", "wipe", "--noprompt", f"ingest/{template}",
-                workdir="/app/data-engineering/apps/dagster",
-            )  # fmt: skip
+            stack.wipe(f"ingest/{template}")
         stack.sql(
             "dagster",
             "delete from dynamic_partitions "
@@ -116,7 +105,7 @@ def cleared(stack: Stack):
             for table in ("runs", "event_logs")
         )
     finally:
-        _sensor(stack, "start")
+        stack.sensor_status(SENSOR, "RUNNING")
     yield last_run, last_event
 
 
@@ -132,14 +121,14 @@ def test_parent_archive_ingests_the_child_at_its_version(
     expected = [f"{child}{V1}/{CHILD}.parquet", f"{child}{V1}/config.json"]
     deadline = time.time() + CHILD_TIMEOUT
     while stack.list_blob(BUCKET, child) != expected and time.time() < deadline:
-        time.sleep(3)
+        time.sleep(1)
     assert stack.list_blob(BUCKET, child) == expected, _child_runs(stack, after)
     config = json.loads(stack.read_blob(BUCKET, f"{child}{V1}/config.json"))
     assert config["version"] == V1
     assert config["source"]["source"]["key"] == PARENT
 
     while _child_runs(stack, after) != [(V1, "SUCCESS")] and time.time() < deadline:
-        time.sleep(2)
+        time.sleep(1)
     assert _child_runs(stack, after) == [(V1, "SUCCESS")]
     # The run reported it (the mirror may have too, if it listed the archive first).
     reported = _child_materializations(stack, after_event)
@@ -147,6 +136,6 @@ def test_parent_archive_ingests_the_child_at_its_version(
     assert [p for p, source in reported if source != "runless"] == [V1], reported
 
     # Once per version: later ticks launch nothing more.
-    time.sleep(SETTLE_SECONDS)
+    stack.wait_for_ticks(SENSOR, n=SETTLE_TICKS)
     assert _child_runs(stack, after) == [(V1, "SUCCESS")]
     assert stack.list_blob(BUCKET, child) == expected

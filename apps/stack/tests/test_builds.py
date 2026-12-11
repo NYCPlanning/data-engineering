@@ -10,7 +10,7 @@ import json
 import time
 
 import pytest
-from conftest import RUNNER, Stack
+from conftest import Stack
 
 PRODUCT = "template"
 BUILD_DATABASE = "template"
@@ -22,8 +22,7 @@ DESTINATION = "stack-destination"
 APPROVER = "stack-test"
 # Seconds to wait for the approvals sensor to launch publish and the run to finish.
 PUBLISH_TIMEOUT = 300
-# A few of the stack's sensor intervals (DAGSTER_SENSOR_INTERVAL_SECONDS=5), plus a tick.
-MIRROR_SETTLE_SECONDS = 20
+MIRROR_SENSOR = "builds_mirror"
 
 ASSETS = {
     "builds": [PRODUCT, "builds"],
@@ -70,12 +69,7 @@ sys.stdout.write(path.read_text())
 
 def _execute(stack: Stack, job: str, op: str, request: dict) -> None:
     config = {"ops": {op: {"config": {"request": request}}}}
-    path = f"/tmp/{job}.json"
-    stack.exec(RUNNER, "sh", "-c", f"cat > {path}", input=json.dumps(config))
-    stack.dagster(
-        "job", "execute", "-m", "definitions", "-a", "defs", "-j", job,
-        "--config", path, "--tags", json.dumps({"product": PRODUCT}),
-    )  # fmt: skip
+    stack.execute_job(job, config, tags={"product": PRODUCT})
 
 
 def _materialized(stack: Stack, asset: str) -> list[str]:
@@ -114,11 +108,9 @@ def cleared(stack: Stack) -> Stack:
     stack.clear_blob(DESTINATION, f"reviews/{PRODUCT}/")
     stack.exec("sftp-server", "rm", "-rf", f"/home/dedev/upload/{PRODUCT}")
     # A mirror tick that listed the store before it was cleared would report what was there
-    # after the wipe below: let in-flight ticks finish first.
-    time.sleep(MIRROR_SETTLE_SECONDS)
-    stack.dagster(
-        "asset", "wipe", "--noprompt", *("/".join(k) for k in ASSETS.values())
-    )
+    # after the wipe below: wait for one that started after.
+    stack.wait_for_ticks(MIRROR_SENSOR)
+    stack.wipe(*("/".join(k) for k in ASSETS.values()))
     stack.sql(
         "dagster",
         f"delete from dynamic_partitions where partitions_def_name like '{PRODUCT}\\_\\_%'",
@@ -191,7 +183,7 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     published = f"{PRODUCT}/{VERSION}/published"
     deadline = time.time() + PUBLISH_TIMEOUT
     while time.time() < deadline and _publish_runs(stack) != [["SUCCESS"]]:
-        time.sleep(5)
+        time.sleep(1)
     assert _publish_runs(stack) == [["SUCCESS"]]
     assert VERSION in _materialized(stack, "published")
     approval = _metadata(stack, published)["approval"]
@@ -232,5 +224,5 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         ("stack.blob", f"{blob_prefix}templatedb.csv"),
         ("stack.sftp", f"upload/{PRODUCT}/{VERSION}/templatedb.csv"),
     ]:
-        pulled = stack.exec(RUNNER, "python", "-c", _PULL, connector, key).stdout
+        pulled = stack.python(_PULL, connector, key)
         assert pulled == csv, connector

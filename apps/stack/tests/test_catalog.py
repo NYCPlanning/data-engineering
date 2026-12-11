@@ -66,9 +66,7 @@ def test_daily_refresh(cleared: Stack):
     assert [r["assets"] for r in tick["requests"]] == [[ASSET]]
 
     before = _materializations(stack)
-    stack.dagster(
-        "asset", "materialize", "-m", "definitions", "-a", "defs", "--select", ASSET
-    )
+    stack.materialize(ASSET)
     assert _materializations(stack) == before + 1
 
     # Both stores swept: the seeded versions are in, the deleted one is out.
