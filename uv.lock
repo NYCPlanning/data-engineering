@@ -1444,7 +1444,6 @@ dependencies = [
     { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "marimo" },
     { name = "marimo-lens" },
-    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -1453,7 +1452,6 @@ requires-dist = [
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
     { name = "marimo", specifier = ">=0.8.0" },
     { name = "marimo-lens" },
-    { name = "uvicorn", specifier = ">=0.20.0" },
 ]
 
 [[package]]
