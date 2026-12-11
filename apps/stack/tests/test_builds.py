@@ -3,8 +3,8 @@ reports it, `promote` makes it a draft and requests its review, an approval thro
 the approvals sensor launch `publish`, and `distribute` writes the published version to the
 stack's blob storage and SFTP server.
 
-template's inputs are in the seed (see apps/stack/README.md). Its recipe pins version 24Q3, and
-names its own build database, db-template (postgres-init/02-build-engine.sql)."""
+template's inputs are in the seed (see apps/stack/README.md). Its recipe pins version 24Q3. Its
+build database, `template`, comes from dcpy/gde/postgres_schemas.yml, not its recipe."""
 
 import json
 import time
@@ -13,6 +13,7 @@ import pytest
 from conftest import RUNNER, Stack
 
 PRODUCT = "template"
+BUILD_DATABASE = "template"
 DATASET = "template"
 VERSION = "24Q3"
 REVISION = "1"
@@ -149,6 +150,11 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     assert len(builds) == 1, builds
     build_id = builds.pop()
     assert build_id.endswith(f"-{VERSION}")
+    # loaded and transformed in template's build database, named by postgres_schemas.yml
+    schema = f"{PRODUCT}_{build_id}".lower().replace("-", "_")
+    assert stack.sql(
+        BUILD_DATABASE, f"select count(*) from pg_tables where schemaname = '{schema}'"
+    ) != [["0"]]
     prefix = f"builds/{PRODUCT}/{build_id}/build/"
     assert {
         k.removeprefix(prefix) for k in stack.list_blob(PUBLISHING, prefix)

@@ -50,7 +50,8 @@ apps/stack/template_build.sh       # up --wait, then the build and its end-to-en
 One command: it brings the stack up, then runs template's build in the runner (plan, load,
 transform, export, upload; `template_build_in_runner.sh`) and `products/template`'s end-to-end
 tests against it. Inputs come from the seed (see [Seed data](#seed-data)), the build engine is the
-`de_build` database (schema `db_template`), and the build lands in
+`template` database (schema `db_template`; template's build database in
+`python/gde/dcpy/gde/postgres_schemas.yml`), and the build lands in
 `products/builds/template/<build id>/`. It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
 log as it goes. `TEMPLATE_PLAN_ARGS` replaces the plan's arguments (default `recipe`). This is what
 CI runs for template (`template_test.yml`, `template_build.yml`, through `stack_test.yml`), so
@@ -59,7 +60,7 @@ template never touches DigitalOcean, Azure storage or a real build database.
 To look at the result:
 
 ```bash
-docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_build -d de_build \
+docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_build -d template \
   -c "select borough, places_count from db_template.templatedb_boroughs"
 ```
 
@@ -76,8 +77,9 @@ python apps/stack/launch.py build '{"product": "template"}'
 
 It prints the run's URL and waits (a few minutes; dbt runs in `transform`). The build lands in
 `products/builds/template/<build id>/build/` and shows as partition `<build id>` of
-`template/builds` (Assets, group `template`); the build engine is the `db-template` database
-(template's recipe names it), schema `template_<build id>`. Its `build_metadata.json` has every
+`template/builds` (Assets, group `template`); the build engine is the `template` database (the
+build job sets `BUILD_ENGINE_DB` from `python/gde/dcpy/gde/postgres_schemas.yml`), schema
+`template_<build id>`. Its `build_metadata.json` has every
 dbt node's status and timing (`dbt_nodes`). If an op fails, re-execute from it in the UI.
 
 Then promote the build to a draft, approve the draft, and let the `approved_drafts` sensor
@@ -174,12 +176,12 @@ won't start without a password.
 | `de-dagster-runner` | `de-dagster-runner` app | `entrypoints/dagster-runner.sh`, code server on 4000; runs execute here |
 | `de-blob-gateway` | `de-blob-gateway` app | `versity/versitygw:v1.10.0`, Azure backend; host port 127.0.0.1:17070 |
 | `azurite` | storage account (flat, no HNS) | HTTPS with a self-signed cert from `certs`; host port 127.0.0.1:10000 |
-| `postgres` | Dagster's Postgres flexible server | PostGIS 3.6 on Postgres 18; host port 127.0.0.1:15432; databases `dagster`, `de_apps` (catalog), `de_build` (build engine) |
+| `postgres` | Dagster's Postgres flexible server | PostGIS 3.6 on Postgres 18; host port 127.0.0.1:15432; databases `dagster`, `de_apps` (catalog), `de_build` and `template` (build engine) |
 | `de-tools` | `de-tools` app | `entrypoints/qa.sh`, the QA app; `DAGSTER_URL` is the webserver inside the stack, run links use the host port; http://127.0.0.1:8501 |
 | `de-tools-marimo` | `de-tools`' `marimo` container | `entrypoints/marimo.sh` on de-tools' network, 127.0.0.1:2718; notebooks in the `notebooks` volume (the Azure Files share) |
 | `de-tools-proxy` | `de-tools`' `proxy` container, the ingress target | `entrypoints/tools-proxy.sh` on de-tools' network, :8080; host port 127.0.0.1:18080. Runs in `nginx:1.28-alpine`, since the stack's published image may predate nginx in it; `docker-compose.image.yml` runs it in the image under test |
 | `sftp-server` | an SFTP destination | `atmoz/sftp`, user `dedev`, writable `upload/`; keys in `.devcontainer/sftp/` |
-| `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles and databases if missing (see `postgres-init/`) |
+| `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles, their databases and `template` if missing (see `postgres-init/`) |
 | `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), upgrades the app schemas (`dcpy.services migrations upgrade`); on Azure the `app_db_schemas_pending` sensor does |
 
 The Dagster services and de-tools run the `de-apps:local` image (or `DE_APPS_IMAGE`) with this repo mounted over

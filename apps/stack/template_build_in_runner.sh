@@ -4,8 +4,11 @@
 # Extra args go to pytest.
 set -euo pipefail
 
-# The stack's build engine (the runner's env has BUILD_ENGINE_SERVER and BUILD_ENGINE_DB), in a
-# schema of its own. dbt's profile wants the connection in parts.
+# The stack's build engine (the runner's env has BUILD_ENGINE_SERVER), in template's build
+# database from dcpy/gde/postgres_schemas.yml, as Dagster's build job does, and a schema of its
+# own. dbt's profile wants the connection in parts.
+BUILD_ENGINE_DB="$(python -c 'from dcpy.gde import postgres_schemas; print(postgres_schemas.build_database("template"))')"
+export BUILD_ENGINE_DB
 export BUILD_ENGINE_SCHEMA=db_template
 export BUILD_ENGINE_HOST=postgres BUILD_ENGINE_PORT=5432
 export BUILD_ENGINE_USER=de_build BUILD_ENGINE_PASSWORD=de_build
