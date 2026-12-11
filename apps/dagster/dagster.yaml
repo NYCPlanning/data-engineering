@@ -24,3 +24,7 @@ concurrency:
         value:
           applyLimitPerUniqueValue: true
         limit: 1
+      # The DigitalOcean -> Azure copy (migration.py's jobs): one run at a time, so a backfill
+      # queues instead of filling the runner's memory, and leaves the other slot free.
+      - key: migration
+        limit: 1

@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import traceback
 
 # Replies only on stdout; anything printed or logged goes to stderr.
@@ -62,14 +63,25 @@ def wipe(instance, assets):
     return {}
 
 
-def sensor_status(instance, sensor, status):
-    states = [
-        s
-        for s in instance.all_instigator_state(instigator_type=InstigatorType.SENSOR)
-        if s.name == sensor
-    ]
+def sensor_status(instance, sensor, status, wait_seconds=60):
+    # A sensor has state once the daemon has seen it, which on a stack that just came up can
+    # take a few of its loops: wait for it rather than fail.
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        states = [
+            s
+            for s in instance.all_instigator_state(
+                instigator_type=InstigatorType.SENSOR
+            )
+            if s.name == sensor
+        ]
+        if states or time.monotonic() > deadline:
+            break
+        time.sleep(1)
     if not states:
-        raise ValueError(f"No state for sensor {sensor}: has the daemon ticked it yet?")
+        raise ValueError(
+            f"No state for sensor {sensor} after {wait_seconds} s: is the daemon running?"
+        )
     for state in states:
         instance.update_instigator_state(state.with_status(InstigatorStatus[status]))
     return {}
