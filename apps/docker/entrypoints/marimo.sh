@@ -25,6 +25,14 @@ if [ -d "${seed}" ]; then
         done
 fi
 
+# marimo refuses websockets (so, kernels) from an origin it doesn't recognize, and behind Azure's
+# ingress and the proxy it doesn't recognize the app's public one. MARIMO_ALLOW_ORIGINS:
+# space-separated origins, e.g. https://de-tools.itd-data.dcp.nycnet.
+origins=()
+for o in ${MARIMO_ALLOW_ORIGINS:-}; do
+    origins+=(--allow-origins "${o}")
+done
+
 cd "${notebook_dir}"
 # The password goes in on stdin, not argv, so it isn't in the process list. --quiet drops the
 # startup banner, which prints the URL with the password in it; warnings and errors still log.
@@ -35,4 +43,5 @@ exec marimo --quiet edit "${notebook_dir}" \
     --base-url /notebooks \
     --skip-update-check \
     --no-sandbox \
+    ${origins[@]+"${origins[@]}"} \
     --token-password-file - <<<"${MARIMO_PASSWORD}"

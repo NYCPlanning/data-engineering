@@ -310,6 +310,8 @@ services:
       BUILD_ENGINE_SCHEMA: stack
       MARIMO_PASSWORD: stack
       MARIMO_NOTEBOOK_DIR: /notebooks
+      # Exercises the flag; the stack's own origin is accepted without it.
+      MARIMO_ALLOW_ORIGINS: http://127.0.0.1:18080
     volumes:
       - ../..:/app/data-engineering
       # Stands in for the Azure Files share.
