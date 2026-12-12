@@ -115,10 +115,12 @@ jobs:
       build_name: ${{ env.build_name }}
     steps:
     - name: Check inputs
+      env:
+        INPUTS: ${{ toJSON(github.event.inputs) }}
       run: |
-        echo "running with image tag ${{ (inputs.dev_image == 'true'|| inputs.dev_image == true) && format('dev-{0}', github.head_ref || github.ref_name) || 'latest' }}"
+        echo "running with image tag $tag"
         echo "Workflow inputs are:"
-        echo "${{ toJSON(github.event.inputs) }}"
+        echo "$INPUTS"
   template:
     needs: health_check
     if: inputs.dataset_name == 'template'

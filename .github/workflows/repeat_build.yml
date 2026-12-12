@@ -86,10 +86,12 @@ jobs:
       dev_bucket: ${{ inputs.dev_bucket && format('de-dev-{0}', inputs.dev_bucket) || '' }}
     steps:
     - name: Check inputs
+      env:
+        INPUTS: ${{ toJSON(github.event.inputs) }}
       run: |
-        echo "running with image tag ${{ env.tag }}"
+        echo "running with image tag $tag"
         echo "Workflow inputs are:"
-        echo "${{ toJSON(github.event.inputs) }}"
+        echo "$INPUTS"
   template:
     needs: health_check
     if: inputs.product == 'template'
