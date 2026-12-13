@@ -52,16 +52,16 @@ def get_source_dataset_ids(product_key: ProductKey) -> list[str]:
 
 def get_source_data_versions_to_compare(
     reference_product_key: ProductKey,
-    staging_product_key: ProductKey,
+    product_key: ProductKey,
 ):
     # TODO (nice-to-have) add column with links to ingest templates
     reference_source_data_versions = get_source_data_versions(reference_product_key)
-    latest_source_data_versions = get_source_data_versions(staging_product_key)
+    qa_source_data_versions = get_source_data_versions(product_key)
     source_data_versions = reference_source_data_versions.merge(
-        latest_source_data_versions,
+        qa_source_data_versions,
         left_index=True,
         right_index=True,
-        suffixes=("_reference", "_latest"),
+        suffixes=("_reference", "_qa"),
     )
     source_data_versions.sort_index(ascending=True, inplace=True)
 
@@ -73,13 +73,13 @@ def compare_source_data_columns(source_report_results: dict, pg_client) -> dict:
         reference_table = construct_dataset_by_version(
             dataset_id, source_report_results[dataset_id]["version_reference"]
         )
-        latest_table = construct_dataset_by_version(
-            dataset_id, source_report_results[dataset_id]["version_latest"]
+        qa_table = construct_dataset_by_version(
+            dataset_id, source_report_results[dataset_id]["version_qa"]
         )
         reference_columns = pg_client.get_table_columns(table_name=reference_table)
-        latest_columns = pg_client.get_table_columns(table_name=latest_table)
+        qa_columns = pg_client.get_table_columns(table_name=qa_table)
         source_report_results[dataset_id]["same_columns"] = (
-            reference_columns == latest_columns
+            reference_columns == qa_columns
         )
     return source_report_results
 
@@ -89,13 +89,13 @@ def compare_source_data_row_count(source_report_results: dict, pg_client) -> dic
         reference_table = construct_dataset_by_version(
             dataset_name, source_report_results[dataset_name]["version_reference"]
         )
-        latest_table = construct_dataset_by_version(
-            dataset_name, source_report_results[dataset_name]["version_latest"]
+        qa_table = construct_dataset_by_version(
+            dataset_name, source_report_results[dataset_name]["version_qa"]
         )
         reference_row_count = pg_client.get_table_row_count(table_name=reference_table)
-        latest_row_count = pg_client.get_table_row_count(table_name=latest_table)
+        qa_row_count = pg_client.get_table_row_count(table_name=qa_table)
         source_report_results[dataset_name]["same_row_count"] = (
-            reference_row_count == latest_row_count
+            reference_row_count == qa_row_count
         )
     return source_report_results
 
@@ -107,9 +107,9 @@ def load_source_data_to_compare(
     version_reference = cast(
         str, source_data_versions.loc[dataset]["version_reference"]
     )
-    version_staging = cast(str, source_data_versions.loc[dataset]["version_latest"])
-    print(f"⏳ Loading {dataset} ({version_reference}, {version_staging}) ...")
-    for version in [version_reference, version_staging]:
+    version_qa = cast(str, source_data_versions.loc[dataset]["version_qa"])
+    print(f"⏳ Loading {dataset} ({version_reference}, {version_qa}) ...")
+    for version in [version_reference, version_qa]:
         status_message = load_source_data(
             dataset_id=dataset, version=version, pg_client=pg_client
         )

@@ -21,7 +21,7 @@ VIZKEY = {
 
 
 def get_data(
-    staging_product_key: ProductKey,
+    product_key: ProductKey,
     reference_product_key: ProductKey,
 ) -> dict:
     rv = {}
@@ -33,16 +33,16 @@ def get_data(
     }
 
     for t in tables["analysis"]:
-        rv[t] = read_csv_cached(staging_product_key, f"analysis/{t}.csv")
+        rv[t] = read_csv_cached(product_key, f"analysis/{t}.csv")
         rv["pre_" + t] = read_csv_cached(reference_product_key, f"analysis/{t}.csv")
 
     for t in tables["others"]:
-        rv[t] = read_csv_cached(staging_product_key, f"{t}.csv")
+        rv[t] = read_csv_cached(product_key, f"{t}.csv")
         rv["pre_" + t] = read_csv_cached(reference_product_key, f"{t}.csv")
     for t in tables["no_version_compare"]:
-        rv[t] = read_csv_cached(staging_product_key, f"{t}.csv")
+        rv[t] = read_csv_cached(product_key, f"{t}.csv")
     for t in tables["geometries"]:
-        rv[t] = read_shapefile_cached(staging_product_key, f"{t}.shp.zip")
+        rv[t] = read_shapefile_cached(product_key, f"{t}.shp.zip")
         rv["pre_" + t] = read_shapefile_cached(reference_product_key, f"{t}.shp.zip")
     return rv
 

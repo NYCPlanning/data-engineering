@@ -27,24 +27,24 @@ def ztl():
             "Sources",
         ),
     )
-    staging_product_key = sidebar.data_selection(PRODUCT, "Choose an output to QA")
-    if not staging_product_key:
+    product_key = sidebar.data_selection(PRODUCT, "Choose a version to QA")
+    if not product_key:
         st.header("Select a version.")
     else:
-        build_outputs.data_directory_link(staging_product_key)
+        build_outputs.data_directory_link(product_key)
 
         if report_type == "Sources":
             reference_product_key = sidebar.data_selection(
-                PRODUCT, "Choose a staging version"
+                PRODUCT, "Choose a version to compare to"
             )
             if not reference_product_key:
-                st.header("Select a reference version.")
+                st.header("Select a version to compare to.")
             else:
                 sources_report(
+                    product_key=product_key,
                     reference_product_key=reference_product_key,
-                    staging_product_key=staging_product_key,
                 )
         elif report_type == "Outputs":
-            output_report(staging_product_key)
+            output_report(product_key)
         else:
             raise KeyError(f"Invalid ZTL report type {report_type}")
