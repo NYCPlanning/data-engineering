@@ -104,3 +104,31 @@ b4ac5fae9698424a26967fce61e6b7b0,bbl,2000000000,2059000001,omb_aims_buildings Va
 64651f0190d38ecd48f498ddbaf5218f,bbl,1000000000,1018010005,omb_aims_buildings Wagner Houses Pool Entrance Booth: DPR Wagner Houses Pool lot
 7ac88242872806402d6931acb07654bb,bbl,,4006580053,"dot_facilities Steinway No. 2, Field: DOT lists block 658 lot 53, a DOT-owned lot in PLUTO and COLP Steinway #2 Parking Field; 31-30 Steinway Street does not geocode"
 852af0481495b153221248f67f439966,bbl,,2032310350,"dot_facilities 207th St. Yard: DOT lists Bronx block 3231 lot 350, a DOT-owned lot on Landing Road at the Bronx end of the University Heights Bridge; 300 West Fordham Road does not geocode"
+03af66f581a8c0cb9b44d3820c20719d,bbl,,,"dot_facilities 11th Street and 53rd Avenue - LIE Lane Reversal Shed: Open: likely under the LIE (el-space), no tax lot; needs intersection geocoding or a coordinate"
+e94154070cfa7a21b4eb821cea8cad40,bbl,,,"dot_facilities 151 Macquesten Pkwy S.: Open: in Mount Vernon, outside NYC; remove or leave unmapped"
+80fb13a72418a6e42129aec46b26c53f,bbl,,,"dot_facilities 153rd Street: Open: muster yard, possibly under the E 153rd St bridge; no tax lot found"
+00eb39bdbbb2422b4b9967189f2ac606,bbl,,,"dot_facilities 51-06 Van Dam Street: Open: real address that did not geocode; near the LIE approach, check the tax map"
+80a8a3b5e75a2a7404f271fb5fa7aa06,bbl,,,dot_facilities BX SIM CWC: Open: Geosupport gives highway pseudo-lot 2200209999; likely under an expressway
+48b36feb6c18b37c8a78f8a5d04b9627,bbl,,,"dot_facilities Flushing No. 4, Field: Open: surface municipal lot, check the tax map for a BBL"
+b510a6e4d3c340cec962c5240754fcd6,bbl,,,"dot_facilities Gowanus, Field: No BBL: under the Gowanus Expressway (el-space)"
+be3f2c4374ed49e0df374db1782645f8,bbl,,,dot_facilities Gracie Square & F D R Drive: Left as is
+53c440f4e0173d23c23fb0c8aedb202f,bbl,,,dot_facilities JFK - Open Streets: Open: intersection only (155th Ave and 130th Pl); needs intersection geocoding or a coordinate
+e19ad376313353fa6ad3a16ed1163d73,bbl,,,dot_facilities Rosedale West: Open: real address that did not geocode; check the tax map for a BBL
+1528c6e5974b269659b214ad0e0df75d,bbl,,,dot_facilities Shamrock Stables: No BBL: under the FDR at E 61st St (el-space)
+04cfa49ddb5f8f3746557fc1a64f524b,bbl,,,"dot_facilities Sunny Side, Field: Open: no location given (multiple blocks); ask DOT which site"
+87d6bd7cf9b616f00eeb269ca1872368,bbl,4201799999,,"dsny_facilities Creedmore Salt: Open: address is correct; sits at the DSNY Queens 11/13A garage, which DSNY and Geosupport put on pseudo-lot 4201799999. AIMS has Queens 11 Garage on 4078600001 (block 7860); resolve with the garage"
+358af8ef7333727a8c057129e70984fb,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; ADMINISTRATION HEADQUARTERS: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+2210b91e09ff8659d88d00160a244995,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT AND STORAGE: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+7fae126b94e591c87355b9492fd1c9b6,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT AND STORAGE: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+312d2499a4de5646a0b07519753cfc0f,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+69887ff17637dfb2ac9b4332b9715232,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+b4136466f112529590e0de65a8735fea,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+bd022009b9036a99e44cc8dba9675dab,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+f2545295ce0fe7400685f34d5e5a82d7,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+f40513ad397b8f69b2780f4716a3664d,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+f5c24332f018904b207bbc9ce6f83a46,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; COMFORT STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+00146afef1c1f7b0982e4a17b2893f15,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; LIFEGUARD AND FIRST AID STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+080637fb75ea6198e406bab55f4a86df,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; LIFEGUARD BUILDING: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+ec88253905e25f225a84c76aaca225ea,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; LIFEGUARD QUARTERS & FIRST AID: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+5691c0ebddd650287997eb7215cf2c82,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; LIFEGUARD STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
+e30e444da242c53e2050edc3a2a280bb,bbl,3000000000,,"omb_aims_buildings CONEY ISLAND BEACH AND BOARDWALK; LIFEGUARD STATION: Open, not reviewed. Suggested 3087000250 (Parks Coney Island Beach & Boardwalk lot); the boardwalk spans many lots"
