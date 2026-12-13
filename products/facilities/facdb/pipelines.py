@@ -987,8 +987,11 @@ def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
         dtype=str,
         keep_default_na=False,
     )
+    # A row with no new_value is an open question, not a correction
     corrections = corrections[
-        corrections.uid.isin(df.uid) & corrections.field.isin(df.columns)
+        corrections.uid.isin(df.uid)
+        & corrections.field.isin(df.columns)
+        & (corrections.new_value != "")
     ]
     not_applied: dict[str, dict[str, str]] = {}
     for c in corrections.itertuples():

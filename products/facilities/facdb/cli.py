@@ -1,4 +1,5 @@
 import concurrent.futures
+import csv
 import importlib
 import shlex
 import shutil
@@ -46,7 +47,7 @@ _CSV_EXPORTS = [
     ("qc_recordcounts", "qa/recordcounts"),
     ("qc_subgrpbins", "qa/subgrpbins"),
     ("corrections_not_applied", "qa/corrections_not_applied"),
-    ("agency_bin_bbl_conflicts", "review/corrections"),
+    ("review_corrections", "review/corrections"),
 ]
 
 
@@ -225,6 +226,60 @@ def _cli_reformat_facdb():
         SQL_PATH / "_reformat_facdb.sql",
         build_schema=BUILD_NAME,
     )
+
+
+_CORRECTION_COLUMNS = ["uid", "field", "old_value", "new_value", "note"]
+_MANUAL_CORRECTIONS = Path(__file__).parent / "data" / "manual_corrections.csv"
+
+
+def import_corrections(review: list[dict], current: list[dict]) -> list[dict]:
+    """Turn a reviewed corrections file into the rows of manual_corrections.csv.
+
+    The reviewed file replaces the current rows, so a deleted row drops its correction.
+    Rows keep the current file's order, with new rows after them, so the diff shows
+    only what the reviewer changed. Rows the reviewer left blank are dropped.
+    """
+    missing = [c for c in _CORRECTION_COLUMNS if c not in (review[0] if review else {})]
+    if missing:
+        raise ValueError(f"The reviewed file has no {', '.join(missing)} column")
+
+    rows: dict[tuple[str, str], dict] = {}
+    for row in review:
+        kept = {c: row[c] or "" for c in _CORRECTION_COLUMNS}
+        untouched = (
+            not kept["new_value"] and not kept["note"] and kept["field"] != "remove"
+        )
+        if untouched:
+            continue
+        key = (kept["uid"], kept["field"])
+        if key in rows:
+            raise ValueError(
+                f"The reviewed file has more than one {key[1]} row for {key[0]}"
+            )
+        rows[key] = kept
+
+    order = [(r["uid"], r["field"]) for r in current]
+    ordered = [rows.pop(key) for key in order if key in rows]
+    return ordered + list(rows.values())
+
+
+@app.command("import_corrections")
+def _cli_import_corrections(
+    review_file: Path = typer.Argument(..., help="A reviewed review/corrections.csv"),
+):
+    """Replace manual_corrections.csv with a reviewed corrections file."""
+    with open(review_file, newline="", encoding="utf-8-sig") as f:
+        review = list(csv.DictReader(f))
+    with open(_MANUAL_CORRECTIONS, newline="", encoding="utf-8") as f:
+        current = list(csv.DictReader(f))
+
+    rows = import_corrections(review, current)
+
+    with open(_MANUAL_CORRECTIONS, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=_CORRECTION_COLUMNS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    typer.echo(f"Wrote {len(rows)} corrections to {_MANUAL_CORRECTIONS}")
 
 
 @app.command("export")
