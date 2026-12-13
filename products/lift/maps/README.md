@@ -7,16 +7,18 @@ Configuration for the LIFT CARTO Builder maps, managed with the [CARTO CLI](http
 | | [LIFT Tracker Map](https://clausa.app.carto.com/builder/73a850dd-0c8d-4eef-ad31-d32daf5c8160) | `shared.lift_26v1_lots` |
 | [`lift_tracker_dev.json`](./lift_tracker_dev.json) | [LIFT Tracker Map - DEV 1](https://clausa.app.carto.com/builder/8735d5c1-94eb-472f-a2b8-fb8106c54e9b) | `shared.lift_dev_lots`, `shared.lift_dev_community_districts`, `shared.lift_dev_council_districts` |
 | [`lift_tracker_dev_2.json`](./lift_tracker_dev_2.json) | [LIFT Tracker Map - DEV 2](https://clausa.app.carto.com/builder/efd89914-af02-47b1-b772-9505946fe34d) | `shared.lift_dev_lots`, `shared.lift_dev_2_community_districts`, `shared.lift_dev_council_districts` |
+| [`lift_tracker_dev_3.json`](./lift_tracker_dev_3.json) | [LIFT Tracker Map - DEV 3](https://clausa.app.carto.com/builder/7ab8b384-d1bb-4327-9975-2c907e02d97d) | `shared.lift_dev_lots`, `shared.lift_dev_2_community_districts`, `shared.lift_dev_council_districts` |
 
 LIFT Tracker Map was the first map, made to show that a password-protected map of this data works.
 It isn't managed here.
 DEV 1 is the map reviewers gave feedback on ([#2739](https://github.com/NYCPlanning/data-engineering/issues/2739)).
 DEV 2 started as a copy of DEV 1, and feedback changes are tried there first so DEV 1 stays as reviewed.
+DEV 3 started as a copy of DEV 2 after reviewers began using DEV 2, so the next round of feedback changes is tried there.
 Which maps to keep is still open.
 A map's title can be changed, and one map's config can be pushed to another, so consolidating later is cheap.
 
-DEV 1 and DEV 2 read the same lots and council district tables, so a new upload of either changes both.
-DEV 2 has its own community districts table, since it groups districts differently from DEV 1.
+All three DEV maps read the same lots and council district tables, so a new upload of either changes all of them.
+DEV 2 and DEV 3 share a community districts table, since it groups districts differently from DEV 1.
 Check both maps' queries still run after an upload that adds or renames columns.
 
 The JSON is a snapshot of what `carto maps get` returns, minus fields the server adds on read, the map's password (`publicMapPassword`), and its sharing (`privacy`).
