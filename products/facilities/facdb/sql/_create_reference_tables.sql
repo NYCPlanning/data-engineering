@@ -18,13 +18,3 @@ INSERT INTO agency_facility_lists VALUES
 ('dsny_facilities'),
 ('hra_facilities'),
 ('omb_aims_buildings');
-
-DROP TABLE IF EXISTS manual_corrections;
-CREATE TABLE manual_corrections (
-    uid TEXT,
-    field TEXT,
-    old_value TEXT,
-    new_value TEXT,
-    note TEXT
-);
-\COPY manual_corrections FROM 'facdb/data/manual_corrections.csv' DELIMITER ',' CSV HEADER;
