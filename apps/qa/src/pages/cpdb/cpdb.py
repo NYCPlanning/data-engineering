@@ -19,9 +19,9 @@ def cpdb():
 
     st.title("Capital Projects Database QA")
 
-    staging_product_key = sidebar.data_selection(PRODUCT, "Choose a dataset for qa")
+    product_key = sidebar.data_selection(PRODUCT, "Choose a version to QA")
     reference_product_key = sidebar.data_selection(
-        PRODUCT, "Choose a reference dataset"
+        PRODUCT, "Choose a version to compare to"
     )
     agency_label = {"sagency": "Sponsoring Agency", "magency": "Managing Agency"}
     agency_type = st.sidebar.selectbox(
@@ -56,18 +56,18 @@ def cpdb():
             """
         )
 
-    if not (staging_product_key and reference_product_key):
-        st.info("Choose a dataset and a reference dataset in the sidebar.")
+    if not (product_key and reference_product_key):
+        st.info("Choose a version to QA and a version to compare to in the sidebar.")
         return
 
-    build_outputs.data_directory_link(staging_product_key)
-    data = get_data(staging_product_key, reference_product_key)
+    build_outputs.data_directory_link(product_key)
+    data = get_data(product_key, reference_product_key)
 
     st.header("Mapping Review")
-    mapping_by_source(staging_product_key)
+    mapping_by_source(product_key)
     lost_locations(data)
     newly_mapped(data)
-    unresolved_manual_locations(staging_product_key)
+    unresolved_manual_locations(product_key)
     withinNYC_check(data)
 
     agency_comparisons(
@@ -85,4 +85,4 @@ def cpdb():
 
     adminbounds(data)
     geometry_visualization_report(data)
-    review_files(staging_product_key)
+    review_files(product_key)

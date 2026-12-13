@@ -34,7 +34,7 @@ TEST_DATA_SOURCE_NAMES = [
 TEST_SOURCE_REPORT_RESULTS = {
     TEST_DATA_SOURCE_NAME: {
         "version_reference": "20230306",
-        "version_latest": "20230404",
+        "version_qa": "20230404",
     }
 }
 

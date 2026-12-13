@@ -14,17 +14,15 @@ from shared.utils.source_report import (
 
 
 def sources_report(
+    product_key: ProductKey,
     reference_product_key: ProductKey,
-    staging_product_key: ProductKey,
 ):
     print("STARTING Source Data Review")
     st.header("Source Data Review")
     st.markdown(
         f"""
-    This page reviews the status of all source data used to build this dataset.
-    It compares the latest versions of source data to those used in the build of a reference version of this dataset.
-    
-    The reference dataset version is `{reference_product_key}`.
+    Compares the source data used to build `{product_key}` (`_qa` columns)
+    with the source data used to build `{reference_product_key}` (`_reference` columns).
     """
     )
     pg_client = postgres.PostgresClient(
@@ -34,7 +32,7 @@ def sources_report(
 
     st.subheader("Compare source data versions")
     source_data_versions = get_source_data_versions_to_compare(
-        reference_product_key, staging_product_key
+        reference_product_key, product_key
     )
 
     st.dataframe(source_data_versions)
