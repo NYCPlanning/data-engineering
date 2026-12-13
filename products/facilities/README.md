@@ -49,7 +49,7 @@ A build's output folder has the product files at the top and two folders for QA:
 | `qa/` | Counts by operator, oversight agency, subgroup, capacity type, facility type, and records with a location, each compared with the last release. Also record counts by source, BIN counts by subgroup, and `corrections_not_applied.csv`. | Look for big changes. |
 | `review/` | `corrections.csv` | Every correction so far, and the identifiers the build found to check. Edit it and send back the whole file. |
 
-`corrections.csv` has a row for each correction in `facdb/data/manual_corrections.csv`, and a row for each identifier the build found to check. Each row corrects one field of one record, found by its `uid`. Edit the file and send all of it back. Its `uid`, `field`, `old_value`, `new_value`, and `note` columns replace `manual_corrections.csv`. Deleting a row drops that correction.
+`corrections.csv` has a row for each correction in `seeds/manual_corrections.csv`, and a row for each identifier the build found to check. Each row corrects one field of one record, found by its `uid`. Edit the file and send all of it back. Its `uid`, `field`, `old_value`, `new_value`, and `note` columns replace `manual_corrections.csv`. Deleting a row drops that correction.
 
 `status` says where each row stands:
 

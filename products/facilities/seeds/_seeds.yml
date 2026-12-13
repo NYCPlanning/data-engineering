@@ -82,3 +82,38 @@ seeds:
       - name: opabbrev
         tests:
           - not_null
+  - name: manual_corrections
+    description: >
+      Corrections to single fields of single records, found by uid. Corrections to a
+      source's own columns apply before geocoding (pipelines.py), and the rest apply
+      to the facdb table (_create_facdb.sql). A correction applies only while the
+      field's value matches old_value. A row with no new_value is an open question,
+      and builds skip it. Reviewers edit it through review/corrections.csv.
+    config:
+      # Read as text so values stay as written, since old_value has to match exactly
+      column_types:
+        uid: text
+        field: text
+        old_value: text
+        new_value: text
+        note: text
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [uid, field]
+    columns:
+      - name: uid
+        description: The record's uid.
+        tests:
+          - not_null
+      - name: field
+        description: >
+          The column to correct: a source's own column, a facdb column, or
+          'remove' to drop the record.
+        tests:
+          - not_null
+      - name: old_value
+        description: The value the field has to have for the correction to apply.
+      - name: new_value
+        description: The corrected value.
+      - name: note
+        description: Why, and the evidence for it.

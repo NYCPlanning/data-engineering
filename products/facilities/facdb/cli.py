@@ -229,7 +229,7 @@ def _cli_reformat_facdb():
 
 
 _CORRECTION_COLUMNS = ["uid", "field", "old_value", "new_value", "note"]
-_MANUAL_CORRECTIONS = Path(__file__).parent / "data" / "manual_corrections.csv"
+_MANUAL_CORRECTIONS = PRODUCT_PATH / "seeds" / "manual_corrections.csv"
 
 
 def import_corrections(review: list[dict], current: list[dict]) -> list[dict]:

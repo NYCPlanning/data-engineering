@@ -983,7 +983,7 @@ def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
     _create_facdb.sql adds it to the corrections_not_applied table.
     """
     corrections = pd.read_csv(
-        Path(__file__).parent / "data" / "manual_corrections.csv",
+        Path(__file__).parent.parent / "seeds" / "manual_corrections.csv",
         dtype=str,
         keep_default_na=False,
     )
