@@ -76,13 +76,14 @@ WHERE uid IN (
 );
 
 -- Corrections to a source's own columns were applied before geocoding, so skip
--- them here even when FacDB has a column of the same name
+-- them here even when FacDB has a column of the same name. A row with no new_value
+-- is an open question, not a correction.
 DROP TABLE IF EXISTS facdb_corrections;
 SELECT manual_corrections.*
 INTO facdb_corrections
 FROM manual_corrections
 LEFT JOIN facdb_base ON manual_corrections.uid = facdb_base.uid
-WHERE NOT EXISTS (
+WHERE COALESCE(manual_corrections.new_value, '') != '' AND NOT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE
         table_schema = :'build_schema'

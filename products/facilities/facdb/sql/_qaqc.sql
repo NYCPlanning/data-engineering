@@ -310,9 +310,8 @@ GROUP BY facsubgrp
 ORDER BY count_repeat_bin DESC;
 
 -- Agency BINs and BBLs that disagree with PLUTO or the address. FacDB places these
--- records by the agency's identifiers. Rows are laid out like manual_corrections, so a
--- reviewer's filled-in rows paste straight in. old_value is the agency's own value, which
--- a correction to a source column has to match.
+-- records by the agency's identifiers. old_value is the agency's own value, which a
+-- correction to a source column has to match.
 DROP TABLE IF EXISTS agency_bin_bbl_conflicts;
 WITH agency_lists AS (
     SELECT
@@ -479,3 +478,72 @@ CROSS JOIN
     ) AS corrections (field, old_value, issues)
 WHERE corrections.issues IS NOT null
 ORDER BY checked.datasource, checked.facname, checked.uid, corrections.field;
+
+-- The review file: every manual correction with its status, plus the conflicts above
+-- that no correction covers yet. A reviewer edits it and sends all of it back, and its
+-- uid, field, old_value, new_value, and note columns replace manual_corrections.csv.
+DROP TABLE IF EXISTS review_corrections;
+WITH corrections AS (
+    SELECT
+        c.*,
+        n.pre_corr_value AS current_value,
+        CASE
+            WHEN coalesce(c.new_value, '') = '' AND c.field != 'remove' THEN 'open'
+            WHEN NOT EXISTS (
+                SELECT 1 FROM facdb_base AS b
+                WHERE b.uid = c.uid
+            ) THEN 'record not found'
+            WHEN n.uid IS NOT null THEN 'not applied'
+            ELSE 'applied'
+        END AS status
+    FROM manual_corrections AS c
+    LEFT JOIN corrections_not_applied AS n ON c.uid = n.uid AND c.field = n.field
+),
+
+review AS (
+    SELECT
+        coalesce(c.uid, a.uid) AS uid,
+        coalesce(c.status, 'new') AS status,
+        coalesce(c.field, a.field) AS field,
+        CASE WHEN c.uid IS null THEN a.old_value ELSE c.old_value END AS old_value,
+        c.new_value,
+        c.note,
+        c.current_value,
+        a.issues,
+        a.address_bin,
+        a.address_bbl,
+        a.pluto_address,
+        a.pluto_owner
+    FROM corrections AS c
+    FULL JOIN agency_bin_bbl_conflicts AS a ON c.uid = a.uid AND c.field = a.field
+)
+
+SELECT
+    review.uid,
+    base.source AS datasource,
+    coalesce(facdb.facname, base.facname) AS facname,
+    coalesce(facdb.address, base.address) AS address,
+    review.status,
+    review.field,
+    review.old_value,
+    review.new_value,
+    review.note,
+    review.current_value,
+    review.issues,
+    coalesce(facdb.bin::text, base.bin::text) AS bin,
+    coalesce(facdb.bbl::text, base.bbl::text) AS bbl,
+    review.address_bin,
+    review.address_bbl,
+    review.pluto_address,
+    review.pluto_owner
+INTO review_corrections
+FROM review
+LEFT JOIN facdb_base AS base ON review.uid = base.uid
+LEFT JOIN facdb ON review.uid = facdb.uid
+-- Confidential sites stay out of every export
+WHERE
+    review.uid NOT IN (
+        SELECT uid FROM hra_facilities
+        WHERE confidential::boolean
+    )
+ORDER BY datasource, facname, review.uid, review.field;
