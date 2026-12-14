@@ -121,19 +121,19 @@ _edc_projects AS (
         b.geom,
         array_append(ARRAY[]::text[], a.uid) AS record_id_input,
         (CASE
-            WHEN build_year::numeric <= date_part('year', current_date) + 5
+            WHEN build_year::numeric <= (SELECT latest_complete_year()) + 5
                 THEN 1
             ELSE 0
         END) AS prop_within_5_years,
         (CASE
             WHEN
-                build_year::numeric > date_part('year', current_date) + 5
-                AND build_year::numeric <= date_part('year', current_date) + 10
+                build_year::numeric > (SELECT latest_complete_year()) + 5
+                AND build_year::numeric <= (SELECT latest_complete_year()) + 10
                 THEN 1
             ELSE 0
         END) AS prop_5_to_10_years,
         (CASE
-            WHEN build_year::numeric > date_part('year', current_date) + 10
+            WHEN build_year::numeric > (SELECT latest_complete_year()) + 10
                 THEN 1
             ELSE 0
         END) AS prop_after_10_years,
@@ -178,6 +178,7 @@ _dcp_n_study_future AS (
         within5::numeric AS prop_within_5_years,
         f5to10::numeric AS prop_5_to_10_years,
         after10::numeric AS prop_after_10_years,
+        yr_unclear::numeric AS prop_uncertain_timing,
         0 AS phasing_known,
         geometry AS geom,
         NULL::integer AS nycha,
@@ -201,6 +202,7 @@ _dcp_n_study_projected AS (
         within5::numeric AS prop_within_5_years,
         f5to10::numeric AS prop_5_to_10_years,
         after10::numeric AS prop_after_10_years,
+        yr_unclear::numeric AS prop_uncertain_timing,
         1 AS phasing_known,
         geometry AS geom,
         NULL::integer AS nycha,
@@ -347,6 +349,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -367,6 +370,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -387,6 +391,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -407,6 +412,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -427,6 +433,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -447,6 +454,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -467,6 +475,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -487,6 +496,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -508,6 +518,7 @@ FROM (
         prop_within_5_years,
         prop_5_to_10_years,
         prop_after_10_years,
+        0 AS prop_uncertain_timing,
         phasing_known,
         nycha,
         classb,

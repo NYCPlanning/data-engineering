@@ -31,6 +31,7 @@ future_units_with_cdta AS (
         coalesce(within_5_years_in_cdta, 0) AS within_5_years_in_cdta,
         coalesce(from_5_to_10_years_in_cdta, 0) AS from_5_to_10_years_in_cdta,
         coalesce(after_10_years_in_cdta, 0) AS after_10_years_in_cdta,
+        coalesce(uncertain_timing_in_cdta, 0) AS uncertain_timing_in_cdta,
         cdta_geometry
     FROM project_records_with_cdta_details
     WHERE units_net != 0
@@ -48,6 +49,7 @@ future_units_by_cdta AS (
         sum(within_5_years_in_cdta) AS within_5_years,
         sum(from_5_to_10_years_in_cdta) AS from_5_to_10_years,
         sum(after_10_years_in_cdta) AS after_10_years,
+        sum(uncertain_timing_in_cdta) AS uncertain_timing,
         cdta_geometry
     FROM future_units_with_cdta
     GROUP BY cdta, cdta_geometry

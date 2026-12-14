@@ -32,9 +32,13 @@ output, not yet confirmed directly).
 | [KPDB-DOC-01](#kpdb-doc-01) | Docs | Docs and build disagree about projects and corrections | Open | 2026 dev build |
 | [KPDB-DOB-01](#kpdb-dob-01) | DOB matching | An unreviewed DOB record matched to several projects counts in each | Open | 2026 dev build |
 | [KPDB-ZAP-01](#kpdb-zap-01) | ZAP | Projects in `zap_record_ids` dropped for having no geometry | Open | 2026 dev build |
+| [KPDB-PHS-01](#kpdb-phs-01) | Phasing | Docs and build disagree about which records get phasing | Open | 2026 exports build |
 
 "2026 dev build" is the `dm-kpdb-2026` build of 2026-11-29: ZAP 20261109, `dcp_housing` 26Q2, and
 corrections from `edm-private` folder `20261129`.
+
+"2026 exports build" is the `dm-kpdb-exports` build of 2026-12-01: ZAP 20261130, with the same
+`dcp_housing` and corrections.
 
 ## Corrections
 
@@ -176,6 +180,31 @@ being held out.
 **What would settle it:** the Housing team resolves the 41 this round. Separately, decide
 whether an unresolved multimatch should be counted in neither project, or in one chosen by rule,
 until it's reviewed.
+
+## Phasing
+
+### KPDB-PHS-01
+
+**Docs and build disagree about which records get phasing** · Open · Last verified 2026 exports
+build · Evidence: measured
+
+95,607 of 1,079,891 net units have no phasing (`future_units_without_phasing`):
+
+| Records | Count | Units | Docs say | Build does |
+|---|---|---|---|---|
+| DOB partially completed jobs | 4 | 1,011 | nothing | no phasing |
+| Neighborhood Study Rezoning Commitments | 12 | 4,686 | shares given, or within 5 years for ENY and East Harlem | the source has 0 for every share. `phasing_known` is still 1. |
+| DCP Planner-Added Projects | 5 | 866 | not listed | the source leaves every share blank. `phasing_known` is still 1. |
+
+Inactive DOB jobs (filed, approved, or permitted) are another 89,044 units without phasing. The
+README used to put them in 5 to 10 years. The Housing team confirmed that no phasing is intended,
+and the README now says so.
+
+Uncertain timing units from future neighborhood studies also count as without phasing.
+`uncertain_timing` keeps them separate.
+
+**What is still open:** with the Housing team, what partially completed jobs should get, and
+whether the commitment and planner-added records need shares in their source files.
 
 ## ZAP
 

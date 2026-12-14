@@ -19,7 +19,8 @@
         completed_units_in_{{ suffix }} = a.completed_units,
         within_5_years_in_{{ suffix }} = a.within_5_years,
         from_5_to_10_years_in_{{ suffix }} = a.from_5_to_10_years,
-        after_10_years_in_{{ suffix }} = a.after_10_years
+        after_10_years_in_{{ suffix }} = a.after_10_years,
+        uncertain_timing_in_{{ suffix }} = a.uncertain_timing
     FROM {{ source('recipe_sources', boundary_table) }} AS b
     WHERE
         a.{{ suffix }} IS NULL

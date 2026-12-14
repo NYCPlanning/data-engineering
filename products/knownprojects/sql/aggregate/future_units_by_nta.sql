@@ -31,6 +31,7 @@ future_units_with_nta AS (
         coalesce(within_5_years_in_nta, 0) AS within_5_years_in_nta,
         coalesce(from_5_to_10_years_in_nta, 0) AS from_5_to_10_years_in_nta,
         coalesce(after_10_years_in_nta, 0) AS after_10_years_in_nta,
+        coalesce(uncertain_timing_in_nta, 0) AS uncertain_timing_in_nta,
         nta_geometry
     FROM project_records_with_nta_details
     WHERE units_net != 0
@@ -48,6 +49,7 @@ future_units_by_nta AS (
         sum(within_5_years_in_nta) AS within_5_years,
         sum(from_5_to_10_years_in_nta) AS from_5_to_10_years,
         sum(after_10_years_in_nta) AS after_10_years,
+        sum(uncertain_timing_in_nta) AS uncertain_timing,
         nta_geometry
     FROM future_units_with_nta
     GROUP BY nta, nta_geometry
