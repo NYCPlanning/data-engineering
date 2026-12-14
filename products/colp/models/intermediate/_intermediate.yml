@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: int__geo_inputs
+    description: The BBL to geocode for each IPIS record (donating lot for air rights lots).
+    columns:
+      - name: natural_key
+        tests:
+          - not_null
+          - unique
+      - name: geo_bbl
+        tests:
+          - not_null
