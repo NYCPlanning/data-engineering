@@ -98,6 +98,8 @@ sources:
   - name: pluto
   - name: export_pluto
     description: final PLUTO table
+  - name: pluto_geom
+    description: lot geometries in 4326 and 2263, clipped and unclipped (from shorelineclip.sql)
   - name: transit_zones_block_to_tz_ranked
     description: Ranked transit zone assignments by block (from transitzone.sql)
   - name: transit_zones_bbl_to_tz_ranked
