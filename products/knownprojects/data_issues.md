@@ -31,7 +31,7 @@ output, not yet confirmed directly).
 | [KPDB-COR-03](#kpdb-cor-03) | Corrections | Some `corrections_project` rows don't hold in `kpdb` | Open | 2026 dev build |
 | [KPDB-DOC-01](#kpdb-doc-01) | Docs | Docs and build disagree about projects and corrections | Open | 2026 dev build |
 | [KPDB-DOB-01](#kpdb-dob-01) | DOB matching | An unreviewed DOB record matched to several projects counts in each | Open | 2026 dev build |
-| [KPDB-ZAP-01](#kpdb-zap-01) | ZAP | Projects in `zap_record_ids` dropped for having no geometry | Open | 2026 dev build |
+| [KPDB-ZAP-01](#kpdb-zap-01) | ZAP | Projects in `zap_record_ids` dropped for having no geometry | Open | 2026 geometry build |
 | [KPDB-PHS-01](#kpdb-phs-01) | Phasing | Docs and build disagree about which records get phasing | Open | 2026 exports build |
 
 "2026 dev build" is the `dm-kpdb-2026` build of 2026-11-29: ZAP 20261109, `dcp_housing` 26Q2, and
@@ -39,6 +39,9 @@ corrections from `edm-private` folder `20261129`.
 
 "2026 exports build" is the `dm-kpdb-exports` build of 2026-12-01: ZAP 20261130, with the same
 `dcp_housing` and corrections.
+
+"2026 geometry build" is the `dm-kpdb-2026` build of 2026-12-14: ZAP 20261214, `dcp_housing` 26Q2,
+and corrections from `edm-private` folder `20261213`.
 
 ## Corrections
 
@@ -210,11 +213,13 @@ whether the commitment and planner-added records need shares in their source fil
 
 ### KPDB-ZAP-01
 
-**Projects in `zap_record_ids` dropped for having no geometry** · Open · Last verified 2026 dev
-build · Evidence: measured
+**Projects in `zap_record_ids` dropped for having no geometry** · Open · Last verified 2026
+geometry build · Evidence: measured
 
-102 of the 2,463 IDs in `zap_record_ids` aren't in `kpdb` because their record has no geometry
-(`review_no_geometry`). `review_zap_projects` shows the same thing, but only for projects with a
+151 of the 2,467 IDs in `zap_record_ids` aren't in `kpdb` because their record has no geometry
+(`review_no_geometry`). A ZAP record's geometry comes only from its lots in `dcp_projectbbls`
+joined to PLUTO. 49 of the 151 have lots in ZAP, but none of those lots are in the PLUTO version
+the build uses. Until this build, those 49 took their geometry from the previous KPDB release. `review_zap_projects` shows the same thing, but only for projects with a
 date in the last three years.
 
 **What is still open:** whether these need geometry corrections, or should come off the list.

@@ -307,20 +307,6 @@ geom_pluto AS (
     GROUP BY applications.record_id
 ),
 
--- Assigning Geometry Using Previous version of KPDB
-geom_kpdb AS (
-    SELECT
-        a.record_id,
-        CASE
-            WHEN b.geometry::geometry IS NULL
-                THEN a.geom
-            ELSE b.geometry::geometry
-        END AS geom
-    FROM geom_pluto AS a
-    LEFT JOIN dcp_knownprojects AS b
-        ON a.record_id = b.record_id
-),
-
 -- Assigning Geometry Using Zoning Map Amendments
 geom_ulurp AS (
     SELECT
@@ -339,7 +325,7 @@ geom_ulurp AS (
                 a.record_id,
                 a.geom,
                 b.crm_project_id
-            FROM geom_kpdb AS a
+            FROM geom_pluto AS a
             LEFT JOIN dcp_projects AS b
                 ON a.record_id = b.project_name
         ) AS a LEFT JOIN dcp_projectactions AS actions
@@ -347,20 +333,6 @@ geom_ulurp AS (
     ) AS a LEFT JOIN dcp_zoningmapamendments AS zma
         ON a.dcp_ulurpnumber = zma.ulurpno
     GROUP BY a.record_id, a.geom
-),
-
--- Correcting geometry for Hudson Square project (P2012M0255) while using old ZAP data
-geom_corrections AS (
-    SELECT
-        a.record_id,
-        CASE
-            WHEN a.record_id = 'P2012M0255'
-                THEN b.geometry
-            ELSE a.geom
-        END AS geom
-    FROM geom_ulurp AS a
-    LEFT JOIN dcp_hudsonsquare AS b
-        ON a.record_id = b.projectid
 )
 
 -- Main table with the geometry lookup
@@ -369,5 +341,5 @@ SELECT
     b.geom
 INTO dcp_application
 FROM _dcp_application AS a
-LEFT JOIN geom_corrections AS b
+LEFT JOIN geom_ulurp AS b
     ON a.record_id = b.record_id;
