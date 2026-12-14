@@ -17,6 +17,8 @@ models:
       - name: within_5_years
       - name: from_5_to_10_years
       - name: after_10_years
+      - name: uncertain_timing
+        description: "Units with no expected completion timing yet. Counted in future_units_without_phasing, not in the year buckets."
       - name: nta_geometry
 
   - name: future_units_by_cdta
@@ -35,6 +37,8 @@ models:
       - name: within_5_years
       - name: from_5_to_10_years
       - name: after_10_years
+      - name: uncertain_timing
+        description: "Units with no expected completion timing yet. Counted in future_units_without_phasing, not in the year buckets."
       - name: cdta_geometry
 
   - name: future_units_by_cd
@@ -53,6 +57,8 @@ models:
       - name: within_5_years
       - name: from_5_to_10_years
       - name: after_10_years
+      - name: uncertain_timing
+        description: "Units with no expected completion timing yet. Counted in future_units_without_phasing, not in the year buckets."
       - name: cd_geometry
 
   - name: future_units_by_ct
@@ -72,3 +78,5 @@ models:
       - name: within_5_years
       - name: from_5_to_10_years
       - name: after_10_years
+      - name: uncertain_timing
+        description: "Units with no expected completion timing yet. Counted in future_units_without_phasing, not in the year buckets."

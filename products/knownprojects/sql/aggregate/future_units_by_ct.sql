@@ -31,6 +31,7 @@ future_units_with_ct AS (
         coalesce(within_5_years_in_ct, 0) AS within_5_years_in_ct,
         coalesce(from_5_to_10_years_in_ct, 0) AS from_5_to_10_years_in_ct,
         coalesce(after_10_years_in_ct, 0) AS after_10_years_in_ct,
+        coalesce(uncertain_timing_in_ct, 0) AS uncertain_timing_in_ct,
         ct_geometry
     FROM project_records_with_ct_details
     WHERE units_net != 0
@@ -48,6 +49,7 @@ future_units_by_ct AS (
         sum(within_5_years_in_ct) AS within_5_years,
         sum(from_5_to_10_years_in_ct) AS from_5_to_10_years,
         sum(after_10_years_in_ct) AS after_10_years,
+        sum(uncertain_timing_in_ct) AS uncertain_timing,
         ct_geometry
     FROM future_units_with_ct
     GROUP BY ct, ct_geometry

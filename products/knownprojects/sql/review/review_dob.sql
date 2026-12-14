@@ -94,7 +94,7 @@ matches AS (
                     (CASE
                         -- Include non-permitted DOB records
                         WHEN b.date IS NULL THEN TRUE
-                        -- Compare permitted DOB records to non-DOB date, where available, or current date
+                        -- Compare permitted DOB records to non-DOB date, where available, or the year after the latest complete year
                         ELSE (CASE
                             WHEN a.date IS NOT NULL
                                 THEN
@@ -105,7 +105,7 @@ matches AS (
                                     - 2
                             ELSE
                                 extract(YEAR FROM b.date::timestamp)
-                                >= extract(YEAR FROM current_date) - 2
+                                >= (SELECT latest_complete_year()) - 1
                         END)
                     END)
             END)
