@@ -16,7 +16,7 @@ from dcpy.lifecycle import connectivity, events
 from dcpy.lifecycle.ingest.run import IngestResult
 from dcpy.lifecycle.launch import IngestRequest
 from dcpy.lifecycle.scripts import ingest as ingest_script
-from ingest import assets, reporting
+from ingest import assets
 from ingest.job import ingest_job, run_config
 
 
@@ -91,13 +91,47 @@ def test_child_asset_depends_on_its_parents_and_shares_their_partitions(template
     }
     assert graph.get(key("validation")).automation_condition is not None
     assert graph.get(key("libraries")).automation_condition is None
+    # Children in their own group: the UI's lineage hides edges inside a collapsed group.
+    groups = {ds: graph.get(key(ds)).group_name for ds in names}
+    assert groups == {
+        "libraries": "ingest",
+        "validation": "ingest_dependents",
+        "supplemented": "ingest_dependents",
+        "other": "ingest",
+    }
 
 
-def test_an_automation_sensor_per_child_tags_runs_with_its_template(templates):
-    templates(libraries="", validation="depends_on: [libraries]\n")
-    (sensor,) = make_defs().sensors  # type: ignore[misc]
-    assert sensor.name == "ingest_after_parents__validation"
-    assert sensor.run_tags == {"template": "validation"}
+def test_one_automation_sensor_targets_every_child_each_in_its_pool(templates):
+    templates(
+        libraries="",
+        validation="depends_on: [libraries]\n",
+        supplemented="depends_on: [validation]\n",
+        evictions="",
+        geocoded="depends_on: [evictions]\n",
+    )
+    defs = make_defs()
+    (sensor,) = defs.sensors  # type: ignore[misc]
+    assert sensor.name == "ingest_automation"
+    assert sensor.asset_selection.resolve(defs.resolve_asset_graph()) == {  # type: ignore[union-attr]
+        key("validation"),
+        key("supplemented"),
+        key("geocoded"),
+    }
+    pools = {
+        a.key.path[-1]: a.op.pool
+        for a in defs.assets or []
+        if isinstance(a, AssetsDefinition)
+    }
+    assert pools == {
+        "validation": "ingest:validation",
+        "supplemented": "ingest:supplemented",
+        "geocoded": "ingest:geocoded",
+    }
+
+
+def test_no_children_no_sensor(templates):
+    templates(libraries="", other="")
+    assert list(make_defs().sensors or []) == []
 
 
 @pytest.mark.parametrize(
@@ -126,8 +160,8 @@ def test_invalid_dependencies_leave_a_reported_asset_without_automation(
 
 
 class Daemon:
-    """Ticks each child's automation sensor the way the daemon does: over its own selection,
-    with its own cursor. A sensor doesn't see what another will request."""
+    """Ticks the automation sensor the way the daemon does: over its selection, with its
+    cursor."""
 
     def __init__(self, defs: Definitions, instance: DagsterInstance):
         self.defs, self.instance = defs, instance
@@ -174,7 +208,9 @@ def test_child_requested_once_per_version_when_every_parent_has_it(templates):
     assert daemon.tick() == {}
 
 
-def test_a_chain_follows_each_link(templates):
+def test_a_chain_is_requested_in_one_tick(templates):
+    """One sensor sees the whole chain: validation will be requested, so supplemented is too,
+    in the same tick (one run, validation's step first)."""
     templates(
         libraries="",
         validation="depends_on: [libraries]\n",
@@ -184,13 +220,7 @@ def test_a_chain_follows_each_link(templates):
     assert daemon.tick() == {}
 
     archive_with_ingest_job(daemon.instance, "libraries", "v1")
-    assert daemon.tick() == {"validation": {"v1"}}
-
-    # validation's run materializes v1 (here, reported as the mirror would)
-    daemon.instance.report_runless_asset_event(
-        reporting.materialization(reporting.Archive("validation", "v1"))
-    )
-    assert daemon.tick() == {"supplemented": {"v1"}}
+    assert daemon.tick() == {"validation": {"v1"}, "supplemented": {"v1"}}
     assert daemon.tick() == {}
 
 

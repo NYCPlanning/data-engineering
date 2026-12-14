@@ -1,8 +1,9 @@
 """Ingest dependencies, per apps/dagster/SPEC.md: when a parent template archives version v, its
-child is ingested at v, once, by the child's automation sensor.
+child is ingested at v, once, by the ingest automation sensor, in the child's pool.
 
 Parent: bpl_libraries_inbox_test, its source files in the seed (see test_ingest.py). Child:
-bpl_libraries_inbox_test_child, whose source is the parent's archive at the child's version."""
+bpl_libraries_inbox_test_child, whose source is the parent's archive at the child's version. Both
+are stack-only templates (apps/stack/ingest_templates/)."""
 
 import json
 import time
@@ -20,7 +21,28 @@ PARTITIONS_DEF = f"ingest__{PARENT}"
 CHILD_TIMEOUT = 240
 # Ticks to wait for a second run that shouldn't come.
 SETTLE_TICKS = 2
-SENSOR = f"ingest_after_parents__{CHILD}"
+SENSOR = "ingest_automation"
+# Dagster tags a run with each pool its steps are in.
+POOL_TAG = f".dagster/pool/ingest:{CHILD}"
+
+_ASSET_NODES = """
+import json, urllib.request
+query = "{ assetNodes { assetKey { path } groupName dependencyKeys { path } dependedByKeys { path } } }"
+request = urllib.request.Request(
+    "http://de-dagster:3000/graphql",
+    data=json.dumps({"query": query}).encode(),
+    headers={"Content-Type": "application/json"},
+)
+nodes = json.load(urllib.request.urlopen(request, timeout=60))["data"]["assetNodes"]
+print(json.dumps({
+    "/".join(n["assetKey"]["path"]): {
+        "group": n["groupName"],
+        "deps": sorted("/".join(k["path"]) for k in n["dependencyKeys"]),
+        "dependents": sorted("/".join(k["path"]) for k in n["dependedByKeys"]),
+    }
+    for n in nodes
+}))
+"""
 
 
 def _datasets_prefix(dataset: str) -> str:
@@ -39,17 +61,28 @@ def _ingest_parent(stack: Stack, version: str) -> None:
 
 
 def _child_runs(stack: Stack, after: int = 0) -> list[tuple[str, str]]:
-    """(partition, status) of the runs tagged with the child template since run id `after`,
-    oldest first."""
+    """(partition, status) of the runs in the child's pool since run id `after`, oldest
+    first."""
     rows = stack.sql(
         "dagster",
         "select coalesce(p.value, ''), r.status from runs r "
-        "join run_tags t on t.run_id = r.run_id and t.key = 'template' "
-        f"and t.value = '{CHILD}' "
+        f"join run_tags t on t.run_id = r.run_id and t.key = '{POOL_TAG}' "
         "left join run_tags p on p.run_id = r.run_id and p.key = 'dagster/partition' "
         f"where r.id > {after} order by r.id",
     )
     return [(r[0], r[1]) for r in rows]
+
+
+def _sensor_runs(stack: Stack, after: int) -> list[str]:
+    """The sensor names tagged on the child's runs since run id `after`."""
+    rows = stack.sql(
+        "dagster",
+        "select coalesce(s.value, '') from runs r "
+        f"join run_tags t on t.run_id = r.run_id and t.key = '{POOL_TAG}' "
+        "left join run_tags s on s.run_id = r.run_id and s.key = 'dagster/sensor_name' "
+        f"where r.id > {after} order by r.id",
+    )
+    return [r[0] for r in rows]
 
 
 def _child_materializations(stack: Stack, after: int) -> list[tuple[str, str]]:
@@ -116,7 +149,8 @@ def test_parent_archive_ingests_the_child_at_its_version(
 
     _ingest_parent(stack, V1)
 
-    # The child's automation sensor launches its ingest at v1, which reads the parent's v1.
+    # The automation sensor launches the child's ingest at v1, in its pool, which reads the
+    # parent's v1.
     child = _datasets_prefix(CHILD)
     expected = [f"{child}{V1}/{CHILD}.parquet", f"{child}{V1}/config.json"]
     deadline = time.time() + CHILD_TIMEOUT
@@ -130,6 +164,8 @@ def test_parent_archive_ingests_the_child_at_its_version(
     while _child_runs(stack, after) != [(V1, "SUCCESS")] and time.time() < deadline:
         time.sleep(1)
     assert _child_runs(stack, after) == [(V1, "SUCCESS")]
+    # Launched by the one automation sensor, which tags its runs with its name.
+    assert _sensor_runs(stack, after) == [SENSOR]
     # The run reported it (the mirror may have too, if it listed the archive first).
     reported = _child_materializations(stack, after_event)
     assert {p for p, _ in reported} == {V1}, reported
@@ -139,3 +175,14 @@ def test_parent_archive_ingests_the_child_at_its_version(
     stack.wait_for_ticks(SENSOR, n=SETTLE_TICKS)
     assert _child_runs(stack, after) == [(V1, "SUCCESS")]
     assert stack.list_blob(BUCKET, child) == expected
+
+
+def test_the_webserver_has_the_lineage_edge(stack: Stack):
+    """The UI draws lineage from the webserver's asset nodes: the child's dependency on its
+    parent is there, and the child is in its own group, so the edge shows between collapsed
+    groups too."""
+    nodes = json.loads(stack.python(_ASSET_NODES))
+    child, parent = nodes[f"ingest/{CHILD}"], nodes[f"ingest/{PARENT}"]
+    assert child["deps"] == [f"ingest/{PARENT}"]
+    assert f"ingest/{CHILD}" in parent["dependents"]
+    assert (parent["group"], child["group"]) == ("ingest", "ingest_dependents")

@@ -9,9 +9,12 @@ Most dataset assets aren't materialized directly; their materializations are rep
 (a template with valid dependencies) is a real asset: it depends on its parents' assets, and
 materializing its partition v runs the child's ingest at version v, whose source reads the
 parents at v. Its automation condition is eager: once every parent has v, its v is
-materialized, once. A sensor per child launches those runs, tagged with the template like every
-ingest run. A template whose dependencies are invalid (unknown parent, cycle, mixed version
-schemes) is logged and stays a reported asset, without parents or automation.
+materialized, once. One sensor, `ingest_automation`, launches those runs for every child. Each
+child is in its own pool, `ingest:<template>`, which dagster.yaml limits to one run at a time.
+Children are in their own group, so the UI's lineage shows the edge between the groups without
+expanding them (it hides edges inside a collapsed group). A template whose dependencies are
+invalid (unknown parent, cycle, mixed version schemes) is logged and stays a reported asset,
+without parents or automation.
 """
 
 import functools
@@ -37,6 +40,8 @@ from dcpy.utils.logging import logger
 
 KEY_PREFIX = "ingest"
 GROUP = "ingest"
+DEPENDENTS_GROUP = "ingest_dependents"
+AUTOMATION_SENSOR = "ingest_automation"
 
 
 def asset_key(dataset: str) -> AssetKey:
@@ -95,6 +100,11 @@ def dataset_specs(datasets: dict[str, str]) -> list[AssetSpec]:
     ]
 
 
+def pool(template: str) -> str:
+    """The child's concurrency pool. No explicit limit: dagster.yaml's default, one run."""
+    return f"{KEY_PREFIX}:{template}"
+
+
 def child_asset(template: str, datasets: list[str], parents: list[str]):
     """The child template's datasets, materialized by ingesting the template at the partition's
     version."""
@@ -105,7 +115,7 @@ def child_asset(template: str, datasets: list[str], parents: list[str]):
             AssetSpec(
                 key=asset_key(ds),
                 deps=[asset_key(p) for p in parents],
-                group_name=GROUP,
+                group_name=DEPENDENTS_GROUP,
                 description=f"Archived versions of {ds}, from ingest template {template}, "
                 f"ingested at each version of {', '.join(parents)}.",
                 tags={"template": template},
@@ -114,6 +124,7 @@ def child_asset(template: str, datasets: list[str], parents: list[str]):
             for ds in datasets
         ],
         partitions_def=partitions_def(datasets[0]),
+        pool=pool(template),
     )
     def ingest_child(context: AssetExecutionContext):
         from .job import run_request
@@ -148,25 +159,28 @@ def child_assets(datasets: dict[str, str]) -> list:
     ]
 
 
-def automation_sensor_name(template: str) -> str:
-    return f"ingest_after_parents__{template}"
-
-
 def automation_sensors(datasets: dict[str, str]) -> list:
-    """One automation condition sensor per child, so its runs carry its template tag (one run
-    per template at a time, dagster.yaml). Runs, not backfills."""
+    """One automation condition sensor over every child. Runs, not backfills. Its runs carry
+    Dagster's own tags (dagster/sensor_name, and the pool as .dagster/pool/<pool>), not the
+    template's: one run can hold several children, siblings at the same version."""
     graph = dependency_graph()
     by_template = _by_template(datasets)
+    keys = [
+        asset_key(ds)
+        for t in graph.dependents()
+        if t in by_template
+        for ds in by_template[t]
+    ]
+    if not keys:
+        return []
     return [
         AutomationConditionSensorDefinition(
-            name=automation_sensor_name(t),
-            target=AssetSelection.assets(*[asset_key(ds) for ds in by_template[t]]),
-            run_tags={"template": t},
+            name=AUTOMATION_SENSOR,
+            target=AssetSelection.assets(*keys),
             default_status=DefaultSensorStatus.RUNNING,
             minimum_interval_seconds=sensor_interval_seconds(),
             emit_backfills=False,
-            description=f"Ingests {t} at each version all its parents have archived.",
+            description="Ingests each child template at each version all its parents "
+            "have archived.",
         )
-        for t in graph.dependents()
-        if t in by_template
     ]
