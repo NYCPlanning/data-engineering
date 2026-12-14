@@ -112,7 +112,15 @@ def sensor_tick(instance, sensor):
     result = sens.evaluate_tick(
         dg.build_sensor_context(instance=instance, definitions=defs)
     )
-    return {"requests": len(result.run_requests or []), "skip": result.skip_message}
+    return {
+        "requests": len(result.run_requests or []),
+        "partitions": sorted(
+            f"{r.asset_selection[0].to_user_string() if r.asset_selection else ''}:"
+            f"{r.partition_key or ''}"
+            for r in result.run_requests or []
+        ),
+        "skip": result.skip_message,
+    }
 
 
 def script(instance, source, args=(), input=""):
