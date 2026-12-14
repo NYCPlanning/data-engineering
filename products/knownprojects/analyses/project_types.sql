@@ -20,6 +20,7 @@ WITH kpdb AS (
             WHEN 'Empire State Development Projected Projects' THEN 'ESD'
             WHEN 'Neighborhood Study Rezoning Commitments' THEN 'NS commitment'
             WHEN 'Neighborhood Study Projected Development Sites' THEN 'NS projected site'
+            WHEN 'Future Neighborhood Studies' THEN 'NS future study'
             WHEN 'DCP Planner-Added Projects' THEN 'planner-added'
             ELSE source
         END AS source_label
