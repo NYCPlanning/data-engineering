@@ -135,11 +135,15 @@ Units get put in three buckets, as a share of each project's net units: within 5
 years, 5 to 10 years, and after 10 years. Some sources give us the shares. For
 the rest we assume them from project status.
 
+A fourth share, uncertain timing, holds units with no expected timing yet. They
+count in `future_units_without_phasing`, but not in any year bucket or in
+`future_phased_units_total`. Only future neighborhood studies use it so far.
+
 Source | Project type | Shares | Bucket
 -- | -- | -- | --
 DOB | Complete | assumed | counted as complete
 DOB | Permit issued, application filed, in progress | assumed | within 5 years
-DOB | Inactive (not withdrawn) | assumed | 5-10 years
+DOB | Inactive (not withdrawn) | none | without phasing
 DOB | Withdrawn | assumed | left out
 DCP Application | all statuses except Record Closed | assumed | 5-10 years
 DCP Application | Record Closed | assumed | left out
@@ -150,16 +154,18 @@ Neighborhood study commitments | Downtown Far Rockaway, Inwood | given | EDC est
 Neighborhood study commitments | Jerome, Bay Street | given | planner estimates
 Neighborhood study commitments | ENY, East Harlem | assumed | within 5 years of the rezoning effective date
 Neighborhood study projected sites | | assumed | spread evenly over the buildout
-Future neighborhood studies | | assumed | spread evenly over the buildout
+Future neighborhood studies | with an adoption date | given | spread over the buildout
+Future neighborhood studies | without an adoption date | given | uncertain timing
 
 **These buckets are relative, not calendar dates.** DOB phasing follows job
 status, so it moves every build. Shares that come from a source were written on
 whatever date that file was made. So "within 5 years" counts from roughly
 whenever the build ran, not from a fixed year.
 
-EDC is the one source that reads a year, and it compares its build year against
-`current_date` rather than anything the recipe pins, so a pinned rebuild in a
-later calendar year moves it. See issue #2629.
+EDC is the one source that reads a year. Its buckets count from the latest
+complete year in `dcp_housing` (the newest year with a Q4 completion), not from
+the build date. With 26Q4 data that year is 2026, so within 5 years means a build
+year of 2031 or earlier. These are the same years the CPP outputs use.
 
 ## Outputs
 

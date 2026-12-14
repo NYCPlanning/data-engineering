@@ -82,9 +82,9 @@ models:
           counts here, and open ZAP applications (34%) all land in
           from_5_to_10_years unless the record is closed. The rest carry
           shares supplied by the source file. Only EDC Projected Projects
-          (0.8%) reads a year, and it compares against current_date, so a
-          pinned rebuild in a later year moves it. Read this as "units KPDB
-          expects within ten years of the build".
+          (0.8%) reads a year. Its buckets count from the latest complete
+          year in dcp_housing, so its edges match the years in this name.
+          Read this as "units KPDB expects within ten years of the build".
         tests: [not_null]
       - name: "projected_units_{{ var('cpp_latest_complete_year') | int + 10 }}"
         description: >
