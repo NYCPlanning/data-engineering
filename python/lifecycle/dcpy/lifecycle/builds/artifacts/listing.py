@@ -5,6 +5,7 @@ Listing reads the stores; there's no catalog of builds yet. `listed_since` lists
 products per call, round-robin, so a frequent caller doesn't list every product every time."""
 
 import json
+import time
 from dataclasses import dataclass, field
 
 from dcpy.lifecycle import products
@@ -51,18 +52,27 @@ class ListedSince:
 
 
 def listed_since(
-    product_names: list[str], cursor: str | None, batch_size: int = 10
+    product_names: list[str],
+    cursor: str | None,
+    batch_size: int = 10,
+    budget_seconds: float | None = None,
 ) -> ListedSince:
     """The next `batch_size` products after the cursor's, listed, and the cursor to pass
-    next time. Starts over at the first product after the last."""
+    next time. Starts over at the first product after the last. With `budget_seconds`, stops
+    early once listing has taken that long (after at least one product), so a slow store
+    doesn't hold a caller past its own time limit."""
     names = sorted(product_names)
     if not names:
         return ListedSince([], json.dumps({"next": 0}))
     start = json.loads(cursor)["next"] if cursor else 0
     start = start if 0 <= start < len(names) else 0
-    batch = names[start : start + batch_size]
-    following = start + len(batch)
+    started = time.monotonic()
+    listed = []
+    for name in names[start : start + batch_size]:
+        listed.append(list_product(name))
+        if budget_seconds is not None and time.monotonic() - started >= budget_seconds:
+            break
+    following = start + len(listed)
     return ListedSince(
-        [list_product(p) for p in batch],
-        json.dumps({"next": following if following < len(names) else 0}),
+        listed, json.dumps({"next": following if following < len(names) else 0})
     )
