@@ -30,7 +30,7 @@ SELECT
     b.rsn,
     b.msg
 INTO ipis_unmapped
-FROM dcas_ipis_deduped AS a
+FROM stg__dcas_ipis AS a
 INNER JOIN dcas_ipis_geocodes AS b
     ON
         a.bbl = b.input_bbl
@@ -54,7 +54,7 @@ SELECT
     b.primary_use_text
 INTO ipis_modified_hnums
 FROM ipis_colp_georesults AS a
-INNER JOIN dcas_ipis_deduped AS b
+INNER JOIN stg__dcas_ipis AS b
     ON a.natural_key = b.natural_key
 WHERE
     a.dcas_hnum <> a.display_hnum
@@ -77,7 +77,7 @@ WITH _ipis_modified_names AS (
         b.primary_use_code,
         b.primary_use_text
     FROM ipis_colp_georesults AS a
-    INNER JOIN dcas_ipis_deduped AS b
+    INNER JOIN stg__dcas_ipis AS b
         ON a.natural_key = b.natural_key
     WHERE b.parcel_name <> a."PARCELNAME"
 ),
@@ -331,7 +331,7 @@ SELECT
     a."PARCELNAME"
 INTO ipis_cd_errors
 FROM _colp AS a
-INNER JOIN dcas_ipis_deduped AS b
+INNER JOIN stg__dcas_ipis AS b
     ON a.natural_key = b.natural_key
 WHERE
     a."CD" <> cast(b.cd AS smallint)

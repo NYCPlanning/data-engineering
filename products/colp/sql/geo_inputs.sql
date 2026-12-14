@@ -58,7 +58,7 @@ SELECT
     a.bbl AS ipis_bbl,
     COALESCE(b.donating_bbl, a.bbl) AS geo_bbl
 INTO geo_inputs
-FROM dcas_ipis_deduped AS a
+FROM stg__dcas_ipis AS a
 LEFT JOIN
     (
         SELECT
