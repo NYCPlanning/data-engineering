@@ -35,6 +35,13 @@ COPY . .
 RUN uv pip install --system --no-deps $(for d in python/*/; do printf -- '-e %s ' "$d"; done) && \
     chmod +x apps/docker/entrypoints/*.sh
 
+# Products' dbt packages, installed here where the network is open: builds don't download them
+# (the build environment's outbound HTTPS is intercepted). Product scripts run `dbt deps` only when
+# dbt_packages/ is missing. VERSION and VERSION_TYPE only satisfy dbt_project.yml's env_var()s.
+RUN for f in products/*/packages.yml; do \
+        (cd "$(dirname "$f")" && VERSION=image VERSION_TYPE=image dbt deps) || exit 1; \
+    done
+
 # DCP's connectors, version schemes and ingest groups for any dcpy process (docs/dcpy/README.md).
 ENV DCPY_SETUP=dcpy.gde:setup
 
