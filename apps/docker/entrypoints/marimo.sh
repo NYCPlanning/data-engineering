@@ -12,6 +12,9 @@ if [ -z "${MARIMO_PASSWORD:-}" ]; then
 fi
 
 notebook_dir="${MARIMO_NOTEBOOK_DIR:-/notebooks}"
+# dcpy's TEMPLATE_DIR default is relative to the working directory: point it at the image's
+# templates, as dagster-common.sh does.
+export TEMPLATE_DIR="${TEMPLATE_DIR:-/app/data-engineering/ingest_templates}"
 seed=/app/data-engineering/notebooks/marimo
 
 mkdir -p "${notebook_dir}"
