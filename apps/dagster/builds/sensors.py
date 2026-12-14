@@ -26,6 +26,9 @@ MIRROR_SENSOR = "builds_mirror"
 APPROVALS_SENSOR = "approved_drafts"
 SOURCE = "mirror"
 MIRROR_BATCH = 10
+# Listing stops after this long: a tick must finish within Dagster's sensor timeout (60 s by
+# default), and the gateway can take several seconds per product.
+MIRROR_BUDGET_SECONDS = 25
 
 
 def make_mirror_sensor(product_names: list[str]):
@@ -39,7 +42,9 @@ def make_mirror_sensor(product_names: list[str]):
     def builds_mirror(context: SensorEvaluationContext) -> SensorResult:
         from dcpy.lifecycle.builds.artifacts import listing
 
-        found = listing.listed_since(product_names, context.cursor, MIRROR_BATCH)
+        found = listing.listed_since(
+            product_names, context.cursor, MIRROR_BATCH, MIRROR_BUDGET_SECONDS
+        )
         listed = [p for artifacts in found.listed for p in reporting.listed(artifacts)]
         new, skipped = reporting.unreported(context.instance, listed)
         if skipped:

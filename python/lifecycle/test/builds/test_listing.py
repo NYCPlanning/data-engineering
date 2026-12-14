@@ -58,3 +58,13 @@ def test_listed_since_goes_round_robin(stores):
     assert [p.product for p in second.listed] == ["zap"]
     assert json.loads(second.cursor) == {"next": 0}
     assert listing.listed_since([], None).listed == []
+
+
+def test_listed_since_stops_at_its_budget(monkeypatch):
+    """Past the budget it stops after the product it's on, and the cursor resumes there."""
+    clock = iter(range(0, 100, 10))
+    monkeypatch.setattr(listing.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(listing, "list_product", listing.ProductArtifacts)
+    found = listing.listed_since(["a", "b", "c", "d"], None, 10, budget_seconds=15)
+    assert [p.product for p in found.listed] == ["a", "b"]
+    assert json.loads(found.cursor) == {"next": 2}
