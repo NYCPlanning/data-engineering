@@ -84,7 +84,7 @@ def ETL(extractor_func) -> callable:
     """
     Decorator for extractor functions that does the following:
     1. extracts data
-    2. adds md5 uid field
+    2. adds md5 uid field, unless the extractor already added one
     3. format field names
     4. if geopandas dataframe, convert geometry to string type
     5. copy table to postgres
@@ -98,8 +98,9 @@ def ETL(extractor_func) -> callable:
         filename = DCP_HOUSING_DATA_FILENAMES[source_dataset_name]
         df = extractor_func(filename)
 
-        # Adding uid
-        df = _hash_each_row(df)
+        # Adding uid, unless the extractor set its own
+        if "uid" not in df.columns:
+            df = _hash_each_row(df)
 
         # Formating field names
         df = _format_field_names(df)
