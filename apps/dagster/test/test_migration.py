@@ -7,7 +7,7 @@ from pathlib import Path
 import migration
 import pytest
 import yaml
-from dagster import AssetKey, DagsterInstance, materialize
+from dagster import AssetKey, DagsterInstance, build_sensor_context, materialize
 
 from dcpy.gde import migrate_do_to_azure as engine
 from dcpy.gde import migrate_manifest, migrate_root_set, migrate_runs
@@ -112,3 +112,39 @@ def test_copies_run_one_at_a_time():
     with open(Path(migration.__file__).parent / "dagster.yaml") as f:
         pools = yaml.safe_load(f)["concurrency"]["pools"]
     assert pools == {"granularity": "run", "default_limit": 1}
+
+
+def test_copies_after_plan(fakes, monkeypatch):
+    """After a plan, an execute: true run for each partition with pending or failed rows, once
+    per plan; keys that aren't partitions are left out."""
+    asked = []
+
+    def keys(*, products, statuses=None, conn_url=None):
+        asked.append((products, tuple(statuses)))
+        return ["db-pluto", "db-nowhere"] if products else ["dpr_parks"]
+
+    monkeypatch.setattr(migrate_manifest, "keys", keys)
+    sensor = migration.migration_copies_after_plan
+    with DagsterInstance.ephemeral() as instance:
+        assert (
+            "hasn't materialized" in sensor(build_sensor_context(instance)).skip_message
+        )
+        assert materialize([migration.migration_plan], instance=instance).success
+
+        result = sensor(build_sensor_context(instance))
+        requests = {(r.asset_selection[0].to_user_string(), r.partition_key): r for r in
+                    result.run_requests}  # fmt: skip
+        assert set(requests) == {
+            ("migrated_products", "db-pluto"),
+            ("migrated_recipes", "dpr_parks"),
+        }
+        assert requests[("migrated_recipes", "dpr_parks")].run_config == {
+            "ops": {"migrated_recipes": {"config": {"execute": True}}}
+        }
+        assert set(asked) == {
+            (True, ("pending", "failed")),
+            (False, ("pending", "failed")),
+        }
+
+        again = sensor(build_sensor_context(instance, cursor=result.cursor))
+        assert "No migration_plan materialization" in again.skip_message

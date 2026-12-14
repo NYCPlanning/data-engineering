@@ -82,7 +82,8 @@ for bucket, objects in spec["seed"].items():
     for key, body in objects.items():
         client.put_object(Bucket=bucket, Key=key, Body=body.encode())
 """
-# The act: plan, then copy one partition of each copy asset, in this stack's Dagster instance.
+# The act, in this stack's Dagster instance: with a plan config, plan; with a product and a
+# dataset, copy those partitions of each copy asset.
 _MATERIALIZE = """
 import json, sys
 from dagster import DagsterInstance, materialize
@@ -90,12 +91,11 @@ import definitions  # noqa: F401  dcpy.gde.setup(), as the code location does
 from migration import migration_plan, migrated_products, migrated_recipes
 plan_config, product, dataset = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
 copy = {"execute": True}
+steps = [(migration_plan, None, plan_config)] if plan_config is not None else []
+if product:
+    steps += [(migrated_products, product, copy), (migrated_recipes, dataset, copy)]
 with DagsterInstance.get() as instance:
-    for asset, partition, config in (
-        (migration_plan, None, plan_config),
-        (migrated_products, product, copy),
-        (migrated_recipes, dataset, copy),
-    ):
+    for asset, partition, config in steps:
         materialize(
             [asset], instance=instance, partition_key=partition,
             run_config={"ops": {asset.key.to_user_string(): {"config": config}}},
@@ -138,7 +138,20 @@ def seeded(stack: Stack):
 
 def test_plan_and_copy(seeded: Stack):
     stack = seeded
-    stack.python(_MATERIALIZE, json.dumps(SOURCE_BUCKETS), PRODUCT, DATASET)
+    copies = "migration_copies_after_plan"
+    stack.python(_MATERIALIZE, json.dumps(SOURCE_BUCKETS), "", "")
+    # After the plan, the nightly sensor asks to copy the pending partitions; the schedule
+    # re-plans.
+    pending = stack.sensor_tick(copies)["partitions"]
+    assert {f"migrated_products:{PRODUCT}", f"migrated_recipes:{DATASET}"} <= set(
+        pending
+    )
+    [replan] = stack.schedule_tick("migration_plan_nightly")["requests"]
+    assert replan["assets"] == ["migration_plan"]
+
+    stack.python(_MATERIALIZE, "null", PRODUCT, DATASET)
+    after = set(stack.sensor_tick(copies)["partitions"])
+    assert not {f"migrated_products:{PRODUCT}", f"migrated_recipes:{DATASET}"} & after
 
     arrived = json.loads(stack.python(_LIST, json.dumps(DEST)))
     assert arrived == [
