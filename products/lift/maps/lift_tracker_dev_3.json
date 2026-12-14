@@ -413,11 +413,10 @@
                   "name": "poa_commitment"
                 }
               ],
-              "style": "panel",
+              "style": "light",
               "templateMode": false
             },
             "enabled": true,
-            "featureFilterScope": "same-source",
             "hover": {
               "fields": [
                 {
@@ -642,11 +641,10 @@
                   "name": "poa_commitment"
                 }
               ],
-              "style": "panel",
+              "style": "light",
               "templateMode": false
             },
             "enabled": true,
-            "featureFilterScope": "same-source",
             "hover": {
               "fields": [
                 {
@@ -750,7 +748,7 @@
                     255,
                     255
                   ],
-                  "size": 8
+                  "size": 12
                 }
               ],
               "visConfig": {
@@ -1544,24 +1542,6 @@
         },
         {
           "collapsible": true,
-          "column": "unitpotential",
-          "dataSource": "33756377-ff9f-4aac-874c-e90ae25bac01",
-          "formatter": "DECIMAL_ZERO",
-          "global": true,
-          "id": "w-sites-units",
-          "isValid": true,
-          "note": "From City Hall's Public Sites for Housing tracker. Only LIFT sites may have a value.",
-          "noteExpanded": true,
-          "noteFormat": "markdown",
-          "operation": "sum",
-          "title": "Total Unit Potential",
-          "type": "formula",
-          "wrapperProps": {
-            "expanded": true
-          }
-        },
-        {
-          "collapsible": true,
           "column": "is_lift_site_label",
           "crossFilteringDataSourceIds": [
             "33756377-ff9f-4aac-874c-e90ae25bac01",
@@ -1572,6 +1552,7 @@
           "global": true,
           "id": "w-lots-lift-status",
           "isValid": true,
+          "note": "Click a bar in this or any widget below to filter the map. Click it again to clear the filter.",
           "operation": "count",
           "operationColumn": "",
           "orderBy": "frequency_desc",
@@ -1673,96 +1654,6 @@
         },
         {
           "collapsible": true,
-          "column": "redev_strategy_label",
-          "crossFilteringDataSourceIds": [
-            "33756377-ff9f-4aac-874c-e90ae25bac01",
-            "7011c8c6-523c-4185-9ca0-fd0bafb0d7bf"
-          ],
-          "dataSource": "33756377-ff9f-4aac-874c-e90ae25bac01",
-          "formatter": "DECIMAL_ZERO",
-          "global": true,
-          "id": "w-sites-strategy",
-          "isValid": true,
-          "operation": "count",
-          "operationColumn": "",
-          "orderBy": "frequency_desc",
-          "title": "Redevelopment strategy",
-          "type": "category",
-          "wrapperProps": {
-            "expanded": false
-          }
-        },
-        {
-          "collapsible": true,
-          "column": "redev_horizon_label",
-          "crossFilteringDataSourceIds": [
-            "33756377-ff9f-4aac-874c-e90ae25bac01",
-            "7011c8c6-523c-4185-9ca0-fd0bafb0d7bf"
-          ],
-          "dataSource": "33756377-ff9f-4aac-874c-e90ae25bac01",
-          "formatter": "DECIMAL_ZERO",
-          "global": true,
-          "id": "w-lots-redev-horizon",
-          "isValid": true,
-          "operation": "count",
-          "operationColumn": "",
-          "orderBy": "frequency_desc",
-          "title": "Redevelopment horizon",
-          "type": "category",
-          "wrapperProps": {
-            "expanded": false
-          }
-        },
-        {
-          "chartType": "bar",
-          "collapsible": true,
-          "column": "redev_target_quarter",
-          "crossFilteringDataSourceIds": [
-            "33756377-ff9f-4aac-874c-e90ae25bac01",
-            "7011c8c6-523c-4185-9ca0-fd0bafb0d7bf"
-          ],
-          "dataSource": "33756377-ff9f-4aac-874c-e90ae25bac01",
-          "formatter": "DECIMAL_ZERO",
-          "global": true,
-          "id": "w-lots-target-quarter",
-          "isValid": true,
-          "note": "Only LIFT sites with a target quarter appear here.",
-          "noteExpanded": true,
-          "noteFormat": "markdown",
-          "operation": "count",
-          "operationColumn": "",
-          "showControls": false,
-          "stepMultiplier": 3,
-          "stepSize": "month",
-          "title": "Target quarter",
-          "type": "timeseries",
-          "wrapperProps": {
-            "expanded": false
-          }
-        },
-        {
-          "collapsible": true,
-          "column": "primary_uses_text_label",
-          "crossFilteringDataSourceIds": [
-            "33756377-ff9f-4aac-874c-e90ae25bac01",
-            "7011c8c6-523c-4185-9ca0-fd0bafb0d7bf"
-          ],
-          "dataSource": "33756377-ff9f-4aac-874c-e90ae25bac01",
-          "formatter": "DECIMAL_ZERO",
-          "global": true,
-          "id": "b80fb43c-a62b-489a-9a8a-80ee3e9d920f",
-          "isValid": true,
-          "operation": "count",
-          "operationColumn": "",
-          "orderBy": "frequency_desc",
-          "title": "Primary use",
-          "type": "category",
-          "wrapperProps": {
-            "expanded": false
-          }
-        },
-        {
-          "collapsible": true,
           "column": "lotarea_capped",
           "crossFilteringDataSourceIds": [
             "33756377-ff9f-4aac-874c-e90ae25bac01",
@@ -1821,27 +1712,6 @@
           "operationColumn": "",
           "orderBy": "alphabetical_asc",
           "title": "Address",
-          "type": "category",
-          "wrapperProps": {
-            "expanded": false
-          }
-        },
-        {
-          "collapsible": true,
-          "column": "bbl",
-          "crossFilteringDataSourceIds": [
-            "33756377-ff9f-4aac-874c-e90ae25bac01",
-            "7011c8c6-523c-4185-9ca0-fd0bafb0d7bf"
-          ],
-          "dataSource": "33756377-ff9f-4aac-874c-e90ae25bac01",
-          "formatter": "DECIMAL_ZERO",
-          "global": true,
-          "id": "w-lots-bbl",
-          "isValid": true,
-          "operation": "count",
-          "operationColumn": "",
-          "orderBy": "alphabetical_asc",
-          "title": "BBL",
           "type": "category",
           "wrapperProps": {
             "expanded": false

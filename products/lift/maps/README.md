@@ -98,6 +98,8 @@ Colors come from the reviewers' design standards.
 - Add a widget note only where its meaning isn't obvious, like what a blank bar means. Leave counts out, since they change with the data.
 - Explain how to use the map in its description. Notes on the table widget don't render.
 - Click pop-ups show the same fields for every lot, so LIFT-only fields are blank on other lots.
+- Lot click pop-ups float next to the lot (the light style), not in the side panel. Builder always puts the side panel on the right, where it covers the widgets.
+- Clicking a lot doesn't filter the map in DEV 3. With "Filter by feature" on, every widget counts only the clicked lot, and that can't be limited to the table.
 
 ## Load the data
 
