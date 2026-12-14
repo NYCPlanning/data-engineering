@@ -136,7 +136,9 @@ def _cli_init():
         BUILD_ENGINE, SQL_PATH / "_create_reference_tables.sql"
     )
     postgres.execute_file_via_shell(BUILD_ENGINE, SQL_PATH / "_procedures.sql")
-    _dbt(["deps"])
+    # dbt packages are installed in the image; install them only when they're missing.
+    if not (Path(PRODUCT_PATH) / "dbt_packages").is_dir():
+        _dbt(["deps"])
     _dbt(
         [
             "build",

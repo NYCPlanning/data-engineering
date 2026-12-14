@@ -109,7 +109,7 @@ stage_config:
     commands:
     - name: dbt_deps
       command_type: shell
-      run: dbt deps
+      run: "[ -d dbt_packages ] || dbt deps"  # installed in the image
     - name: dbt_build
       command_type: shell
       run: >-
