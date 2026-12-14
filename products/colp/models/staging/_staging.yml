@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: stg__dcas_ipis
+    description: DCAS IPIS, one row per natural_key, loader columns removed.
+    columns:
+      - name: natural_key
+        tests:
+          - not_null
+          - unique
+      - name: u_a_use_code
+        description: Should only hold tenancy codes, 1900 and its agreement sub-codes (#3053).
+        tests:
+          - accepted_values:
+              values: ['1900', '1910', '1920', '1930']
+      - name: u_f_use_code
+        description: Should only hold disposition codes (#3053).
+        tests:
+          - accepted_values:
+              values: ['1600', '1610']
