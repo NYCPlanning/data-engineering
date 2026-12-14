@@ -27573,3 +27573,11 @@ bbl,field,old_value,new_value,Type,reason,version
 3034257501,unitstotal,103,12,2,PTS error - units,26v3
 3013737502,unitsres,64,8,2,PTS error - units,26v4
 3013737502,unitstotal,64,8,2,PTS error - units,26v4
+3021997502,unitsres,400,20,2,PTS error - units,26v4
+3021997502,unitstotal,406,26,2,PTS error - units,26v4
+3032687501,unitsres,110,10,2,PTS error - units,26v4
+3032687501,unitstotal,121,11,2,PTS error - units,26v4
+3030897501,unitsres,64,8,2,PTS error - units,26v4
+3030897501,unitstotal,65,9,2,PTS error - units,26v4
+1003037504,unitsres,64,8,2,PTS error - units,26v4
+1003037504,unitstotal,90,14,2,PTS error - units,26v4
