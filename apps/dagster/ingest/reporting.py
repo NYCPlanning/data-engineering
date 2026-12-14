@@ -53,13 +53,14 @@ def unreported(
 def partition_requests(
     instance: DagsterInstance, archives: Iterable[Archive]
 ) -> list[AddDynamicPartitionsRequest]:
-    """Requests adding the archives' versions that aren't partition keys yet."""
-    by_dataset: dict[str, set[str]] = {}
+    """Requests adding the archives' versions that aren't partition keys yet, one per
+    partitions definition: a dependency family's datasets share one, so a version they have in
+    common is added once."""
+    by_name: dict[str, set[str]] = {}
     for a in archives:
-        by_dataset.setdefault(a.dataset, set()).add(a.version)
+        by_name.setdefault(partitions_def_name(a.dataset), set()).add(a.version)
     requests = []
-    for dataset, versions in sorted(by_dataset.items()):
-        name = partitions_def_name(dataset)
+    for name, versions in sorted(by_name.items()):
         existing = set(instance.get_dynamic_partitions(name))
         if new := sorted(versions - existing):
             requests.append(
