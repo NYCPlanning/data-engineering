@@ -56,6 +56,8 @@ CASE
     'council': "COALESCE(CAST(lift.council AS VARCHAR), 'No council district')",
     'juris': "COALESCE(lift.juris, 'None listed')",
     'primary_uses_text': "COALESCE(lift.primary_uses_text, 'None listed')",
+    'primary_use_categories': "COALESCE(use_categories.primary_use_categories, 'None listed')",
+    'primary_use_category': "CASE WHEN use_categories.primary_use_categories LIKE '%;%' THEN 'Multiple uses' ELSE COALESCE(use_categories.primary_use_categories, 'None listed') END",
     'redev_strategy': "COALESCE(redev_strategy_spellings.canonical, " ~ not_set ~ ")",
     'redev_horizon': "COALESCE(" ~ horizon ~ ", " ~ not_set ~ ")",
     'redev_target_quarter': "COALESCE(" ~ quarter ~ ", " ~ not_set ~ ")",
@@ -85,6 +87,10 @@ tracts AS (
 
 districts AS (
     SELECT borocd, community_district FROM {{ ref('stg__dcp_cdboundaries') }}
+),
+
+use_categories AS (
+    SELECT bbl, primary_use_categories FROM {{ ref('int__lift_use_categories') }}
 ),
 {% for col in category_columns %}
 {{ col }}_spellings AS (
@@ -152,6 +158,7 @@ SELECT
     {{ horizon }} AS redev_horizon,
     {{ status }} AS redev_status,
     districts.community_district,
+    use_categories.primary_use_categories,
     tracts.cdta2020,
     tracts.cdtaname,
     -- One readable list of the flags a lot carries, for popups; null when it has none.
@@ -182,6 +189,7 @@ LEFT JOIN pluto ON lift.bbl = pluto.bbl
 LEFT JOIN ahft_districts ON lift.cd = ahft_districts.borocd
 LEFT JOIN tracts ON lift.boroct2020 = tracts.boroct2020
 LEFT JOIN districts ON lift.cd = districts.borocd
+LEFT JOIN use_categories ON lift.bbl = use_categories.bbl
 {%- for col in category_columns %}
 LEFT JOIN {{ col }}_spellings ON LOWER({{ squish.format('lift.' ~ col) }}) = {{ col }}_spellings.spelling_key
 {%- endfor %}

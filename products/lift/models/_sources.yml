@@ -8,6 +8,7 @@ sources:
   - name: dcp_mappluto_wi
   - name: dcp_ct2020
   - name: dcp_cdboundaries
+  - name: dcp_colp
   - name: dri_subindices_indicators
   - name: cpdb_projects_poly
   - name: cpdb_projects_points

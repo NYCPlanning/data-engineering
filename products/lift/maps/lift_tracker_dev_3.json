@@ -28,8 +28,8 @@
       "name": null,
       "prepareLabels": true,
       "queryParameters": null,
-      "queryTemplate": "SELECT lot.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot",
-      "source": "SELECT lot.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot",
+      "queryTemplate": "SELECT lift_lots.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lots",
+      "source": "SELECT lift_lots.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lots",
       "spatialIndex": null,
       "type": "query",
       "uniqueIdProperty": null
@@ -103,8 +103,8 @@
       "name": null,
       "prepareLabels": false,
       "queryParameters": null,
-      "queryTemplate": "SELECT lot.* EXCEPT (geom), ST_CENTROID(lot.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
-      "source": "SELECT lot.* EXCEPT (geom), ST_CENTROID(lot.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
+      "queryTemplate": "SELECT lift_lots.* EXCEPT (geom), ST_CENTROID(lift_lots.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lots\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
+      "source": "SELECT lift_lots.* EXCEPT (geom), ST_CENTROID(lift_lots.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lots\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
       "spatialIndex": null,
       "type": "query",
       "uniqueIdProperty": null
@@ -341,6 +341,10 @@
                   "name": "dcas_flags_label"
                 },
                 {
+                  "customName": "Primary use category",
+                  "name": "primary_use_categories_label"
+                },
+                {
                   "customName": "Primary uses",
                   "name": "primary_uses_text_label"
                 },
@@ -575,6 +579,10 @@
                 {
                   "customName": "Flags",
                   "name": "dcas_flags_label"
+                },
+                {
+                  "customName": "Primary use category",
+                  "name": "primary_use_categories_label"
                 },
                 {
                   "customName": "Primary uses",
@@ -1663,6 +1671,30 @@
           "operationColumn": "",
           "orderBy": "frequency_desc",
           "title": "Council district",
+          "type": "category",
+          "wrapperProps": {
+            "expanded": false
+          }
+        },
+        {
+          "collapsible": true,
+          "column": "primary_use_category_label",
+          "crossFilteringDataSourceIds": [
+            "33756377-ff9f-4aac-874c-e90ae25bac01",
+            "7011c8c6-523c-4185-9ca0-fd0bafb0d7bf"
+          ],
+          "dataSource": "33756377-ff9f-4aac-874c-e90ae25bac01",
+          "formatter": "DECIMAL_ZERO",
+          "global": true,
+          "id": "w-lots-use-category",
+          "isValid": true,
+          "note": "COLP's categories for the lot's primary uses. Lots with uses in more than one category are grouped as \"Multiple uses\". A lot's pop-up lists its categories.",
+          "noteExpanded": true,
+          "noteFormat": "markdown",
+          "operation": "count",
+          "operationColumn": "",
+          "orderBy": "frequency_desc",
+          "title": "Primary use category",
           "type": "category",
           "wrapperProps": {
             "expanded": false

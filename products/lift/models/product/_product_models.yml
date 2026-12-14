@@ -110,6 +110,18 @@ models:
     description: '"None listed" where DCAS leaves juris blank (see LIFT-03).'
   - name: primary_uses_text_label
     description: '"None listed" where DCAS gives no primary use.'
+  - name: primary_use_categories
+    description: >
+      COLP's expanded categories for the lot's use types in primary_uses_text, separated by
+      semicolons. "Not in COLP" for a use type COLP doesn't list, and "No COLP category" for
+      one COLP lists without a category.
+  - name: primary_use_categories_label
+    description: '"None listed" where DCAS gives no primary use.'
+  - name: primary_use_category_label
+    description: >
+      primary_use_categories for a map widget, with "Multiple uses" for a lot whose uses
+      fall in more than one category, so the widget has one bar per category. "None listed"
+      where DCAS gives no primary use.
   - name: council_label
     description: '"No council district" when DCAS gives none.'
   - name: community_district_label
