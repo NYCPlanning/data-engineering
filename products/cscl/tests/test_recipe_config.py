@@ -55,7 +55,7 @@ def _dbt_commands(recipe):
         cmd
         for stage in DBT_STAGES
         for cmd in recipe.stage_config[stage].commands
-        if cmd.run.startswith("dbt ") and cmd.run != "dbt deps"
+        if cmd.run.startswith("dbt ")
     ]
 
 

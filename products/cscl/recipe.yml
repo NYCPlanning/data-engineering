@@ -1530,7 +1530,7 @@ stage_config:
   builds.build:
     commands:
       - name: dbt_deps
-        run: dbt deps
+        run: "[ -d dbt_packages ] || dbt deps"  # installed in the image
       - name: dbt_seed
         run: dbt seed --vars "$DBT_VARS"
       - name: dbt_run
