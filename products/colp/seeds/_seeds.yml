@@ -9,3 +9,29 @@ seeds:
       column_types:
         source: text
         cleaned: text
+  - name: modifications
+    description: Hand-made corrections applied to COLP by apply_correction.
+    config:
+      column_types:
+        uid: text
+        field: text
+        old_value: text
+        new_value: text
+        editor: text
+        date: text
+        notes: text
+  - name: reviewed_modified_names
+    description: Reviewed parcel name and address cleanups.
+    config:
+      column_types:
+        dcas_bbl: text
+        dcas_hnum: text
+        display_hnum: text
+        dcas_sname: text
+        sname_1b: text
+        parcel_name: text
+        display_name: text
+        agency: text
+        primary_use_code: text
+        primary_use_text: text
+        reviewed: text
