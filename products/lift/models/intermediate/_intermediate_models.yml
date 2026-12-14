@@ -4,3 +4,8 @@ models:
 - name: int__lift_dri
 - name: int__lift_cpdb
 - name: int__lift_laa
+- name: int__lift_use_categories
+  columns:
+  - name: bbl
+    tests:
+    - unique

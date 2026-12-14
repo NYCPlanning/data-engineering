@@ -34,6 +34,17 @@ CASE REGEXP_EXTRACT(LOWER({{ priority }}), '^(near|medium|long)-term', 1)
             WHEN 'long' THEN 'Long-Term'
         END
 {%- endset %}
+{%- set quarter %}
+CASE WHEN REGEXP_FULL_MATCH({{ priority }}, 'Q[1-4] \d{4}') THEN {{ priority }} END
+{%- endset %}
+{%- set status %}
+CASE
+        WHEN REGEXP_FULL_MATCH({{ priority }}, 'Q[1-4] \d{4}') THEN NULL
+        WHEN REGEXP_MATCHES(LOWER({{ priority }}), '^(near|medium|long)-term') THEN NULL
+        WHEN {{ priority }} = 'TDRs' THEN NULL
+        ELSE {{ priority }}
+    END
+{%- endset %}
 {#- Each column the map shows gets a <column>_label twin: text, never null, and saying why a
     value is missing. The map displays the labels, and the raw columns keep their nulls and
     types for querying. ahft_label counts a lot in a district AHFT doesn't rank (a joint
@@ -45,8 +56,12 @@ CASE REGEXP_EXTRACT(LOWER({{ priority }}), '^(near|medium|long)-term', 1)
     'council': "COALESCE(CAST(lift.council AS VARCHAR), 'No council district')",
     'juris': "COALESCE(lift.juris, 'None listed')",
     'primary_uses_text': "COALESCE(lift.primary_uses_text, 'None listed')",
+    'primary_use_categories': "COALESCE(use_categories.primary_use_categories, 'None listed')",
+    'primary_use_category': "CASE WHEN use_categories.primary_use_categories LIKE '%;%' THEN 'Multiple uses' ELSE COALESCE(use_categories.primary_use_categories, 'None listed') END",
     'redev_strategy': "COALESCE(redev_strategy_spellings.canonical, " ~ not_set ~ ")",
     'redev_horizon': "COALESCE(" ~ horizon ~ ", " ~ not_set ~ ")",
+    'redev_target_quarter': "COALESCE(" ~ quarter ~ ", " ~ not_set ~ ")",
+    'redev_status': "COALESCE(" ~ status ~ ", " ~ not_set ~ ")",
     'laa': "CASE WHEN pluto.geom IS NULL THEN 'No lot geometry' WHEN lift.laa = 'Y' THEN 'Yes' ELSE 'No' END",
     'pfirm15_flag': "CASE WHEN lift.pluto_bbl IS NULL THEN 'No PLUTO match' WHEN lift.pfirm15_flag = 1 THEN 'Yes' ELSE 'No' END",
     'parcel_name': "COALESCE(lift.parcel_name, '')",
@@ -72,6 +87,10 @@ tracts AS (
 
 districts AS (
     SELECT borocd, community_district FROM {{ ref('stg__dcp_cdboundaries') }}
+),
+
+use_categories AS (
+    SELECT bbl, primary_use_categories FROM {{ ref('int__lift_use_categories') }}
 ),
 {% for col in category_columns %}
 {{ col }}_spellings AS (
@@ -137,13 +156,9 @@ SELECT
         )
     END AS redev_target_quarter,
     {{ horizon }} AS redev_horizon,
-    CASE
-        WHEN REGEXP_FULL_MATCH({{ priority }}, 'Q[1-4] \d{4}') THEN NULL
-        WHEN REGEXP_MATCHES(LOWER({{ priority }}), '^(near|medium|long)-term') THEN NULL
-        WHEN {{ priority }} = 'TDRs' THEN NULL
-        ELSE {{ priority }}
-    END AS redev_status,
+    {{ status }} AS redev_status,
     districts.community_district,
+    use_categories.primary_use_categories,
     tracts.cdta2020,
     tracts.cdtaname,
     -- One readable list of the flags a lot carries, for popups; null when it has none.
@@ -174,6 +189,7 @@ LEFT JOIN pluto ON lift.bbl = pluto.bbl
 LEFT JOIN ahft_districts ON lift.cd = ahft_districts.borocd
 LEFT JOIN tracts ON lift.boroct2020 = tracts.boroct2020
 LEFT JOIN districts ON lift.cd = districts.borocd
+LEFT JOIN use_categories ON lift.bbl = use_categories.bbl
 {%- for col in category_columns %}
 LEFT JOIN {{ col }}_spellings ON LOWER({{ squish.format('lift.' ~ col) }}) = {{ col }}_spellings.spelling_key
 {%- endfor %}

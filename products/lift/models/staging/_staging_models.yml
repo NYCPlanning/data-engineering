@@ -10,6 +10,13 @@ models:
 - name: stg__cpdb_poly
 - name: stg__hpd_limited_affordability_areas
 - name: stg__hpd_poa_commitments
+- name: stg__dcp_colp
+  description: One row per COLP use type, with its expanded category.
+  columns:
+  - name: usetype
+    tests:
+    - not_null
+    - unique
 - name: stg__dcp_housing_ahft
   columns:
   - name: borocd

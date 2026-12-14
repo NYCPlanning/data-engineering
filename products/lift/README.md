@@ -30,6 +30,7 @@ when DCAS sends a new revision.
 | `dcas_lift` | `edm-private` | The LIFT extract itself, one row per BBL |
 | `dcp_mappluto_wi` | `edm-recipes` | Lot geometry, census tract (`bct2020`), transit zone |
 | `dcp_ct2020` | `edm-recipes` | Census tract to NTA crosswalk |
+| `dcp_colp` | `edm-recipes` | Use type categories for the map, matched through COLP's use type spelling seed (`../colp/seeds`) |
 | `dcp_dri_subindices_indicators` | `edm-private` | Displacement Risk Index, by NTA |
 | `db-cpdb` (points and poly) | `edm-publishing` | Capital project geometries and spending |
 | `hpd_limited_affordability_areas` | `edm-private` | Limited Affordability Area boundaries |
