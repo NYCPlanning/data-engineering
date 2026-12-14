@@ -71,7 +71,8 @@ silent change in outputs fails the test.
 - Ingest v2 again: dcpy exits early; no files rewritten, no new materialization.
 - Archive v3 with the dcpy CLI, outside Dagster: the mirror sensor adds its partition.
 - Dependencies: a child of the inbox template. Ingest the parent at v1: the child is archived at
-  v1 from the parent's v1, by one run, and later ticks launch no more.
+  v1 from the parent's v1, by one run in the child's pool, launched by `ingest_automation`, and
+  later ticks launch no more. The webserver's asset nodes have the parent -> child edge.
 - An ingest group's schedule, over a template whose source reports its version: a tick launches
   one run per template, which archives and reports the partition; the next tick's run exits
   early, with nothing written or reported.
@@ -106,8 +107,20 @@ only restate it; unknown parents and cycles are errors too, and CI fails on any 
 Dagster a child's dataset asset is a real asset depending on its parents' assets, sharing their
 partitions (one partitions definition per family, named after its root). Its automation
 condition is eager: once every parent has v, partition v is materialized once, which ingests the
-child at v. A sensor per child launches those runs, tagged with the template. A child with
-invalid dependencies is logged and left as a reported asset, without parents or automation.
+child at v. One automation sensor, `ingest_automation`, launches those runs for every child, so
+the sensor count doesn't grow with the templates. A run is limited by its children's pools: each
+child is in `ingest:<template>`, which dagster.yaml's default limit holds to one run at a time.
+One tick sees a whole chain, so a child and its own child at v can share a run, steps in order;
+so can siblings at v. Children are in their own group, `ingest_dependents`: the UI's lineage
+hides edges inside a collapsed group, and parents are in `ingest`. A child with invalid
+dependencies is logged and left as a reported asset, without parents or automation.
+
+Gap: the pool and the `template` tag are separate limits. An automated run of a child (its pool,
+no `template` tag) and a manual `ingest` job run of the same template (the tag, no pool) can run
+at the same time. Pools are fixed per op, and the `ingest` job's one op serves every template.
+
+Test-only templates (the stack's) live in `apps/stack/ingest_templates/`, linked in beside
+`ingest_templates/` in the stack only, so production has no assets for them.
 
 ## Product builds
 

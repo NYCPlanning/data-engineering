@@ -107,7 +107,7 @@ def test_ingest(cleared: Stack, thorough: bool):
     if thorough:
         # v2 again: dcpy exits early. Nothing rewritten, nothing reported.
         # (Its own files only: the child template, bpl_libraries_inbox_test_child, is ingested
-        # after it, by its automation sensor.)
+        # after it, by the ingest automation sensor.)
         before = stack.list_blob_times(BUCKET, DATASETS_PREFIX)
         raw_before = stack.list_blob(BUCKET, RAW_PREFIX)
         _ingest(stack, V2)
