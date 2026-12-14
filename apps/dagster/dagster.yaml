@@ -24,7 +24,11 @@ concurrency:
         value:
           applyLimitPerUniqueValue: true
         limit: 1
-      # The DigitalOcean -> Azure copy (migration.py's jobs): one run at a time, so a backfill
-      # queues instead of filling the runner's memory, and leaves the other slot free.
-      - key: migration
-        limit: 1
+  # Concurrency pools (an asset's `pool`), enforced per run: the queue starts a run only when its
+  # pools have a free slot, however the run was launched (backfills included). The only pool is
+  # `migration`, the DigitalOcean -> Azure copy (migration.py): one run at a time, so a backfill
+  # queues instead of filling the runner's memory, and leaves the other run slot free. A pool with
+  # a different limit needs `dagster instance concurrency set <pool> <limit>`.
+  pools:
+    granularity: run
+    default_limit: 1

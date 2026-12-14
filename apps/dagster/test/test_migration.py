@@ -7,7 +7,7 @@ from pathlib import Path
 import migration
 import pytest
 import yaml
-from dagster import AssetKey, DagsterInstance, in_process_executor, materialize
+from dagster import AssetKey, DagsterInstance, materialize
 
 from dcpy.gde import migrate_do_to_azure as engine
 from dcpy.gde import migrate_manifest, migrate_root_set, migrate_runs
@@ -103,21 +103,12 @@ def test_products_partitions():
     assert "db-checkbook" not in migration.products_partitions.get_partition_keys()
 
 
-def test_copy_jobs_copy_one_at_a_time_in_one_process():
-    """The copy jobs: one process per run, `execute: true` unless the launchpad says otherwise,
-    and tagged for dagster.yaml's limit of one migration run at a time."""
-    from definitions import defs
-
+def test_copies_run_one_at_a_time():
+    """Both copy assets are in the `migration` pool, which dagster.yaml limits to one run, for
+    backfills too: they run on the implicit asset job, so a job's tags or executor wouldn't
+    apply."""
+    assert migration.migrated_products.op.pool == migration.POOL
+    assert migration.migrated_recipes.op.pool == migration.POOL
     with open(Path(migration.__file__).parent / "dagster.yaml") as f:
-        limits = yaml.safe_load(f)["concurrency"]["runs"]["tag_concurrency_limits"]
-    assert {"key": "migration", "limit": 1} in limits
-
-    for name, asset_name, partition in (
-        ("migrate_products", "migrated_products", "db-pluto"),
-        ("migrate_recipes", "migrated_recipes", "dpr_parks"),
-    ):
-        job = defs.resolve_job_def(name)
-        assert job.executor_def is in_process_executor
-        assert job.tags["migration"] == "copy"
-        config = job.partitioned_config.get_run_config_for_partition_key(partition)
-        assert config == {"ops": {asset_name: {"config": {"execute": True}}}}
+        pools = yaml.safe_load(f)["concurrency"]["pools"]
+    assert pools == {"granularity": "run", "default_limit": 1}
