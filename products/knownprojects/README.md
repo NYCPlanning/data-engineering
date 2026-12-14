@@ -280,6 +280,6 @@ Agency files are requested from partners, uploaded to `edm-private` under
 - Empire State Development, `esd_projects`
 - EDC projections and shapefile, `edc_projects` and `edc_dcp_inputs`
 - Neighborhood study commitments, `dcp_n_study`
-- Future and past neighborhood studies, `dcp_n_study_future` and `dcp_n_study_projected`
+- Past and future neighborhood studies, one file split by its `status` column, `dcp_neighborhood_studies`
 - HPD RFPs, `hpd_rfp`
 - DCP planner-added projects, `dcp_planneradded`
