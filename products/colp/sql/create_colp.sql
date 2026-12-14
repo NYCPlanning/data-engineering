@@ -87,7 +87,7 @@ bbl_merge AS (
         b.geo_bbl,
         a.*
     FROM stg__dcas_ipis AS a
-    LEFT JOIN geo_inputs AS b
+    LEFT JOIN int__geo_inputs AS b
         ON a.natural_key = b.natural_key
 ),
 

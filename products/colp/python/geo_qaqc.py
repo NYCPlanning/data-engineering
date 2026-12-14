@@ -82,7 +82,7 @@ if __name__ == "__main__":
                 ipis_bbl as bbl, 
                 house_number, 
                 street_name
-            FROM geo_inputs"""
+            FROM int__geo_inputs"""
             ),
             conn,
         )
