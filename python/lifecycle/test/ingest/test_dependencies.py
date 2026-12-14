@@ -12,7 +12,10 @@ from dcpy.lifecycle.ingest.dependencies import DependencyError, Template
 
 from .shared import TEST_DATA_DIR
 
-REPO_TEMPLATES = Path(__file__).resolve().parents[4] / "ingest_templates"
+REPO = Path(__file__).resolve().parents[4]
+REPO_TEMPLATES = REPO / "ingest_templates"
+# The local stack's test templates, linked in beside production's (apps/stack/docker-compose.yml).
+STACK_TEMPLATES = REPO / "apps" / "stack" / "ingest_templates"
 
 
 def t(
@@ -44,7 +47,17 @@ def test_every_ingest_template_has_valid_dependencies():
     """CI's check: an unknown parent, a cycle or mixed version schemes in ingest_templates/
     fails here."""
     deps = dependencies.check(REPO_TEMPLATES)
-    assert "bpl_libraries_validation" in deps.dependents()
+    assert "doi_evictions_geocoded" in deps.dependents()
+
+
+def test_the_stack_templates_have_valid_dependencies_beside_production(tmp_path):
+    """The stack's TEMPLATE_DIR: both directories, no id in both."""
+    stack = {p.name for p in STACK_TEMPLATES.glob("*.yml")}
+    assert stack and not stack & {p.name for p in REPO_TEMPLATES.glob("*.yml")}
+    for path in [*REPO_TEMPLATES.glob("*.yml"), *STACK_TEMPLATES.glob("*.yml")]:
+        (tmp_path / path.name).symlink_to(path)
+    deps = dependencies.check(tmp_path)
+    assert "bpl_libraries_inbox_test_child" in deps.dependents()
 
 
 def test_graph_parents_children_and_order():

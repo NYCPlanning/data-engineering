@@ -27,6 +27,8 @@ run's URL and waits (about 30 seconds). The archive lands in
 `recipes/ingest/datasets/bpl_libraries_inbox_test/20261201/` (see
 [Check what landed](#archives-dagster-didnt-write)) and in the catalog, and the run reports it as
 partition `20261201` of the asset `ingest/bpl_libraries_inbox_test` (Assets, group `ingest`).
+Its child, `ingest/bpl_libraries_inbox_test_child` (group `ingest_dependents`), is ingested at
+the same version next, by the `ingest_automation` sensor.
 Launch the same version again and dcpy exits before downloading: the run succeeds and reports
 nothing. `--source-version` sets the template's `{{ version }}` when the source names the version
 differently from ours (`--version 26d --source-version 2026d`); `--overwrite`, `--no-push` as in
@@ -184,7 +186,7 @@ won't start without a password. `tests/test_de_tools_postgres_notebook.py` runs
 | `de-tools-proxy` | `de-tools`' `proxy` container, the ingress target | `entrypoints/tools-proxy.sh` on de-tools' network, :8080; host port 127.0.0.1:18080. Runs in `nginx:1.28-alpine`, since the stack's published image may predate nginx in it; `docker-compose.image.yml` runs it in the image under test |
 | `sftp-server` | an SFTP destination | `atmoz/sftp`, user `dedev`, writable `upload/`; keys in `.devcontainer/sftp/` |
 | `db-init` | - | one-shot: creates the `de_apps` and `de_build` roles, their databases and `template` if missing (see `postgres-init/`) |
-| `stack-init` | - | one-shot: creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), upgrades the app schemas (`dcpy.services migrations upgrade`); on Azure the `app_db_schemas_pending` sensor does |
+| `stack-init` | - | one-shot: links the ingest templates into the `ingest-templates` volume (see [Test templates](#test-templates)), creates the buckets, loads `seed/seed.zip` (`seed/seed.py`), upgrades the app schemas (`dcpy.services migrations upgrade`); on Azure the `app_db_schemas_pending` sensor does |
 
 The Dagster services and de-tools run the `de-apps:local` image (or `DE_APPS_IMAGE`) with this repo mounted over
 `/app/data-engineering`. The dcpy installs are editable and point there, so a code change only
@@ -284,6 +286,15 @@ slowest stack calls per test closes each run.
 `ingest_stack_test`, stopped), of one template, `stack_scheduled_ingest_test`, which reads the
 seeded `qpl_libraries` archive. Schedule tests evaluate a tick the way the daemon would
 (`Stack.schedule_tick`) and execute its run requests.
+
+### Test templates
+
+Templates only the tests use live in [`ingest_templates/`](ingest_templates/) here, not the
+repo's `ingest_templates/`, so production has no assets or runs for them: `bpl_libraries_inbox_test`
+(an inbox source, seeded), its child `bpl_libraries_inbox_test_child` (ingest dependencies) and
+`stack_scheduled_ingest_test`. `stack-init` links both directories into the `ingest-templates`
+volume, the `TEMPLATE_DIR` (`/stack/ingest_templates`) of the runner and de-tools; a name in both
+fails `up`. A new or renamed test template needs `up` again to be linked, an edit doesn't.
 
 To test an image as built, without the repo mounted (what CI does on main):
 

@@ -5,15 +5,20 @@
 #     -f apps/stack/docker-compose.image.yml up -d --wait
 
 services:
+  # The stack's ingest template directory (see docker-compose.yml) stays: it links into the
+  # image's copy of the repo.
   stack-init:
-    volumes: !reset []
+    volumes: !override
+      - ingest-templates:/stack/ingest_templates
   de-dagster:
     volumes: !reset []
   de-dagster-runner:
     volumes: !override
       - ../../.devcontainer/sftp:/stack/sftp:ro
+      - ingest-templates:/stack/ingest_templates
   de-tools:
-    volumes: !reset []
+    volumes: !override
+      - ingest-templates:/stack/ingest_templates
   de-tools-marimo:
     volumes: !override
       - notebooks:/notebooks

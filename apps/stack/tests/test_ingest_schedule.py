@@ -111,7 +111,7 @@ def test_group_schedule(cleared: Stack, thorough: bool):
 
     # Second tick: another run per template; dcpy exits early, so nothing is downloaded,
     # written or reported.
-    # (Its own files only: automation sensors may ingest other templates meanwhile.)
+    # (Its own files only: the automation sensor may ingest other templates meanwhile.)
     before = {
         **stack.list_blob_times(BUCKET, DATASETS_PREFIX),
         **stack.list_blob_times(BUCKET, RAW_PREFIX),
