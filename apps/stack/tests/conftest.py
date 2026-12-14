@@ -203,7 +203,8 @@ class Stack:
 
     def sensor_tick(self, sensor: str) -> dict:
         """One tick of a sensor, evaluated (`dagster sensor preview`): {"requests": how many
-        runs it asks for, "skip": its skip reason}. Launches nothing."""
+        runs it asks for, "partitions": each as `<asset>:<partition>`, "skip": its skip
+        reason}. Launches nothing."""
         return self.session("sensor_tick", sensor=sensor)
 
     def dcpy(self, *args: str, **kwargs) -> subprocess.CompletedProcess:

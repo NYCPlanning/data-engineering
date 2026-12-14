@@ -186,14 +186,23 @@ def rows(
         return [Row(**dict(zip(_COLUMNS, r, strict=True))) for r in cur.fetchall()]
 
 
-def keys(*, products: bool, conn_url: str | None = None) -> list[str]:
-    """The partitions: distinct keys of product rows, or of recipe rows."""
+def keys(
+    *,
+    products: bool,
+    statuses: Iterable[Status] | None = None,
+    conn_url: str | None = None,
+) -> list[str]:
+    """The partitions: distinct keys of product rows, or of recipe rows, optionally only those
+    with a row in one of `statuses`."""
+    where = "area = %s" if products else "area <> %s"
+    params: list = [PUBLISHING]
+    if statuses is not None:
+        where += " AND status = ANY(%s)"
+        params.append(list(statuses))
     with connect(conn_url) as conn, conn, conn.cursor() as cur:
         cur.execute(
-            f"SELECT DISTINCT key FROM {SCHEMA}.items WHERE "
-            + ("area = %s" if products else "area <> %s")
-            + " ORDER BY key",
-            (PUBLISHING,),
+            f"SELECT DISTINCT key FROM {SCHEMA}.items WHERE {where} ORDER BY key",
+            params,
         )
         return [r[0] for r in cur.fetchall()]
 

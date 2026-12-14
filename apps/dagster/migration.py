@@ -14,7 +14,10 @@ no materialization. Both copy assets are in the `migration` pool, which dagster.
 run at a time however it was launched (a backfill's runs queue): every run, with its copy
 buffers, sits on the runner, and running out of memory there kills every run on it. A partition materializes when every row it copied finished; any failure
 fails the run, and re-running the partition copies only what's still pending or failed.
-No schedules or sensors: launched by hand.
+Nightly (both stopped by default; start them in the UI): the schedule `migration_plan_nightly`
+re-plans, and after every `migration_plan` materialization the sensor `migration_copies_after_plan`
+requests an `execute: true` copy of each partition with pending or failed rows. The pool runs
+them one at a time. Started by hand, each still works on its own.
 
 DigitalOcean is DO_S3_ENDPOINT / DO_S3_ACCESS_KEY_ID / DO_S3_SECRET_ACCESS_KEY (as for the
 do.edm.recipes.datasets connector), Azure the runner's AWS_* gateway.
@@ -24,12 +27,21 @@ from dagster import (
     AllPartitionMapping,
     AssetDep,
     AssetExecutionContext,
+    DefaultScheduleStatus,
+    DefaultSensorStatus,
     DynamicPartitionsDefinition,
     Failure,
     Field,
     MaterializeResult,
+    RunRequest,
+    ScheduleDefinition,
+    SensorEvaluationContext,
+    SensorResult,
+    SkipReason,
     StaticPartitionsDefinition,
     asset,
+    define_asset_job,
+    sensor,
 )
 from dcpy.gde import migrate_root_set
 
@@ -201,3 +213,63 @@ def migrated_recipes(context: AssetExecutionContext):
 
 
 assets = [migration_plan, migrated_products, migrated_recipes]
+
+
+migration_plan_job = define_asset_job("migration_plan_job", selection=[migration_plan])
+
+migration_plan_nightly = ScheduleDefinition(
+    name="migration_plan_nightly",
+    job=migration_plan_job,
+    cron_schedule="0 1 * * *",
+    execution_timezone="America/New_York",
+    default_status=DefaultScheduleStatus.STOPPED,
+    description="Re-plans the copy nightly; migration_copies_after_plan then copies what's new.",
+)
+
+
+@sensor(
+    name="migration_copies_after_plan",
+    asset_selection=[migrated_products, migrated_recipes],
+    minimum_interval_seconds=60,
+    default_status=DefaultSensorStatus.STOPPED,
+    description=(
+        "After each migration_plan materialization, an execute: true copy of every partition "
+        "with pending or failed rows (queued one at a time by the migration pool)."
+    ),
+)
+def migration_copies_after_plan(context: SensorEvaluationContext):
+    from dcpy.gde import migrate_manifest
+
+    records = context.instance.fetch_materializations(
+        migration_plan.key, limit=1
+    ).records
+    plan = records[0] if records else None
+    if plan is None:
+        return SkipReason("migration_plan hasn't materialized")
+    if context.cursor and int(context.cursor) >= plan.storage_id:
+        return SkipReason("No migration_plan materialization since the last copies")
+    known = {
+        migrated_products: set(products_partitions.get_partition_keys()),
+        migrated_recipes: set(
+            context.instance.get_dynamic_partitions(recipes_partitions.name)
+        ),
+    }
+    requests = []
+    for asset_def, partitions in known.items():
+        name = asset_def.key.to_user_string()
+        keys = migrate_manifest.keys(
+            products=asset_def is migrated_products, statuses=("pending", "failed")
+        )
+        for key in keys:
+            if key not in partitions:
+                context.log.warning(f"{name}: no partition {key}, not copied")
+                continue
+            requests.append(
+                RunRequest(
+                    run_key=f"{plan.storage_id}:{name}:{key}",
+                    asset_selection=[asset_def.key],
+                    partition_key=key,
+                    run_config={"ops": {name: {"config": {"execute": True}}}},
+                )
+            )
+    return SensorResult(run_requests=requests, cursor=str(plan.storage_id))
