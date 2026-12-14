@@ -28,8 +28,8 @@
       "name": null,
       "prepareLabels": true,
       "queryParameters": null,
-      "queryTemplate": "SELECT lift_lot.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lot",
-      "source": "SELECT lift_lot.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lot",
+      "queryTemplate": "SELECT lot.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot",
+      "source": "SELECT lot.*\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot",
       "spatialIndex": null,
       "type": "query",
       "uniqueIdProperty": null
@@ -103,8 +103,8 @@
       "name": null,
       "prepareLabels": false,
       "queryParameters": null,
-      "queryTemplate": "SELECT lift_lot.* EXCEPT (geom), ST_CENTROID(lift_lot.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lot\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
-      "source": "SELECT lift_lot.* EXCEPT (geom), ST_CENTROID(lift_lot.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lift_lot\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
+      "queryTemplate": "SELECT lot.* EXCEPT (geom), ST_CENTROID(lot.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
+      "source": "SELECT lot.* EXCEPT (geom), ST_CENTROID(lot.geom) AS geom_point\nFROM `carto-dw-ac-xh9k79q8.shared.lift_dev_lots` AS lot\n-- lift sites sort last, so they draw on top\nORDER BY is_lift_site",
       "spatialIndex": null,
       "type": "query",
       "uniqueIdProperty": null
@@ -267,8 +267,16 @@
                   "name": "redev_strategy_label"
                 },
                 {
-                  "customName": "Prioritization",
-                  "name": "redev_priority"
+                  "customName": "Redevelopment horizon",
+                  "name": "redev_horizon_label"
+                },
+                {
+                  "customName": "Target quarter",
+                  "name": "redev_target_quarter_label"
+                },
+                {
+                  "customName": "Redevelopment status",
+                  "name": "redev_status_label"
                 },
                 {
                   "customName": "Summary",
@@ -495,8 +503,16 @@
                   "name": "redev_strategy_label"
                 },
                 {
-                  "customName": "Prioritization",
-                  "name": "redev_priority"
+                  "customName": "Redevelopment horizon",
+                  "name": "redev_horizon_label"
+                },
+                {
+                  "customName": "Target quarter",
+                  "name": "redev_target_quarter_label"
+                },
+                {
+                  "customName": "Redevelopment status",
+                  "name": "redev_status_label"
                 },
                 {
                   "customName": "Summary",

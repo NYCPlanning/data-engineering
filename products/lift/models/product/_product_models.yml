@@ -121,6 +121,12 @@ models:
     tests:
     - accepted_values:
         values: ['Near-Term', 'Medium-Term', 'Long-Term', 'Not set', 'Not a LIFT site']
+  - name: redev_target_quarter_label
+    description: >
+      redev_priority when it's a quarter like "Q3 2027", "Not set" for other LIFT sites, and
+      "Not a LIFT site" for other lots.
+  - name: redev_status_label
+    description: '"Not set" for LIFT sites without a status and "Not a LIFT site" for other lots.'
   - name: laa_label
     description: '"Yes", "No", or "No lot geometry" when laa is null.'
   - name: pfirm15_flag_label

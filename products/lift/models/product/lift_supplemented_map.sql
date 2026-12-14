@@ -34,6 +34,17 @@ CASE REGEXP_EXTRACT(LOWER({{ priority }}), '^(near|medium|long)-term', 1)
             WHEN 'long' THEN 'Long-Term'
         END
 {%- endset %}
+{%- set quarter %}
+CASE WHEN REGEXP_FULL_MATCH({{ priority }}, 'Q[1-4] \d{4}') THEN {{ priority }} END
+{%- endset %}
+{%- set status %}
+CASE
+        WHEN REGEXP_FULL_MATCH({{ priority }}, 'Q[1-4] \d{4}') THEN NULL
+        WHEN REGEXP_MATCHES(LOWER({{ priority }}), '^(near|medium|long)-term') THEN NULL
+        WHEN {{ priority }} = 'TDRs' THEN NULL
+        ELSE {{ priority }}
+    END
+{%- endset %}
 {#- Each column the map shows gets a <column>_label twin: text, never null, and saying why a
     value is missing. The map displays the labels, and the raw columns keep their nulls and
     types for querying. ahft_label counts a lot in a district AHFT doesn't rank (a joint
@@ -47,6 +58,8 @@ CASE REGEXP_EXTRACT(LOWER({{ priority }}), '^(near|medium|long)-term', 1)
     'primary_uses_text': "COALESCE(lift.primary_uses_text, 'None listed')",
     'redev_strategy': "COALESCE(redev_strategy_spellings.canonical, " ~ not_set ~ ")",
     'redev_horizon': "COALESCE(" ~ horizon ~ ", " ~ not_set ~ ")",
+    'redev_target_quarter': "COALESCE(" ~ quarter ~ ", " ~ not_set ~ ")",
+    'redev_status': "COALESCE(" ~ status ~ ", " ~ not_set ~ ")",
     'laa': "CASE WHEN pluto.geom IS NULL THEN 'No lot geometry' WHEN lift.laa = 'Y' THEN 'Yes' ELSE 'No' END",
     'pfirm15_flag': "CASE WHEN lift.pluto_bbl IS NULL THEN 'No PLUTO match' WHEN lift.pfirm15_flag = 1 THEN 'Yes' ELSE 'No' END",
     'parcel_name': "COALESCE(lift.parcel_name, '')",
@@ -137,12 +150,7 @@ SELECT
         )
     END AS redev_target_quarter,
     {{ horizon }} AS redev_horizon,
-    CASE
-        WHEN REGEXP_FULL_MATCH({{ priority }}, 'Q[1-4] \d{4}') THEN NULL
-        WHEN REGEXP_MATCHES(LOWER({{ priority }}), '^(near|medium|long)-term') THEN NULL
-        WHEN {{ priority }} = 'TDRs' THEN NULL
-        ELSE {{ priority }}
-    END AS redev_status,
+    {{ status }} AS redev_status,
     districts.community_district,
     tracts.cdta2020,
     tracts.cdtaname,
