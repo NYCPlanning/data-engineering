@@ -28,6 +28,7 @@ SELECT
     a.prop_within_5_years,
     a.prop_5_to_10_years,
     a.prop_after_10_years,
+    a.prop_uncertain_timing,
     a.phasing_known,
     a.nycha,
     a.classb,

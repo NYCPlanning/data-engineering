@@ -155,9 +155,11 @@ SELECT
     a.prop_within_5_years,
     a.prop_5_to_10_years,
     a.prop_after_10_years,
+    a.prop_uncertain_timing,
     a.within_5_years,
     a.from_5_to_10_years,
     a.after_10_years,
+    a.uncertain_timing,
     a.phasing_rationale,
     a.phasing_known,
     a.classb,
@@ -210,7 +212,13 @@ SELECT
         share='b.proportion_final',
         partition_by='a.source, a.record_id',
         tiebreak='b.' ~ boundary_cols[0].alias
-    ) }} AS after_10_years_in_{{ suffix }}
+    ) }} AS after_10_years_in_{{ suffix }},
+    {{ largest_remainder(
+        measure='a.uncertain_timing',
+        share='b.proportion_final',
+        partition_by='a.source, a.record_id',
+        tiebreak='b.' ~ boundary_cols[0].alias
+    ) }} AS uncertain_timing_in_{{ suffix }}
 FROM {{ ref(source_model) }} AS a
 LEFT JOIN closest AS b
     ON a.source = b.source AND a.record_id = b.record_id

@@ -10,7 +10,8 @@ WITH kpdb_limited AS (
         has_future_units,
         prop_within_5_years,
         prop_5_to_10_years,
-        prop_after_10_years
+        prop_after_10_years,
+        prop_uncertain_timing
     FROM {{ ref('kpdb') }}
 ),
 
@@ -23,7 +24,8 @@ summary_record_phasing_final AS (
         sum(CASE WHEN has_future_units THEN 1 ELSE 0 END) AS records_with_future_units,
         sum(CASE WHEN nullif(prop_within_5_years, 0) IS NOT null THEN 1 ELSE 0 END) AS records_with_phase_1,
         sum(CASE WHEN nullif(prop_5_to_10_years, 0) IS NOT null THEN 1 ELSE 0 END) AS records_with_phase_2,
-        sum(CASE WHEN nullif(prop_after_10_years, 0) IS NOT null THEN 1 ELSE 0 END) AS records_with_phase_3
+        sum(CASE WHEN nullif(prop_after_10_years, 0) IS NOT null THEN 1 ELSE 0 END) AS records_with_phase_3,
+        sum(CASE WHEN nullif(prop_uncertain_timing, 0) IS NOT null THEN 1 ELSE 0 END) AS records_with_uncertain_timing
     FROM kpdb_limited
     GROUP BY DISTINCT rollup (source, status) -- noqa: PRS
 )
@@ -37,6 +39,7 @@ SELECT
     source_status_count - records_with_phasing AS records_with_no_phasing,
     records_with_phase_1,
     records_with_phase_2,
-    records_with_phase_3
+    records_with_phase_3,
+    records_with_uncertain_timing
 FROM summary_record_phasing_final
 ORDER BY source, status

@@ -17,8 +17,14 @@ SELECT
     ROUND(
         COALESCE(a.prop_after_10_years::decimal, 0) * b.units_net::decimal
     ) AS after_10_years,
+    -- units with no expected timing yet, kept out of the year buckets
+    ROUND(
+        COALESCE(a.prop_uncertain_timing::decimal, 0) * b.units_net::decimal
+    ) AS uncertain_timing,
     COALESCE(
-        NULLIF(prop_within_5_years, 0), NULLIF(prop_5_to_10_years, 0), NULLIF(prop_after_10_years, 0)
+        NULLIF(prop_within_5_years, 0),
+        NULLIF(prop_5_to_10_years, 0),
+        NULLIF(prop_after_10_years, 0)
     ) IS NOT NULL AS has_project_phasing
 INTO _kpdb_combined_and_deduped
 FROM combined AS a
@@ -38,7 +44,7 @@ net_units_details AS (
                 THEN units_net
             ELSE 0
         END AS completed_units,
-        units_net - (within_5_years + from_5_to_10_years + after_10_years) AS net_units_diff
+        units_net - (within_5_years + from_5_to_10_years + after_10_years + uncertain_timing) AS net_units_diff
     FROM _kpdb_combined_and_deduped
 ),
 
@@ -74,6 +80,17 @@ UPDATE _future_units_details SET
     after_10_years = after_10_years + net_units_diff,
     net_units_diff = 0
 WHERE has_future_units AND net_units_diff != 0 AND NULLIF(prop_after_10_years, 0) IS NOT NULL;
+
+UPDATE _future_units_details SET
+    uncertain_timing = uncertain_timing + net_units_diff,
+    net_units_diff = 0
+WHERE has_future_units AND net_units_diff != 0 AND NULLIF(prop_uncertain_timing, 0) IS NOT NULL;
+
+-- uncertain units count as without phasing. Records with no year share already
+-- count all their units there.
+UPDATE _future_units_details SET
+    future_units_without_phasing = future_units_without_phasing + uncertain_timing
+WHERE has_project_phasing AND completed_units = 0;
 
 SELECT
     *,
