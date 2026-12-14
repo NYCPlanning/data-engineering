@@ -109,9 +109,11 @@ def schedule_tick(instance, schedule):
 
 def sensor_tick(instance, sensor):
     sens = defs.resolve_sensor_def(sensor)
-    result = sens.evaluate_tick(
-        dg.build_sensor_context(instance=instance, definitions=defs)
-    )
+    # The daemon resolves requests for dynamic partitions against the instance; so must this.
+    with dg.partition_loading_context(dynamic_partitions_store=instance):
+        result = sens.evaluate_tick(
+            dg.build_sensor_context(instance=instance, definitions=defs)
+        )
     return {
         "requests": len(result.run_requests or []),
         "partitions": sorted(
