@@ -71,9 +71,11 @@ jobs:
           TOY_SECRET_1PASSWORD: "op://Data Engineering/TestSecretsFile/TOY_SECRET"
 
       - name: Health check
+        env:
+          BUILD_NOTE: ${{ inputs.build_note }}
         run: |
           python --version
-          echo "Hello build note: ${{ inputs.build_note }}"
+          echo "Hello build note: $BUILD_NOTE"
           echo "Hello logging level: ${{ inputs.logging_level }} (directly from action inputs)"
           echo "Hello logging level: $LOGGING_LEVEL (from envar from action inputs)"
           echo "Running python.run_logging ..."

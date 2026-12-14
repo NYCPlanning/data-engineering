@@ -1,0 +1,11 @@
+name: Tester Child
+product: db-test
+base_recipe: recipe_base_w_env.yml
+env:
+  SHARED_VAR: from_child
+inputs:
+  missing_versions_strategy: find_latest
+  datasets:
+  - name: has_pinned_version
+    version: pinned_version
+    file_type: csv
