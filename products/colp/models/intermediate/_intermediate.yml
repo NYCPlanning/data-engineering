@@ -11,3 +11,9 @@ models:
       - name: geo_bbl
         tests:
           - not_null
+  - name: int__parcel_names
+    description: One row per distinct IPIS parcel_name (old_name) with its cleaned-up version (new_name).
+    columns:
+      - name: old_name
+        tests:
+          - unique
