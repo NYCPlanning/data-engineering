@@ -10,3 +10,11 @@ inputs:
     version: "20250317"
   - name: dof_air_rights_lots
   - name: dcp_boroboundaries_wi
+
+stage_config:
+  builds.build:
+    commands:
+      - name: transform
+        run: python3 -m build_scripts.transform
+        command_type: shell
+    destination: edm.publishing.builds
