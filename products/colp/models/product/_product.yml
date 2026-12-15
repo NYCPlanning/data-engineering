@@ -5,3 +5,10 @@ models:
     description: Fixes in seeds/modifications.csv that matched at least one record. Exported as csv.
   - name: modifications_not_applied
     description: Fixes in seeds/modifications.csv that matched no record. Exported as csv.
+  - name: colp
+    description: The published COLP table. Exported as csv, shapefile and file geodatabase.
+    columns:
+      - name: uid
+        tests:
+          - not_null
+          - unique
