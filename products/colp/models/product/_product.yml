@@ -12,3 +12,5 @@ models:
         tests:
           - not_null
           - unique
+  - name: ipis_colp_georesults
+    description: "Geosupport 1B results joined to COLP records. Most other QAQC tables read it. Not exported."
