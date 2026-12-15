@@ -200,7 +200,7 @@ normed_name_merge AS (
         a.*,
         b.new_name AS parcelname
     FROM pluto_merge AS a
-    LEFT JOIN dcas_ipis_parcel_names AS b
+    LEFT JOIN int__parcel_names AS b
         ON a._parcelname = b.old_name
 ),
 
