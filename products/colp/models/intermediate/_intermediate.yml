@@ -17,10 +17,28 @@ models:
       - name: old_name
         tests:
           - unique
+  - name: int__colp_geocoded
+    description: >
+      IPIS records (except owner R) joined to their geocoding results, with cleaned
+      house number, agency, use code, ownership, leased flag, final commitment (D for
+      dispositions) and agreement length (L, S or M from use codes 1910, 1920, 1930).
+  - name: int__colp_enriched
+    description: >
+      int__colp_geocoded plus the street name from Geosupport 1B (sname), the community
+      district from PLUTO on the billing BBL (cd) and the cleaned parcel name (parcelname).
+  - name: int__colp_categorized
+    description: >
+      int__colp_enriched plus mapped use types and categories.
+      CATEGORY: 1 everything else, 2 residential, 3 no current use.
+      EXPANDCAT: 1 offices, 2 educational facilities, 3 recreational and cultural
+      facilities and cemeteries, 4 public safety and judicial, 5 health and social
+      services, 6 tenanted and retail, 7 transportation and infrastructure, 8 not in use,
+      9 in use residential, empty for dispositions and other final commitments.
+      Use codes 1910, 1920 and 1930 become 1900 (IN USE-TENANTED); the length is in AGREEMENT.
   - name: int__colp
     description: >
-      COLP before corrections (today's _colp). Built after geocoding.
-      Replaces sql/create_colp.sql.
+      COLP before corrections, with final column names, types and order. Built after
+      geocoding.
     columns:
       - name: natural_key
         tests:
