@@ -1,5 +1,5 @@
 -- Built after the Python geocoding step (02c), because it reads its output tables.
-{{ config(tags=['after_geocode']) }}
+{{ config(tags=['after_geocode'], materialized='table') }}
 
 /*
 DESCRIPTION:
