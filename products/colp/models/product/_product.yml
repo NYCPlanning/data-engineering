@@ -1,0 +1,7 @@
+version: 2
+
+models:
+  - name: modifications_applied
+    description: Fixes in seeds/modifications.csv that matched at least one record. Exported as csv.
+  - name: modifications_not_applied
+    description: Fixes in seeds/modifications.csv that matched no record. Exported as csv.
