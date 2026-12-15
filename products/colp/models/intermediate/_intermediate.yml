@@ -17,3 +17,11 @@ models:
       - name: old_name
         tests:
           - unique
+  - name: int__colp
+    description: >
+      COLP before corrections (today's _colp). Built after geocoding.
+      Replaces sql/create_colp.sql.
+    columns:
+      - name: natural_key
+        tests:
+          - not_null

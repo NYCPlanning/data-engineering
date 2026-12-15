@@ -5,4 +5,4 @@ source bash/config.sh
 dbt deps
 dbt seed --full-refresh
 dbt test --select "source:*"
-dbt build --select staging intermediate
+dbt build --select staging intermediate --exclude tag:after_geocode
