@@ -25,3 +25,13 @@ models:
       - name: natural_key
         tests:
           - not_null
+  - name: int__colp_corrected
+    description: int__colp with the fixes in seeds/modifications.csv applied. Replaces apply_correction.
+    columns:
+      - name: natural_key
+        tests:
+          - not_null
+  - name: int__modifications_applied
+    description: Fixes that matched at least one record.
+  - name: int__modifications_not_applied
+    description: Fixes that matched no record.
