@@ -151,11 +151,11 @@ A link through an owner name is one PLUTO already shows. A link through an addre
 |---|---|---|
 | A. public ownership | 2,039 | 2.3 |
 | B. no owner name | 483 | 0.5 |
-| C. linked on its tax block through an owner name | 10,149 | 11.4 |
-| D. linked on its tax block only through an address | 2,634 | 2.9 |
-| E. linked only off its tax block, through an owner name | 12,613 | 14.1 |
-| F. linked only off its tax block, only through an address | 8,613 | 9.6 |
-| G. not linked to another lot | 52,831 | 59.1 |
+| C. linked on its tax block through an owner name | 10,160 | 11.4 |
+| D. linked on its tax block only through an address | 2,629 | 2.9 |
+| E. linked only off its tax block, through an owner name | 12,617 | 14.1 |
+| F. linked only off its tax block, only through an address | 8,614 | 9.6 |
+| G. not linked to another lot | 52,820 | 59.1 |
 | total | 89,362 | 100.0 |
 
 The same Bronx lots by kind of link. These overlap, since a lot can have several kinds.
@@ -166,7 +166,7 @@ The same Bronx lots by kind of link. These overlap, since a lot can have several
 | `pts_person_name` | 14,455 | 16.2 | 4,368 | 4.9 |
 | `nys_process_address` | 9,558 | 10.7 | 3,905 | 4.4 |
 | `dos_id` | 6,175 | 6.9 | 4,340 | 4.9 |
-| `pts_entity_name` | 2,510 | 2.8 | 1,474 | 1.6 |
+| `pts_entity_name` | 2,525 | 2.8 | 1,485 | 1.7 |
 
 Groups E and F are the least reliable.
 Person names are linked citywide, so group E includes different people with common names.
@@ -231,7 +231,7 @@ A null in a later column is explained by the flags: `dos_id` is null for a lot o
 | `link_type` | `link_key` | Lots |
 |---|---|---|
 | `dos_id` | the DOS ID | lots with one NYS entity |
-| `pts_entity_name` | `owner_match_key` | lots owned by an entity or trust with no DOS ID |
+| `pts_entity_name` | `owner_bare_key` | lots owned by an entity or trust with no DOS ID |
 | `pts_person_name` | `owner_person_key` | lots owned by an individual |
 | `latest_deed_grantee_address` | a grantee's normalized house number and street | Bronx lots with a grantee address |
 | `nys_process_address` | a NYS process address, normalized the same way | lots whose entity uses it, and entity-owned lots at it |
@@ -249,6 +249,22 @@ Tax blocks stand in for nearness until there's adjacency from lot geometry.
 Labeling is on hold for now.
 The notebook writes the file once and never overwrites it.
 Fill in `is_same_owner` with `yes`, `no`, or `unsure`, and the notebook scores each kind of link.
+
+`labels/white_plains_road_owner_groups.csv` has 63 lots along White Plains Road in the Bronx, grouped by owner.
+They come from a development site study, where `merger_id` is a site made by merging adjacent lots.
+A site isn't always one owner, so `owner_group` is the owner, and `basis` says how it was decided:
+
+| `basis` | Meaning |
+|---|---|
+| `same name` | PTS names match once normalized |
+| `similar name` | PTS names differ in punctuation, spacing, a suffix, or a cut-off ending |
+| `sheet note` | the study's author noted the lots have the same owner |
+| `different name` | in a site with another owner, judged from PTS names only |
+| `unknown` | not grouped |
+
+`sheet_owner_name` and `sheet_note` are copied from the study. The owner names there are mostly PTS's.
+Only lots in the same site or owner group are labeled, so a pair that's in neither says nothing.
+The notebook links all 43 pairs of lots in the same owner group, and none of the 11 pairs in the same site with different owner groups.
 
 ## Running it
 

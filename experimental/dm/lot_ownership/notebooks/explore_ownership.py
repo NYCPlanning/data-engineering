@@ -13,6 +13,7 @@ def _():
     import marimo as mo
 
     LINK_SAMPLE = Path(__file__).parent.parent / "labels" / "link_sample.csv"
+    OWNER_GROUPS = Path(__file__).parent.parent / "labels" / "white_plains_road_owner_groups.csv"
 
     # archived versions in edm-recipes, read in place
     RECIPES = {
@@ -35,7 +36,7 @@ def _():
     # document types that convey ownership, from the control codes' "DEEDS AND OTHER CONVEYANCES" class. Leaves out
     # contracts, leases, easements, and transfer on death deeds, whose party two doesn't own the lot yet or at all.
     ACRIS_DEED_TYPES = ["DEED", "DEEDO", "DEED, RC", "DEED, LE", "DEEDP", "CORRD", "CONDEED", "IDED", "REIT"]
-    return ACRIS_BOROUGH, ACRIS_DEED_TYPES, LINK_SAMPLE, duckdb, mo, os, recipe
+    return ACRIS_BOROUGH, ACRIS_DEED_TYPES, LINK_SAMPLE, OWNER_GROUPS, duckdb, mo, os, recipe
 
 
 @app.cell(hide_code=True)
@@ -327,7 +328,8 @@ def _(ACRIS_BOROUGH, ACRIS_DEED_TYPES, duckdb, os, recipe):
         SELECT bbl, borough_block, 'pts_person_name', owner_person_key, NULL, NULL, true
         FROM lot WHERE is_owned_by_an_individual
         UNION ALL
-        SELECT bbl, borough_block, 'pts_entity_name', owner_match_key, NULL, NULL, true
+        -- without the entity suffix, so "X", "X INC", and "X LLC" link
+        SELECT bbl, borough_block, 'pts_entity_name', owner_bare_key, NULL, NULL, true
         FROM lot WHERE (is_owned_by_an_entity OR is_owned_by_a_trust) AND dos_id IS NULL
         UNION ALL
         SELECT DISTINCT lot.bbl, lot.borough_block, 'latest_deed_grantee_address', g.address_key, a.owner_names, NULL,
@@ -826,6 +828,71 @@ def _(LINK_SAMPLE, mo, q):
         FROM read_csv('{LINK_SAMPLE}', all_varchar = true)
         GROUP BY kind
         ORDER BY kind
+        """
+    )
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md("""
+    ## Known owner groups
+
+    Lots along White Plains Road grouped by owner, from a development site study (see the README's Labels).
+    Pairs come from lots in the same owner group or the same site, which share a counted link if the
+    notebook links them. A different owner group pair that's linked may be a false link.
+    """)
+    return
+
+
+@app.cell
+def _(OWNER_GROUPS, q):
+    q(
+        f"""
+        CREATE OR REPLACE TABLE owner_group_pair AS
+        WITH known AS (
+            SELECT * FROM read_csv('{OWNER_GROUPS}', all_varchar = true) WHERE owner_group IS NOT NULL
+        ),
+        pair AS (
+            SELECT a.bbl AS bbl_a, b.bbl AS bbl_b, a.owner_group AS group_a, b.owner_group AS group_b,
+                   a.owner_group = b.owner_group AS is_same_owner_group
+            FROM known AS a JOIN known AS b
+                ON a.bbl < b.bbl AND (a.owner_group = b.owner_group OR a.merger_id = b.merger_id)
+        ),
+        shared AS (
+            SELECT a.bbl AS bbl_a, b.bbl AS bbl_b, list(DISTINCT a.link_type ORDER BY a.link_type) AS link_types
+            FROM lot_link AS a JOIN lot_link AS b USING (link_type, link_key)
+            WHERE a.bbl < b.bbl AND a.is_counted AND b.is_counted
+            GROUP BY ALL
+        )
+        SELECT pair.*, shared.link_types, shared.link_types IS NOT NULL AS is_linked
+        FROM pair LEFT JOIN shared USING (bbl_a, bbl_b)
+        """
+    )
+    q(
+        """
+        SELECT
+            CASE WHEN is_same_owner_group THEN 'same owner group' ELSE 'different owner group' END AS pair,
+            count(*) AS pairs,
+            count(*) FILTER (WHERE is_linked) AS linked,
+            round(100 * count(*) FILTER (WHERE is_linked) / count(*), 1) AS pct_linked
+        FROM owner_group_pair
+        GROUP BY ALL
+        ORDER BY pair DESC
+        """
+    )
+    return
+
+
+@app.cell
+def _(q):
+    q(
+        """
+        -- the misses and false links, with the links each pair shares
+        SELECT p.*, la.ownername AS owner_a, lb.ownername AS owner_b
+        FROM owner_group_pair AS p JOIN lot AS la ON la.bbl = p.bbl_a JOIN lot AS lb ON lb.bbl = p.bbl_b
+        WHERE is_same_owner_group <> is_linked
+        ORDER BY group_a, bbl_a, bbl_b
         """
     )
     return
