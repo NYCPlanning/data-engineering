@@ -11,6 +11,66 @@ inputs:
   - name: dof_air_rights_lots
   - name: dcp_boroboundaries_wi
 
+exports:
+  output_folder: output
+  zip_name: output
+  datasets:
+    - name: colp
+      format: csv
+    - name: colp
+      format: shp
+      filename: colp.shp.zip
+      custom: { geom_column: GEOM }
+    - name: colp
+      format: gdb
+      filename: colp.gdb.zip
+      custom: { geom_column: GEOM }
+    - name: ipis_unmapped
+      format: csv
+      group: qaqc
+    - name: ipis_colp_geoerrors
+      format: csv
+      group: qaqc
+    - name: ipis_sname_errors
+      format: csv
+      group: qaqc
+    - name: ipis_hnum_errors
+      format: csv
+      group: qaqc
+    - name: ipis_bbl_errors
+      format: csv
+      group: qaqc
+    - name: ipis_cd_errors
+      format: csv
+      group: qaqc
+    - name: ipis_modified_hnums
+      format: csv
+      group: qaqc
+    - name: ipis_modified_names
+      format: csv
+      group: qaqc
+    - name: usetype_changes
+      format: csv
+      group: qaqc
+    - name: modifications_applied
+      format: csv
+      group: qaqc
+    - name: modifications_not_applied
+      format: csv
+      group: qaqc
+    - name: geospatial_check
+      format: csv
+      group: qaqc
+    - name: records_by_agency
+      format: csv
+      group: qaqc
+    - name: records_by_usetype
+      format: csv
+      group: qaqc
+    - name: records_by_agency_usetype
+      format: csv
+      group: qaqc
+
 stage_config:
   builds.build:
     commands:

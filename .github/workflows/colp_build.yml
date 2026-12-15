@@ -77,7 +77,8 @@ jobs:
       run: uv run python3 -m dcpy lifecycle builds build run --recipe-path ${{ inputs.recipe_file }}.lock.yml
 
     - name: Export COLP ...
-      run: ./colp.sh export
+      # writes recipe.yml's exports to output/ (dataset_files/, attachments/, output.zip)
+      run: uv run python3 -m dcpy lifecycle builds export export --recipe-path ${{ inputs.recipe_file }}.lock.yml
 
     - name: Upload outputs to s3 ...
-      run: ./colp.sh upload
+      run: uv run python3 -m dcpy lifecycle builds build upload output --recipe-path ${{ inputs.recipe_file }}.lock.yml
