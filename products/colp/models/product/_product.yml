@@ -14,3 +14,27 @@ models:
           - unique
   - name: ipis_colp_georesults
     description: "Geosupport 1B results joined to COLP records. Most other QAQC tables read it. Not exported."
+  - name: ipis_unmapped
+    description: "IPIS records that couldn't be placed on a lot (no XCOORD). Exported as csv."
+  - name: ipis_modified_hnums
+    description: "Records whose house number was changed for display. Exported as csv."
+  - name: ipis_modified_names
+    description: "Records whose parcel name was changed, with the reviewed flag from seeds/reviewed_modified_names.csv. Exported as csv."
+  - name: ipis_colp_geoerrors
+    description: "Addresses that return errors from Geosupport 1B. Exported as csv."
+  - name: ipis_sname_errors
+    description: "Addresses with street name errors (GRC 11 or EE). Exported as csv."
+  - name: ipis_hnum_errors
+    description: "Addresses with house number errors (GRC 41 or 42). Exported as csv."
+  - name: ipis_bbl_errors
+    description: "Records whose address returns a different BBL than the record's. Exported as csv."
+  - name: ipis_cd_errors
+    description: "Records where the IPIS community district differs from PLUTO's. Exported as csv."
+  - name: usetype_changes
+    description: "Records per use type, this build vs the previous published COLP. Exported as csv."
+  - name: records_by_agency
+    description: "Record counts by agency. Exported as csv."
+  - name: records_by_usetype
+    description: "Record counts by use type. Exported as csv."
+  - name: records_by_agency_usetype
+    description: "Record counts by agency and use type. Exported as csv."
