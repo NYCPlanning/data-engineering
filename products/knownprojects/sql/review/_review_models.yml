@@ -101,3 +101,116 @@ models:
               values: ['removed by correction', 'no geometry']
               config:
                 severity: warn
+
+  - name: review_project_records
+    description: >
+      One row per non-DOB record in a kpdb project, with how its geometry
+      connects it to the project's other non-DOB records. Two records connect
+      when their geometries intersect. DOB records aren't here: they join a
+      project by matching one of these records. For finding records that link
+      developments that shouldn't be one project, or that sit in a project
+      without touching anything in it.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [project_id, record_id]
+    columns:
+      - name: project_id
+        tests: [not_null]
+      - name: record_id
+        tests: [not_null]
+      - name: has_units
+        description: "Whether units_gross is above 0"
+        tests: [not_null]
+      - name: is_area
+        description: >
+          Whether the record describes an area rather than one development: a
+          neighborhood study record, or a ZAP application DCP filed
+        tests: [not_null]
+      - name: project_records
+        description: "Non-DOB records in the project, this one included"
+        tests: [not_null]
+      - name: overlapping_records
+        description: "Other non-DOB records in the project whose geometry intersects this one's"
+        tests: [not_null]
+      - name: component
+        description: >
+          The lowest record_id among the records this one connects to, directly
+          or through others. Records in a project with different values don't
+          connect by geometry at all, so something else put them together: a
+          project correction, or a match outside these records.
+        tests: [not_null]
+      - name: unit_component
+        description: >
+          Like component, but connecting only through records with units. Null
+          for a record without units.
+      - name: holds_project_together
+        description: >
+          Whether leaving this record out splits the rest of its project into
+          more groups by geometry than the project has with it
+        tests: [not_null]
+      - name: in_project_correction
+        description: "Whether corrections_project names the record, as a record to move or as a match"
+        tests: [not_null]
+      - name: farthest_part_gap_ft
+        description: >
+          For a record whose geometry has several parts: the largest distance,
+          in feet, from one part to its nearest other part. Null for a
+          single-part geometry. A large value means one piece of the record
+          sits far from the rest of it.
+
+  - name: review_project_links
+    description: >
+      One row per kpdb project: its anchor, and a summary of
+      review_project_records for its non-DOB records. project_types.md
+      explains the anchors.
+    columns:
+      - name: project_id
+        tests: [not_null, unique]
+      - name: anchor
+        description: >
+          'area' when a record describes an area, else 'site' when every pair
+          of non-DOB records intersects, else 'linked'
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['area', 'site', 'linked']
+      - name: records
+        description: "Non-DOB records in the project"
+        tests: [not_null]
+      - name: record_ids
+        description: "The non-DOB records, joined with ' + '"
+      - name: units_gross
+        description: "Sum of the non-DOB records' units_gross"
+      - name: units_net
+        description: "Sum of the non-DOB records' units_net"
+      - name: dob_records
+        tests: [not_null]
+      - name: dob_units_net
+        tests: [not_null]
+      - name: zero_unit_records
+        description: "Non-DOB records without units"
+      - name: geometry_groups
+        description: >
+          Groups the non-DOB records form when connected by intersecting
+          geometry. More than 1 means geometry alone doesn't hold the project
+          together.
+        tests: [not_null]
+      - name: isolated_records
+        description: "Non-DOB records that intersect no other non-DOB record in a project of several"
+      - name: records_holding_project_together
+        description: "Non-DOB records whose removal would split the rest into more geometry groups"
+      - name: zero_unit_records_join_units
+        description: >
+          Whether some records with units connect only through records without
+          units
+        tests: [not_null]
+      - name: has_project_correction
+        description: "Whether corrections_project names any of the project's records"
+      - name: linked_through
+        description: >
+          For a project in several geometry groups: records in other projects
+          that intersect records in two or more of the groups. Clustering can
+          chain records through one of these, then drop it from the cluster and
+          keep the rest together.
+      - name: farthest_part_gap_ft
+        description: "The largest farthest_part_gap_ft among the project's records"
