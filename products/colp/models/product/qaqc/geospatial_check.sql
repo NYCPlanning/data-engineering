@@ -1,9 +1,8 @@
-DROP TABLE IF EXISTS geospatial_check;
-CREATE TABLE IF NOT EXISTS geospatial_check (
-    result character varying
-);
+{{ config(tags=['after_geocode']) }}
+-- One row per check: a JSON list of problem records in the previous COLP.
+-- Was part of sql/qc_geospatial_check.sql.
 
-INSERT INTO geospatial_check (
+SELECT result::character varying AS result FROM (
     SELECT jsonb_agg(t) AS result
     FROM (
         SELECT
@@ -24,17 +23,17 @@ INSERT INTO geospatial_check (
                 a.latitude,
                 a.longitude,
                 a.data_library_version AS v
-            FROM dcp_colp AS a,
+            FROM {{ source('recipe_sources', 'dcp_colp') }} AS a,
                 (
                     SELECT st_union(wkb_geometry) AS geom
-                    FROM dcp_boroboundaries_wi
+                    FROM {{ source('recipe_sources', 'dcp_boroboundaries_wi') }}
                 ) AS combined
             WHERE NOT st_within(a.geom, combined.geom)
         ) AS tmp
     ) AS t
-);
-
-INSERT INTO geospatial_check (
+) AS q
+UNION ALL
+SELECT result::character varying AS result FROM (
     SELECT jsonb_agg(t) AS result
     FROM (
         SELECT
@@ -50,10 +49,10 @@ INSERT INTO geospatial_check (
                 cd,
                 bbl,
                 data_library_version AS v
-            FROM dcp_colp
+            FROM {{ source('recipe_sources', 'dcp_colp') }}
             WHERE
                 borough <> left(cd::text, 1)
                 OR borough <> left(bbl::text, 1)
         ) AS tmp
     ) AS t
-);
+) AS q

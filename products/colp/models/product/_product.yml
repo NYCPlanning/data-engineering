@@ -38,3 +38,11 @@ models:
     description: "Record counts by use type. Exported as csv."
   - name: records_by_agency_usetype
     description: "Record counts by agency and use type. Exported as csv."
+  - name: geospatial_check
+    description: "Checks on the previous published COLP: records outside NYC and records whose borough, CD and BBL disagree. Exported as csv."
+  - name: qc_modified_rows_changed_uses
+    description: "View: BBL/address/agency groups whose use type changed since the previous COLP. Not exported."
+  - name: qc_modified_rows_removed
+    description: "View: records in the previous COLP that are gone now. Not exported."
+  - name: qc_modified_rows_new
+    description: "View: records that are new since the previous COLP. Not exported."
