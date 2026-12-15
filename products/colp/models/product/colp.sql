@@ -1,4 +1,7 @@
-DROP TABLE IF EXISTS colp;
+{{ config(tags=['after_geocode']) }}
+-- The published COLP table: records with a location, final column names and order.
+-- Replaces sql/export_colp.sql.
+
 SELECT
     -- TODO: also export natural_key as a stable public ID (e.g. product_id)
     -- once the name is agreed. Not exported yet on purpose.
@@ -33,6 +36,5 @@ SELECT
     "LONGITUDE",
     "DCPEDITED",
     "GEOM"
-INTO colp
-FROM _colp
-WHERE "XCOORD" IS NOT NULL;
+FROM {{ ref('int__colp_with_uid') }}
+WHERE "XCOORD" IS NOT NULL

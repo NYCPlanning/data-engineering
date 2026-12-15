@@ -1,0 +1,37 @@
+version: 2
+
+sources:
+  - name: recipe_sources
+    schema: "{{ env_var('BUILD_ENGINE_SCHEMA') }}"
+    description: Tables loaded by `dcpy lifecycle builds load` from the datasets in recipe.yml.
+    tables:
+      - name: source_data_versions
+        description: The version of every input used in this build.
+
+      - name: dcas_ipis
+        description: >
+          DCAS Integrated Property Information System. Emailed by DCAS, uploaded by hand to
+          edm-recipes inbox, ingested with ingest_templates/dcas_ipis.yml.
+        columns:
+          - name: bbl
+            tests:
+              - not_null
+          - name: agency
+            tests:
+              - not_null
+          - name: primary_use_code
+            tests:
+              - not_null
+
+      - name: dcp_pluto
+      - name: dcp_colp
+        description: The last published COLP, used for version-to-version QAQC.
+      - name: dof_air_rights_lots
+      - name: dcp_boroboundaries_wi
+
+      # Written by the Python geocoding step (02b), so they only exist after it runs.
+      # Models that read these are tagged after_geocode and built in 02c.
+      - name: dcas_ipis_geocodes
+        description: Geosupport BL results for each geo_bbl (python/geocode.py).
+      - name: geo_qaqc
+        description: Geosupport 1B results on IPIS addresses (python/geo_qaqc.py).

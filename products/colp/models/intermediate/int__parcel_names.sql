@@ -1,8 +1,10 @@
 -- noqa: disable=all
-DROP TABLE IF EXISTS dcas_ipis_parcel_names;
+-- One row per distinct IPIS parcel_name, with a cleaned-up version (new_name).
+-- Replaces sql/clean_parcelname.sql. Reads raw dcas_ipis, like the old file did.
+-- TODO after the port: read ref('stg__dcas_ipis') instead.
 WITH distinct_names AS (
     SELECT DISTINCT parcel_name
-    FROM dcas_ipis
+    FROM {{ source('recipe_sources', 'dcas_ipis') }}
 ),
 compare AS (
     SELECT
@@ -120,5 +122,4 @@ compare AS (
     FROM distinct_names
 )
 SELECT *
-INTO dcas_ipis_parcel_names
-FROM compare;
+FROM compare

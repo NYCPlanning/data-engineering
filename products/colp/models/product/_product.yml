@@ -1,0 +1,48 @@
+version: 2
+
+models:
+  - name: modifications_applied
+    description: Fixes in seeds/modifications.csv that matched at least one record. Exported as csv.
+  - name: modifications_not_applied
+    description: Fixes in seeds/modifications.csv that matched no record. Exported as csv.
+  - name: colp
+    description: The published COLP table. Exported as csv, shapefile and file geodatabase.
+    columns:
+      - name: uid
+        tests:
+          - not_null
+          - unique
+  - name: ipis_colp_georesults
+    description: "Geosupport 1B results joined to COLP records. Most other QAQC tables read it. Not exported."
+  - name: ipis_unmapped
+    description: "IPIS records that couldn't be placed on a lot (no XCOORD). Exported as csv."
+  - name: ipis_modified_hnums
+    description: "Records whose house number was changed for display. Exported as csv."
+  - name: ipis_modified_names
+    description: "Records whose parcel name was changed, with the reviewed flag from seeds/reviewed_modified_names.csv. Exported as csv."
+  - name: ipis_colp_geoerrors
+    description: "Addresses that return errors from Geosupport 1B. Exported as csv."
+  - name: ipis_sname_errors
+    description: "Addresses with street name errors (GRC 11 or EE). Exported as csv."
+  - name: ipis_hnum_errors
+    description: "Addresses with house number errors (GRC 41 or 42). Exported as csv."
+  - name: ipis_bbl_errors
+    description: "Records whose address returns a different BBL than the record's. Exported as csv."
+  - name: ipis_cd_errors
+    description: "Records where the IPIS community district differs from PLUTO's. Exported as csv."
+  - name: usetype_changes
+    description: "Records per use type, this build vs the previous published COLP. Exported as csv."
+  - name: records_by_agency
+    description: "Record counts by agency. Exported as csv."
+  - name: records_by_usetype
+    description: "Record counts by use type. Exported as csv."
+  - name: records_by_agency_usetype
+    description: "Record counts by agency and use type. Exported as csv."
+  - name: geospatial_check
+    description: "Checks on the previous published COLP: records outside NYC and records whose borough, CD and BBL disagree. Exported as csv."
+  - name: qc_modified_rows_changed_uses
+    description: "View: BBL/address/agency groups whose use type changed since the previous COLP. Not exported."
+  - name: qc_modified_rows_removed
+    description: "View: records in the previous COLP that are gone now. Not exported."
+  - name: qc_modified_rows_new
+    description: "View: records that are new since the previous COLP. Not exported."

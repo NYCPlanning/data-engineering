@@ -1,4 +1,6 @@
-DROP TABLE IF EXISTS ipis_colp_georesults;
+{{ config(tags=['after_geocode']) }}
+-- Was part of sql/geo_qaqc.sql.
+
 SELECT
     a.*,
     b.uid,
@@ -14,7 +16,6 @@ SELECT
     b."LEASED",
     b."FINALCOM",
     b."AGREEMENT"
-INTO ipis_colp_georesults
-FROM geo_qaqc AS a
-INNER JOIN _colp AS b
-    ON a.natural_key = b.natural_key;
+FROM {{ source('recipe_sources', 'geo_qaqc') }} AS a
+INNER JOIN {{ ref('int__colp_with_uid') }} AS b
+    ON a.natural_key = b.natural_key

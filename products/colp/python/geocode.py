@@ -47,7 +47,7 @@ if __name__ == "__main__":
             text(
                 """
                             SELECT DISTINCT geo_bbl as bbl
-                            FROM geo_inputs
+                            FROM int__geo_inputs
                         """
             ),
             conn,

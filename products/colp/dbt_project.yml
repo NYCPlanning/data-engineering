@@ -2,4 +2,21 @@ name: "colp"
 
 profile: "dcp-de-postgres"
 
+model-paths: ["models"]
 seed-paths: ["seeds"]
+
+tests:
+  +store_failures: true
+  schema: "_tests"
+
+models:
+  colp:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    product:
+      +materialized: table
+
+flags:
+  fail-fast: true

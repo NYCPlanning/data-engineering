@@ -1,0 +1,62 @@
+version: 2
+
+models:
+  - name: int__geo_inputs
+    description: The BBL to geocode for each IPIS record (donating lot for air rights lots).
+    columns:
+      - name: natural_key
+        tests:
+          - not_null
+          - unique
+      - name: geo_bbl
+        tests:
+          - not_null
+  - name: int__parcel_names
+    description: One row per distinct IPIS parcel_name (old_name) with its cleaned-up version (new_name).
+    columns:
+      - name: old_name
+        tests:
+          - unique
+  - name: int__colp_geocoded
+    description: >
+      IPIS records (except owner R) joined to their geocoding results, with cleaned
+      house number, agency, use code, ownership, leased flag, final commitment (D for
+      dispositions) and agreement length (L, S or M from use codes 1910, 1920, 1930).
+  - name: int__colp_enriched
+    description: >
+      int__colp_geocoded plus the street name from Geosupport 1B (sname), the community
+      district from PLUTO on the billing BBL (cd) and the cleaned parcel name (parcelname).
+  - name: int__colp_categorized
+    description: >
+      int__colp_enriched plus mapped use types and categories.
+      CATEGORY: 1 everything else, 2 residential, 3 no current use.
+      EXPANDCAT: 1 offices, 2 educational facilities, 3 recreational and cultural
+      facilities and cemeteries, 4 public safety and judicial, 5 health and social
+      services, 6 tenanted and retail, 7 transportation and infrastructure, 8 not in use,
+      9 in use residential, empty for dispositions and other final commitments.
+      Use codes 1910, 1920 and 1930 become 1900 (IN USE-TENANTED); the length is in AGREEMENT.
+  - name: int__colp
+    description: >
+      COLP before corrections, with final column names, types and order. Built after
+      geocoding.
+    columns:
+      - name: natural_key
+        tests:
+          - not_null
+  - name: int__colp_corrected
+    description: int__colp with the fixes in seeds/modifications.csv applied. Replaces apply_correction.
+    columns:
+      - name: natural_key
+        tests:
+          - not_null
+  - name: int__colp_with_uid
+    description: COLP after corrections, with uid. Replaces set_uid.sql and check_uid_unique.sql.
+    columns:
+      - name: uid
+        tests:
+          - not_null
+          - unique
+      - name: natural_key
+        tests:
+          - not_null
+          - unique

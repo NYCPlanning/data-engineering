@@ -6,32 +6,9 @@ DESCRIPTION: Translates IPIS BBL into the appropriate BBL for geocode with funct
         - '89' lots aren't considered
         - If an air rights lot matches to more than one non-89 donating BBL, we use the donating BBL
           that shares the last 3 digits as the air rights BBL
-
-INPUTS:
-
-    dcas_ipis (
-        * bbl,
-        house_number,
-        street_name,
-        bbl
-    )
-
-    dof_air_rights_lots (
-        donating_bbl,
-        air_rights_bbl
-    )
-
-OUTPUTS:
-    geo_inputs (
-        natural_key,
-        house_number,
-        street_name,
-        ipis_bbl,
-        geo_bbl
-    )
+Replaces sql/geo_inputs.sql.
 */
 
-DROP TABLE IF EXISTS geo_inputs CASCADE;
 WITH
 -- When identifying donating BBLs for air rights lots, do not include 89 lots
 air_rights_counts AS (
@@ -39,17 +16,18 @@ air_rights_counts AS (
         a.air_lot_bbl AS air_rights_bbl,
         a.parent_bbl AS donating_bbl,
         b.lot_count
-    FROM dof_air_rights_lots AS a
+    FROM {{ source('recipe_sources', 'dof_air_rights_lots') }} AS a
     INNER JOIN (
         SELECT
             air_lot_bbl,
             COUNT(*) AS lot_count
-        FROM dof_air_rights_lots
+        FROM {{ source('recipe_sources', 'dof_air_rights_lots') }}
         GROUP BY air_lot_bbl
     ) AS b
         ON a.air_lot_bbl = b.air_lot_bbl
     WHERE SUBSTRING(parent_bbl, 7, 2) <> '89'
 )
+
 -- If an air rights BBL matches with multiple donating BBLs, take the lot with matching last 3 digits
 SELECT
     a.natural_key,
@@ -57,8 +35,7 @@ SELECT
     a.street_name,
     a.bbl AS ipis_bbl,
     COALESCE(b.donating_bbl, a.bbl) AS geo_bbl
-INTO geo_inputs
-FROM dcas_ipis_deduped AS a
+FROM {{ ref('stg__dcas_ipis') }} AS a
 LEFT JOIN
     (
         SELECT
@@ -75,4 +52,4 @@ LEFT JOIN
             lot_count > 1
             AND RIGHT(air_rights_bbl, 3) = RIGHT(donating_bbl, 3)
     ) AS b
-    ON a.bbl = b.air_rights_bbl;
+    ON a.bbl = b.air_rights_bbl
