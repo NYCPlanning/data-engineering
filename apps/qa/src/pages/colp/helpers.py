@@ -11,10 +11,14 @@ def get_data(product_key: ProductKey) -> dict[str, pd.DataFrame]:
     rv = {}
 
     def csv_from_DO(file):
-        try:
-            return read_csv_cached(product_key, "qaqc/" + file)
-        except FileNotFoundError:
-            st.warning(f"{file} not found")
+        # Builds exported through lifecycle keep their files in dataset_files/;
+        # older builds have them in qaqc/ at the root
+        for folder in ("dataset_files/qaqc/", "qaqc/"):
+            try:
+                return read_csv_cached(product_key, folder + file)
+            except FileNotFoundError:
+                continue
+        st.warning(f"{file} not found")
 
     rv["modified_names"] = csv_from_DO("ipis_modified_names.csv")
     rv["records_by_agency"] = csv_from_DO("records_by_agency.csv")

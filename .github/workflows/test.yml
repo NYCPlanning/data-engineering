@@ -81,6 +81,9 @@ jobs:
             ceqr:
               - products/ceqr/**
               - admin/run_environment/**
+            colp:
+              - products/colp/**
+              - admin/run_environment/**
             cpdb:
               - products/cpdb/**
               - admin/run_environment/**

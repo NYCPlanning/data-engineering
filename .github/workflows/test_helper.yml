@@ -54,7 +54,6 @@ jobs:
         uv run --no-sync sqlfluff lint products/cbbr/sql
         uv run --no-sync sqlfluff lint products/cpdb/sql/
         uv run --no-sync sqlfluff lint products/cpdb/sql_templates/ --templater=jinja
-        uv run --no-sync sqlfluff lint products/colp/sql
         uv run --no-sync sqlfluff lint products/developments/sql/*.sql
         uv run --no-sync sqlfluff lint products/developments/sql/qaqc
         uv run --no-sync sqlfluff lint products/developments/sql/unit_change_summary --templater=jinja
@@ -92,7 +91,7 @@ jobs:
         # green_fast_track and cscl are duckdb-only, so they can't run in this postgres-backed
         # job (cscl has its own dbt_cscl job below).
         projects=$(jq -cn \
-          --argjson all '["template","cdbg","ceqr","cpdb","pluto","zoningtaxlots"]' \
+          --argjson all '["template","cdbg","ceqr","colp","cpdb","pluto","zoningtaxlots"]' \
           --argjson changed "${CHANGED:-null}" \
           '$all | map(select($changed == null or IN($changed[])))')
         echo "dbt projects to test: $projects"
