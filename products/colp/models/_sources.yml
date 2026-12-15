@@ -28,3 +28,10 @@ sources:
         description: The last published COLP, used for version-to-version QAQC.
       - name: dof_air_rights_lots
       - name: dcp_boroboundaries_wi
+
+      # Written by the Python geocoding step (02b), so they only exist after it runs.
+      # Models that read these are tagged after_geocode and built in 02c.
+      - name: dcas_ipis_geocodes
+        description: Geosupport BL results for each geo_bbl (python/geocode.py).
+      - name: geo_qaqc
+        description: Geosupport 1B results on IPIS addresses (python/geo_qaqc.py).
