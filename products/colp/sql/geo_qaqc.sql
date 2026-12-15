@@ -16,5 +16,5 @@ SELECT
     b."AGREEMENT"
 INTO ipis_colp_georesults
 FROM geo_qaqc AS a
-INNER JOIN _colp AS b
+INNER JOIN int__colp_with_uid AS b
     ON a.natural_key = b.natural_key;

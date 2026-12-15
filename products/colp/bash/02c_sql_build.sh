@@ -1,12 +1,6 @@
 #!/bin/bash
 source bash/config.sh
 
+# Everything after the Python geocoding step: int__colp, corrections, uid, the colp table
+# and the correction logs.
 dbt build --select tag:after_geocode
-# _colp is a copy of int__colp_corrected; set_uid.sql (below) fills in uid. Temporary until set_uid is ported.
-run_sql_command "DROP TABLE IF EXISTS _colp CASCADE; CREATE TABLE _colp AS SELECT * FROM int__colp_corrected;"
-
-run_sql_file sql/set_uid.sql
-run_sql_file sql/check_uid_unique.sql
-
-echo "Generate output tables"
-run_sql_file sql/export_colp.sql

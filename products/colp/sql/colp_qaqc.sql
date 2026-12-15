@@ -35,7 +35,7 @@ INNER JOIN dcas_ipis_geocodes AS b
     ON
         a.bbl = b.input_bbl
         AND a.natural_key IN (
-            SELECT DISTINCT natural_key FROM _colp
+            SELECT DISTINCT natural_key FROM int__colp_with_uid
             WHERE "XCOORD" IS NULL
         );
 
@@ -137,7 +137,7 @@ SELECT
     END) AS building
 INTO ipis_colp_geoerrors
 FROM ipis_colp_georesults AS a
-INNER JOIN _colp AS b
+INNER JOIN int__colp_with_uid AS b
     ON a.natural_key = b.natural_key
 -- Exclude records where both GRC are 00
 WHERE (a.grc_1e <> '00' OR a.grc_1a <> '00')
@@ -215,7 +215,7 @@ SELECT
     END) AS building
 INTO ipis_sname_errors
 FROM ipis_colp_georesults AS a
-INNER JOIN _colp AS b
+INNER JOIN int__colp_with_uid AS b
     ON a.natural_key = b.natural_key
 -- Include records where one or both GRC is 11 or EE
 WHERE (
@@ -263,7 +263,7 @@ SELECT
     END) AS building
 INTO ipis_hnum_errors
 FROM ipis_colp_georesults AS a
-INNER JOIN _colp AS b
+INNER JOIN int__colp_with_uid AS b
     ON a.natural_key = b.natural_key
 -- Include records where one or both GRC is 41 or 42
 WHERE (
@@ -311,7 +311,7 @@ SELECT
     END) AS building
 INTO ipis_bbl_errors
 FROM ipis_colp_georesults AS a
-INNER JOIN _colp AS b
+INNER JOIN int__colp_with_uid AS b
     ON a.natural_key = b.natural_key
 /*
 Include records where billing BBL associated with the
@@ -330,7 +330,7 @@ SELECT
     a."SNAME",
     a."PARCELNAME"
 INTO ipis_cd_errors
-FROM _colp AS a
+FROM int__colp_with_uid AS a
 INNER JOIN stg__dcas_ipis AS b
     ON a.natural_key = b.natural_key
 WHERE
