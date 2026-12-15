@@ -36,6 +36,8 @@ mkdir -p output
         csv_export corrections_project &
         csv_export zap_record_ids &
         csv_export review_zap_projects &
+        csv_export review_project_links &
+        csv_export review_project_records &
         csv_export corrections_main
         wait_for_jobs
     )
