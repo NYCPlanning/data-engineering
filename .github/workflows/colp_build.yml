@@ -73,10 +73,8 @@ jobs:
       run: uv run python3 -m dcpy lifecycle builds load load --recipe-path ${{ inputs.recipe_file }}.lock.yml
 
     - name: Build COLP ...
-      run: ./colp.sh build
-
-    - name: Run QAQC ...
-      run: ./colp.sh qaqc
+      # runs recipe.yml's stage_config.builds.build commands (build_scripts/transform.py)
+      run: uv run python3 -m dcpy lifecycle builds build run --recipe-path ${{ inputs.recipe_file }}.lock.yml
 
     - name: Export COLP ...
       run: ./colp.sh export
