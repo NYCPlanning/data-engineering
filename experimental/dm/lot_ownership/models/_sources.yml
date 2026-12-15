@@ -1,0 +1,36 @@
+version: 2
+
+sources:
+  - name: recipes
+    description: Source datasets archived in edm-recipes, read in place at pinned versions.
+    tables:
+      - name: dcp_pluto
+        description: One row per tax lot, with PTS's owner name and PLUTO's owner type.
+        config:
+          external_location: s3://edm-recipes/datasets/dcp_pluto/26v2/dcp_pluto.parquet
+      - name: dcp_mappluto_clipped
+        description: MapPLUTO clipped to the shoreline. Only its lot polygons are read.
+        config:
+          external_location: s3://edm-recipes/datasets/dcp_mappluto_clipped/26v2/dcp_mappluto_clipped.parquet
+      - name: nysdos_active_corporations
+        description: NYS Active Corporations. Dissolved entities aren't in it.
+        config:
+          external_location: s3://edm-recipes/datasets/nysdos_active_corporations/20261121/nysdos_active_corporations.parquet
+      - name: hpd_registrations
+        description: HPD Multiple Dwelling Registrations, from Socrata's export, so dates are MM/DD/YYYY.
+        config:
+          external_location: s3://edm-recipes/datasets/hpd_registrations/20261104/hpd_registrations.parquet
+      - name: dof_acris_master
+        description: >
+          ACRIS Real Property Master. About 15.6k document IDs have two rows that differ only in
+          good_through_date.
+        config:
+          external_location: s3://edm-recipes/datasets/dof_acris_master/20261110/dof_acris_master.parquet
+      - name: dof_acris_legals
+        description: ACRIS Real Property Legals, one row per document and lot.
+        config:
+          external_location: s3://edm-recipes/datasets/dof_acris_legals/20261110/dof_acris_legals.parquet
+      - name: dof_acris_second_parties
+        description: ACRIS Real Property Parties, party 2 only. That's the grantee on a deed.
+        config:
+          external_location: s3://edm-recipes/datasets/dof_acris_second_parties/20261110/dof_acris_second_parties.parquet

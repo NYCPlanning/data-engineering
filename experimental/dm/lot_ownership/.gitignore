@@ -1,3 +1,9 @@
-# DuckDB spills to this when a query outgrows memory
-.tmp/
+# the DuckDB database and exports
+data/
+logs/
+target/
+dbt_internal_packages/
+.user.yml
 __marimo__/
+# DuckDB spills here when a query outgrows memory
+.tmp/

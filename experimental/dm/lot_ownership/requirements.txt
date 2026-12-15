@@ -12,6 +12,8 @@ click==8.5.1
     # via
     #   marimo
     #   uvicorn
+dbt-oss==2.0.5
+    # via -r requirements.in
 docutils==0.23
     # via marimo
 duckdb==2.0.0
@@ -40,6 +42,10 @@ markdown==3.11.3
     #   pymdown-extensions
 markupsafe==3.0.4
     # via jinja2
+mashumaro==3.17
+    # via dbt-oss
+msgpack==1.2.4
+    # via mashumaro
 msgspec==0.22.0
     # via marimo
 narwhals==2.29.0
@@ -94,6 +100,7 @@ typing-extensions==4.16.0
     # via
     #   altair
     #   anyio
+    #   mashumaro
 uvicorn==0.54.0
     # via marimo
 websockets==17.4
