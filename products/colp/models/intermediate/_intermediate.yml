@@ -31,3 +31,14 @@ models:
       - name: natural_key
         tests:
           - not_null
+  - name: int__colp_with_uid
+    description: COLP after corrections, with uid. Replaces set_uid.sql and check_uid_unique.sql.
+    columns:
+      - name: uid
+        tests:
+          - not_null
+          - unique
+      - name: natural_key
+        tests:
+          - not_null
+          - unique
