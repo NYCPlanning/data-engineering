@@ -33,6 +33,7 @@ output, not yet confirmed directly).
 | [KPDB-DOB-01](#kpdb-dob-01) | DOB matching | An unreviewed DOB record matched to several projects counts in each | Open | 2026 dev build |
 | [KPDB-ZAP-01](#kpdb-zap-01) | ZAP | Projects in `zap_record_ids` dropped for having no geometry | Open | 2026 geometry build |
 | [KPDB-PHS-01](#kpdb-phs-01) | Phasing | Docs and build disagree about which records get phasing | Open | 2026 exports build |
+| [KPDB-PRJ-01](#kpdb-prj-01) | Projects | Clustering keeps records together after dropping the record that linked them | Open | 2026 geometry build |
 
 "2026 dev build" is the `dm-kpdb-2026` build of 2026-11-29: ZAP 20261109, `dcp_housing` 26Q2, and
 corrections from `edm-private` folder `20261129`.
@@ -208,6 +209,34 @@ Uncertain timing units from future neighborhood studies also count as without ph
 
 **What is still open:** with the Housing team, what partially completed jobs should get, and
 whether the commitment and planner-added records need shares in their source files.
+
+## Projects
+
+### KPDB-PRJ-01
+
+**Clustering keeps records together after dropping the record that linked them** · Open · Last
+verified 2026 geometry build · Evidence: measured
+
+`_project_record_ids.sql` groups non-DOB records in two steps. `ST_CLUSTERDBSCAN` first chains
+together every record whose geometry touches another. Then each record stays only if it overlaps
+the area shared within its cluster. A record that fails becomes its own project. The rest of the
+cluster stays one project even when the dropped record was the only thing connecting them.
+
+On the 2026 geometry build, 3 projects have records that don't connect by geometry. Each was
+chained through a record that ended up in another project:
+
+| Project | Chained through | Records joined without touching |
+|---|---|---|
+| Willets Point and Innovation QNS | `2023Q0255` | `2024Q0303`, `2026Q0128`, `2026Q0460` (Astoria Cove, no units) |
+| East Harlem | `2019M0185` | not checked |
+| `2019M0253` and others | `P2017M0157` | not checked |
+
+The East Harlem and `2019M0253` projects also have `corrections_project` rows, which may be what
+holds them together. Two of the three chaining records have parts more than 20,000 feet apart.
+`review_project_links` lists these projects (`geometry_groups` above 1, with `linked_through`).
+
+**What would settle it:** after dropping records, split each cluster into the groups that still
+connect, then compare projects and units against this build.
 
 ## ZAP
 
