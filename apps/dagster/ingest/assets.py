@@ -39,6 +39,9 @@ from dcpy.lifecycle.launch import IngestRequest
 from dcpy.utils.logging import logger
 
 KEY_PREFIX = "ingest"
+# Partitions definitions are stored by name, apart from asset keys, so changing KEY_PREFIX
+# keeps the partitions. Never change this: a new name starts with no partitions.
+PARTITIONS_DEF_PREFIX = "ingest"
 GROUP = "ingest"
 DEPENDENTS_GROUP = "ingest_dependents"
 AUTOMATION_SENSOR = "ingest_automation"
@@ -60,7 +63,7 @@ def dependency_graph() -> dependencies.IngestDependencies:
 
 def partitions_def_name(dataset: str) -> str:
     """The dataset's partitions definition: its family root's."""
-    return f"{KEY_PREFIX}__{dependency_graph().family(dataset)}"
+    return f"{PARTITIONS_DEF_PREFIX}__{dependency_graph().family(dataset)}"
 
 
 def partitions_def(dataset: str) -> DynamicPartitionsDefinition:
