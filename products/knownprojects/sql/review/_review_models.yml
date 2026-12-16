@@ -22,6 +22,12 @@ models:
         tests: [not_null]
       - name: correction
         description: "What the correction asks for, in words"
+      - name: field
+        description: "corrections_main's field column. Null for the other files."
+      - name: old_value
+        description: "corrections_main's old_value column. Null for the other files."
+      - name: new_value
+        description: "corrections_main's new_value column. Null for the other files."
       - name: applied
         description: "Whether the correction is in effect in kpdb"
         tests: [not_null]

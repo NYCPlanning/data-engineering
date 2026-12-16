@@ -176,7 +176,7 @@ Files are in four folders under `dataset_files/`, with `source_data_versions.csv
 | Folder | Files | What's in it |
 |---|---|---|
 | `kpdb/` | `kpdb` (`.csv`, `.shp.zip`, `.gdb.zip`) | one row per project record, the main product |
-| `review/` | `review_*`, `corrections_reference.csv`, `corrections_applied.csv`, `corrections_not_applied.csv`, `combined` | tables for reviewing the ZAP whitelist, corrections, and project groupings |
+| `review/` | `review_*`, `corrections_reference.csv`, `combined` | tables for reviewing the ZAP whitelist, corrections, and project groupings |
 | `aggregation/` | `longform_*_output.csv`, `future_units_by_*.csv`, `summary_record_phasing.csv` | project-level and summary tables by census tract, NTA, CDTA, community district, school district, elementary school zone, and school subdistrict, and a phasing summary |
 | `cpp/` | `cpp_housing_growth_*.csv` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
 

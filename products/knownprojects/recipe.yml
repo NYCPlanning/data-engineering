@@ -82,8 +82,6 @@ exports:
   - name: combined
     filename: review/combined.shp.zip
     format: shp
-  - { name: corrections_applied, filename: review/corrections_applied.csv, format: csv }
-  - { name: corrections_not_applied, filename: review/corrections_not_applied.csv, format: csv }
 
   # units allocated to boundaries
   - { name: longform_ct_output, filename: aggregation/longform_ct_output.csv, format: csv }
