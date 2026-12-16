@@ -22,6 +22,10 @@ DRAFTS = "drafts"
 PUBLISHED = "published"
 KINDS = (BUILDS, DRAFTS, PUBLISHED)
 
+# Partitions definitions are stored by name, apart from asset keys, so renaming a kind's asset
+# keeps its partitions. Never change these values: a new name starts with no partitions.
+PARTITIONS_DEF_SUFFIXES = {BUILDS: "builds", DRAFTS: "drafts", PUBLISHED: "published"}
+
 
 def asset_key(product: str, kind: str) -> AssetKey:
     return AssetKey([product, kind])
@@ -33,7 +37,7 @@ def destination_key(product: str, dataset: str, destination: str) -> AssetKey:
 
 def partitions_def_name(product: str, kind: str) -> str:
     """Destinations share their product's `published` partitions."""
-    return f"{product}__{kind}"
+    return f"{product}__{PARTITIONS_DEF_SUFFIXES[kind]}"
 
 
 def partitions_def(product: str, kind: str) -> DynamicPartitionsDefinition:
