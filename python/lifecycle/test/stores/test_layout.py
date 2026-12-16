@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from dcpy import configuration
 from dcpy.connectors.hybrid_pathed_storage import (
     ObjectExistsError,
     PathedStorageConnector,
@@ -21,12 +22,23 @@ from dcpy.lifecycle.stores.models import (
     PlanKey,
     PrivateKey,
     PublishKey,
+    bucket_for,
     make_build_id,
     migrate_digitalocean_key,
     parse_build_id,
 )
+from dcpy.utils import s3
+
+from ..conftest import PUBLISHING_BUCKET
 
 BUILD_ID = "20261205T1432-26v1"
+BUILDS_BUCKET = "test-builds"
+
+
+@pytest.fixture
+def own_builds_bucket(monkeypatch):
+    """BUILDS_BUCKET set: builds and plans at the root of a bucket of their own (Azure)."""
+    monkeypatch.setattr(configuration, "BUILDS_BUCKET", BUILDS_BUCKET)
 
 
 @pytest.mark.parametrize(
@@ -55,6 +67,47 @@ BUILD_ID = "20261205T1432-26v1"
 def test_paths(key, expected):
     assert key.path == expected
     assert LAYOUT.path(key) == expected
+
+
+def test_builds_share_the_publishing_bucket_by_default():
+    assert configuration.BUILDS_BUCKET is None
+    assert LAYOUT.builds_folder == "builds"
+    assert bucket_for(BuildKey("pluto", BUILD_ID)) == PUBLISHING_BUCKET
+    assert bucket_for(PlanKey("pluto", BUILD_ID)) == PUBLISHING_BUCKET
+    assert bucket_for(DraftKey("pluto", "26v1", "1-a")) == PUBLISHING_BUCKET
+
+
+@pytest.mark.usefixtures("own_builds_bucket")
+@pytest.mark.parametrize(
+    "key, bucket, path",
+    [
+        (BuildKey("pluto", BUILD_ID), BUILDS_BUCKET, f"pluto/{BUILD_ID}/build"),
+        (
+            BuildKey.from_build_id("pluto", BUILD_ID, None),
+            BUILDS_BUCKET,
+            f"pluto/{BUILD_ID}",
+        ),
+        (PlanKey("pluto", BUILD_ID), BUILDS_BUCKET, f"pluto/{BUILD_ID}/plan"),
+        (DraftKey("pluto", "26v1", "1-a"), PUBLISHING_BUCKET, "pluto/26v1/draft/1-a"),
+        (PublishKey("pluto", "26v1"), PUBLISHING_BUCKET, "pluto/26v1/published"),
+    ],
+)
+def test_builds_in_a_bucket_of_their_own(key, bucket, path):
+    assert LAYOUT.builds_folder == ""
+    assert LAYOUT.builds_root("pluto") == "pluto"
+    assert bucket_for(key) == bucket
+    assert key.path == path
+
+
+def test_a_builds_bucket_named_like_the_publishing_bucket_is_shared(monkeypatch):
+    monkeypatch.setattr(configuration, "BUILDS_BUCKET", PUBLISHING_BUCKET)
+    assert BuildKey("pluto", BUILD_ID).path == f"builds/pluto/{BUILD_ID}/build"
+    assert bucket_for(BuildKey("pluto", BUILD_ID)) == PUBLISHING_BUCKET
+
+
+def test_private_keys_have_no_publishing_bucket():
+    with pytest.raises(TypeError):
+        bucket_for(PrivateKey("dob_jobs", "20250101"))
 
 
 @pytest.mark.parametrize(
@@ -397,3 +450,49 @@ def test_a_patch_is_a_new_version(tmp_path):
 
     assert md("26v1") == {"version": "26v1"}
     assert md("26v1.0.1") == {"version": "26v1.0.1"}
+
+
+def _keys(bucket: str) -> set[str]:
+    return {o["Key"] for o in s3.list_objects(bucket, "")}
+
+
+@pytest.mark.usefixtures("create_buckets", "own_builds_bucket")
+def test_builds_and_plans_go_to_the_builds_bucket_and_promote_across(tmp_path):
+    s3.client().create_bucket(Bucket=BUILDS_BUCKET)
+    builds_conn = connectors.create_builds_connector()
+    plan_conn = connectors.create_plan_connector()
+    drafts_conn = connectors.create_drafts_connector()
+    lock = _dir(tmp_path, "lock", {"recipe.lock.yml": "x"}) / "recipe.lock.yml"
+    plan_conn.push_versioned(
+        "pluto", BUILD_ID, source_path=lock, target_path="recipe.lock.yml"
+    )
+    src = _dir(tmp_path, "src", {"a.csv": "a", "build_metadata.json": "{}"})
+    builds_conn.push_versioned("pluto", BUILD_ID, build_path=src, connector_args={})
+
+    assert _keys(BUILDS_BUCKET) == {
+        f"pluto/{BUILD_ID}/plan/recipe.lock.yml",
+        f"pluto/{BUILD_ID}/build/a.csv",
+        f"pluto/{BUILD_ID}/build/build_metadata.json",
+    }
+    assert builds_conn.list_versions("pluto") == [BUILD_ID]
+    assert plan_conn.list_versions("pluto") == [BUILD_ID]
+    assert connectors.get_builds("pluto") == [BUILD_ID]
+
+    metadata = MagicMock(version="26v1")
+    with (
+        patch.object(builds, "get_build_metadata", return_value=metadata),
+        patch.object(builds, "get_builds_default_connector", return_value=builds_conn),
+        patch.object(builds, "get_drafts_default_connector", return_value=drafts_conn),
+        patch.object(
+            builds.drafts, "get_drafts_default_connector", return_value=drafts_conn
+        ),
+    ):
+        builds.promote_to_draft("pluto", BUILD_ID, draft_revision_summary="first")
+    assert _keys(PUBLISHING_BUCKET) == {
+        "pluto/26v1/draft/1-first/plan/recipe.lock.yml",
+        "pluto/26v1/draft/1-first/build/a.csv",
+        "pluto/26v1/draft/1-first/build/build_metadata.json",
+    }
+
+    builds_conn.delete_build("pluto", BUILD_ID)
+    assert _keys(BUILDS_BUCKET) == set()

@@ -25,7 +25,7 @@ from dcpy.lifecycle import (
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.launch import choices
 from dcpy.lifecycle.scripts import version_health
-from dcpy.lifecycle.stores.models import LAYOUT
+from dcpy.lifecycle.stores.models import LAYOUT, builds_bucket
 from dcpy.product_metadata.models.metadata.org import OrgMetadata
 
 
@@ -63,6 +63,12 @@ register_section(lambda _: setup_section())
 register_section(lambda _: doctor.connectors_section(connectors))
 
 
+def _builds_location() -> str:
+    """Where builds are: `<bucket>/` or `<bucket>/builds/`."""
+    folder = LAYOUT.builds_folder
+    return "/".join(p for p in (builds_bucket() or "<unset>", folder) if p) + "/"
+
+
 def stores_section() -> Section:
     """The connector each stage uses for its stores (builds, drafts, ingest archives, ...),
     and the dcpy packages installed: a house package's connectors only exist when it is."""
@@ -88,7 +94,7 @@ def stores_section() -> Section:
     )
     section.info(f"dcpy packages: {', '.join(packages)}")
     section.info(
-        f"stores outside {LAYOUT.BUILDS}/ are immutable: no overwrites or deletes; "
+        f"stores outside {_builds_location()} are immutable: no overwrites or deletes; "
         "overwrite only via ingest --overwrite"
     )
     return section

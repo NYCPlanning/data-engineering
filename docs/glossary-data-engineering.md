@@ -52,7 +52,7 @@ Definitions for terms and concepts used across Data Engineering products and pip
 
 **Build engine**: The build engine is a Postgres server used as the build/transform engine (not for persistence) — a build loads source data into it, runs transforms, then exports results back to `products`. On DigitalOcean it was the `edm-data` cluster.
 
-**`products`**: `products` (`PUBLISHING_BUCKET`) is where build outputs land — it holds the full product "package" (multiple datasets, multiple formats) per version, with builds, drafts and published versions. On DigitalOcean it was `edm-publishing`.
+**`products`**: `products` (`PUBLISHING_BUCKET`) holds the full product "package" (multiple datasets, multiple formats) per version: drafts and published versions. Builds go in their own bucket, `builds` (`BUILDS_BUCKET`), and are deleted after 90 days. On DigitalOcean both were `edm-publishing`, builds under `builds/`.
 
 ## See also
 

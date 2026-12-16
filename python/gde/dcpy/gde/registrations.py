@@ -64,8 +64,10 @@ def require(name: str) -> str:
     return value
 
 
-# Azure's buckets (the gateway's): ingest archives and the inbox in `recipes`, the publishing store
-# in `products` (PUBLISHING_BUCKET has no default in lifecycle; the copy defaults to this).
+# Azure's buckets (the gateway's): ingest archives and the inbox in `recipes`, drafts and published
+# versions in `products` (PUBLISHING_BUCKET has no default in lifecycle; the copy defaults to this),
+# builds and their plans in `builds` (BUILDS_BUCKET; unset, they share PUBLISHING_BUCKET under
+# builds/, as on DigitalOcean).
 # DigitalOcean's edm-* names appear only in the DO_* settings and the copy's sources.
 DEFAULT_RECIPES_BUCKET = "recipes"
 DEFAULT_PUBLISHING_BUCKET = "products"
@@ -177,7 +179,7 @@ def register_connectors():
         ),
     )
 
-    # the publishing store (PUBLISHING_BUCKET)
+    # the publishing store (PUBLISHING_BUCKET); builds and plans in BUILDS_BUCKET
     _register("edm.publishing.builds", BuildsConnector.create)
     _register("edm.publishing.drafts", DraftsConnector.create)
     _register("edm.publishing.published", PublishedConnector.create)

@@ -1,5 +1,6 @@
-"""Keys and models for lifecycle's stores: product builds/drafts/publish/plans in the
-publishing bucket, and dataset archives in the recipes bucket."""
+"""Keys and models for lifecycle's stores: product builds and their plans in the builds
+bucket, drafts and published versions in the publishing bucket, and dataset archives in the
+recipes bucket."""
 
 from __future__ import annotations
 
@@ -11,14 +12,18 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
+from dcpy import configuration
 from dcpy.connectors.ingest_datastore import DatasetType
 
 #### Publishing/Artifact Keys ####
-# The publishing bucket's layout:
-#   builds/{product}/{build id}/{plan|build|package|qa}/   disposable
+# The builds bucket (BUILDS_BUCKET; Azure's `builds`):
+#   {product}/{build id}/{plan|build|package|qa}/          disposable
+# The publishing bucket (PUBLISHING_BUCKET; Azure's `products`):
 #   {product}/{version}/draft/{revision}/{stage}/          kept: a copy of the whole build
 #   {product}/{version}/published/{stage}/                 kept
-# Every path in it is built by `PublishingLayout` below.
+# With BUILDS_BUCKET unset, builds share the publishing bucket under `builds/` (DigitalOcean's
+# edm-publishing). Every path is built by `PublishingLayout` below; `bucket_for` says which bucket
+# a key is in.
 
 BuildStage = Literal["plan", "build", "package", "qa"]
 BUILD_STAGES: tuple[BuildStage, ...] = ("plan", "build", "package", "qa")
@@ -131,6 +136,31 @@ class PrivateKey(ProductKey):
         return f"Private: {self.product} - {self.version}"
 
 
+def builds_bucket() -> str | None:
+    """The bucket builds and their plans are in: BUILDS_BUCKET, or PUBLISHING_BUCKET when unset."""
+    return configuration.BUILDS_BUCKET or configuration.PUBLISHING_BUCKET
+
+
+def builds_have_own_bucket() -> bool:
+    """Whether BUILDS_BUCKET names a bucket other than PUBLISHING_BUCKET."""
+    own = configuration.BUILDS_BUCKET
+    return bool(own) and own != configuration.PUBLISHING_BUCKET
+
+
+def bucket_for(key: ProductKey) -> str:
+    """The bucket `key` is in: a build or plan in the builds bucket, a draft or published
+    version in the publishing bucket."""
+    match key:
+        case BuildKey() | PlanKey():
+            bucket = builds_bucket()
+        case DraftKey() | PublishKey():
+            bucket = configuration.PUBLISHING_BUCKET
+        case _:
+            raise TypeError(f"No bucket for {type(key).__name__}")
+    assert bucket, "'PUBLISHING_BUCKET' must be defined to use the publishing stores"
+    return bucket
+
+
 class Lister(Protocol):
     """What listing versions needs from storage."""
 
@@ -144,12 +174,17 @@ def _subfolders(storage: Lister, prefix: str) -> list[str]:
 
 
 class PublishingLayout:
-    BUILDS = "builds"
     # The stage of a draft or published version that readers read by default.
     CONTENT_STAGE: BuildStage = "build"
 
+    @property
+    def builds_folder(self) -> str:
+        """Where builds sit in their bucket: `builds` when they share the publishing bucket,
+        the root (empty) in a bucket of their own."""
+        return "" if builds_have_own_bucket() else "builds"
+
     def builds_root(self, product: str) -> str:
-        return f"{self.BUILDS}/{product}"
+        return f"{self.builds_folder}/{product}" if self.builds_folder else product
 
     def build_root(self, product: str, build_id: str) -> str:
         return f"{self.builds_root(product)}/{build_id}"
