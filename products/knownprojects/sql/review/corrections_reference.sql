@@ -65,6 +65,9 @@ main_reference AS (
             WHEN field = 'remove' THEN 'remove'
             ELSE CONCAT(field, ': ', COALESCE(old_value, '(blank)'), ' -> ', COALESCE(new_value, '(blank)'))
         END AS correction,
+        field,
+        old_value,
+        new_value,
         CASE
             WHEN field = 'remove' THEN NOT in_kpdb
             -- a blank old_value matches a record that isn't there, so
@@ -146,6 +149,9 @@ project_reference AS (
             WHEN record_id_match IS NULL THEN CONCAT(action, ' to its own project')
             ELSE CONCAT(action, ' with ', record_id_match)
         END AS correction,
+        NULL AS field,
+        NULL AS old_value,
+        NULL AS new_value,
         CASE
             WHEN group_id IS NULL THEN FALSE
             WHEN action NOT IN ('reassign', 'combine') THEN FALSE
@@ -197,6 +203,9 @@ dob_reference AS (
         'corrections_dob' AS correction_file,
         record_id_dob AS record_id,
         CONCAT(action, ' match with ', record_id_match) AS correction,
+        NULL AS field,
+        NULL AS old_value,
+        NULL AS new_value,
         CASE
             WHEN NOT in_kpdb OR match_group_id IS NULL THEN FALSE
             WHEN action = 'add' THEN in_match_project
@@ -248,6 +257,9 @@ zap_reference AS (
         'zap_record_ids' AS correction_file,
         record_id,
         'include' AS correction,
+        NULL AS field,
+        NULL AS old_value,
+        NULL AS new_value,
         in_kpdb AS applied,
         CASE
             WHEN in_kpdb THEN NULL
@@ -278,6 +290,9 @@ SELECT
     correction_file,
     record_id,
     correction,
+    field,
+    old_value,
+    new_value,
     applied,
     CASE
         WHEN

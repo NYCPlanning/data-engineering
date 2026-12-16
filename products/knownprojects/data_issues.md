@@ -72,7 +72,7 @@ That cuts it by about two-thirds and leaves the real failures visible.
 ### KPDB-COR-02
 
 **`apply_correction` reports corrections to missing records as applied** · Open · Last verified
-2026 dev build · Evidence: measured
+2026 whitelist build · Evidence: measured
 
 `correction` in `sql/_procedures.sql` compares the record's current value to `old_value`. When
 the record doesn't exist, the current value is null, so a blank `old_value` matches. The
@@ -80,12 +80,14 @@ the record doesn't exist, the current value is null, so a blank `old_value` matc
 of the 901 "record not in kpdb" rows in [KPDB-COR-01](#kpdb-cor-01) have a blank `old_value` and
 were logged this way.
 
-`corrections_reference` already reports these as not applied, so reviewers see the right
-answer there. `corrections_applied` is still exported and still says otherwise.
+On the 2026 whitelist build, 927 of the 1,111 rows in `corrections_applied` are for records that
+aren't in `kpdb`.
 
-**What would settle it:** have `correction` check that the record exists before comparing, or
-drop `corrections_applied` and `corrections_not_applied` from the export in favor of
-`corrections_reference`.
+`corrections_reference` reports these as not applied. It's the only correction report exported,
+so reviewers no longer see the wrong answer. The build still logs them as applied, and
+`corrections_reference` reads that log.
+
+**What would settle it:** have `correction` check that the record exists before comparing.
 
 ### KPDB-COR-03
 
