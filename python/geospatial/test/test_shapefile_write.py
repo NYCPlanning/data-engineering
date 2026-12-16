@@ -13,6 +13,7 @@ from shapely.geometry import MultiPolygon, Polygon
 
 from dcpy.geospatial.curves.recurve import curved_geo_schema
 from dcpy.geospatial.shapefile_write import (
+    dbf_field_types,
     esri_field_names,
     fgdb_field_names,
     write_shapefile_from_parquet,
@@ -105,6 +106,75 @@ def test_write_shapefile_from_parquet(tmp_path: Path):
     assert gdf.crs.to_epsg() == 2263
     assert gdf["SchoolDist"].tolist() == [1, 2]
     assert gdf.geometry.iloc[0].equals(SQUARE.geoms[0])
+
+
+def test_metadata_from_written_field_types(tmp_path: Path):
+    out = tmp_path / "nysd.zip"
+    seen = {}
+
+    def xml(field_types: dict[str, str]) -> str:
+        seen.update(field_types)
+        return "<metadata/>"
+
+    write_shapefile_from_parquet(
+        _districts(tmp_path / "nysd.parquet"), out, metadata_xml=xml
+    )
+
+    # the Esri types ArcGIS reads the DBF's fields as, not the parquet's
+    assert seen == {
+        "SchoolDist": "Integer",
+        "BoroName": "String",
+        "blank": "String",
+        "SHAPE_Leng": "Double",
+    }
+    with zipfile.ZipFile(out) as zf:
+        assert zf.read("nysd.shp.xml") == b"<metadata/>"
+
+
+def _dbf(path: Path, fields: list[tuple[str, str, int, int]]) -> Path:
+    header_length = 32 + 32 * len(fields) + 1
+    header = bytearray(32)
+    header[0] = 3
+    header[8:10] = header_length.to_bytes(2, "little")
+    for name, kind, width, decimals in fields:
+        descriptor = bytearray(32)
+        descriptor[: len(name)] = name.encode("ascii")
+        descriptor[11] = ord(kind)
+        descriptor[16], descriptor[17] = width, decimals
+        header += descriptor
+    path.write_bytes(bytes(header) + b"\x0d")
+    return path
+
+
+def test_dbf_field_types(tmp_path: Path):
+    dbf = _dbf(
+        tmp_path / "t.dbf",
+        [
+            ("Name", "C", 50, 0),
+            ("Created", "D", 8, 0),
+            ("Short", "N", 4, 0),
+            ("Long", "N", 9, 0),
+            ("Big", "N", 18, 0),
+            ("Small", "N", 6, 2),
+            ("Area", "N", 24, 15),
+            ("Fl", "F", 13, 11),
+        ],
+    )
+    assert dbf_field_types(dbf) == {
+        "Name": "String",
+        "Created": "Date",
+        "Short": "SmallInteger",
+        "Long": "Integer",
+        "Big": "Double",
+        "Small": "Single",
+        "Area": "Double",
+        "Fl": "Double",
+    }
+
+
+def test_dbf_field_types_rejects_unknown_type(tmp_path: Path):
+    with pytest.raises(ValueError, match="DBF type 'L'"):
+        dbf_field_types(_dbf(tmp_path / "t.dbf", [("Flag", "L", 1, 0)]))
 
 
 def test_default_field_names_and_null_columns(tmp_path: Path):

@@ -20,7 +20,8 @@ def gdb_metadata_drift(recipe: Recipe) -> list[str]:
     (custom.product_metadata), compare the attrs in the packaged layer's Esri metadata
     with the layer's fields, by name. Returns one line per problem: a missing FGDB or
     metadata, fields without an attr, attrs without a field. Esri-managed fields
-    (OBJECTID, the geometry) aren't layer fields here, so they're not expected."""
+    (OBJECTID, the geometry) aren't layer fields here: their attrs (data source Esri)
+    are allowed without one."""
     assert recipe.exports and recipe.version
     stamped = [
         ds
@@ -54,9 +55,15 @@ def gdb_metadata_drift(recipe: Recipe) -> list[str]:
             continue
         metadata = Metadata.from_xml(xml.iloc[0, 0])
         attrs = [attr.attrlabl.value for attr in metadata.eainfo.detailed.attr]
+        # Esri-managed fields (data source Esri: OBJECTID, Shape) aren't layer fields
+        system = {
+            attr.attrlabl.value
+            for attr in metadata.eainfo.detailed.attr
+            if attr.attrdefs and attr.attrdefs.value == "Esri"
+        }
         if missing := [f for f in fields if f not in attrs]:
             problems.append(f"{where}: fields without metadata: {missing}")
-        if extra := [a for a in attrs if a not in fields]:
+        if extra := [a for a in attrs if a not in fields and a not in system]:
             problems.append(f"{where}: metadata attrs that aren't fields: {extra}")
     return problems
 
