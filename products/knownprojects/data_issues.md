@@ -250,7 +250,7 @@ geometry build · Evidence: measured
 151 of the 2,467 IDs in `zap_record_ids` aren't in `kpdb` because their record has no geometry
 (`review_no_geometry`). A ZAP record's geometry comes only from its lots in `dcp_projectbbls`
 joined to PLUTO. 49 of the 151 have lots in ZAP, but none of those lots are in the PLUTO version
-the build uses. Until this build, those 49 took their geometry from the previous KPDB release. `review_zap_projects` shows the same thing, but only for projects with a
-date in the last three years.
+the build uses. Until this build, those 49 took their geometry from the previous KPDB release. `zap_record_ids_reference` shows the same thing in
+`not_in_kpdb_reason`.
 
 **What is still open:** whether these need geometry corrections, or should come off the list.
