@@ -6,20 +6,19 @@ import pandas as pd
 import streamlit as st
 
 from dcpy.geospatial import mapping, transform
-from dcpy.lifecycle.stores.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey, bucket_for
 from dcpy.utils import geometry
 from dcpy.utils.formats import Geometry
 from shared.utils.publishing import (
-    PUBLISHING_BUCKET,
     read_csv_cached,
     read_file_metadata,
 )
 
 
 def data_directory_link(product_key: ProductKey):
-    """Where the dataset's files are, in the publishing bucket."""
+    """Where the dataset's files are: the builds bucket or the publishing bucket."""
     path = product_key.path.rstrip("/")
-    st.markdown(f"Files: `s3://{PUBLISHING_BUCKET}/{path}/`")
+    st.markdown(f"Files: `s3://{bucket_for(product_key)}/{path}/`")
 
 
 @dataclass

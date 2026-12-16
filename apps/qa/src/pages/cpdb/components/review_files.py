@@ -1,8 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.lifecycle.stores.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey, bucket_for
 from dcpy.utils import s3
 from shared.utils.publishing import read_csv_cached
 
@@ -12,7 +11,7 @@ REVIEW_FOLDER = "review"
 def read_review_csv(product_key: ProductKey, name: str) -> pd.DataFrame | None:
     """A csv from the build's review folder, or None for versions that don't have it."""
     path = f"{REVIEW_FOLDER}/{name}.csv"
-    if not s3.object_exists(PUBLISHING_BUCKET, f"{product_key.path}/{path}"):
+    if not s3.object_exists(bucket_for(product_key), f"{product_key.path}/{path}"):
         return None
     return read_csv_cached(product_key, path)
 
@@ -26,7 +25,9 @@ def no_review_file(name: str):
 
 def review_files(product_key: ProductKey):
     st.header("Review Files")
-    objects = s3.list_objects(PUBLISHING_BUCKET, f"{product_key.path}/{REVIEW_FOLDER}/")
+    objects = s3.list_objects(
+        bucket_for(product_key), f"{product_key.path}/{REVIEW_FOLDER}/"
+    )
     if not objects:
         st.write(f"This version has no `{REVIEW_FOLDER}/` folder.")
         return
