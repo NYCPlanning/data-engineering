@@ -94,7 +94,13 @@ jobs:
         run: ./bash/03_aggregate.sh
 
       - name: Export
-        run: uv run python3 -m dcpy lifecycle builds export export --recipe-path ${{ inputs.recipe_file }}.lock.yml
+        run: |
+          uv run python3 -m dcpy lifecycle builds export export --recipe-path ${{ inputs.recipe_file }}.lock.yml
+          # the Housing team's corrections files as the build read them, for them
+          # to edit and send back
+          mkdir -p output/dataset_files/corrections
+          cp data/corrections/{corrections_main,corrections_project,corrections_dob,zap_record_ids}.csv \
+            output/dataset_files/corrections/
 
       - name: Upload
         run: |
