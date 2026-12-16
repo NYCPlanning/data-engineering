@@ -138,7 +138,7 @@ d9ae9fa1b86f13eb1bd01c824667205d,bbl,3081380001,,"dsny_facilities Brooklyn 17/18
 d9ae9fa1b86f13eb1bd01c824667205d,address,105-01 Foster Ave,10501 Foster Avenue,"dsny_facilities Brooklyn 17/18 Garage: GOAT lists 10501 Foster Avenue on this lot; with the hyphen, the address geocodes to a private lot on McDonald Avenue"
 eeabe42da4556e12c3681188a537f770,bbl,4150000073,4150010073,dsny_facilities Queens 13 Garage: on Queens block 15001 lot 73 (confirmed by DCP); DSNY has block 15000; matches the lot the address geocodes to
 1bf56e40933b63e761c062353ae60f79,bbl,4150010001,4150000001,dsny_facilities South Conduit Salt: on Queens block 15000 lot 1 (confirmed by DCP); DSNY has block 15001; matches the lot the address geocodes to
-1bf56e40933b63e761c062353ae60f79,bin,,4433111,dsny_facilities South Conduit Salt: BIN missing from DSNY; BIN is 4433111 (confirmed by DCP); matches the BIN the address geocodes to
+1bf56e40933b63e761c062353ae60f79,bin,4999999,4433111,dsny_facilities South Conduit Salt: BIN missing from DSNY; BIN is 4433111 (confirmed by DCP); matches the BIN the address geocodes to
 62c74211df993faff223a79cfa8fe070,bbl,4095050067,4095050061,"omb_aims_buildings 106 PRECINCT: on Queens block 9505 lot 61, 103-53 101 Street (confirmed by DCP in ZoLa); AIMS BBL is for 103-51 101 STREET, the wrong address"
 62c74211df993faff223a79cfa8fe070,address,103-51 101 STREET,103-53 101 Street,"omb_aims_buildings 106 PRECINCT: address is 103-53 101 Street (NYPD precinct page, confirmed by DCP); 103-51 101 STREET is a privately owned lot"
 62c74211df993faff223a79cfa8fe070,bin,4201326,4201325,omb_aims_buildings 106 PRECINCT: GOAT lists 106 Precinct Stationhouse and 103-53 101 Street on BIN 4201325; AIMS BIN is the private building at 103-51 101 STREET
