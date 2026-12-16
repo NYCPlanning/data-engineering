@@ -644,7 +644,7 @@ def _gdb_layer_documentation(
     if not specs:
         return {}
     org_md = product_metadata.load()
-    documentation = {}
+    documentation: dict[tuple[str, str], Callable[[bool], str]] = {}
     for (filename, layer), spec in specs.items():
         dataset_md = (
             org_md.product(spec["product"])

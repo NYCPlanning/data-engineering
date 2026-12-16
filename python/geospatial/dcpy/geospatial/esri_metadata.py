@@ -141,7 +141,7 @@ def build_layer_metadata(
             _create_attr_metadata(
                 column,
                 custom_type_key=custom_type_key,
-                field_type=(field_types or {}).get(column.name),
+                field_type=(field_types or {}).get(column.name or ""),
             )
             for column in dataset_md.columns
             if column.id not in replaced_column_ids
