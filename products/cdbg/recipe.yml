@@ -4,6 +4,8 @@ version_strategy: first_of_month
 
 vars:
   CENSUS_TRACTS_YEAR: 2020
+env:
+  BUILD_ENGINE_DB: db-cdbg
 
 inputs:
   missing_versions_strategy: find_freshest
@@ -15,9 +17,47 @@ inputs:
   - name: hud_lowmodincomebyblockgroup
   - name: dcp_projectbbls_cy
 
+exports:
+  output_folder: output
+  datasets:
+  - name: cdbg_block_groups
+    format: csv
+  - name: cdbg_block_groups_excel
+    format: csv
+  - name: cdbg_tracts
+    format: csv
+  - name: cdbg_tracts_bytes_csv
+    filename: cdbg_eligible_2020_census_tracts.csv
+    format: csv
+  - name: cdbg_tracts_bytes_fgdb
+    filename: cdbg_eligible_2020_census_tracts.gdb.zip
+    format: gdb
+    custom: { geometry_type: polygons, layer: cdbg_eligible_2020_census_tracts, geom_column: geometry }
+  - name: cdbg_tracts_excel
+    format: csv
+  - name: cdbg_tracts_geosupport
+    format: csv
+  - name: cdbg_boroughs
+    format: csv
+  - name: cdbg_boroughs_excel
+    format: csv
+  - name: cdbg_zap_eligibility
+    format: csv
+  - name: cdbg_zap_eligibility_excel
+    format: csv
+
 stage_config:
   builds.build:
     commands:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
       - name: dbt_build
         run: dbt build
         command_type: shell
+    destination: edm.publishing.builds
+    connector_args:
+      - name: build_note
+        value_from:
+          env: BUILD_NAME
