@@ -79,7 +79,10 @@ def to_esri_rich_text(text: str | None) -> str | None:
 
 
 def build_layer_metadata(
-    dataset_md: Dataset, layer_name: str, custom_type_key: str | None = None
+    dataset_md: Dataset,
+    layer_name: str,
+    custom_type_key: str | None = None,
+    field_types: dict[str, str] | None = None,
 ) -> Metadata:
     """Esri metadata for one layer (FGDB feature class or shapefile) from its
     product-metadata dataset, already resolved for the file/layer it's written into
@@ -90,6 +93,8 @@ def build_layer_metadata(
         layer_name: Feature class or shapefile name (a ``.shp`` suffix is dropped).
         custom_type_key: Column ``custom`` key holding the format's field type
             (e.g. ``fgdb_data_type``, ``shp_data_type``); falls back to ``data_type``.
+        field_types: Esri field type of each field as written, by column name (e.g. a
+            shapefile's ``dbf_field_types``); wins over the column's declared type.
     """
     esri_md = generate_metadata()
     attributes = dataset_md.attributes
@@ -117,7 +122,11 @@ def build_layer_metadata(
     esri_md.eainfo.detailed.name = entity_name
 
     esri_md.eainfo.detailed.attr = [
-        _create_attr_metadata(column, custom_type_key=custom_type_key)
+        _create_attr_metadata(
+            column,
+            custom_type_key=custom_type_key,
+            field_type=(field_types or {}).get(column.name),
+        )
         for column in dataset_md.columns
     ]
     return esri_md
@@ -155,7 +164,9 @@ def _get_esri_timestamp(dt_obj=None):
 
 
 def _create_attr_metadata(
-    column: DatasetColumn, custom_type_key: str | None = None
+    column: DatasetColumn,
+    custom_type_key: str | None = None,
+    field_type: str | None = None,
 ) -> Attr:
     """Create an Attr metadata object from a column specification."""
     attr = Attr()
@@ -171,8 +182,10 @@ def _create_attr_metadata(
     attr.attrdef.value = column.description
     attr.attrdefs.value = column.data_source
     effective_type = (
-        column.custom.get(custom_type_key) if custom_type_key else None
-    ) or column.data_type
+        field_type
+        or (column.custom.get(custom_type_key) if custom_type_key else None)
+        or column.data_type
+    )
     attr.attrtype.value = "OID" if is_uid else effective_type
 
     if column.values:

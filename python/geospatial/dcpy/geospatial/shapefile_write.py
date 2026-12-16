@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pyarrow as pa
@@ -120,6 +121,35 @@ def _validate_ascii(parquet: pq.ParquetFile, name: str, columns: list[str]) -> N
         )
 
 
+def dbf_field_types(dbf: Path) -> dict[str, str]:
+    """Each field of a DBF, by name, with the Esri field type ArcGIS reads it as: C is
+    String and D is Date; N and F with no decimals are SmallInteger up to 4 digits,
+    Integer up to 9, else Double; with decimals, Single up to 6 digits, else Double."""
+    data = dbf.read_bytes()
+    header_length = int.from_bytes(data[8:10], "little")
+    types: dict[str, str] = {}
+    # 32-byte field descriptors after the 32-byte header, up to a 0x0D terminator
+    for offset in range(32, header_length - 1, 32):
+        descriptor = data[offset : offset + 32]
+        if descriptor[0] == 0x0D:
+            break
+        name = descriptor[:11].split(b"\x00")[0].decode("ascii")
+        kind, width, decimals = chr(descriptor[11]), descriptor[16], descriptor[17]
+        if kind == "C":
+            types[name] = "String"
+        elif kind == "D":
+            types[name] = "Date"
+        elif kind in ("N", "F") and decimals == 0:
+            types[name] = (
+                "SmallInteger" if width <= 4 else "Integer" if width <= 9 else "Double"
+            )
+        elif kind in ("N", "F"):
+            types[name] = "Single" if width <= 6 else "Double"
+        else:
+            raise ValueError(f"{dbf.name}: field {name} has DBF type {kind!r}")
+    return types
+
+
 def _is_curved(wkb: bytes) -> bool:
     """Whether ISO WKB is a curve type. A curve anywhere in a (multi)polygon or
     (multi)linestring makes the top-level type one (CurvePolygon, MultiSurface, ...)."""
@@ -145,7 +175,7 @@ def write_shapefile_from_parquet(
     name: str | None = None,
     field_names: dict[str, str] | None = None,
     zip_folder: str | None = None,
-    metadata_xml: str | None = None,
+    metadata_xml: str | Callable[[dict[str, str]], str] | None = None,
     batch_size: int = 10_000,
 ) -> int:
     """Write the GeoParquet at ``parquet_path`` as shapefile ``name`` (default: the
@@ -156,7 +186,8 @@ def write_shapefile_from_parquet(
             not in it are dropped. Defaults to every attribute column, named by
             ``esri_field_names``.
         zip_folder: Folder inside the zip holding the shapefile parts (default: none).
-        metadata_xml: Esri metadata, written as ``<name>.shp.xml``.
+        metadata_xml: Esri metadata, written as ``<name>.shp.xml``; or a function
+            from the written fields' Esri types (``dbf_field_types``) to it.
     """
     name = name or shp_zip.name.removesuffix(".zip")
     parquet = pq.ParquetFile(str(parquet_path))
@@ -224,6 +255,8 @@ def write_shapefile_from_parquet(
         # pyogrio always sets ENCODING=UTF-8 for shapefiles (an empty ENCODING is
         # replaced), so the .cpg can't be suppressed at write time; leave it out of the
         # zip instead. With ASCII-only text the bytes are the same in any encoding.
+        if callable(metadata_xml):
+            metadata_xml = metadata_xml(dbf_field_types(shp.with_suffix(".dbf")))
         if metadata_xml is not None:
             shp.with_name(f"{name}.shp.xml").write_text(metadata_xml, encoding="utf-8")
         shp_zip.parent.mkdir(parents=True, exist_ok=True)
@@ -239,4 +272,9 @@ def write_shapefile_from_parquet(
     return parquet.metadata.num_rows
 
 
-__all__ = ["esri_field_names", "fgdb_field_names", "write_shapefile_from_parquet"]
+__all__ = [
+    "dbf_field_types",
+    "esri_field_names",
+    "fgdb_field_names",
+    "write_shapefile_from_parquet",
+]

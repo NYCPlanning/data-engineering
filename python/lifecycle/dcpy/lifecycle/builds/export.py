@@ -667,8 +667,9 @@ def _write_layer_shapefile(
     layer (``fgdb_field_names``), not the shapefile file's column ``name``s: those are
     also its Socrata display names (lowercased, or longer than a shapefile allows).
     Columns the shapefile file omits (matched by id through the gdb layer's metadata)
-    are dropped. The .shp.xml is the shapefile file's metadata, with its attrs named
-    and ordered as the fields written."""
+    are dropped. The .shp.xml is the shapefile file's metadata, with its attrs named,
+    ordered and typed as the fields written (the Esri type ArcGIS reads each DBF field
+    as, not the column's declared data_type)."""
     import pyarrow.parquet as pq
 
     ds_md = org_md.product(spec["product"]).dataset(spec["dataset"])
@@ -709,13 +710,15 @@ def _write_layer_shapefile(
             )
         field_names[column] = field_name
 
-    xml = esri_metadata.metadata_xml(
-        esri_metadata.build_layer_metadata(
-            shp_md.model_copy(update={"columns": md_columns}),
-            f"{stem}.shp",
-            "shp_data_type",
+    layer_md = shp_md.model_copy(update={"columns": md_columns})
+
+    def xml(field_types: dict[str, str]) -> str:
+        return esri_metadata.metadata_xml(
+            esri_metadata.build_layer_metadata(
+                layer_md, f"{stem}.shp", "shp_data_type", field_types
+            )
         )
-    )
+
     target = dataset_files / SHAPEFILE_GROUP / filename
     n = write_shapefile_from_parquet(
         parquet,

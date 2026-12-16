@@ -937,7 +937,8 @@ exports:
 def test_package_writes_layer_shapefiles(tmp_path, monkeypatch):
     """custom.product_metadata.shapefile: `package` also writes the layer as that
     shapefile file: its filename, the layer's field names cut as ArcGIS cuts them
-    (shape fields last), omitted columns dropped, and its metadata as .shp.xml."""
+    (shape fields last), omitted columns dropped, and its metadata as .shp.xml, typed
+    as the fields were written."""
     import zipfile
     from unittest.mock import MagicMock
 
@@ -1031,6 +1032,12 @@ exports:
         "SchoolDist",
         "BOROUGHNAM",
         "Shape_Leng",
+    ]
+    # typed as the DBF fields were written, though the columns declare no type
+    assert [a.attrtype.value for a in md.eainfo.detailed.attr] == [
+        "Integer",
+        "String",
+        "Double",
     ]
 
 
