@@ -170,18 +170,18 @@ year of 2031 or earlier. These are the same years the CPP outputs use.
 
 ## Outputs
 
-Files are in four folders under `dataset_files/`, with `source_data_versions.csv` in
+Files are in five folders under `dataset_files/`, with `source_data_versions.csv` in
 `attachments/`. Only the shapefiles and the file geodatabase are zipped.
 
 | Folder | Files | What's in it |
 |---|---|---|
 | `kpdb/` | `kpdb` (`.csv`, `.shp.zip`, `.gdb.zip`) | one row per project record, the main product |
-| `review/` | `review_*`, `corrections_reference.csv`, `combined` | tables for reviewing the ZAP whitelist, corrections, and project groupings |
+| `review/` | `review_*`, `combined` | tables for reviewing the ZAP whitelist and project groupings |
+| `corrections/` | `corrections_main.csv`, `corrections_project.csv`, `corrections_dob.csv`, `zap_record_ids.csv`, `corrections_reference.csv` | the Housing team's corrections files exactly as the build read them, to edit and send back, and a report of what each correction did |
 | `aggregation/` | `longform_*_output.csv`, `future_units_by_*.csv`, `summary_record_phasing.csv` | project-level and summary tables by census tract, NTA, CDTA, community district, school district, elementary school zone, and school subdistrict, and a phasing summary |
 | `cpp/` | `cpp_housing_growth_*.csv` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
 
-The Housing team's own corrections files aren't exported. `corrections_reference.csv` covers every row
-in them.
+The four input files in `corrections/` are copied by the build workflow, not written by the recipe's exports. The build reads only those four by name, so `corrections_reference.csv` can be sent back with them.
 
 ### Capital Projects Portal outputs
 
