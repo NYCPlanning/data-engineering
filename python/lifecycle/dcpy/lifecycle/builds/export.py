@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import tempfile
 from collections import defaultdict
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -30,6 +32,10 @@ from dcpy.lifecycle.builds.models import (
     ExportDataset,
     ExportFormat,
     InputDatasetDestination,
+)
+from dcpy.product_metadata.models.metadata.org import (
+    EsriSystemField,
+    EsriSystemFields,
 )
 from dcpy.utils import datastores, fixed_width, postgres
 from dcpy.utils import duckdb as duckdb_utils
@@ -614,11 +620,22 @@ def _with_documentation(
     return {**layer_options, "DOCUMENTATION": documentation}
 
 
-def _gdb_layer_documentation(exports: BuildExports) -> dict[tuple[str, str], str]:
+def _leading_system_fields(fields: list[EsriSystemField]) -> list[EsriSystemField]:
+    """The Esri system fields documented ahead of a layer's columns (OBJECTID/FID,
+    Shape). The trailing ones (Shape_Length, Shape_Area) are left out: a layer that has
+    those fields documents them as product-metadata columns, and a layer without them
+    (points, lines, tables) mustn't list them."""
+    return [f for f in fields if f.position == "leading"]
+
+
+def _gdb_layer_documentation(
+    exports: BuildExports,
+) -> dict[tuple[str, str], Callable[[bool], str]]:
     """Esri metadata XML for each gdb layer whose entry names its product-metadata
     dataset (custom.product_metadata: {product, dataset, file_id}), keyed by
-    (filename, layer), for the OpenFileGDB DOCUMENTATION layer creation option.
-    Entries without it get no metadata."""
+    (filename, layer), for the OpenFileGDB DOCUMENTATION layer creation option: a
+    function of whether the layer is an attribute table, which decides its system
+    fields. Entries without it get no metadata."""
     specs = {
         (str(ds.output_path), ds.layer_name): (ds.custom or {})["product_metadata"]
         for ds in exports.datasets
@@ -634,10 +651,25 @@ def _gdb_layer_documentation(exports: BuildExports) -> dict[tuple[str, str], str
             .dataset(spec["dataset"])
             .calculate_layer_dataset_metadata(file_id=spec["file_id"], layer=layer)
         )
-        documentation[(filename, layer)] = esri_metadata.metadata_xml(
-            esri_metadata.build_layer_metadata(dataset_md, layer, "fgdb_data_type")
+        documentation[(filename, layer)] = partial(
+            _layer_documentation, dataset_md, layer, org_md.esri_system_fields
         )
     return documentation
+
+
+def _layer_documentation(
+    dataset_md, layer: str, system_fields: EsriSystemFields, is_table: bool
+) -> str:
+    fields = system_fields.table if is_table else system_fields.feature_class
+    return esri_metadata.metadata_xml(
+        esri_metadata.build_layer_metadata(
+            dataset_md,
+            layer,
+            "fgdb_data_type",
+            system_fields=_leading_system_fields(fields),
+            is_table=is_table,
+        )
+    )
 
 
 # dataset_files subfolder for shapefiles written from gdb layers (custom.product_metadata.shapefile)
@@ -712,10 +744,16 @@ def _write_layer_shapefile(
 
     layer_md = shp_md.model_copy(update={"columns": md_columns})
 
+    system_fields = _leading_system_fields(org_md.esri_system_fields.shapefile)
+
     def xml(field_types: dict[str, str]) -> str:
         return esri_metadata.metadata_xml(
             esri_metadata.build_layer_metadata(
-                layer_md, f"{stem}.shp", "shp_data_type", field_types
+                layer_md,
+                f"{stem}.shp",
+                "shp_data_type",
+                field_types,
+                system_fields=system_fields,
             )
         )
 
@@ -777,20 +815,24 @@ def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
             logger.info(f"Packaged {n} fixed-width lines into {entry['filename']}")
         else:
             with tempfile.TemporaryDirectory() as tmp:
-                layers = [
-                    ParquetLayer(
-                        name=layer["name"],
-                        path=_layer_parquet(build_folder, layer, Path(tmp)),
-                        # a re-curved file declares no geometry type: take the linear one's
-                        geometry_type=layer["geometry_type"]
-                        or layer_geometry_type(build_folder / layer["path"]),
-                        layer_options=_with_documentation(
-                            layer["layer_options"],
-                            documentation.get((entry["filename"], layer["name"])),
-                        ),
+                layers = []
+                for layer in entry["layers"]:
+                    # a re-curved file declares no geometry type: take the linear one's
+                    geometry_type = layer["geometry_type"] or layer_geometry_type(
+                        build_folder / layer["path"]
                     )
-                    for layer in entry["layers"]
-                ]
+                    layer_doc = documentation.get((entry["filename"], layer["name"]))
+                    layers.append(
+                        ParquetLayer(
+                            name=layer["name"],
+                            path=_layer_parquet(build_folder, layer, Path(tmp)),
+                            geometry_type=geometry_type,
+                            layer_options=_with_documentation(
+                                layer["layer_options"],
+                                layer_doc(geometry_type is None) if layer_doc else None,
+                            ),
+                        )
+                    )
                 write_gdb_from_parquet(layers, target)
             logger.info(f"Packaged {len(layers)} layers into {entry['filename']}")
             for layer in entry["layers"]:

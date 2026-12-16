@@ -129,6 +129,38 @@ def test_build_layer_metadata_written_field_types_win():
     assert [a.attrtype.value for a in md.eainfo.detailed.attr] == ["integer", "String"]
 
 
+def test_build_layer_metadata_system_fields():
+    from dcpy.geospatial.esri_metadata import build_layer_metadata
+    from dcpy.product_metadata.models.metadata.org import EsriSystemField
+
+    objectid = EsriSystemField(name="OBJECTID", data_type="OID", data_source="Esri")
+    shape = EsriSystemField(
+        name="Shape", data_type="Geometry", replaces_columns=["vintersect"]
+    )
+    area = EsriSystemField(name="Shape_Area", data_type="Double", position="trailing")
+
+    md = build_layer_metadata(
+        _dataset(), "node", "fgdb_data_type", system_fields=[area, objectid, shape]
+    )
+    attrs = md.eainfo.detailed.attr
+    # leading fields first, then the columns (less those replaced), then trailing ones
+    assert [(a.attrlabl.value, a.attrtype.value) for a in attrs] == [
+        ("OBJECTID", "OID"),
+        ("Shape", "Geometry"),
+        ("NODEID", "Integer"),
+        ("Shape_Area", "Double"),
+    ]
+    assert attrs[0].attrdefs.value == "Esri"
+    assert md.eainfo.detailed.enttyp.enttypt.value == "Feature Class"
+
+
+def test_build_layer_metadata_table():
+    from dcpy.geospatial.esri_metadata import build_layer_metadata
+
+    md = build_layer_metadata(_dataset(), "altnames", is_table=True)
+    assert md.eainfo.detailed.enttyp.enttypt.value == "Table"
+
+
 def test_generate_iso_metadata_matches_iso_19115_3_structure():
     """Follows a Pro-synced ISO 19115-3 reference: utf8 char sets, no
     scaleRange or mdStanName/mdStanVer."""

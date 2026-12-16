@@ -934,6 +934,31 @@ exports:
     assert layer_xml("names") == ""
 
 
+def _esri_system_fields():
+    """As product-metadata's snippets/esri_system_fields.yml, trimmed."""
+    from dcpy.product_metadata.models.metadata.org import (
+        EsriSystemField,
+        EsriSystemFields,
+    )
+
+    objectid = EsriSystemField(name="OBJECTID", data_type="OID", data_source="Esri")
+    shape = EsriSystemField(
+        name="Shape",
+        data_type="Geometry",
+        data_source="Esri",
+        replaces_columns=["geom"],
+    )
+    shape_area = EsriSystemField(
+        name="Shape_Area", data_type="Double", data_source="Esri", position="trailing"
+    )
+    fid = EsriSystemField(name="FID", data_type="OID", data_source="Esri")
+    return EsriSystemFields(
+        feature_class=[objectid, shape, shape_area],
+        table=[objectid],
+        shapefile=[fid, shape],
+    )
+
+
 def test_package_writes_layer_shapefiles(tmp_path, monkeypatch):
     """custom.product_metadata.shapefile: `package` also writes the layer as that
     shapefile file: its filename, the layer's field names cut as ArcGIS cuts them
@@ -1006,6 +1031,7 @@ exports:
         DatasetColumn(id="shape_length", name="Shape_Length"),
     ]
     org_md = MagicMock()
+    org_md.esri_system_fields = _esri_system_fields()
     dataset_md = org_md.product.return_value.dataset.return_value
     dataset_md.calculate_layer_dataset_metadata.return_value = Dataset(
         attributes=attributes, columns=gdb_columns
@@ -1028,13 +1054,18 @@ exports:
     with zipfile.ZipFile(shp_zip) as zf:
         md = Metadata.from_xml(zf.read("nysd_26c/nysd.shp.xml").decode())
     assert md.data_id_info.id_citation.res_title == "School Districts"
+    # the shapefile's system fields lead
     assert [a.attrlabl.value for a in md.eainfo.detailed.attr] == [
+        "FID",
+        "Shape",
         "SchoolDist",
         "BOROUGHNAM",
         "Shape_Leng",
     ]
     # typed as the DBF fields were written, though the columns declare no type
     assert [a.attrtype.value for a in md.eainfo.detailed.attr] == [
+        "OID",
+        "Geometry",
         "Integer",
         "String",
         "Double",
@@ -1045,6 +1076,10 @@ def test_qa_gdb_metadata_drift(tmp_path, monkeypatch):
     """The QA check compares each stamped layer's metadata attrs with its fields."""
     from unittest.mock import MagicMock
 
+    import pyogrio
+
+    from dcpy.geospatial.gdb import fgdb
+    from dcpy.geospatial.shapefile_metadata import Metadata
     from dcpy.lifecycle.builds import export as export_module
     from dcpy.lifecycle.builds import plan
     from dcpy.lifecycle.builds.export import package
@@ -1098,6 +1133,7 @@ exports:
 
     def package_with_columns(*names: str) -> None:
         org_md = MagicMock()
+        org_md.esri_system_fields = _esri_system_fields()
         org_md.product.return_value.dataset.return_value.calculate_layer_dataset_metadata.return_value = Dataset(
             attributes=DatasetAttributes(
                 display_name="Boundaries", description="d", each_row_is_a="Boundary"
@@ -1108,6 +1144,20 @@ exports:
         package(lock)
 
     package_with_columns("id", "code")
+    # OBJECTID and Shape are documented, though they aren't layer fields; the trailing
+    # Shape_Area isn't, as the layer has no such column
+    gdb = tmp_path / "package" / "dataset_files" / "things.zip"
+    xml = pyogrio.read_dataframe(
+        fgdb.resolve_gdb_path(gdb), sql="GetLayerMetadata boundaries"
+    ).iloc[0, 0]
+    md = Metadata.from_xml(xml)
+    assert md.eainfo.detailed.enttyp.enttypt.value == "Feature Class"
+    assert [(a.attrlabl.value, a.attrtype.value) for a in md.eainfo.detailed.attr] == [
+        ("OBJECTID", "OID"),
+        ("Shape", "Geometry"),
+        ("id", None),
+        ("code", None),
+    ]
     assert gdb_metadata_drift(recipe) == []
     check_gdb_metadata(recipe)
 
