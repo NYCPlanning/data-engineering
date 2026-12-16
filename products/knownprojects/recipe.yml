@@ -52,8 +52,8 @@ exports:
     custom: { geom_column: geometry }
 
   # what the Housing team reviews each round
-  - { name: review_zap_projects, filename: review/review_zap_projects.csv, format: csv }
   - { name: corrections_reference, filename: corrections/corrections_reference.csv, format: csv }
+  - { name: zap_record_ids_reference, filename: corrections/zap_record_ids_reference.csv, format: csv }
   - { name: review_project_links, filename: review/review_project_links.csv, format: csv }
   - { name: review_project_records, filename: review/review_project_records.csv, format: csv }
   - name: review_project

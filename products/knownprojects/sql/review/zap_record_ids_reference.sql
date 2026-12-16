@@ -1,7 +1,8 @@
 {{ config(materialized='table', tags=['review']) }}
 
--- Every ZAP project with any milestone in the last three years, whether or not
--- it made it into KPDB, so reviewers can spot projects to add to zap_record_ids.
+-- Every project in zap_record_ids, plus every other ZAP project with any
+-- milestone in the last three years, so reviewers can see what the build did
+-- with each whitelisted project and spot projects to add.
 
 -- whole calendar years, so the window only moves when the build year does
 WITH cutoff AS (
@@ -40,10 +41,47 @@ removed_by_correction AS (
 no_geometry AS (
     SELECT DISTINCT record_id FROM {{ source('build_tables', 'review_no_geometry') }}
     WHERE source = 'DCP Application'
+),
+
+-- the build's own residential and status filters, so candidates follow the
+-- same rules; a few record_ids repeat in dcp_application
+zap_flags AS (
+    SELECT
+        record_id,
+        BOOL_OR(flag_resid_units = 1) AS has_residential,
+        NOT BOOL_OR(flag_status = 1) AS excluded_status
+    FROM {{ source('build_tables', 'dcp_application') }}
+    GROUP BY record_id
 )
 
 SELECT
-    projects.project_id,
+    projects.project_id AS record_id,
+    projects.project_name,
+    (
+        zap_record_ids.record_id IS NULL
+        AND COALESCE(zap_flags.has_residential AND NOT zap_flags.excluded_status, FALSE)
+    ) AS whitelist_candidate,
+    zap_record_ids.record_id IS NOT NULL AS in_zap_record_ids,
+    kpdb.record_id IS NOT NULL AS in_kpdb,
+    CASE
+        WHEN zap_record_ids.record_id IS NULL OR kpdb.record_id IS NOT NULL THEN NULL
+        WHEN removed_by_correction.record_id IS NOT NULL THEN 'removed by correction'
+        WHEN no_geometry.record_id IS NOT NULL THEN 'no geometry'
+        ELSE 'other'
+    END AS not_in_kpdb_reason,
+    COALESCE(zap_flags.has_residential, FALSE) AS has_residential,
+    COALESCE(zap_flags.excluded_status, FALSE) AS excluded_status,
+    projects.dcp_residentialsqft,
+    projects.dcp_totalnoofdusinprojecd,
+    projects.dcp_mihdushighernumber,
+    projects.dcp_mihduslowernumber,
+    projects.dcp_numberofnewdwellingunits,
+    projects.dcp_noofvoluntaryaffordabledus,
+    projects.project_status,
+    projects.public_status,
+    projects.current_milestone,
+    projects.borough,
+    projects.community_district,
     projects.latest_date,
     -- lists every column that ties for latest, e.g. a completion that's also
     -- the current milestone
@@ -60,17 +98,7 @@ SELECT
             WHEN projects.current_milestone_date::date = projects.latest_date THEN 'current_milestone_date'
         END
     ) AS latest_date_source,
-    projects.current_milestone,
     COALESCE(projects.app_filed_date::date >= cutoff.cutoff_date, FALSE) AS filed_in_last_three_years,
-    zap_record_ids.record_id IS NOT NULL AS in_zap_record_ids,
-    kpdb.record_id IS NOT NULL AS in_kpdb,
-    CASE
-        WHEN zap_record_ids.record_id IS NULL OR kpdb.record_id IS NOT NULL THEN NULL
-        WHEN removed_by_correction.record_id IS NOT NULL THEN 'removed by correction'
-        WHEN no_geometry.record_id IS NOT NULL THEN 'no geometry'
-        ELSE 'other'
-    END AS not_in_kpdb_reason,
-    projects.project_name,
     projects.crm_project_id,
     projects.project_brief,
     projects.dcp_projectdescription,
@@ -81,8 +109,6 @@ SELECT
     projects.wrp_review_required,
     projects.current_zoning_district,
     projects.proposed_zoning_district,
-    projects.project_status,
-    projects.public_status,
     projects.ulurp_non,
     projects.actions,
     projects.ulurp_numbers,
@@ -92,8 +118,6 @@ SELECT
     projects.ceqr_leadagency,
     projects.primary_applicant,
     projects.applicant_type,
-    projects.borough,
-    projects.community_district,
     projects.cc_district,
     projects.flood_zone_a,
     projects.flood_zone_shadedx,
@@ -112,13 +136,7 @@ SELECT
     projects.mih_deepaffordability,
     projects.mih_mapped_no_res,
     projects.dcp_projectphase,
-    projects.dcp_residentialsqft,
-    projects.dcp_totalnoofdusinprojecd,
     projects.dcp_dcptargetcertificationdate,
-    projects.dcp_mihdushighernumber,
-    projects.dcp_mihduslowernumber,
-    projects.dcp_numberofnewdwellingunits,
-    projects.dcp_noofvoluntaryaffordabledus,
     projects.data_library_version
 FROM projects
 CROSS JOIN cutoff
@@ -126,4 +144,5 @@ LEFT JOIN zap_record_ids ON projects.project_id = zap_record_ids.record_id
 LEFT JOIN kpdb ON projects.project_id = kpdb.record_id
 LEFT JOIN removed_by_correction ON projects.project_id = removed_by_correction.record_id
 LEFT JOIN no_geometry ON projects.project_id = no_geometry.record_id
-WHERE projects.latest_date >= cutoff.cutoff_date
+LEFT JOIN zap_flags ON projects.project_id = zap_flags.record_id
+WHERE projects.latest_date >= cutoff.cutoff_date OR zap_record_ids.record_id IS NOT NULL
