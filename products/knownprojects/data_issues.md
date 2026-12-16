@@ -34,6 +34,7 @@ output, not yet confirmed directly).
 | [KPDB-ZAP-01](#kpdb-zap-01) | ZAP | Projects in `zap_record_ids` dropped for having no geometry | Open | 2026 geometry build |
 | [KPDB-PHS-01](#kpdb-phs-01) | Phasing | Docs and build disagree about which records get phasing | Open | 2026 exports build |
 | [KPDB-PRJ-01](#kpdb-prj-01) | Projects | Clustering keeps records together after dropping the record that linked them | Open | 2026 geometry build |
+| [KPDB-AGG-01](#kpdb-agg-01) | Aggregation | Future neighborhood studies put all their units in one census tract | Open | 2026 whitelist build |
 
 "2026 dev build" is the `dm-kpdb-2026` build of 2026-11-29: ZAP 20261109, `dcp_housing` 26Q2, and
 corrections from `edm-private` folder `20261129`.
@@ -43,6 +44,40 @@ corrections from `edm-private` folder `20261129`.
 
 "2026 geometry build" is the `dm-kpdb-2026` build of 2026-12-14: ZAP 20261214, `dcp_housing` 26Q2,
 and corrections from `edm-private` folder `20261213`.
+
+"2026 whitelist build" is the `dm-kpdb-2026` build of 2026-12-16: ZAP 20261214, `dcp_housing` 26Q2,
+and corrections from `edm-private` folder `20261215`.
+
+## Aggregation
+
+### KPDB-AGG-01
+
+**Future neighborhood studies put all their units in one census tract** · Open · Last verified
+2026 whitelist build · Evidence: measured
+
+`longform_by_boundary` splits a large area's units across the boundaries it covers, but keeps
+only boundaries that hold at least 10% of the area. A study area spread over many tracts has less
+than 10% in each, so it matches none. The fallback then puts every unit in the tract it overlaps
+most.
+
+On the 2026 whitelist build, 8 future studies fall back to one tract:
+
+| Study | Units |
+|---|---|
+| `south-of-prospect-park` | 10,000 |
+| `western-queens-med-low-density` | 3,800 |
+| `mn08-midblocks` | 3,758 |
+| `western-queens-corridor-study-area` | 3,600 |
+| `mn07-avenues` | 2,457 |
+| `mn08-avenues` | 1,841 |
+| `bk10-corridors` | 1,714 |
+| `mn07-midblocks` | 1,482 |
+
+The same 8 studies split normally across NTAs, community districts and CDTAs, because each has at
+least 10% in one or more of them. School districts weren't checked.
+
+**What would settle it:** decide with the Housing team how study units should spread across
+tracts. One option is to split by area share when no boundary reaches 10%.
 
 ## Corrections
 
