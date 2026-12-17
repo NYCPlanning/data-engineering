@@ -34,7 +34,7 @@ def test_doctor_passes_on_dcp_setup(env):
         "edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector from dcpy.gde"
         in verbose.output
     )
-    assert "[✓] Stores (8 of 8 registered)" in verbose.output
+    assert "[✓] Stores (9 of 9 registered)" in verbose.output
     assert "dcpy-gde" in verbose.output
     assert (
         "[✓] Version schemes (MajorMinor, Date, SchoolYear, CapitalBudget, GeosupportRelease)"

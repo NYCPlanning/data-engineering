@@ -346,5 +346,33 @@
     ],
     "title": "DistributeRequest",
     "type": "object"
+  },
+  "collect": {
+    "additionalProperties": false,
+    "description": "Collect one version of a product we don't build (its recipe says `collect: true`) into\na build, and publish it, with no draft (dcpy.lifecycle.builds.collect).",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. mandatory_inclusionary_housing",
+        "title": "Product",
+        "type": "string"
+      },
+      "version": {
+        "description": "Version to collect and publish",
+        "title": "Version",
+        "type": "string"
+      },
+      "source": {
+        "default": "inbox",
+        "description": "Where to collect from: `inbox` (the upload, published/<product>/<version>/ in the inbox), or a destination id in product metadata to pull each dataset's files from, e.g. bytes",
+        "title": "Source",
+        "type": "string"
+      }
+    },
+    "required": [
+      "product",
+      "version"
+    ],
+    "title": "CollectRequest",
+    "type": "object"
   }
 }

@@ -107,7 +107,10 @@ def _options(job: str, name: str, subject: str | None) -> list[str] | None:
         return None
     if name == "product":
         # Package and distribute also take products built elsewhere (product metadata only);
-        # the rest act on builds and drafts, so only products with a folder under products/.
+        # collect only products we don't build; the rest act on builds and drafts, so only
+        # products with a folder under products/.
+        if job == "collect":
+            return choices.collected_products()
         return (
             choices.products()
             if job in DISTRIBUTION_JOBS

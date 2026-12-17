@@ -3,6 +3,7 @@ from dagster import Definitions
 from . import assets
 from .jobs import (
     build_job,
+    collect_job,
     distribute_job,
     package_job,
     promote_job,
@@ -15,18 +16,25 @@ from .postgres_schemas import (
     sync_postgres_schemas,
 )
 from .schedules import published_grid_daily
-from .sensors import make_approvals_sensor, make_mirror_sensor
+from .sensors import make_approvals_sensor, make_inbox_sensor, make_mirror_sensor
 
 _products = assets.buildable_products()
+# Products we don't build: no drafts, and the inbox sensor collects their uploads.
+_collected = assets.collected_products()
 
 defs = Definitions(
     assets=[
-        *(spec for p in _products for spec in assets.product_specs(p)),
+        *(
+            spec
+            for p in _products
+            for spec in assets.product_specs(p, collected=p in _collected)
+        ),
         *(assets.destination_spec(d) for d in assets.destinations(_products)),
         postgres_schemas,
     ],
     jobs=[
         build_job,
+        collect_job,
         promote_job,
         publish_job,
         package_job,
@@ -34,6 +42,10 @@ defs = Definitions(
         published_grid_job,
         sync_postgres_schemas,
     ],
-    sensors=[make_mirror_sensor(_products), make_approvals_sensor(_products)],
+    sensors=[
+        make_mirror_sensor(_products),
+        make_approvals_sensor(_products),
+        make_inbox_sensor(_collected),
+    ],
     schedules=[published_grid_daily, postgres_schemas_daily],
 )

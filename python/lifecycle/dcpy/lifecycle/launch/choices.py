@@ -40,6 +40,11 @@ def product_folders(
     ]
 
 
+def collected_products(products_dir: Path = PRODUCTS_DIR) -> list[str]:
+    """Products we don't build, whose builds collect (dcpy.lifecycle.builds.collect)."""
+    return [p.name for p in _products.collected(products_dir)]
+
+
 def recipe_files(product: str, products_dir: Path = PRODUCTS_DIR) -> list[str]:
     """Recipe files (without .yml) in a product's directory, e.g. recipe, recipe-minor."""
     product_dir = products_dir / product

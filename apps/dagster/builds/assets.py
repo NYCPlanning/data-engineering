@@ -2,7 +2,8 @@
 the product:
 
 - `<product>/builds`: partition = build id (`{timestamp}-{version}`)
-- `<product>/drafts`: partition = `<version>/<revision>`
+- `<product>/drafts`: partition = `<version>/<revision>`. Not for a product we don't build
+  (dcpy.lifecycle.builds.collect): its builds are published with no draft.
 - `<product>/published`: partition = version
 - `<product>/<dataset>/<destination>`: one per destination in the product's metadata,
   partitioned like `published` (a distribution is of a published version)
@@ -59,6 +60,11 @@ def buildable_products() -> list[str]:
     return sorted(p.name for p in products.buildable())
 
 
+def collected_products() -> list[str]:
+    """Buildable products made elsewhere, whose builds collect and publish with no draft."""
+    return sorted(p.name for p in products.collected())
+
+
 def destinations(product_names: list[str]) -> list[Destination]:
     """Every destination in the products' metadata. Products without metadata have none."""
     org_md = product_metadata.load()
@@ -76,7 +82,8 @@ _DESCRIPTIONS = {
 }
 
 
-def product_specs(product: str) -> list[AssetSpec]:
+def product_specs(product: str, collected: bool = False) -> list[AssetSpec]:
+    """Its builds, drafts and published versions; no drafts for a `collected` product."""
     return [
         AssetSpec(
             key=asset_key(product, kind),
@@ -86,6 +93,7 @@ def product_specs(product: str) -> list[AssetSpec]:
             tags={"product": product},
         )
         for kind in KINDS
+        if not (collected and kind == DRAFTS)
     ]
 
 

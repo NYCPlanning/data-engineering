@@ -174,7 +174,6 @@ def _copy_draft_to_published(
     Before the push, a patch's build_metadata.json gets its version, and `approval` (the
     draft's) when there is one, so it's written once, with the files."""
     drafts_conn = build_conns.get_drafts_default_connector()
-    published_conn = build_conns.get_published_default_connector()
     with TemporaryDirectory() as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
 
@@ -186,25 +185,34 @@ def _copy_draft_to_published(
             logger.info(
                 f"Patching metadata version {draft_version_revision} -> {publish_version}"
             )
-            set_metadata_field(
-                tmp_dir / LAYOUT.CONTENT_STAGE / BUILD_METADATA_FILE,
-                "version",
-                publish_version,
-            )
-        if approval:
-            set_metadata_field(
-                tmp_dir / LAYOUT.CONTENT_STAGE / BUILD_METADATA_FILE,
-                "approval",
-                approval.model_dump(mode="json"),
-            )
-
-        # Push entire folder to published
-        published_conn.push_versioned(
-            key=product, version=publish_version, source_path=str(tmp_dir)
+        _push_published(
+            product, tmp_dir, publish_version, is_patch=is_patch, approval=approval
         )
         logger.info(
             f"Copied draft {product}/{draft_version_revision} to published {product}/{publish_version}"
         )
+
+
+def _push_published(
+    product: str,
+    folder: Path,
+    publish_version: str,
+    is_patch: bool = False,
+    approval: Approval | None = None,
+    build_id: str | None = None,
+) -> None:
+    """Push a local copy of a build's stage folders to a new published version, after setting
+    its build_metadata.json's version (a patch's), approval and build id, when given."""
+    md_path = folder / LAYOUT.CONTENT_STAGE / BUILD_METADATA_FILE
+    if is_patch:
+        set_metadata_field(md_path, "version", publish_version)
+    if approval:
+        set_metadata_field(md_path, "approval", approval.model_dump(mode="json"))
+    if build_id:
+        set_metadata_field(md_path, "build_id", build_id)
+    build_conns.get_published_default_connector().push_versioned(
+        key=product, version=publish_version, source_path=str(folder)
+    )
 
 
 def publish(
@@ -285,6 +293,35 @@ def publish(
         )
         logger.info(f"Pulled build_metadata.json to {md_file_path}")
 
+    logger.info(f"Successfully published {product} version {publish_version}")
+    return PublishKey(product, publish_version)
+
+
+def publish_build(product: str, build_id: str, is_patch: bool = False) -> PublishKey:
+    """Publish a build straight away, with no draft: a collected product's
+    (dcpy.lifecycle.builds.collect), whose approval (the handover) its build metadata already
+    holds. The whole build, every stage folder, as a draft would be.
+
+    Published versions are immutable: an already-published version raises unless `is_patch`,
+    which publishes the next patch version."""
+    from dcpy.lifecycle.stores.models import parse_build_id
+
+    _, version = parse_build_id(build_id)
+    publish_version = validate_or_patch_version(product, version, is_patch)
+    product_versions.validate_version(product, publish_version)
+    logger.info(f"Publishing build {product}/{build_id} as version {publish_version}")
+    with TemporaryDirectory() as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        build_conns.get_builds_default_connector().pull_versioned(
+            key=product, version=build_id, destination_path=tmp_dir, stage=None
+        )
+        _push_published(
+            product,
+            tmp_dir,
+            publish_version,
+            is_patch=(version != publish_version),
+            build_id=build_id,
+        )
     logger.info(f"Successfully published {product} version {publish_version}")
     return PublishKey(product, publish_version)
 
