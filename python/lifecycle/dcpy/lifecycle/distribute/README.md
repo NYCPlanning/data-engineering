@@ -8,6 +8,26 @@
 - `Dataset Package`: Instance of a `Dataset`, meaning metadata, attachments, and dataset files.
 - `Product Package`: Versioned collection of Dataset Packages.
 
+## Packages and receipts
+A product version's dataset packages are kept in the published store, beside the published
+version, and distribute reads only them:
+
+- `{product}/{version}/packages/{dataset}/`: the dataset's package, written once. Packaging the
+  same files again is skipped; different files are refused (a fix is a patch version).
+- `{product}/{version}/receipts/{dataset}.{destination}/{timestamp}.json`: one per successful
+  push, with what was pushed and the destination's result.
+
+```sh
+# package each dataset from a source destination in product metadata (today, e.g. bytes)
+python -m dcpy lifecycle package datasets pluto bytes --version 25v1
+# push the packages to their destinations
+python -m dcpy lifecycle distribute product pluto --version 25v1 -i socrata
+```
+
+The same requests launch as the `package_datasets` and `distribute` jobs
+(`dcpy lifecycle launch schema package_datasets`). `scripts package_and_distribute` still packages
+and pushes in one go, without keeping the package, for the Distribute Datasets GitHub workflow.
+
 ## How to distribute to Socrata
 Socrata datasets consist of, effectively, one table. In the past, a single Socrata dataset could contain multiple shapefile layers, but that's no longer the case. So for us:
 

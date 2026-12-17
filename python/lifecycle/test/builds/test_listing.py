@@ -1,4 +1,5 @@
-"""dcpy.lifecycle.builds.artifacts.listing: a product's builds, drafts and published versions."""
+"""dcpy.lifecycle.builds.artifacts.listing: a product's builds, drafts, published versions,
+packages and receipts."""
 
 import json
 
@@ -22,6 +23,11 @@ KEYS = [
     "template/24Q3/draft/2-fixes/build/a.csv",
     "template/24Q3/published/build/a.csv",
     "template/latest/published/build/a.csv",
+    "template/24Q3/packages/template/dataset_files/a.csv",
+    "template/24Q3/packages/template_points/dataset_files/a.csv",
+    "template/24Q3/receipts/template.socrata/20261216T153012Z.json",
+    "template/24Q3/receipts/template.socrata/20261216T163012Z.json",
+    "template/24Q3/receipts/template.stack_sftp/20261216T153012Z.json",
     "pluto/26v1/published/build/a.csv",
 ]
 
@@ -46,6 +52,8 @@ def test_list_product(stores):
         builds=["20261207T1200-24Q3", "20261207T1300-24Q3"],
         drafts=[("24Q3", "1"), ("24Q3", "2-fixes")],
         published=["24Q3"],
+        packages=[("24Q3", "template"), ("24Q3", "template_points")],
+        receipts=[("24Q3", "template", "socrata"), ("24Q3", "template", "stack_sftp")],
     )
     assert listing.list_product("nothing") == listing.ProductArtifacts("nothing")
 

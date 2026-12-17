@@ -1,6 +1,6 @@
-"""Launch ingest, build, promote, publish and distribute runs on Dagster, a page each.
+"""Launch ingest, build, promote, publish, package and distribute runs on Dagster, a page each.
 
-Ingest, build, publish and distribute are forms generated from the job's dcpy launch request, so
+Ingest, build, package and distribute are forms generated from the job's dcpy launch request, so
 they share one code path. Promote lists a product's latest builds instead: pick one, describe it.
 Each page lists the recent runs for whichever product or template is picked."""
 
@@ -145,8 +145,8 @@ def _form_tab(job: str, client) -> None:
     blocked = None  # why the page won't launch, whatever's entered
     versions: list[str] | None = None
     grid = None  # an ingest template's grid versions, when its datasets have one
-    if job == "distribute" and subject_value:
-        versions, blocked = _published_versions(subject_value)
+    if job in helpers.DISTRIBUTION_JOBS and subject_value:
+        versions, blocked = _published_versions(subject_value, job)
     if job == "ingest" and subject_value:
         grid = _grid_versions(subject_value)
         versions = grid.versions if grid else None
@@ -158,7 +158,7 @@ def _form_tab(job: str, client) -> None:
             return _options(j, name, subject)
 
     fields = helpers.form_fields(job, subject_value, options=options)
-    if job == "distribute":
+    if job in helpers.DISTRIBUTION_JOBS:
         # The page always names the version (the request may leave it to product metadata):
         # the newest published one unless another is picked.
         fields = [
@@ -177,7 +177,11 @@ def _form_tab(job: str, client) -> None:
         if f.name == subject_field:
             continue
         key = f"{KEY}_{job}_{f.name}"
-        if job == "distribute" and f.name == "version" and f.kind == "text":
+        if (
+            job in helpers.DISTRIBUTION_JOBS
+            and f.name == "version"
+            and f.kind == "text"
+        ):
             key += "_text"  # typed, when the published versions can't be listed
         if grid and f.name == "version":
             key += f"_{subject_value}"  # each template's grid starts at its own default
@@ -345,7 +349,9 @@ def _config_section(product: str, recipe_file: str) -> dict:
     return helpers.config_overrides(declared, values)
 
 
-def _published_versions(product: str) -> tuple[list[str] | None, str | None]:
+def _published_versions(
+    product: str, job: str = "distribute"
+) -> tuple[list[str] | None, str | None]:
     """The product's published versions in the publishing store, newest first, and why there
     are none. (None, None) when the store can't be read: the version is typed then."""
     import streamlit as st
@@ -362,7 +368,10 @@ def _published_versions(product: str) -> tuple[list[str] | None, str | None]:
         st.caption(f"Couldn't list {product}'s published versions ({e}); type one.")
         return None, None
     if not versions:
-        return [], f"There are no published versions of {product} to distribute."
+        return (
+            [],
+            f"There are no published versions of {product} to {job.split('_')[0]}.",
+        )
     return versions, None
 
 
@@ -389,8 +398,8 @@ def _resolved_destinations(product: str, entered: dict) -> None:
     import pandas as pd
     import streamlit as st
 
+    from dcpy.lifecycle.distribute.requests import MAX_DESTINATIONS
     from dcpy.lifecycle.launch import choices
-    from dcpy.lifecycle.scripts.package_and_distribute import MAX_DESTINATIONS
 
     @st.cache_data(ttl=600, show_spinner=False)
     def cached(product: str, filters: tuple[tuple[str, tuple[str, ...]], ...]):

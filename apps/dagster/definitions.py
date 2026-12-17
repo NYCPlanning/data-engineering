@@ -1,5 +1,5 @@
 """The data-engineering code location: ingest, the version catalog's refresh, product
-builds (build, promote, publish, distribute), our apps' database schemas, and the temporary
+builds (build, promote, publish, package_datasets, distribute), our apps' database schemas, and the temporary
 DigitalOcean -> Azure copy.
 
 Served by the runner (apps/docker/entrypoints/dagster-runner.sh); workspace.yaml loads it for

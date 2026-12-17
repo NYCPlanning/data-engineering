@@ -103,16 +103,24 @@ sensor launches a `publish` run (Runs, tag `approver`), which writes
 reports partition `24Q3` of `template/published`. Published versions are immutable: to publish
 24Q3 again, clear `template/24Q3/` first, as the test does.
 
-Then distribute it to the stack's two destinations (`stack_blob` and `stack_sftp` in template's
-product metadata), from its published files (the `published` source):
+Then package it: the dataset's files, pulled from its published files (the `published` source
+in template's product metadata), land in `products/template/24Q3/packages/template/`:
 
 ```bash
-python apps/stack/launch.py distribute '{"product": "template", "source": "published",
-  "version": "24Q3", "destination_ids": ["stack_blob", "stack_sftp"]}'
+python apps/stack/launch.py package_datasets '{"product": "template", "source": "published",
+  "version": "24Q3"}'
+```
+
+and distribute the package to the stack's two destinations (`stack_blob` and `stack_sftp`):
+
+```bash
+python apps/stack/launch.py distribute '{"product": "template", "version": "24Q3",
+  "destination_ids": ["stack_blob", "stack_sftp"]}'
 ```
 
 Files land in `stack-destination/template/24Q3/template/` and on the SFTP server under
-`upload/template/24Q3/`, reported as partition `24Q3` of `template/template/stack_blob` and
+`upload/template/24Q3/`, each push leaves a receipt in
+`products/template/24Q3/receipts/template.<destination>/`, and each is reported as partition `24Q3` of `template/template/stack_blob` and
 `template/template/stack_sftp`. Each job's config is one field, `request`, dcpy's launch request
 (`dcpy lifecycle launch schema build`); Launchpad takes the same, e.g. for `build`:
 

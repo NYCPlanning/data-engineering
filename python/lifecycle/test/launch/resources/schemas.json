@@ -219,9 +219,9 @@
     "title": "PublishRequest",
     "type": "object"
   },
-  "distribute": {
+  "package_datasets": {
     "additionalProperties": false,
-    "description": "Package a product's datasets and push them to their destinations.",
+    "description": "Package a product version's datasets: write each one's package to the published store,\nassembled from a source in product metadata.",
     "properties": {
       "product": {
         "description": "Product, e.g. pluto",
@@ -229,8 +229,52 @@
         "type": "string"
       },
       "source": {
-        "description": "Package source id, e.g. bytes",
+        "description": "The destination in each dataset's product metadata to pull the package's files from, e.g. bytes",
         "title": "Source",
+        "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to package. Blank: each dataset's current_version in product metadata.",
+        "title": "Version"
+      },
+      "datasets": {
+        "description": "Dataset ids. Empty: every dataset with the source among its destinations.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Datasets",
+        "type": "array"
+      },
+      "validate_dataset_files": {
+        "default": false,
+        "description": "Validate the assembled dataset files",
+        "title": "Validate Dataset Files",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "product",
+      "source"
+    ],
+    "title": "PackageRequest",
+    "type": "object"
+  },
+  "distribute": {
+    "additionalProperties": false,
+    "description": "Push a product version's dataset packages to their destinations.",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. pluto",
+        "title": "Product",
         "type": "string"
       },
       "version": {
@@ -290,12 +334,6 @@
         "title": "Metadata Only",
         "type": "boolean"
       },
-      "validate_dataset_files": {
-        "default": false,
-        "description": "Validate assembled dataset files",
-        "title": "Validate Dataset Files",
-        "type": "boolean"
-      },
       "dry_run": {
         "default": false,
         "description": "Only list the destinations",
@@ -304,8 +342,7 @@
       }
     },
     "required": [
-      "product",
-      "source"
+      "product"
     ],
     "title": "DistributeRequest",
     "type": "object"
