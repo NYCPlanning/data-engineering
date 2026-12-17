@@ -140,6 +140,8 @@ the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recip
 ### Storage layout
 - Builds are disposable, in their own bucket: `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days by the container's lifecycle rule.
 - Drafts and published versions are kept, in `products`: `{product}/{version}/draft/{revision}/`, `{product}/{version}/published/`.
+- Packages and receipts are kept with their version, in `products`:
+  `{product}/{version}/packages/{dataset}/`, `{product}/{version}/receipts/`.
 - Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
 
 ### Later
