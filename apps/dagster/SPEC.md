@@ -89,9 +89,10 @@ silent change in outputs fails the test.
 ### Builds → distribute
 - template_db, its inputs seeded in recipes storage.
 - Two destinations: blob storage and SFTP.
-- Create a partition, then materialize plan → build → draft → review → internal_publish → distribute.
-- Pass: every asset materialized, the expected build files are in blob storage, and each
-  destination's files pull back through the connector that pushed them.
+- Create a partition, then build → promote → approve → publish → package → distribute.
+- Pass: every asset materialized, the expected build files are in blob storage, each
+  destination has a receipt and its asset was materialized from it, and each destination's
+  files pull back through the connector that pushed them.
 
 ## Ingest
 
@@ -130,7 +131,8 @@ transform, package, QA), each a dcpy call. It reports the build as a partition o
 (`<version>/<revision>`); published versions are partitioned by the official version, the
 product's version grid. A patch is a new version, never an overwrite. Approval comes through dcpy (today, a label on the draft's
 GitHub issue, which promote requests unless told not to); a sensor launches publish when a draft is approved, and publish records the
-approval in the version's metadata. Distribution is its own job, later.
+approval in the version's metadata. Datasets are packaged and distributed one by one; see
+Distribution.
 
 A product on Postgres builds in its own database, named in dcpy.gde's `postgres_schemas.yml`;
 the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recipe.
@@ -144,6 +146,57 @@ the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recip
 
 ### Later
 - Runs from a branch or SHA.
+
+## Distribution
+
+A product is built, reviewed and published whole; its datasets leave one by one. After publish,
+each dataset is packaged on its own, and each package goes to that dataset's destinations in
+product metadata (Open Data, BYTES, SFTP, ...).
+
+### Assets
+- `<product>/<dataset>.package`: the dataset's package at a version.
+- `<product>/<dataset>.<destination>`: that version pushed to a destination, one asset per
+  destination in the dataset's metadata.
+- Both share `<product>__published`'s partitions: a dataset has its product's versions. A dataset
+  held back at a version has no materialization there.
+- The key's last segment names the dataset, so the asset graph reads without the path. Kinds
+  (`package`, `socrata`, `bytes`, ...) and tags (`dataset`, `destination`) carry the type.
+- Groups: `product_<product>` (builds, drafts, published) and `product_<product>_distribution`.
+- Variants (e.g. clipped and water-included): later. A dataset with variants gets
+  `<dataset>.<variant>.package` and `<dataset>.<variant>.<destination>`. Until product metadata
+  declares them, every dataset has one.
+
+### Package
+- One folder per dataset: `{product}/{version}/packages/{dataset}/`, its files and attachments.
+  Kept, never rewritten; a fix is a patch version.
+- Today packaging pulls each dataset's files from BYTES, after GIS edits our published files by
+  hand, so it's launched from de-tools. Later it generates them from the published version and
+  runs right after publish. Distribute doesn't change.
+
+### Distribute
+- Distribute reads only the package, never BYTES or the build.
+- Each push writes a receipt: `{product}/{version}/receipts/{dataset}.{destination}/{timestamp}.json`.
+  Receipts are the record of distribution; `builds_mirror` reports them like builds and drafts.
+  Pushing a version again writes another receipt.
+- A sensor launches distribute when the package job materializes a package, to each of that
+  dataset's destinations without `auto: false`. It ignores the mirror's reports, so a backfill
+  never pushes.
+- Product metadata sets `auto: false` per destination; BYTES has it by default. Those, and
+  re-pushes, are launched from de-tools.
+
+### Products we don't build
+Some products are made by other teams, e.g. MIH areas, drawn by GIS. They have builds and
+published versions, but no drafts.
+- GIS uploads to the recipes inbox, `inbox/published/{product}/{version}/`. The upload is the
+  approval.
+- A sensor on the inbox launches the build, whose one stage collects the files; the build then
+  publishes. No QA issue.
+- Until GIS uploads to us, the build collects from BYTES and is launched from de-tools.
+- From published on, they're distributed like any product.
+
+### Later
+- Holding back a dataset with a line on the approval issue, once packaging runs on its own.
+- Comparing receipts with the catalog's Open Data versions, to catch edits made on Socrata by hand.
 
 ## Launching runs
 
