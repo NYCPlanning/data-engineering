@@ -1,6 +1,10 @@
 name: Community Board Budget Requests
 product: cbbr
 version: FY2027
+
+env:
+  BUILD_ENGINE_DB: db-cbbr
+
 inputs:
   missing_versions_strategy: find_freshest
   datasets:
@@ -18,10 +22,54 @@ inputs:
 stage_config:
   builds.build:
     commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
       - name: cbbr_build
         run: bash 02_cbbr.sh
         command_type: shell
-
       - name: spatial_processing
         run: bash 03_spatial.sh
         command_type: shell
+      - name: export_tables
+        run: psql $BUILD_ENGINE --set ON_ERROR_STOP=1 --single-transaction --quiet --file sql/export.sql
+        command_type: shell
+    destination: edm.publishing.builds
+    connector_args:
+      - name: build_note
+        value_from:
+          env: BUILD_NAME
+
+exports:
+  output_folder: output
+  datasets:
+  - name: omb_cbbr_agency_responses
+    filename: cbbr_submissions_input.csv
+    format: csv
+  - name: _cbbr_submissions
+    filename: cbbr_submissions_build.csv
+    format: csv
+  - name: cbbr_export
+    format: csv
+  - name: cbbr_submissions_needgeoms
+    format: csv
+  - name: cbbr_submissions_needgeoms_a
+    format: csv
+  - name: cbbr_submissions_needgeoms_b
+    format: csv
+  - name: cbbr_submissions_needgeoms_c
+    format: csv
+  - name: cbbr_export_poly
+    filename: cbbr_submissions_poly.csv
+    format: csv
+  - name: cbbr_export_pts
+    filename: cbbr_submissions_pts.csv
+    format: csv
+  - name: cbbr_export_poly
+    filename: cbbr_submissions_poly_shapefile.shp.zip
+    format: shp
+    custom: { geometry_type: polygons }
+  - name: cbbr_export_pts
+    filename: cbbr_submissions_pts_shapefile.shp.zip
+    format: shp
+    custom: { geometry_type: points }
