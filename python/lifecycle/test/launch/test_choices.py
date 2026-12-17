@@ -245,3 +245,102 @@ def test_no_ingest_grid(grid_templates):
     # nothing archived in the scheme
     assert _grid("enrollment", grid_templates, {"enrollment": ["odd"]}) is None
     assert _grid("enrollment", grid_templates, {}) is None
+
+
+def _org_md(current_versions: dict[str, str | None]):
+    """Just enough of OrgMetadata for product_current_version: products with a
+    dataset_defaults.current_version."""
+
+    def product(name):
+        defaults = SimpleNamespace(current_version=current_versions[name])
+        return SimpleNamespace(metadata=SimpleNamespace(dataset_defaults=defaults))
+
+    return SimpleNamespace(
+        metadata=SimpleNamespace(products=list(current_versions)), product=product
+    )
+
+
+@pytest.mark.parametrize(
+    ("product", "expected"),
+    [
+        ("pluto", "26v3"),
+        ("unset", None),
+        ("blank_snippet", None),  # an empty strings.yml entry renders as "None"
+        ("not_listed", None),
+    ],
+)
+def test_product_current_version(product, expected):
+    from dcpy.lifecycle import product_metadata
+
+    org = _org_md({"pluto": "26v3", "unset": None, "blank_snippet": "None"})
+    assert product_metadata.product_current_version(product, org) == expected
+
+
+def test_current_version_only_in_the_scheme(monkeypatch):
+    from dcpy.lifecycle import product_metadata
+
+    current = {"pluto": "26v3.0.1", "cpdb": "latest", "colp": "202610"}
+    monkeypatch.setattr(
+        product_metadata,
+        "product_current_version",
+        lambda product, org_md=None: current.get(product),
+    )
+    assert choices.current_version("pluto") == "26v3.0.1"  # a patch is in the scheme
+    assert choices.current_version("cpdb") is None  # not a capital_budget version
+    assert choices.current_version("colp") == "202610"  # no scheme declared: any
+    assert choices.current_version("nothing") is None
+
+
+def _product_grid(published: list[str], current: str | None = None, product="pluto"):
+    return choices.product_grid_versions(
+        product,
+        published=lambda p: published,
+        current=lambda p: current,
+        today=TODAY,
+    )
+
+
+def test_product_grid_versions():
+    g = _product_grid(["26v3", "26v3.1", "26v4"], current="26v4")
+    assert g is not None
+    # from the first published through today's (26v4.2: December), plus one ahead
+    assert g.versions == [
+        "27v1",
+        "26v4.2",
+        "26v4.1",
+        "26v4",
+        "26v3.2",
+        "26v3.1",
+        "26v3",
+    ]
+    assert g.archived == {"26v3", "26v3.1", "26v4"}
+    assert g.done_label == "published"
+    assert g.default == "26v4"
+
+
+def test_product_grid_adds_a_current_patch():
+    g = _product_grid(["26v4"], current="26v4.0.1")
+    assert g is not None
+    assert g.versions == ["27v1", "26v4.2", "26v4.1", "26v4.0.1", "26v4"]
+    assert g.default == "26v4.0.1"
+    assert _product_grid(["26v4"]).default is None  # no current_version
+
+
+def test_no_product_grid():
+    assert _product_grid([]) is None  # nothing published
+    assert _product_grid(["latest"]) is None  # nothing published in the scheme
+    assert _product_grid(["202610"], product="colp") is None  # no scheme declared
+
+
+def test_validate_version(grid_templates):
+    choices.validate_version("build", "pluto", "26v2.1.1")  # a patch
+    with pytest.raises(ValueError, match="major_minor"):
+        choices.validate_version("collect", "pluto", "2026")
+    choices.validate_version("build", "colp", "anything")  # no scheme declared
+
+    choices.validate_version("ingest", "enrollment", "2025-26", grid_templates)
+    with pytest.raises(ValueError):
+        choices.validate_version("ingest", "enrollment", "26", grid_templates)
+    with pytest.raises(ValueError):  # every dataset's scheme
+        choices.validate_version("ingest", "pair", "26", grid_templates)
+    choices.validate_version("ingest", "plain", "26", grid_templates)

@@ -8,10 +8,13 @@ from pathlib import Path
 
 import pytest
 import streamlit as st
+from streamlit.proto.WidgetStates_pb2 import WidgetState
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.element_tree import Selectbox
 
-from dcpy.lifecycle import launch
+from dcpy.lifecycle import launch, product_versions
 from dcpy.lifecycle.launch import Run, RunStatus, choices
+from dcpy.product_metadata.models.metadata.org import Cadence
 from pages.launch import helpers, routes
 
 
@@ -184,6 +187,9 @@ class FakeBackend:
         self.approvals: dict[tuple[str, str], dict] = {}
         self.published_versions: list[str] = []  # newest first
         self.published_down = False
+        # the product's current_version in product metadata, and its grid
+        self.current_version: str | None = None
+        self.product_grid: choices.GridVersions | None = None
 
     def _run(self, r: dict) -> Run:
         return Run(
@@ -308,6 +314,27 @@ def fake(monkeypatch) -> FakeBackend:
         return list(fake.published_versions)
 
     monkeypatch.setattr(choices, "published_versions", published_versions)
+    monkeypatch.setattr(
+        choices, "current_version", lambda product: fake.current_version
+    )
+    monkeypatch.setattr(
+        choices, "product_grid_versions", lambda product: fake.product_grid
+    )
+    # The product's version is checked against its scheme in product metadata (major_minor,
+    # here); the fake ingest templates declare none.
+    monkeypatch.setattr(
+        product_versions,
+        "versioning",
+        lambda product, metadata_dir=None: MAJOR_MINOR,
+    )
+    check_version = choices.validate_version
+    monkeypatch.setattr(
+        choices,
+        "validate_version",
+        lambda job, subject, version: (
+            None if job == "ingest" else check_version(job, subject, version)
+        ),
+    )
     fake.drafts = {}  # (version, revision) -> its build_metadata.json
     fake.published = {}  # version -> its build_metadata.json
     monkeypatch.setattr(
@@ -357,6 +384,11 @@ def _fake_build_metadata(product: str, build_id: str) -> dict:
             "resolved_config": {"fix_pointer": flag},
         },
     }
+
+
+MAJOR_MINOR = product_versions.ProductVersioning(
+    "template", "major_minor", Cadence(per_year=4, minors=2)
+)
 
 
 def _launch_button(at: AppTest, job: str):
@@ -1194,3 +1226,131 @@ def test_package_form(fake):
         "datasets": ["ds1"],
         "validate_dataset_files": False,
     }
+
+
+PRODUCT_GRID = choices.GridVersions(
+    versions=["26v4", "26v3.1", "26v3", "26v2.2"],
+    archived=frozenset({"26v2.2", "26v3"}),
+    default="26v3",
+    done_label="published",
+)
+
+
+@pytest.fixture
+def typing(monkeypatch):
+    """Lets AppTest type a value into a selectbox that takes new ones (accept_new_options), as
+    the browser sends it: its text, rather than one of the listed options."""
+    plain = Selectbox._widget_state
+
+    def state(self):
+        if self.value is not None and str(self.value) not in self.options:
+            ws = WidgetState()
+            ws.id = self.id
+            ws.string_value = str(self.value)
+            return ws
+        return plain.fget(self)
+
+    monkeypatch.setattr(Selectbox, "_widget_state", property(state))
+
+
+def test_build_version_from_the_product_grid(fake):
+    fake.current_version = "26v3"
+    fake.product_grid = PRODUCT_GRID
+    at = _page("build").run()
+    at.selectbox(key="launch_build_product").set_value("template").run()
+    assert not at.exception
+    version = at.selectbox(key="launch_build_version_template")
+    assert version.options == [
+        "26v4",
+        "26v3.1",
+        "26v3 (published)",
+        "26v2.2 (published)",
+    ]
+    assert version.value == "26v3"  # the current_version in product metadata
+    assert "type another" in version.help
+    _launch_button(at, "build").click().run()
+    assert not at.exception
+    assert fake.launched[-1]["request"]["version"] == "26v3"
+
+    at.selectbox(key="launch_build_version_template").set_value("26v4").run()
+    _launch_button(at, "build").click().run()
+    assert fake.launched[-1]["request"]["version"] == "26v4"
+
+
+def test_build_version_typed_patch(fake, typing):
+    fake.product_grid = PRODUCT_GRID
+    at = _page("build").run()
+    at.selectbox(key="launch_build_product").set_value("template").run()
+    at.selectbox(key="launch_build_version_template").set_value("26v3.1.1").run()
+    assert not at.exception
+    assert not at.error
+    assert at.selectbox(key="launch_build_version_template").value == "26v3.1.1"
+    _launch_button(at, "build").click().run()
+    assert not at.exception
+    assert fake.launched[-1]["request"]["version"] == "26v3.1.1"
+
+
+def test_build_version_typed_outside_the_scheme(fake, typing):
+    fake.product_grid = PRODUCT_GRID
+    at = _page("build").run()
+    at.selectbox(key="launch_build_product").set_value("template").run()
+    at.selectbox(key="launch_build_version_template").set_value("2026-01").run()
+    assert not at.exception
+    assert any("isn't a major_minor version" in e.value for e in at.error)
+    assert _launch_button(at, "build").disabled
+
+
+def test_build_version_typed_without_a_grid_defaults_to_current(fake):
+    fake.current_version = "26v3"
+    at = _page("build").run()
+    at.selectbox(key="launch_build_product").set_value("template").run()
+    assert not at.exception
+    assert not [s for s in at.selectbox if s.key.startswith("launch_build_version")]
+    version = at.text_input(key="launch_build_version_template")
+    assert version.value == "26v3"
+    version.set_value("26v3.0.1").run()
+    _launch_button(at, "build").click().run()
+    assert fake.launched[-1]["request"]["version"] == "26v3.0.1"
+
+    at.text_input(key="launch_build_version_template").set_value("v3").run()
+    assert any("isn't a major_minor version" in e.value for e in at.error)
+    assert _launch_button(at, "build").disabled
+
+
+def test_build_version_blank_without_a_current_version(fake):
+    at = _page("build").run()
+    at.selectbox(key="launch_build_product").set_value("template").run()
+    assert at.text_input(key="launch_build_version").value == ""
+    _launch_button(at, "build").click().run()
+    assert fake.launched[-1]["request"]["version"] is None  # the recipe's
+
+
+def test_ingest_version_typed_onto_the_grid(fake, typing):
+    at = _page("ingest").run()
+    at.selectbox(key="launch_ingest_template").set_value("dcp_gridded").run()
+    at.selectbox(key="launch_ingest_version_dcp_gridded").set_value("26d.1").run()
+    assert not at.exception
+    _launch_button(at, "ingest").click().run()
+    assert _ingest_request(fake.launched[-1])["version"] == "26d.1"
+
+
+def test_collect_version_defaults_to_current(fake, monkeypatch):
+    monkeypatch.setattr(choices, "collected_products", lambda: ["template"])
+    fake.current_version = "26v2"
+    at = _page("collect").run()
+    at.selectbox(key="launch_collect_product").set_value("template").run()
+    assert not at.exception
+    assert at.text_input(key="launch_collect_version_template").value == "26v2"
+    _launch_button(at, "collect").click().run()
+    assert fake.launched[-1]["request"]["version"] == "26v2"
+
+
+@pytest.mark.parametrize(("current", "default"), [("25v2", "25v2"), ("27v1", "26v1")])
+def test_distribute_version_defaults_to_current_when_published(fake, current, default):
+    fake.published_versions = ["26v1", "25v2", "25v1"]
+    fake.current_version = current
+    at = _page("distribute").run()
+    at.selectbox(key="launch_distribute_product").set_value("template").run()
+    assert not at.exception
+    # current when it's published, else the newest
+    assert at.selectbox(key="launch_distribute_version").value == default
