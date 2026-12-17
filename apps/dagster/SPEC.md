@@ -94,6 +94,13 @@ silent change in outputs fails the test.
   destination has a receipt and its asset was materialized from it, and each destination's
   files pull back through the connector that pushed them.
 
+### Products we don't build
+- A test product (the stack's own, linked into its PRODUCTS_DIR only) whose recipe says
+  `collect: true`.
+- Upload a version to the inbox: `inbox_uploads` launches `collect` once; the build and the
+  published version hold the upload as it is, the published version's metadata has the upload as
+  its approval, `<p>/builds` and `<p>/published` are materialized, and there's no `<p>/drafts`.
+
 ## Ingest
 
 Ingest is one unpartitioned job: it runs dcpy's ingest for a template, at a version when the
@@ -200,6 +207,8 @@ published versions, but no drafts.
   publishes. No QA issue.
 - Until GIS uploads to us, the build collects from BYTES and is launched from de-tools.
 - From published on, they're distributed like any product.
+- The marker is the recipe: `products/<p>/recipe.yml` with `collect: true` and nothing else. It
+  makes the product buildable (so it gets assets), and its build is the `collect` job.
 
 ### Later
 - Holding back a dataset with a line on the approval issue, once packaging runs on its own.

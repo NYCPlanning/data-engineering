@@ -61,7 +61,14 @@ def plan(
     version_index: VersionIndex | None = None,
 ) -> PlannedBuild:
     """Resolve the request's recipe into a lock file in the build's output directory."""
+    from dcpy.lifecycle import products
+
     recipe_path = build_plan.request_recipe_path(request, products_dir)
+    if recipe_path.is_file() and products.is_collected(recipe_path):
+        raise ValueError(
+            f"{request.product} isn't built here: its build collects "
+            "(dcpy.lifecycle.builds.collect, the `collect` job)"
+        )
     recipe = build_plan.plan_recipe(
         recipe_path,
         request.version,

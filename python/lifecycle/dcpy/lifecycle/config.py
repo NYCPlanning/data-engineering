@@ -43,6 +43,8 @@ def _set_default_conf():
                 "default_published_connector": "edm.publishing.published",
                 "default_plan_connector": "edm.publishing.plan",
                 "default_approvals_connector": "approvals",
+                # where other teams upload the products we don't build (builds.collect)
+                "default_inbox_connector": "inbox",
                 "local_data_path": "builds",
                 "stages": {
                     "plan": {"local_data_path": "plan"},
@@ -102,6 +104,7 @@ CONNECTOR_ENV_VARS = {
     ("builds", "default_published_connector"): "DCPY_PUBLISHED_CONNECTOR",
     ("builds", "default_plan_connector"): "DCPY_PLAN_CONNECTOR",
     ("builds", "default_approvals_connector"): "DCPY_APPROVALS_CONNECTOR",
+    ("builds", "default_inbox_connector"): "DCPY_INBOX_CONNECTOR",
     ("ingest", "default_raw_connector"): "DCPY_INGEST_RAW_CONNECTOR",
     ("ingest", "default_datasets_connector"): "DCPY_INGEST_DATASETS_CONNECTOR",
 }
