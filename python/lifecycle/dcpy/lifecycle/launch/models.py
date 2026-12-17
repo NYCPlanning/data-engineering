@@ -1,5 +1,5 @@
 """One request model per job a person can launch: ingest, build, promote, publish,
-package_datasets, distribute.
+package_datasets, distribute, and collect (a product we don't build).
 
 Every launcher (the CLI, an orchestrator's job config, a web form built from the JSON schema)
 builds one of these, so the same validation runs no matter where a run starts. Fields stay
@@ -149,6 +149,20 @@ class PackageRequest(_Request):
     )
 
 
+class CollectRequest(_Request):
+    """Collect one version of a product we don't build (its recipe says `collect: true`) into
+    a build, and publish it, with no draft (dcpy.lifecycle.builds.collect)."""
+
+    product: str = Field(description="Product, e.g. mandatory_inclusionary_housing")
+    version: str = Field(description="Version to collect and publish")
+    source: str = Field(
+        "inbox",
+        description="Where to collect from: `inbox` (the upload, published/<product>/"
+        "<version>/ in the inbox), or a destination id in product metadata to pull each "
+        "dataset's files from, e.g. bytes",
+    )
+
+
 class DistributeRequest(_Request):
     """Push a product version's dataset packages to their destinations."""
 
@@ -187,6 +201,7 @@ REQUESTS: dict[str, type[_Request]] = {
     "publish": PublishRequest,
     "package_datasets": PackageRequest,
     "distribute": DistributeRequest,
+    "collect": CollectRequest,
 }
 
 

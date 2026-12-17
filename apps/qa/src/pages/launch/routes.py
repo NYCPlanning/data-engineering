@@ -68,6 +68,13 @@ JOBS = {
         ":material/share:",
         "Push a published version's dataset packages to their destinations (Open Data, ...).",
     ),
+    "collect": Route(
+        "lifecycle/collect.py",
+        "lifecycle-collect",
+        "Collect",
+        ":material/move_to_inbox:",
+        "Collect a product we don't build (an upload, or its files on BYTES) and publish it.",
+    ),
 }
 
 LIFECYCLE_PATHS = {INDEX.url_path, *(r.url_path for r in JOBS.values())}

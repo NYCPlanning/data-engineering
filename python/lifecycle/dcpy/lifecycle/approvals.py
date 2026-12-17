@@ -28,7 +28,9 @@ from dcpy.utils.logging import logger
 class Approval(BaseModel, extra="forbid"):
     product: str
     version: str
-    revision: str  # the draft revision's label, e.g. `1` or `2-fixes`
+    # The draft revision's label, e.g. `1` or `2-fixes`. None on an approval that isn't a
+    # draft's: a collected product's upload (dcpy.lifecycle.builds.collect).
+    revision: str | None = None
     approver: str
     time: datetime
     link: str | None = None
@@ -37,6 +39,9 @@ class Approval(BaseModel, extra="forbid"):
     def revision_num(self) -> int:
         from dcpy.lifecycle import versions
 
+        assert self.revision, (
+            f"{self.product} {self.version}'s approval isn't a draft's"
+        )
         return versions.parse_draft_version(self.revision).revision_num
 
     @property
