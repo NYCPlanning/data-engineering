@@ -10,6 +10,10 @@ addresses AS (
     SELECT
         *,
         CASE
+            WHEN facility_name ~ 'NON SECURED DETENTION' THEN 'Non-Secure Detention Facility'
+            WHEN
+                facility_name ~ 'LIMITED SECURED PLACEMENT' OR building_use = 'LSP'
+                THEN 'Limited Secure Placement Facility'
             WHEN facility_name ~ 'DETENTION' THEN 'Secure Detention Facility'
             WHEN facility_name ~ 'FAMILY COURT' THEN 'Family Court Office'
             WHEN building_use = 'HQ-Administrative Office' THEN 'Administrative Headquarters'
@@ -48,7 +52,13 @@ SELECT
     bbl,
     factype,
     CASE
-        WHEN factype = 'Secure Detention Facility' THEN 'Detention and Correctional'
+        WHEN
+            factype IN (
+                'Secure Detention Facility',
+                'Non-Secure Detention Facility',
+                'Limited Secure Placement Facility'
+            )
+            THEN 'Detention and Correctional'
         WHEN factype = 'Storage' THEN 'Storage'
         ELSE 'City Government Offices'
     END AS facsubgrp,

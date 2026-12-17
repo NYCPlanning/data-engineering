@@ -127,7 +127,4 @@ FacDB places these records by ACS's BBL when Geosupport recognizes it, and `revi
 `manual_corrections.csv` fixes a borough code that contradicts ACS's own borough column, and a misspelled street name.
 FacDB geocodes by borough, so the wrong ZIP codes don't move any record.
 
-ACS's list also has non-secure detention and limited secure placement sites.
-FacDB doesn't publish them.
-
 **What would settle it:** ACS confirming which leases are still active, and correcting the BBLs `review/corrections.csv` lists.
