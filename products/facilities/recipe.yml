@@ -270,3 +270,36 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
+
+stage_config:
+  builds.build:
+    commands:
+      - name: init
+        run: python -m facdb.cli init
+        command_type: shell
+      - name: run_pipelines
+        run: python -m facdb.cli run_pipelines
+        command_type: shell
+      - name: build
+        run: python -m facdb.cli build
+        command_type: shell
+      - name: qaqc
+        run: python -m facdb.cli qaqc
+        command_type: shell
+      - name: reformat
+        run: python -m facdb.cli reformat_facdb
+        command_type: shell
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dbt_test
+        run: dbt test
+        command_type: shell
+      - name: export
+        run: python -m facdb.cli export
+        command_type: shell
+    destination: edm.publishing.builds
+    connector_args:
+      - name: build_note
+        value_from:
+          env: BUILD_NAME
