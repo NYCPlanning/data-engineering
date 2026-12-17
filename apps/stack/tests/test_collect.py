@@ -4,8 +4,8 @@ sensor launch `collect`, which collects it into a build and publishes that build
 recording the upload as its approval.
 
 stack_collect_test is the stack's own test product (apps/stack/products/), linked into the
-stack's PRODUCTS_DIR only. The runner collects uploads as soon as they're seen
-(DAGSTER_INBOX_SETTLE_SECONDS=0)."""
+stack's PRODUCTS_DIR only. The runner collects an upload 5 seconds after its newest file
+(DAGSTER_INBOX_SETTLE_SECONDS), so the test uploads every file at once."""
 
 import json
 import time
@@ -40,15 +40,16 @@ UPLOADED = {
 }
 BUILD_FILES = {*UPLOADED, "build_metadata.json"}
 
-# Upload a file with the uploader in its metadata, as an uploading tool would. The act, not a
+# Upload files with the uploader in their metadata, as an uploading tool would. The act, not a
 # check.
 _UPLOAD = """
-import sys
+import json, sys
 from dcpy.utils import s3
-bucket, key, uploader = sys.argv[1:4]
-s3.client().put_object(
-    Bucket=bucket, Key=key, Body=sys.stdin.buffer.read(), Metadata={"uploader": uploader}
-)
+bucket, prefix, uploader = sys.argv[1:4]
+for path, body in json.loads(sys.stdin.read()).items():
+    s3.client().put_object(
+        Bucket=bucket, Key=prefix + path, Body=body.encode(), Metadata={"uploader": uploader}
+    )
 """
 
 
@@ -99,8 +100,7 @@ def test_inbox_upload_is_collected_and_published(cleared: Stack):
     stack = cleared
 
     # GIS's upload: the sensor collects it into a build and publishes that build
-    for path, content in UPLOADED.items():
-        stack.python(_UPLOAD, RECIPES, f"{UPLOAD}{path}", UPLOADER, input=content)
+    stack.python(_UPLOAD, RECIPES, UPLOAD, UPLOADER, input=json.dumps(UPLOADED))
     deadline = time.time() + COLLECT_TIMEOUT
     while time.time() < deadline and _collect_runs(stack) != [["SUCCESS"]]:
         time.sleep(1)

@@ -34,7 +34,7 @@ MIRROR_SENSOR = "builds_mirror"
 APPROVALS_SENSOR = "approved_drafts"
 INBOX_SENSOR = "inbox_uploads"
 # An upload is collected once its newest file is this old, so a run doesn't start halfway
-# through one. The stack sets 0.
+# through one. The stack sets a few seconds.
 INBOX_SETTLE_ENV_VAR = "DAGSTER_INBOX_SETTLE_SECONDS"
 DEFAULT_INBOX_SETTLE_SECONDS = 600
 SOURCE = "mirror"

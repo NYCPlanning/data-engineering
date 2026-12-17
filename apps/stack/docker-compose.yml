@@ -244,8 +244,9 @@ services:
       PRODUCTS_DIR: /stack/products
       # Sensors tick as often as the daemon loops (every 5 s), so tests don't wait on them.
       DAGSTER_SENSOR_INTERVAL_SECONDS: "1"
-      # inbox_uploads collects an upload as soon as it's seen, not after it has settled.
-      DAGSTER_INBOX_SETTLE_SECONDS: "0"
+      # inbox_uploads collects an upload once no file of it is newer than this: seconds, not
+      # production's minutes, but enough that an upload of several files is one run.
+      DAGSTER_INBOX_SETTLE_SECONDS: "5"
     volumes:
       - ../..:/app/data-engineering
       - ../../.devcontainer/sftp:/stack/sftp:ro

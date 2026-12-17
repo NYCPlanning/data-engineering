@@ -310,8 +310,8 @@ product we don't build (its recipe says `collect: true`), and `stack-init` links
 repo's `products/*` into the `stack-products` volume, the `PRODUCTS_DIR` (`/stack/products`) of
 the runner and de-tools. `tests/test_collect.py` uploads a version of it to the inbox
 (`recipes/inbox/published/stack_collect_test/<version>/`); the `inbox_uploads` sensor collects
-and publishes it. The runner sets `DAGSTER_INBOX_SETTLE_SECONDS=0`, so uploads are collected as
-soon as they're seen.
+and publishes it. The runner sets `DAGSTER_INBOX_SETTLE_SECONDS=5`, so an upload is collected
+seconds after its last file, not minutes.
 
 To test an image as built, without the repo mounted (what CI does on main):
 
