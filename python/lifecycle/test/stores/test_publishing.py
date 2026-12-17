@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+from dcpy import configuration
 from dcpy.lifecycle import approvals, connector_registry, product_versions, versions
 from dcpy.lifecycle.launch import PublishRequest
 from dcpy.lifecycle.stores import publishing
@@ -407,6 +408,24 @@ def test_promote_to_draft_build_folder(
         keep_build=True,
     )
     assert publishing.get_builds(product=build_key.product) == [TEST_BUILD]
+
+
+def test_promote_to_draft_from_a_builds_bucket_of_its_own(
+    create_buckets, create_temp_filesystem, mock_data_constants, monkeypatch
+):
+    monkeypatch.setattr(configuration, "BUILDS_BUCKET", "test-builds")
+    s3.client().create_bucket(Bucket="test-builds")
+    data_path = mock_data_constants["TEST_DATA_DIR"]
+    publishing.upload(output_path=data_path, build_key=build_key)
+    assert build_key.path == f"{TEST_PRODUCT_NAME}/{TEST_BUILD}/build"
+    assert s3.get_filenames("test-builds", build_key.path)
+    assert not s3.list_objects(PUBLISHING_BUCKET, "")
+    assert publishing.get_builds(TEST_PRODUCT_NAME) == [TEST_BUILD]
+
+    draft_key = publishing.promote_to_draft(build_key=build_key, keep_build=False)
+
+    assert s3.get_filenames(PUBLISHING_BUCKET, publishing.LAYOUT.files_path(draft_key))
+    assert not s3.list_objects("test-builds", "")
 
 
 def test_promote_to_draft_updates_metadata(
