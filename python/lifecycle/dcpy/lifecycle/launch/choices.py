@@ -268,7 +268,7 @@ def product_grid_versions(
     current: Callable[[str], str | None] = current_version,
     today: date | None = None,
 ) -> GridVersions | None:
-    """`product`'s grid (product_versions.grid, as Dagster's published_grid has it) from its
+    """`product`'s grid (product_versions.grid) from its
     published versions, newest first, the published ones marked. The default is its
     current_version, added when it's off the grid (a patch). None when it has no grid: no
     declared version_scheme, nothing published in it, or no successor rule."""
