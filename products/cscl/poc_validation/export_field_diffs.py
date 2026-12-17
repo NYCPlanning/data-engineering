@@ -44,7 +44,12 @@ by_field AS (
 ),
 
 known AS (
-    SELECT id, alias, description
+    -- a difference tracked in ADO has its write-up there, not a description
+    SELECT
+        id,
+        alias,
+        coalesce(nullif(description, ''), 'ADO ' || ado_id || ': ' || ado_title)
+            AS description
     FROM read_csv(?, header = true, all_varchar = true)
 )
 

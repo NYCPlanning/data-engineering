@@ -37,10 +37,14 @@ seeds:
       renumbered. Retired IDs: CSCL-LION-06, -07, -08, -11, -12, -13, -18, -20;
       CSCL-RPL-01; CSCL-DISTRICTS-02, -03, -05; CSCL-LDF-02, -04; CSCL-SAF-01;
       CSCL-THINED-01, -02; CSCL-THINLION-01, -03; CSCL-THINFIRE-01. The analysis and
-      evidence behind each row live in the bead named in reference.
+      evidence behind each row live in the bead named in reference. A row with an ADO
+      item (ado_id) leaves its write-up to that item: its scope, description, cause and
+      decision are blank, and the export doc shows the item's title.
     config:
       column_types:
         id: varchar
+        ado_id: varchar
+        ado_title: varchar
         alias: varchar
         output: varchar
         scope: varchar
@@ -65,6 +69,17 @@ seeds:
         tests:
           - not_null
           - unique
+      - name: ado_id
+        description: >
+          The CSCL Modernization ETL Team ADO work item that tracks this difference, by
+          number. Blank when there's none.
+      - name: ado_title
+        description: >
+          That work item's title, as of when it was linked. Required with ado_id.
+        tests:
+          - not_null:
+              config:
+                where: "ado_id IS NOT NULL"
       - name: alias
         description: >
           Older names for the same issue, semicolon-separated: the "Bug NNN" numbers from
@@ -78,29 +93,33 @@ seeds:
         tests:
           - not_null
       - name: scope
-        description: "Which rows or fields differ, briefly."
+        description: "Which rows or fields differ, briefly. Blank when ado_id is set."
         tests:
-          - not_null
+          - not_null: &without_ado_item
+              config:
+                where: "ado_id IS NULL"
       - name: description
         description: >
           What differs and why, in one or two plain sentences. Rendered in the export doc,
-          so no model names.
+          so no model names. Blank when ado_id is set: the doc shows ado_title instead.
         tests:
-          - not_null
+          - not_null: *without_ado_item
       - name: cause
         description: >
           prod_bug (prod is wrong, ours is right), source_vintage (the two sides were built
           from different source extracts), source_defect (bad source data both sides
           see), ours_intentional (we deliberately differ from prod), ours_bug_fixed (was
           ours, now fixed), ours_bug (ours, not yet fixed), gr_pending (waiting on GR to
-          say which side is right), unknown.
+          say which side is right), unknown. Blank when ado_id is set.
         tests:
-          - not_null
+          - not_null: *without_ado_item
           - accepted_values:
               arguments:
                 values: [prod_bug, source_vintage, source_defect, ours_intentional, ours_bug_fixed, ours_bug, gr_pending, unknown]
       - name: decision
-        description: "What we do about it (keep ours, match prod, deferred, ...). Blank when undecided."
+        description: >
+          What we do about it (keep ours, match prod, deferred, ...). Blank when undecided,
+          or when ado_id is set.
       - name: gr_status
         description: >
           Where GR (Geographic Research) stands on this difference: not_reviewed,
