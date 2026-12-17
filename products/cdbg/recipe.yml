@@ -4,9 +4,6 @@ version_strategy: first_of_month
 
 vars:
   CENSUS_TRACTS_YEAR: 2020
-env:
-  BUILD_ENGINE_DB: db-cdbg
-
 inputs:
   missing_versions_strategy: find_freshest
   datasets:

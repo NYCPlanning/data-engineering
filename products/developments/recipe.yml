@@ -7,9 +7,6 @@ vars:
   CAPTURE_DATE: 07-01-2026
   CAPTURE_DATE_PREV: 01-01-2026
 
-env:
-  BUILD_ENGINE_DB: db-devdb
-
 inputs:
   missing_versions_strategy: find_freshest
   datasets:

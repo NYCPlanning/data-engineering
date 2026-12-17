@@ -2,9 +2,6 @@ name: CEQR
 product: ceqr
 version_strategy: today
 
-env:
-  BUILD_ENGINE_DB: db-ceqr
-
 inputs:
   missing_versions_strategy: find_freshest
 
