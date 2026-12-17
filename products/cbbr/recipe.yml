@@ -41,7 +41,6 @@ stage_config:
           env: BUILD_NAME
 
 exports:
-  output_folder: output
   datasets:
   - name: omb_cbbr_agency_responses
     filename: cbbr_submissions_input.csv
