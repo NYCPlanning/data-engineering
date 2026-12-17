@@ -203,6 +203,8 @@ services:
   de-dagster-runner:
     <<: *de-apps
     command: ["/app/data-engineering/apps/docker/entrypoints/dagster-runner.sh"]
+    # Its watchdog stops it when the code server stops answering; Azure restarts it, and so does this.
+    restart: unless-stopped
     environment:
       <<: [*dagster-pg, *s3-env]
       # Azure's buckets, as the runner there sets them.
@@ -242,7 +244,8 @@ services:
       - ../../.devcontainer/sftp:/stack/sftp:ro
       - ingest-templates:/stack/ingest_templates
     healthcheck:
-      test: ["CMD", "dagster", "api", "grpc-health-check", "-p", "4000"]
+      # Through the proxy to the code server: grpc-health-check only reaches the proxy.
+      test: ["CMD", "python", "/app/data-engineering/apps/docker/entrypoints/dagster_runner_check.py"]
       interval: 5s
       timeout: 10s
       start_period: 120s
