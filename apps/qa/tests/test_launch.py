@@ -1007,6 +1007,7 @@ JOB_TITLES = [
     "Publish",
     "Package",
     "Distribute",
+    "Collect",
 ]
 
 

@@ -1,0 +1,6 @@
+name: Mandatory Inclusionary Housing
+product: mandatory_inclusionary_housing
+# Drawn by GIS, not built here: a build collects their upload, inbox/published/
+# mandatory_inclusionary_housing/<version>/, or the version's files on BYTES, and publishes it
+# with no draft (dcpy.lifecycle.builds.collect).
+collect: true

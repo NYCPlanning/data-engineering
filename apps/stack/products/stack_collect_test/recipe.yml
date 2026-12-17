@@ -1,0 +1,6 @@
+# A product we don't build, for the stack's tests only (tests/test_collect.py): linked into the
+# stack's PRODUCTS_DIR beside products/, so production has no assets for it. It has no product
+# metadata, so only its inbox uploads can be collected.
+name: Stack collect test
+product: stack_collect_test
+collect: true

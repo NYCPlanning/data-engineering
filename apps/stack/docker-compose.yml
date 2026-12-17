@@ -175,7 +175,9 @@ services:
   # It also links the ingest templates, ingest_templates/ and the stack's own test templates
   # (ingest_templates/ here), into one directory, the TEMPLATE_DIR of the services that read them.
   # The test templates aren't in production's ingest_templates/, so Azure has no assets or runs
-  # for them. A stack template named like a production one fails `up`.
+  # for them. A stack template named like a production one fails `up`. Products the same way:
+  # products/ and the stack's test products (products/ here) into /stack/products, the
+  # PRODUCTS_DIR of the services that list them.
   stack-init:
     <<: *de-apps
     environment:
@@ -189,11 +191,15 @@ services:
         rm -f /stack/ingest_templates/*.yml &&
         ln -s /app/data-engineering/ingest_templates/*.yml
         /app/data-engineering/apps/stack/ingest_templates/*.yml /stack/ingest_templates/ &&
+        find /stack/products -mindepth 1 -maxdepth 1 -type l -delete &&
+        ln -s /app/data-engineering/products/* /app/data-engineering/apps/stack/products/*
+        /stack/products/ &&
         python /app/data-engineering/apps/stack/seed/seed.py &&
         python -m dcpy.services migrations upgrade
     volumes:
       - ../..:/app/data-engineering
       - ingest-templates:/stack/ingest_templates
+      - stack-products:/stack/products
     depends_on:
       de-blob-gateway:
         condition: service_healthy
@@ -237,12 +243,17 @@ services:
       # Production's templates and the stack's test templates, linked by stack-init. Here, not
       # the entrypoint's default, so `docker compose exec ... dagster` finds them too.
       TEMPLATE_DIR: /stack/ingest_templates
+      PRODUCTS_DIR: /stack/products
       # Sensors tick as often as the daemon loops (every 5 s), so tests don't wait on them.
       DAGSTER_SENSOR_INTERVAL_SECONDS: "1"
+      # inbox_uploads collects an upload once no file of it is newer than this: seconds, not
+      # production's minutes, but enough that an upload of several files is one run.
+      DAGSTER_INBOX_SETTLE_SECONDS: "5"
     volumes:
       - ../..:/app/data-engineering
       - ../../.devcontainer/sftp:/stack/sftp:ro
       - ingest-templates:/stack/ingest_templates
+      - stack-products:/stack/products
     healthcheck:
       # Through the proxy to the code server: grpc-health-check only reaches the proxy.
       test: ["CMD", "python", "/app/data-engineering/apps/docker/entrypoints/dagster_runner_check.py"]
@@ -296,6 +307,7 @@ services:
       DCPY_SETUP_EXTRA: apps.stack.dcpy_setup:setup
       PYTHONPATH: /app/data-engineering
       TEMPLATE_DIR: /stack/ingest_templates
+      PRODUCTS_DIR: /stack/products
       DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
       BUILD_ENGINE_SCHEMA: stack
       # API calls stay inside the stack; run links are for a browser on the host.
@@ -304,6 +316,7 @@ services:
     volumes:
       - ../..:/app/data-engineering
       - ingest-templates:/stack/ingest_templates
+      - stack-products:/stack/products
     ports:
       - "127.0.0.1:8501:8501"
       # de-tools-proxy's port: it shares this container's network, as sidecars share localhost on
@@ -371,6 +384,7 @@ services:
 
 volumes:
   ingest-templates:
+  stack-products:
   notebooks:
   pg-data:
   azurite-data:

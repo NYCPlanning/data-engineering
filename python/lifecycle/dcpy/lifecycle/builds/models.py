@@ -368,7 +368,7 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
         default=None,
         deprecated="'vars' field is deprecated. Use 'env' instead. Will be automatically migrated to 'env'.",
     )  # DEPRECATED: Use 'env' instead
-    inputs: RecipeInputs
+    inputs: RecipeInputs = Field(default_factory=RecipeInputs)
     exports: BuildExports | None = None
     distribution: Distribution | None = None
     stage_config: dict[str, StageConfig] = {}
@@ -378,6 +378,10 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     config: dict[str, ConfigDeclaration] = {}
     # Set by planning: each declared key's value for this build, defaults plus overrides.
     resolved_config: dict[str, ConfigValue] | None = None
+    # A product made elsewhere and handed over to us (e.g. MIH areas, drawn by GIS): its build
+    # collects the files instead of running commands, and publishes them without a draft
+    # (dcpy.lifecycle.builds.collect). Such a recipe has no inputs or stages.
+    collect: bool = False
 
     @model_validator(mode="before")
     @classmethod

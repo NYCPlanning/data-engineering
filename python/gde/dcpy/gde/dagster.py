@@ -34,6 +34,7 @@ JOB_OPS = {
     "publish": "publish_draft",
     "package_datasets": "package_version",
     "distribute": "distribute_version",
+    "collect": "collect_files",
 }
 
 # Dagster's run statuses, as lifecycle's. CANCELING is on its way out: not active.
