@@ -15,6 +15,7 @@ TOOLS = "de-tools"
 QA_DIR = "/app/data-engineering/apps/qa"
 PRODUCT = "template"
 PUBLISHING = "products"
+BUILDS = "builds"
 
 # Runs in de-tools: two people open the page and ask for the same build; then a third launcher
 # (the CLI, an API caller) asks too, through dcpy's helper. Prints what each saw.
@@ -58,7 +59,7 @@ print(json.dumps({
 }))
 """ % {"product": PRODUCT}
 
-# A build to promote, as a build uploads it: builds/<product>/<build id>/build/.
+# A build to promote, as a build uploads it: <product>/<build id>/build/ in the builds bucket.
 BUILD_VERSION = "2099"
 BUILD_ID = f"20991231T2359-{BUILD_VERSION}"
 SUMMARY = "detools"
@@ -168,13 +169,13 @@ def test_launch_page_starts_one_run(tools: Stack):
 def seeded_build(tools: Stack):
     """One uploaded build of template, and no drafts of its version."""
     drafts = f"{PRODUCT}/{BUILD_VERSION}/"
-    build = f"builds/{PRODUCT}/{BUILD_ID}/"
+    build = f"{PRODUCT}/{BUILD_ID}/"
     tools.clear_blob(PUBLISHING, drafts)
-    tools.clear_blob(PUBLISHING, build)
-    tools.python(_SEED_BUILD, PUBLISHING, f"{build}build/", BUILD_VERSION)
+    tools.clear_blob(BUILDS, build)
+    tools.python(_SEED_BUILD, BUILDS, f"{build}build/", BUILD_VERSION)
     yield BUILD_ID
     tools.clear_blob(PUBLISHING, drafts)
-    tools.clear_blob(PUBLISHING, build)
+    tools.clear_blob(BUILDS, build)
 
 
 def test_promote_from_the_page(tools: Stack, seeded_build: str):

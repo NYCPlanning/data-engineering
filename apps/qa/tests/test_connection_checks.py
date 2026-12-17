@@ -28,6 +28,18 @@ def test_s3_no_bucket():
     assert not helpers.check_s3_bucket("publishing", None, MagicMock()).ok
 
 
+def test_s3_checks_the_builds_bucket_only_when_set(monkeypatch):
+    from dcpy import configuration
+
+    monkeypatch.setattr(configuration, "BUILDS_BUCKET", None)
+    assert [r.name for r in helpers.check_s3(MagicMock())] == [
+        "s3: publishing",
+        "s3: recipes",
+    ]
+    monkeypatch.setattr(configuration, "BUILDS_BUCKET", "builds")
+    assert "s3: builds" in [r.name for r in helpers.check_s3(MagicMock())]
+
+
 def test_postgres_missing_server(monkeypatch):
     monkeypatch.delenv("BUILD_ENGINE_SERVER", raising=False)
     r = helpers.check_postgres()

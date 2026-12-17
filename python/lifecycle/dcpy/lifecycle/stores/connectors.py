@@ -32,6 +32,8 @@ from dcpy.lifecycle.stores.models import (
     PrivateKey,
     ProductKey,
     PublishKey,
+    builds_bucket,
+    builds_have_own_bucket,
     parse_build_id,
 )
 from dcpy.utils import s3, s3_metadata
@@ -68,12 +70,6 @@ BUILD_DBS = [
 ]
 
 
-def _is_disposable(key: str) -> bool:
-    """Whether `key` is under `builds/`, the one part of the publishing store whose keys may be
-    rewritten or deleted. Everything else is immutable (see PathedStorageConnector.push)."""
-    return key.split("/", 1)[0] == LAYOUT.BUILDS
-
-
 def _map_product_name(product: str) -> str:
     """A product's prefix in the publishing store."""
     return products.publishing_name(product)
@@ -84,6 +80,12 @@ def _bucket() -> str:
         "'PUBLISHING_BUCKET' must be defined to use edm connectors"
     )
     return PUBLISHING_BUCKET
+
+
+def _builds_bucket() -> str:
+    bucket = builds_bucket()
+    assert bucket, "'PUBLISHING_BUCKET' must be defined to use edm connectors"
+    return bucket
 
 
 @dataclass
@@ -104,6 +106,10 @@ class EdmConnectorConfig:
     # Reuse a complete local copy of a whole-version directory pull. Only safe where a
     # version's contents never change once pushed.
     cache_directory_pulls: bool = False
+    # In the builds store (builds and their plans, models.builds_bucket): the one store whose
+    # keys may be rewritten or deleted. Everything else is immutable (see
+    # PathedStorageConnector.push).
+    builds_store: bool = False
 
 
 class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
@@ -125,7 +131,7 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         super().__init__(conn_type=config.conn_type, **kwargs)
         self._config = config
         # Bucket, endpoint and keys for the default S3 storage; whatever is left out comes
-        # from PUBLISHING_BUCKET and the AWS_* environment.
+        # from PUBLISHING_BUCKET (BUILDS_BUCKET for the builds store) and the AWS_* environment.
         self._s3 = s3 or {}
         if storage is not None:
             self._storage = storage
@@ -133,11 +139,14 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
     @property
     def storage(self) -> PathedStorageConnector:
         if self._storage is None:
-            s3: S3Kwargs = {"s3_bucket": _bucket(), **self._s3}
+            bucket, root_folder = _bucket(), PUBLISHING_BUCKET_ROOT_FOLDER
+            if self._config.builds_store and builds_have_own_bucket():
+                bucket, root_folder = _builds_bucket(), ""
+            s3: S3Kwargs = {"s3_bucket": bucket, **self._s3}
             self._storage = PathedStorageConnector.from_storage_kwargs(
                 conn_type=self.conn_type,
                 storage_backend=StorageType.S3,
-                root_folder=PUBLISHING_BUCKET_ROOT_FOLDER,
+                root_folder=root_folder,
                 _validate_root_path=False,
                 **s3,
             )
@@ -315,7 +324,7 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         )
 
         # Add metadata if available
-        # `overwrite` isn't the caller's to pass: only builds/ keys may change.
+        # `overwrite` isn't the caller's to pass: only the builds store's keys may change.
         push_kwargs = {
             k: v
             for k, v in kwargs.items()
@@ -327,7 +336,7 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         result = self.storage.push(
             key=full_target_key,
             filepath=source_path,
-            overwrite=_is_disposable(full_target_key),
+            overwrite=self._config.builds_store,
             **push_kwargs,
         )
         return result
@@ -487,6 +496,7 @@ def create_builds_connector(
         list_versions_impl=_list_build_versions,
         supports_latest=False,
         metadata_generator=_generate_build_metadata,
+        builds_store=True,
     )
     # Create instance using object.__new__ to bypass custom __new__ logic
     connector = object.__new__(_BuildsConnector)
@@ -520,6 +530,7 @@ def create_plan_connector(
         list_versions_impl=_list_plan_versions,
         supports_latest=True,
         metadata_generator=_generate_build_metadata,
+        builds_store=True,
     )
     # Create instance using object.__new__ to bypass custom __new__ logic
     connector = object.__new__(_PlanConnector)
@@ -620,7 +631,7 @@ class _BuildsConnector(EdmConnector):
             filepath=str(build_dir),
             metadata=metadata,
             merge=merge,
-            overwrite=_is_disposable(build_path),
+            overwrite=self._config.builds_store,
         )
 
         return build_key
@@ -642,7 +653,7 @@ class _BuildsConnector(EdmConnector):
         """Delete a whole build, every stage. Builds are deleted whole, never in part."""
         parse_build_id(build_id)  # a whole build id, never a prefix of several
         build_root = LAYOUT.build_root(_map_product_name(product), build_id)
-        assert _is_disposable(build_root)
+        assert self._config.builds_store
         logger.info(f"Deleting build {build_root}")
         self.storage.delete(build_root, overwrite=True)
 
@@ -712,7 +723,7 @@ class _PlanConnector(EdmConnector):
             key=upload_key,
             filepath=str(plan_dir),
             metadata=metadata,
-            overwrite=_is_disposable(upload_key),
+            overwrite=self._config.builds_store,
         )
 
         return plan_key
@@ -833,6 +844,6 @@ def get_builds(product: str) -> list[str]:
     """Get all build ids for a product."""
     mapped_product = _map_product_name(product)
     return sorted(
-        s3.get_subfolders(_bucket(), f"{LAYOUT.builds_root(mapped_product)}/"),
+        s3.get_subfolders(_builds_bucket(), f"{LAYOUT.builds_root(mapped_product)}/"),
         reverse=True,
     )

@@ -169,7 +169,7 @@ services:
   # gateway (seed/seed.py), then upgrades the app schemas (the version catalog's) to head, so tests
   # start from a migrated database. On Azure, Dagster's app_db_schemas_pending sensor does that
   # (apps/dagster/app_schemas.py); nothing migrates at container start. As on Azure, the buckets
-  # are recipes and products, and there's no private bucket: private datasets and inbox templates
+  # are recipes, products and builds, and there's no private bucket: private datasets and inbox templates
   # read recipes/inbox/.
   #
   # It also links the ingest templates, ingest_templates/ and the stack's own test templates
@@ -208,6 +208,7 @@ services:
       # Azure's buckets, as the runner there sets them.
       RECIPES_BUCKET: recipes
       PUBLISHING_BUCKET: products
+      BUILDS_BUCKET: builds
       PRIVATE_BUCKET: recipes
       # dcpy.gde.setup() for any process that doesn't call it (DCP's connectors; its defaults put ingest's datasets/ and raw/
       # under recipes/ingest/, and edm.private and inbox templates in recipes/inbox/), the stack's own destinations: stack.blob and
@@ -287,6 +288,7 @@ services:
       <<: *s3-env
       RECIPES_BUCKET: recipes
       PUBLISHING_BUCKET: products
+      BUILDS_BUCKET: builds
       PRIVATE_BUCKET: recipes
       DCPY_SETUP_EXTRA: apps.stack.dcpy_setup:setup
       PYTHONPATH: /app/data-engineering

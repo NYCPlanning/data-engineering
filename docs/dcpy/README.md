@@ -56,9 +56,11 @@ gateway, and Postgres):
 - **`recipes`** (`RECIPES_BUCKET`; `edm-recipes` on DigitalOcean) — our data lake / long-term
   store. All ingested source data is versioned here (under `ingest/`) and never deleted, and
   files handed to us sit in its `inbox/`. Supplies (almost) all source data for builds.
-- **`products`** (`PUBLISHING_BUCKET`; `edm-publishing` on DigitalOcean) — where build outputs
-  land for other teams, packaging, and distribution; holds the full product "package" (multiple
-  datasets, multiple formats) per version.
+- **`products`** (`PUBLISHING_BUCKET`; `edm-publishing` on DigitalOcean) — drafts and published
+  versions, for other teams, packaging, and distribution; holds the full product "package"
+  (multiple datasets, multiple formats) per version. Kept.
+- **`builds`** (`BUILDS_BUCKET`; `edm-publishing/builds/` on DigitalOcean) — every build and its
+  plan, as uploaded. Disposable: a container lifecycle rule deletes them after 90 days.
 - **The build engine** — a PostgreSQL server used as the **build/transform engine**, not for
   persistence (`edm-data` on DigitalOcean). A build loads source data from the recipes bucket
   into it, runs transforms (mostly PostGIS SQL), then exports results back to the publishing
@@ -257,6 +259,8 @@ Where in the buckets things go:
 | `RECIPES_BUCKET_ROOT_FOLDER` | `ingest` | folder ingest's `datasets/` and `raw/` sit under in the recipes bucket: `recipes/ingest/datasets/...`. Set it empty for the bucket root. Applies to `edm.recipes.*` and `dcpy.lifecycle.stores.recipes`, not `edm.private`. Slashes are stripped. The local build cache keeps `datasets/<id>/<version>/`. |
 | `PRIVATE_BUCKET` | the recipes bucket | bucket for `edm.private`: private datasets, files other teams hand over that builds read as they are (no config.json; `source: edm.private` on a recipe input). In the recipes bucket they sit in the inbox, `recipes/inbox/<id>/<version>/`, beside the inbox files ingest templates read; in a bucket of their own (DigitalOcean's `edm-private`), under `datasets/` at its root. Listing `edm.private`'s ids on Azure lists every inbox folder; builds only read `<id>/<version>`. |
 | `INBOX_ROOT_FOLDER` | `inbox` | the recipes bucket's inbox folder, where `edm.private` reads on Azure, and where `type: inbox` template sources read (see below). |
+| `PUBLISHING_BUCKET` | none (required) | the publishing bucket: drafts and published versions (`products` on Azure, `edm-publishing` on DigitalOcean). |
+| `BUILDS_BUCKET` | unset: `PUBLISHING_BUCKET` | the bucket builds and their plans go in (`edm.publishing.builds`, `edm.publishing.plan`). Set to a bucket of their own (`builds` on Azure), builds sit at its root, `builds/<product>/<build id>/`. Unset, or the same as `PUBLISHING_BUCKET`, they share the publishing bucket under `builds/`, DigitalOcean's `edm-publishing/builds/<product>/<build id>/`. Promoting copies a build across into the publishing bucket. |
 
 Files handed to us that ingest templates read sit in the inbox. Such a template names no bucket:
 
@@ -327,14 +331,18 @@ where in it the files go belongs to the destination. Product metadata validation
 
 ### Publishing layout
 
-Every path in the publishing bucket is built by `PublishingLayout` in
-`dcpy.lifecycle.stores.models` (keys' `.path`, the store connectors, promotion):
+Every path in the builds and publishing buckets is built by `PublishingLayout` in
+`dcpy.lifecycle.stores.models` (keys' `.path`, the store connectors, promotion), and
+`models.bucket_for(key)` says which bucket a key is in:
 
-| What | Path |
-|---|---|
-| build | `builds/{product}/{build id}/{plan\|build\|package\|qa}/` |
-| draft | `{product}/{version}/draft/{revision}/{stage}/` |
-| published | `{product}/{version}/published/{stage}/` |
+| What | Bucket | Path |
+|---|---|---|
+| build | `BUILDS_BUCKET` | `{product}/{build id}/{plan\|build\|package\|qa}/` (`builds/` in front while it shares `PUBLISHING_BUCKET`) |
+| draft | `PUBLISHING_BUCKET` | `{product}/{version}/draft/{revision}/{stage}/` |
+| published | `PUBLISHING_BUCKET` | `{product}/{version}/published/{stage}/` |
+
+Only the builds store's keys may be rewritten or deleted; drafts and published versions are
+immutable.
 
 A build id is `{timestamp}-{version}`, e.g. `20261205T1432-26v1` (`models.make_build_id`), and
 nothing else: it's the version string the builds and plan connectors take. Planning assigns

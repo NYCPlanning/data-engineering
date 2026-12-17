@@ -138,10 +138,8 @@ A product on Postgres builds in its own database, named in dcpy.gde's `postgres_
 the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recipe.
 
 ### Storage layout
-- One container. Builds are disposable:
-  `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days.
-- Drafts and published versions are kept: `{product}/{version}/draft/{revision}/`,
-  `{product}/{version}/published/`.
+- Builds are disposable, in their own bucket: `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days by the container's lifecycle rule.
+- Drafts and published versions are kept, in `products`: `{product}/{version}/draft/{revision}/`, `{product}/{version}/published/`.
 - Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
 
 ### Later
