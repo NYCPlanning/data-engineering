@@ -12,6 +12,12 @@ A dataset version is in the root set when
 - it's the latest archived version of its dataset (by archive date, see archived_versions),
   templated or not, so the next build finds what it would have found on DigitalOcean.
 
+Inputs read straight from the raw store (`source: edm.recipes.raw_datasets`, CSCL's) name a raw
+folder, `raw/<id>/<timestamp>/`, not a processed version. They're kept apart, in `RootSet.raw`:
+those a build record's build_metadata.json names, and those a current product recipe
+(`products/*/recipe.yml`, directly or through `dataset_defaults`) pins, so a pinned version is
+copied before any build has used it.
+
 The same set is the GC root for a later prune: a version outside it, older than a grace period,
 was used by no build and isn't any dataset's latest. Gathering (DigitalOcean listings and reads)
 is kept apart from `compute`, which is pure.
@@ -25,12 +31,19 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal
 
+import yaml
+
+from dcpy import configuration
 from dcpy.utils.logging import logger
 
 # A recipe input's `source` that reads the recipes store. None: older recipes had no field.
 RECIPES_SOURCES = {None, "", "edm.recipes.datasets", "edm.recipes"}
+# A recipe input's `source` that reads the raw store: its version is a raw timestamp folder.
+RAW_SOURCES = {"edm.recipes.raw_datasets"}
+RECIPE_FILE = "recipe.yml"
 BUILD_METADATA = "build_metadata.json"
 CONFIG_JSON = "config.json"
 SOURCE_DATA_VERSIONS = "source_data_versions.csv"
@@ -148,6 +161,30 @@ def inputs(record: BuildRecord) -> list[InputRef]:
             for text in record.source_data_versions
             for r in parse_source_data_versions(text)
         ]
+    return _dedupe(refs)
+
+
+def raw_inputs(record: BuildRecord) -> list[InputRef]:
+    """A record's raw-store inputs, from build_metadata.json (source_data_versions.csv names no
+    source). Deduplicated."""
+    refs = parse_build_metadata(record.build_metadata) if record.build_metadata else []
+    return _dedupe(r for r in refs if r.source in RAW_SOURCES)
+
+
+def recipe_raw_inputs(recipe: dict) -> list[InputRef]:
+    """A parsed recipe.yml's raw-store inputs with a pinned version, a dataset's own `source`
+    first, else `inputs.dataset_defaults.source`. Deduplicated."""
+    recipe_inputs = recipe.get("inputs") or {}
+    default = (recipe_inputs.get("dataset_defaults") or {}).get("source")
+    refs = [
+        InputRef(d["name"], str(d["version"]), d.get("source") or default)
+        for d in recipe_inputs.get("datasets") or []
+        if isinstance(d, dict) and d.get("name") and d.get("version")
+    ]
+    return _dedupe(r for r in refs if r.source in RAW_SOURCES)
+
+
+def _dedupe(refs: Iterable[InputRef]) -> list[InputRef]:
     found: dict[tuple[str, str], InputRef] = {}
     for r in refs:
         found.setdefault((r.dataset_id, r.version), r)
@@ -165,9 +202,21 @@ class RootSet:
     # Inputs a record names that aren't archived on DigitalOcean (e.g. library-era versions
     # renamed or removed since): nothing to copy. -> the records naming them.
     unresolved: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    # (dataset id, raw timestamp folder) -> the records and recipes reading it from the raw
+    # store. Copied as raw/ folders, besides those the processed versions came from.
+    raw: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    # Raw folders named above that aren't on DigitalOcean. Filled by whoever lists raw/.
+    raw_unresolved: dict[tuple[str, str], set[str]] = field(default_factory=dict)
 
     def add(self, dataset_id: str, version: str, reason: str) -> None:
         self.reasons.setdefault((dataset_id, version), set()).add(reason)
+
+    def add_raw(self, dataset_id: str, version: str, reason: str) -> None:
+        self.raw.setdefault((dataset_id, version), set()).add(reason)
+
+    @property
+    def raw_pairs(self) -> frozenset[tuple[str, str]]:
+        return frozenset(self.raw)
 
     @property
     def pairs(self) -> frozenset[tuple[str, str]]:
@@ -213,10 +262,19 @@ def _utc(at: datetime) -> datetime:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-def compute(records: Iterable[BuildRecord], archived: Archived) -> RootSet:
-    """The root set (see the module docstring), from the build records and what's archived."""
+def compute(
+    records: Iterable[BuildRecord],
+    archived: Archived,
+    pinned_raw: Iterable[tuple[InputRef, str]] = (),
+) -> RootSet:
+    """The root set (see the module docstring), from the build records, what's archived, and
+    the raw versions current recipes pin (each with the recipe naming it)."""
     result = RootSet()
+    for ref, reason in pinned_raw:
+        result.add_raw(ref.dataset_id, ref.version, reason)
     for record in records:
+        for ref in raw_inputs(record):
+            result.add_raw(ref.dataset_id, ref.version, record.folder)
         refs = inputs(record)
         if not refs and record.kind == "publish":
             result.untraceable.append(record.name)
@@ -355,18 +413,38 @@ def archived_versions(
     return dict(archived)
 
 
+def pinned_raw_inputs(products_dir: Path) -> list[tuple[InputRef, str]]:
+    """The raw versions `products_dir/*/recipe.yml` pin, each with its recipe's path relative to
+    `products_dir`. A recipe that isn't plain YAML is skipped with a warning."""
+    found = []
+    for path in sorted(products_dir.glob(f"*/{RECIPE_FILE}")):
+        name = str(path.relative_to(products_dir))
+        try:
+            recipe = yaml.safe_load(path.read_text())
+        except yaml.YAMLError as e:
+            logger.warning(f"Skipping {name}, not plain YAML: {e}")
+            continue
+        if isinstance(recipe, dict):
+            found += [(ref, name) for ref in recipe_raw_inputs(recipe)]
+    return found
+
+
 def gather(
     client,
     *,
     recipes_bucket: str,
     publishing_bucket: str,
     prefixes: Iterable[str] = INPUT_PREFIXES,
+    products_dir: Path | None = None,
 ) -> tuple[RootSet, Archived]:
-    """The root set from DigitalOcean (reads only), and what's archived there."""
+    """The root set from DigitalOcean (reads only), and what's archived there. `products_dir`
+    (configuration.PRODUCTS_DIR unless given) holds the recipes whose raw pins count."""
     records = build_records(client, publishing_bucket, prefixes)
     archived = archived_versions(client, recipes_bucket)
+    pinned = pinned_raw_inputs(products_dir or configuration.PRODUCTS_DIR)
     logger.info(
         f"Root set: {len(records)} build records, "
-        f"{sum(len(v) for v in archived.values())} archived dataset versions"
+        f"{sum(len(v) for v in archived.values())} archived dataset versions, "
+        f"{len(pinned)} raw versions pinned in recipes"
     )
-    return compute(records, archived), archived
+    return compute(records, archived, pinned), archived

@@ -1563,7 +1563,8 @@ def root_set_command(
     show: int = typer.Option(20, help="Untraceable, unresolved and largest entries to list."),
 ):  # fmt: skip
     """The root set on DigitalOcean (reads only; AWS_* is DigitalOcean here, as for `copy`):
-    the dataset versions builds used, plus each dataset's latest."""
+    the dataset versions builds used, plus each dataset's latest, and the raw folders builds
+    and recipes read straight from the raw store."""
     from dcpy.gde import migrate_root_set
 
     source = s3.client(
@@ -1612,6 +1613,11 @@ def root_set_summary(found, archived, show: int = 20) -> str:
         *(
             f"  {d} {v} (used by {len(by)}, e.g. {min(by)})"
             for (d, v), by in sorted(found.unresolved.items())[:show]
+        ),
+        f"Raw folders read straight from the raw store: {len(found.raw)}",
+        *(
+            f"  {d} {v} (used by {len(by)}, e.g. {min(by)})"
+            for (d, v), by in sorted(found.raw.items())[:show]
         ),
     ]
     return "\n".join(lines)
