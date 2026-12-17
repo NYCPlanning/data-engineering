@@ -249,6 +249,19 @@ class Destination(CustomizableBase):
     type: str
     tags: list[str] = []
     current_version: str = ""
+    # Whether a newly packaged version is distributed here automatically. Unset, it falls back
+    # to the org's `destination_type_defaults` for this type, then to True.
+    auto: bool | None = None
+
+    @property
+    def is_auto(self) -> bool:
+        return self.auto is not False
+
+
+class DestinationTypeDefaults(SortedSerializedBase, extra="forbid"):
+    """Org-level defaults for every destination of one type."""
+
+    auto: bool | None = None
 
 
 class DestinationWithFiles(Destination):
@@ -362,7 +375,7 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
             raise Exception(f"There should exist one package with id: {id}")
         return packages[0]
 
-    def query_destinations(self, *, ids=None, types=None, tags=None):
+    def query_destinations(self, *, ids=None, types=None, tags=None, auto=None):
         return [
             d.id
             for d in self.destinations
@@ -370,7 +383,17 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
             and (not types or d.type in types)
             # if there's any overlap in the tags
             and (not tags or set(d.tags) & tags)
+            and (auto is None or d.is_auto == auto)
         ]
+
+    def apply_destination_type_defaults(
+        self, defaults: dict[str, DestinationTypeDefaults]
+    ) -> None:
+        """Fill each destination's unset `auto` from its type's defaults, else True."""
+        for d in self.destinations:
+            if d.auto is None:
+                type_auto = defaults[d.type].auto if d.type in defaults else None
+                d.auto = True if type_auto is None else type_auto
 
     def get_destination(self, id: str) -> DestinationWithFiles:
         dests = [d for d in self.destinations if d.id == id]

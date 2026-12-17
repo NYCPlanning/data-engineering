@@ -12,6 +12,7 @@ from dcpy.product_metadata.models.metadata.data_dictionary import DataDictionary
 from dcpy.product_metadata.models.metadata.product import (
     DatasetColumn,
     DatasetOrgProductAttributesOverride,
+    DestinationTypeDefaults,
 )
 from dcpy.product_metadata.models.metadata.product import (
     Metadata as DatasetMetadata,
@@ -141,6 +142,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
     template_vars: dict = {}
     column_defaults: dict[tuple[str, str], DatasetColumn] = {}
     org_attributes: DatasetOrgProductAttributesOverride
+    destination_type_defaults: dict[str, DestinationTypeDefaults] = {}
 
     @classmethod
     def from_path(
@@ -149,6 +151,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
         template_vars: dict = {},
         column_defaults: dict[tuple[str, str], DatasetColumn] = {},
         org_attributes: DatasetOrgProductAttributesOverride = DatasetOrgProductAttributesOverride(),
+        destination_type_defaults: dict[str, DestinationTypeDefaults] = {},
     ) -> ProductMetadata:
         return ProductMetadata(
             root_path=root_path,
@@ -158,6 +161,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
             template_vars=template_vars,
             column_defaults=column_defaults,
             org_attributes=org_attributes,
+            destination_type_defaults=destination_type_defaults,
         )
 
     def _dataset_folders(self):
@@ -184,6 +188,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
         ).apply_defaults(self.org_attributes)
 
         ds_md.columns = ds_md.apply_column_defaults(self.column_defaults)
+        ds_md.apply_destination_type_defaults(self.destination_type_defaults)
 
         return ds_md
 
@@ -202,6 +207,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
                         "dataset_id": ds.id,
                         "destination_id": dest.id,
                         "destination_type": dest.type,
+                        "auto": dest.is_auto,
                         # "remote_id": (dest.custom or {}).get("four_four"),
                         "tags": set(dest.tags or []),
                         "custom": dest.custom,
@@ -270,6 +276,8 @@ class ProductDatasetDestinationKey(BaseModel):
 class OrgMetadataFile(TemplatedYamlReader, SortedSerializedBase, extra="forbid"):
     products: list[str]
     attributes: DatasetOrgProductAttributesOverride
+    # Defaults per destination type, e.g. `bytes: {auto: false}`. A destination's own value wins.
+    destination_type_defaults: dict[str, DestinationTypeDefaults] = {}
 
 
 class OrgMetadata(SortedSerializedBase, extra="forbid"):
@@ -339,6 +347,7 @@ class OrgMetadata(SortedSerializedBase, extra="forbid"):
             template_vars=self.template_vars,
             column_defaults=self.column_defaults,
             org_attributes=self.metadata.attributes,
+            destination_type_defaults=self.metadata.destination_type_defaults,
         )
 
     def validate_metadata(self) -> dict[str, dict[str, list[str]]]:
@@ -384,6 +393,20 @@ class OrgMetadata(SortedSerializedBase, extra="forbid"):
                 dataset_ids=dataset_ids, destination_filter=destination_filter or {}
             )
         return sorted(all_dests)
+
+    def query_auto_destinations(
+        self,
+        *,
+        product_ids: set[str] | None = None,
+        dataset_ids: set[str] | None = None,
+    ) -> list[str]:
+        """Destination paths (product.dataset.destination_id) a newly packaged version is
+        distributed to automatically: those without `auto: false`."""
+        return self.query_product_dataset_destinations(
+            product_ids=product_ids,
+            dataset_ids=dataset_ids,
+            destination_filter={"auto": True},
+        )
 
     def get_product_dataset_destinations(self, destination_path: str):
         prod, ds, dest_id = destination_path.split(".")
