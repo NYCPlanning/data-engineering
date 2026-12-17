@@ -32,7 +32,7 @@ def test_from_local_prints_result_and_exits(monkeypatch, success, exit_code):
         return _result(success)
 
     monkeypatch.setattr(_cli.distribute, "to_dataset_destination", fake)
-    result = runner.invoke(_cli.app, ARGS)
+    result = runner.invoke(_cli.app, ["from_local", *ARGS])
 
     assert result.exit_code == exit_code, result.output
     assert calls[0]["destination_id"] == "socrata"

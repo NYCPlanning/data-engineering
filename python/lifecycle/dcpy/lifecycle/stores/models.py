@@ -21,6 +21,8 @@ from dcpy.connectors.ingest_datastore import DatasetType
 # The publishing bucket (PUBLISHING_BUCKET; Azure's `products`):
 #   {product}/{version}/draft/{revision}/{stage}/          kept: a copy of the whole build
 #   {product}/{version}/published/{stage}/                 kept
+#   {product}/{version}/packages/{dataset}/                kept: a dataset's package
+#   {product}/{version}/receipts/{dataset}.{destination}/{timestamp}.json   a push of it
 # With BUILDS_BUCKET unset, builds share the publishing bucket under `builds/` (DigitalOcean's
 # edm-publishing). Every path is built by `PublishingLayout` below; `bucket_for` says which bucket
 # a key is in.
@@ -32,6 +34,10 @@ BUILD_STAGES: tuple[BuildStage, ...] = ("plan", "build", "package", "qa")
 # product's builds sort by start time.
 BUILD_TIMESTAMP_FORMAT = "%Y%m%dT%H%M"
 _BUILD_ID = re.compile(r"^(?P<timestamp>\d{8}T\d{4})-(?P<version>.+)$")
+
+
+# A receipt's file name: when its push finished, in UTC.
+RECEIPT_TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 
 
 def make_build_id(version: str, timestamp: str | datetime | None = None) -> str:
@@ -195,6 +201,26 @@ class PublishingLayout:
     def drafts_root(self, product: str, version: str) -> str:
         return f"{self.version_root(product, version)}/draft"
 
+    def package_path(self, product: str, version: str, dataset: str) -> str:
+        return f"{self.version_root(product, version)}/packages/{dataset}"
+
+    def receipts_path(
+        self, product: str, version: str, dataset: str, destination: str
+    ) -> str:
+        """The folder of a dataset's receipts for one destination, a file per push."""
+        return f"{self.version_root(product, version)}/receipts/{dataset}.{destination}"
+
+    def receipt_path(
+        self,
+        product: str,
+        version: str,
+        dataset: str,
+        destination: str,
+        timestamp: datetime,
+    ) -> str:
+        folder = self.receipts_path(product, version, dataset, destination)
+        return f"{folder}/{timestamp.strftime(RECEIPT_TIMESTAMP_FORMAT)}.json"
+
     def path(self, key: ProductKey) -> str:
         match key:
             case PublishKey():
@@ -242,6 +268,30 @@ class PublishingLayout:
             for version in self._versions_with(product, "draft", storage)
             for revision in storage.get_subfolders(self.drafts_root(product, version))
         ]
+
+    def list_packages(self, product: str, storage: Lister) -> list[tuple[str, str]]:
+        """(version, dataset) of every package."""
+        return [
+            (version, dataset)
+            for version in self._versions_with(product, "packages", storage)
+            for dataset in storage.get_subfolders(
+                f"{self.version_root(product, version)}/packages"
+            )
+        ]
+
+    def list_receipts(
+        self, product: str, storage: Lister
+    ) -> list[tuple[str, str, str]]:
+        """(version, dataset, destination) of every version pushed to a destination, once
+        however many times it was pushed."""
+        receipts = []
+        for version in self._versions_with(product, "receipts", storage):
+            root = f"{self.version_root(product, version)}/receipts"
+            for folder in storage.get_subfolders(root):
+                dataset, _, destination = folder.partition(".")
+                if destination:
+                    receipts.append((version, dataset, destination))
+        return receipts
 
     def list_builds(self, product: str, storage: Lister) -> list[str]:
         return _subfolders(storage, self.builds_root(product))

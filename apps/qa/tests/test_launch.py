@@ -503,10 +503,11 @@ def test_a_failing_choice_warns(fake, monkeypatch):
 FILL = {
     "ingest": [("selectbox", "template", "dcp_template")],
     "build": [("selectbox", "product", "template")],
-    "distribute": [
+    "package_datasets": [
         ("selectbox", "product", "template"),
-        ("text_input", "source", "bytes"),
+        ("selectbox", "source", "bytes"),
     ],
+    "distribute": [("selectbox", "product", "template")],
 }
 
 
@@ -999,7 +1000,14 @@ def _links(container) -> list[tuple[str, str]]:
     return [(link.proto.label, link.proto.page) for link in container.get("page_link")]
 
 
-JOB_TITLES = ["Ingest", "Build", "Promote to Draft", "Publish", "Distribute"]
+JOB_TITLES = [
+    "Ingest",
+    "Build",
+    "Promote to Draft",
+    "Publish",
+    "Package",
+    "Distribute",
+]
 
 
 def _distribute_request(run: dict) -> dict:
@@ -1040,7 +1048,6 @@ def test_distribute_filters_from_metadata(fake):
     assert any("match no destinations" in w.value for w in at.warning)
     at.multiselect(key="launch_distribute_datasets").unselect("ds2").run()
 
-    at.text_input(key="launch_distribute_source").set_value("bytes").run()
     version.set_value("25v2").run()
     _launch_button(at, "distribute").click().run()
     assert not at.exception
@@ -1056,7 +1063,6 @@ def test_distribute_needs_a_published_version(fake):
     fake.published_versions = []
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
-    at.text_input(key="launch_distribute_source").set_value("bytes").run()
     assert not at.exception
     assert not [s for s in at.selectbox if s.key == "launch_distribute_version"]
     assert any("no published versions of template" in w.value for w in at.warning)
@@ -1067,7 +1073,6 @@ def test_distribute_version_is_typed_and_required_without_the_store(fake):
     fake.published_down = True
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
-    at.text_input(key="launch_distribute_source").set_value("bytes").run()
     assert not at.exception
     assert any("the publishing store is down" in c.value for c in at.caption)
     typed = at.text_input(key="launch_distribute_version_text")
@@ -1158,3 +1163,33 @@ def test_page_with_a_failing_backend(monkeypatch):
     monkeypatch.setattr(launch.runs, "_factory", unconfigured)
     at = _page("build").run()
     assert "DAGSTER_URL" in at.error[0].value
+
+
+def test_package_form(fake):
+    fake.published_versions = ["26v1", "25v1"]
+    at = _page("package_datasets").run()
+    at.selectbox(key="launch_package_datasets_product").set_value("template").run()
+    assert not at.exception
+    assert at.selectbox(key="launch_package_datasets_source").options == [
+        "bytes",
+        "socrata",
+    ]
+    assert at.multiselect(key="launch_package_datasets_datasets").options == [
+        "ds1",
+        "ds2",
+    ]
+    version = at.selectbox(key="launch_package_datasets_version")
+    assert version.options == ["26v1", "25v1"]
+    assert version.value == "26v1"
+    at.selectbox(key="launch_package_datasets_source").set_value("bytes").run()
+    at.multiselect(key="launch_package_datasets_datasets").select("ds1").run()
+    _launch_button(at, "package_datasets").click().run()
+    assert not at.exception
+    request = fake.launched[-1]["request"]
+    assert request == {
+        "product": "template",
+        "source": "bytes",
+        "version": "26v1",
+        "datasets": ["ds1"],
+        "validate_dataset_files": False,
+    }

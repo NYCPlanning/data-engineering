@@ -5,9 +5,17 @@ from unittest import mock
 import pytest
 from typer.testing import CliRunner
 
-from dcpy.lifecycle.launch import DistributeRequest, IngestRequest, PublishRequest
+from dcpy.lifecycle.distribute import _cli as distribute_cli
+from dcpy.lifecycle.distribute import requests as distribute_requests
+from dcpy.lifecycle.launch import (
+    DistributeRequest,
+    IngestRequest,
+    PackageRequest,
+    PublishRequest,
+)
+from dcpy.lifecycle.package import _cli as package_cli
+from dcpy.lifecycle.package import dataset_packages
 from dcpy.lifecycle.scripts import ingest as ingest_script
-from dcpy.lifecycle.scripts import package_and_distribute
 from dcpy.lifecycle.stores import publishing
 
 runner = CliRunner()
@@ -81,16 +89,32 @@ def test_publish_cli_keeps_download_metadata():
 
 def test_distribute_cli_builds_request():
     with mock.patch.object(
-        package_and_distribute, "run_request", return_value=[]
+        distribute_requests, "run_request", return_value=[]
     ) as run_request:
         result = runner.invoke(
-            package_and_distribute.app,
-            ["pluto", "bytes", "-i", "socrata", "--dry-run"],
+            distribute_cli.app,
+            ["product", "pluto", "--version", "25v1", "-i", "socrata", "--dry-run"],
         )
     assert result.exit_code == 0, result.output
     run_request.assert_called_once_with(
         DistributeRequest(
-            product="pluto", source="bytes", destination_ids=["socrata"], dry_run=True
+            product="pluto", version="25v1", destination_ids=["socrata"], dry_run=True
+        )
+    )
+
+
+def test_package_cli_builds_request():
+    with mock.patch.object(
+        dataset_packages, "run_request", return_value=[]
+    ) as run_request:
+        result = runner.invoke(
+            package_cli.app,
+            ["datasets", "pluto", "bytes", "--version", "25v1", "-d", "pluto"],
+        )
+    assert result.exit_code == 0, result.output
+    run_request.assert_called_once_with(
+        PackageRequest(
+            product="pluto", source="bytes", version="25v1", datasets=["pluto"]
         )
     )
 

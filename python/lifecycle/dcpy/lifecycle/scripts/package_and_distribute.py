@@ -1,14 +1,16 @@
+"""Packages from a source and distributes in one go, without keeping the package: what the
+Distribute Datasets GitHub Actions workflow runs until it's retired. Everything else packages
+(dcpy.lifecycle.package.dataset_packages) and distributes from the kept package
+(dcpy.lifecycle.distribute.requests) separately."""
+
 from itertools import groupby
 
 import typer
 
 from dcpy.lifecycle import distribute, package, product_metadata
 from dcpy.lifecycle import models as event_result
-from dcpy.lifecycle.launch import DistributeRequest
+from dcpy.lifecycle.distribute.requests import MAX_DESTINATIONS
 from dcpy.utils.logging import logger
-
-# More destinations than this in one run is more likely a filter mistake than intended.
-MAX_DESTINATIONS = 100
 
 
 def get_destinations_by_product_dataset_and_type(
@@ -135,41 +137,6 @@ def run(
     return results
 
 
-def request_filters(request: DistributeRequest) -> dict:
-    """The request's product, datasets and destination filters, as `run` and
-    OrgMetadata.query_product_dataset_destinations take them."""
-    destination_filter: dict = {
-        "tags": set(request.destination_tags),
-        "types": set(request.destination_types),
-    }
-    if request.destination_ids:
-        destination_filter["ids"] = set(request.destination_ids)
-    return {
-        "product_ids": {request.product},
-        "dataset_ids": set(request.datasets),
-        "destination_filter": destination_filter,
-    }
-
-
-def request_destinations(request: DistributeRequest, org_md=None) -> list[str]:
-    """The destinations (product.dataset.destination_id) the request distributes to: what a dry
-    run lists."""
-    org_md = org_md or product_metadata.load()
-    return org_md.query_product_dataset_destinations(**request_filters(request))
-
-
-def run_request(request: DistributeRequest) -> list[event_result.DistributeResult]:
-    return run(
-        source_id=request.source,
-        prod_ds_dest_filters=request_filters(request),
-        metadata_only=request.metadata_only,
-        publish=request.publish,
-        validate_dataset_files=request.validate_dataset_files,
-        dry_run=request.dry_run,
-        version=request.version,
-    )
-
-
 app = typer.Typer()
 
 
@@ -231,20 +198,25 @@ def package_and_distribute_product(
         help="Version to distribute. Blank: each dataset's current_version.",
     ),
 ):
-    request = DistributeRequest(
-        product=product,
-        source=source,
-        version=version,
-        destination_ids=destination_ids,
-        datasets=datasets,
-        destination_tags=destination_tags,
-        destination_types=destination_types,
-        publish=publish,
+    destination_filter: dict = {
+        "tags": set(destination_tags),
+        "types": set(destination_types),
+    }
+    if destination_ids:
+        destination_filter["ids"] = set(destination_ids)
+    results = run(
+        source_id=source,
+        prod_ds_dest_filters={
+            "product_ids": {product},
+            "dataset_ids": set(datasets),
+            "destination_filter": destination_filter,
+        },
         metadata_only=metadata_only,
+        publish=publish,
         validate_dataset_files=validate_dataset_files,
         dry_run=dry_run,
+        version=version,
     )
-    results = run_request(request)
 
     typer.echo(event_result.make_results_table(results))
     if any([not r.success for r in results]):

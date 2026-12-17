@@ -1,7 +1,8 @@
 """Builds -> distribute, per apps/dagster/SPEC.md: template's `build` job uploads a build and
 reports it, `promote` makes it a draft and requests its review, an approval through the stack's approvals source makes
-the approvals sensor launch `publish`, and `distribute` writes the published version to the
-stack's blob storage and SFTP server.
+the approvals sensor launch `publish`, `package_datasets` writes the dataset's package from the
+published version, and `distribute` pushes the package to the stack's blob storage and SFTP
+server, leaving a receipt per push.
 
 template's inputs are in the seed (see apps/stack/README.md). Its recipe pins version 24Q3. Its
 build database, `template`, comes from dcpy/gde/postgres_schemas.yml, not its recipe."""
@@ -196,18 +197,41 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         REVISION,
     )
 
-    # distribute: to the stack's blob storage and SFTP server
+    # package: the dataset's files, from the published version (the `published` destination
+    # in template's metadata), into the version's packages folder
+    _execute(
+        stack,
+        "package_datasets",
+        "package_version",
+        {"product": PRODUCT, "source": "published", "version": VERSION},
+    )
+    package = f"{PRODUCT}/{VERSION}/packages/{DATASET}/"
+    assert {k.removeprefix(package) for k in stack.list_blob(PUBLISHING, package)} >= {
+        "dataset_files/templatedb.csv",
+        "attachments/source_data_versions.csv",
+        "packaged_metadata.yml",
+    }
+
+    # distribute: the package to the stack's blob storage and SFTP server
     _execute(
         stack,
         "distribute",
         "distribute_version",
         {
             "product": PRODUCT,
-            "source": "published",
             "version": VERSION,
             "destination_ids": ["stack_blob", "stack_sftp"],
         },
     )
+    # a receipt per push
+    for destination in ["stack_blob", "stack_sftp"]:
+        receipts = stack.list_blob(
+            PUBLISHING, f"{PRODUCT}/{VERSION}/receipts/{DATASET}.{destination}/"
+        )
+        assert len(receipts) == 1, receipts
+        receipt = json.loads(stack.read_blob(PUBLISHING, receipts[0]))
+        assert receipt["destination_id"] == destination
+        assert receipt["package"] == package.rstrip("/")
     assert _materialized(stack, "stack_blob") == [VERSION]
     assert _materialized(stack, "stack_sftp") == [VERSION]
     blob_prefix = f"{PRODUCT}/{VERSION}/{DATASET}/"
