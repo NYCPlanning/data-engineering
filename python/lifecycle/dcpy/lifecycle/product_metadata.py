@@ -24,3 +24,18 @@ def current_version(
         if destination.current_version:
             return destination.current_version
     return dataset_md.attributes.current_version
+
+
+def product_current_version(
+    product: str, org_md: OrgMetadata | None = None
+) -> str | None:
+    """A product's current version: its product metadata's `dataset_defaults.current_version`
+    (in product-metadata, from `current_version_<product>` in snippets/strings.yml). None when
+    the product sets none, or has no metadata."""
+    org_md = org_md or load()
+    if product not in org_md.metadata.products:
+        return None
+    version = org_md.product(product).metadata.dataset_defaults.current_version
+    version = str(version).strip() if version is not None else ""
+    # An empty snippet renders as the string "None".
+    return version if version and version != "None" else None
