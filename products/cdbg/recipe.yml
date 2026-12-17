@@ -18,7 +18,6 @@ inputs:
   - name: dcp_projectbbls_cy
 
 exports:
-  output_folder: output
   datasets:
   - name: cdbg_block_groups
     format: csv

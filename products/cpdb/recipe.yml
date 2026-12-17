@@ -73,6 +73,9 @@ stage_config:
       - name: export
         run: ./bash/05_export.sh
         command_type: shell
+      - name: copy_output
+        run: cp -r output/. "${BUILD_ENV_OUTPUT_DIR:?not set}"/
+        command_type: shell
     destination: edm.publishing.builds
     connector_args:
       - name: build_note
