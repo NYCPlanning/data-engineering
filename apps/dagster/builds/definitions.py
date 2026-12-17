@@ -16,11 +16,17 @@ from .postgres_schemas import (
     sync_postgres_schemas,
 )
 from .schedules import published_grid_daily
-from .sensors import make_approvals_sensor, make_inbox_sensor, make_mirror_sensor
+from .sensors import (
+    make_approvals_sensor,
+    make_auto_distribute_sensor,
+    make_inbox_sensor,
+    make_mirror_sensor,
+)
 
 _products = assets.buildable_products()
 # Products we don't build: no drafts, and the inbox sensor collects their uploads.
 _collected = assets.collected_products()
+_distribution = assets.distribution_specs(assets.destinations(_products))
 
 defs = Definitions(
     assets=[
@@ -29,7 +35,7 @@ defs = Definitions(
             for p in _products
             for spec in assets.product_specs(p, collected=p in _collected)
         ),
-        *(assets.destination_spec(d) for d in assets.destinations(_products)),
+        *_distribution,
         postgres_schemas,
     ],
     jobs=[
@@ -43,9 +49,10 @@ defs = Definitions(
         sync_postgres_schemas,
     ],
     sensors=[
-        make_mirror_sensor(_products),
+        make_mirror_sensor(_products, {s.key for s in _distribution}),
         make_approvals_sensor(_products),
         make_inbox_sensor(_collected),
+        make_auto_distribute_sensor(_products),
     ],
     schedules=[published_grid_daily, postgres_schemas_daily],
 )

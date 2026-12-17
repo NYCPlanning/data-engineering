@@ -81,6 +81,7 @@ def test_package_request_writes_the_package_once(published, assembled):
     assert result.success, result.result_details
     assert result.key == "colp/24c/packages/colp"
     assert result.result_summary == "Packaged"
+    assert result.written
     assert result.package_path is None  # the local copy is gone
     assert assembled == [("colp", "colp", "24c", "bytes")]
     assert _keys("colp/24c/packages/") == sorted(f"{result.key}/{f}" for f in FILES)
@@ -88,6 +89,7 @@ def test_package_request_writes_the_package_once(published, assembled):
     (again,) = dataset_packages.run_request(request)
     assert again.success
     assert again.result_summary == "Already packaged, same files"
+    assert not again.written
 
 
 def test_package_request_fails_on_other_files(published, assembled, monkeypatch):

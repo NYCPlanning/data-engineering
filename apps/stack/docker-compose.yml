@@ -249,6 +249,8 @@ services:
       # inbox_uploads collects an upload once no file of it is newer than this: seconds, not
       # production's minutes, but enough that an upload of several files is one run.
       DAGSTER_INBOX_SETTLE_SECONDS: "5"
+      # auto_distribute runs: a package the package job writes goes to the stack's destinations.
+      DAGSTER_AUTO_DISTRIBUTE: "1"
     volumes:
       - ../..:/app/data-engineering
       - ../../.devcontainer/sftp:/stack/sftp:ro
