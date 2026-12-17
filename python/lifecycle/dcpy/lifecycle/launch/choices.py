@@ -184,11 +184,17 @@ def published_versions(product: str) -> list[str]:
 
 @dataclass(frozen=True)
 class GridVersions:
-    """An ingest template's grid versions, for picking the version to archive."""
+    """An ingest template's or a product's grid versions, for picking the version to archive
+    or build."""
 
     versions: list[str]  # newest first
-    archived: frozenset[str]  # those every dataset with a grid has archived
-    default: str  # the newest not yet archived whose cycle has started, else the newest
+    # Done already: archived by every dataset of a template with a grid, or published.
+    archived: frozenset[str]
+    # A template's: the newest not yet archived whose cycle has started, else the newest. A
+    # product's: its current_version (None when it has none in its scheme).
+    default: str | None
+    # How a done version is marked: 26c (archived), 26v2 (published).
+    done_label: str = "archived"
 
 
 def _archived_versions(dataset: str) -> list[str]:
@@ -231,3 +237,72 @@ def ingest_grid_versions(
     missing = [v for v in newest_first if v not in done]
     started = [v for v in missing if not versioning.upcoming(v, today)]
     return GridVersions(newest_first, done, (started or missing or newest_first)[0])
+
+
+def current_version(product: str, org_md: OrgMetadata | None = None) -> str | None:
+    """`product`'s current version in product metadata
+    (product_metadata.product_current_version), when it's in the version_scheme the product
+    declares (any, when it declares none). None otherwise: the forms' default."""
+    from dcpy.lifecycle import product_versions
+
+    version = product_metadata.product_current_version(product, org_md)
+    if version is None:
+        return None
+    try:
+        product_versions.validate_version(product, version)
+    except ValueError:
+        return None
+    return version
+
+
+def _published(product: str) -> list[str]:
+    from dcpy.lifecycle.builds.artifacts import listing
+
+    return listing.list_published(product)
+
+
+def product_grid_versions(
+    product: str,
+    *,
+    published: Callable[[str], list[str]] = _published,
+    current: Callable[[str], str | None] = current_version,
+    today: date | None = None,
+) -> GridVersions | None:
+    """`product`'s grid (product_versions.grid) from its
+    published versions, newest first, the published ones marked. The default is its
+    current_version, added when it's off the grid (a patch). None when it has no grid: no
+    declared version_scheme, nothing published in it, or no successor rule."""
+    from dcpy.lifecycle import product_versions
+
+    versioning = product_versions.versioning(product)
+    if not versioning.declared:
+        return None
+    listed = set(published(product))
+    try:
+        grid = versioning.grid(listed, today)
+    except ValueError:
+        return None
+    if not grid:
+        return None
+    default = current(product)
+    if default is not None and default not in grid:
+        grid.append(default)
+    newest = sorted(grid, key=versioning.parse, reverse=True)
+    done = frozenset(v for v in newest if v in listed)
+    return GridVersions(newest, done, default, done_label="published")
+
+
+def validate_version(
+    job: str, subject: str, version: str, template_dir: Path = INGEST_DEF_DIR
+) -> None:
+    """ValueError when `version` isn't in the version_scheme the run's subject declares: an
+    ingest template's (each of its datasets'), else the product's. Patches are in a scheme
+    (26v2.1.1), and anything is when none is declared. The checks planning, publishing and
+    archiving run, so a form can say so before launching."""
+    from dcpy.lifecycle import dataset_versions, product_versions
+
+    if job == "ingest":
+        for ds in dataset_versions.datasets_of(subject, template_dir):
+            dataset_versions.versioning(ds, template_dir).validate(version)
+    else:
+        product_versions.validate_version(subject, version)

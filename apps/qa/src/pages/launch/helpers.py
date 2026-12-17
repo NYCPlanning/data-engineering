@@ -18,6 +18,13 @@ JOBS = list(REQUESTS)
 # The jobs acting on a published version's datasets.
 DISTRIBUTION_JOBS = ("package_datasets", "distribute")
 
+# Jobs whose version is picked from the product's grid (choices.product_grid_versions), when
+# it has one. Ingest's comes from its template's grid.
+GRID_JOBS = ("build", "collect")
+# Jobs whose version, when entered, is checked against the template's or product's scheme.
+CHECKED_VERSION_JOBS = ("ingest", "build", "collect")
+TYPED_VERSION_HELP = " Pick one, or type another (a patch, e.g. 26v2.1.1)."
+
 # The field naming what a run is for, per job: its runs are tagged with it (dcpy's launch helper),
 # so it's also what recent runs are listed by.
 SUBJECT_FIELD = {job: "template" if job == "ingest" else "product" for job in JOBS}

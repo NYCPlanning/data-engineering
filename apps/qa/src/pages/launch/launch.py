@@ -144,12 +144,21 @@ def _form_tab(job: str, client) -> None:
     options = _options
     blocked = None  # why the page won't launch, whatever's entered
     versions: list[str] | None = None
-    grid = None  # an ingest template's grid versions, when its datasets have one
+    # The grid versions (an ingest template's, or a product's built here), when there's a grid:
+    # picked from, or another typed.
+    grid = None
+    # The product's current_version in product metadata: the version's default.
+    current = None
+    if subject_value and job != "ingest":
+        current = _current_version(subject_value)
     if job in helpers.DISTRIBUTION_JOBS and subject_value:
         versions, blocked = _published_versions(subject_value, job)
     if job == "ingest" and subject_value:
         grid = _grid_versions(subject_value)
-        versions = grid.versions if grid else None
+    elif job in helpers.GRID_JOBS and subject_value:
+        grid = _product_grid_versions(subject_value)
+    if grid:
+        versions = grid.versions
     if versions is not None:
 
         def options(j: str, name: str, subject: str | None) -> list[str] | None:
@@ -160,18 +169,24 @@ def _form_tab(job: str, client) -> None:
     fields = helpers.form_fields(job, subject_value, options=options)
     if job in helpers.DISTRIBUTION_JOBS:
         # The page always names the version (the request may leave it to product metadata):
-        # the newest published one unless another is picked.
+        # the current one when it's published (or when they can't be listed), else the newest.
+        if versions is None or current in versions:
+            default = current
+        else:
+            default = (versions or [None])[0]
         fields = [
-            replace(f, required=True, default=(versions or [None])[0])
-            if f.name == "version"
-            else f
+            replace(f, required=True, default=default) if f.name == "version" else f
             for f in fields
         ]
-    if grid:
-        # The template's next version to archive unless another is picked.
+    elif grid:
+        # A template's next version to archive, a product's current one.
         fields = [
             replace(f, default=grid.default) if f.name == "version" else f
             for f in fields
+        ]
+    elif current:
+        fields = [
+            replace(f, default=current) if f.name == "version" else f for f in fields
         ]
     for f in fields:
         if f.name == subject_field:
@@ -183,8 +198,10 @@ def _form_tab(job: str, client) -> None:
             and f.kind == "text"
         ):
             key += "_text"  # typed, when the published versions can't be listed
-        if grid and f.name == "version":
-            key += f"_{subject_value}"  # each template's grid starts at its own default
+        if f.name == "version" and (
+            grid or (current and job not in helpers.DISTRIBUTION_JOBS)
+        ):
+            key += f"_{subject_value}"  # each starts at its template's or product's default
         label = f.label + ("" if f.required else " (optional)")
         if f.kind == "bool":
             entered[f.name] = st.checkbox(
@@ -193,15 +210,19 @@ def _form_tab(job: str, client) -> None:
         elif f.kind == "choice":
             opts = list(f.options)
             index = opts.index(f.default) if f.default in opts else None
-            archived = grid.archived if grid and f.name == "version" else frozenset()
+            on_grid = bool(grid) and f.name == "version"
+            done = grid.archived if on_grid else frozenset()
+            mark = f" ({grid.done_label})" if on_grid else ""
             entered[f.name] = st.selectbox(
                 label,
                 opts,
                 index=index,
-                help=f.help,
+                help=f.help + (helpers.TYPED_VERSION_HELP if on_grid else ""),
                 key=key,
                 disabled=f.disabled,
-                format_func=lambda v, a=archived: f"{v} (archived)" if v in a else v,
+                format_func=lambda v, d=done, m=mark: f"{v}{m}" if v in d else v,
+                # a version off the grid, e.g. a patch: typed
+                accept_new_options=on_grid,
             )
         elif f.kind == "multichoice":
             entered[f.name] = st.multiselect(
@@ -217,6 +238,19 @@ def _form_tab(job: str, client) -> None:
                 disabled=f.disabled,
                 placeholder=hint,
             )
+
+    # A version typed (or picked) outside the scheme the template or product declares: what
+    # archiving, planning and publishing would refuse. A dry run doesn't check it.
+    version_error = None
+    if (
+        job in helpers.CHECKED_VERSION_JOBS
+        and subject_value
+        and (entered.get("version") or "").strip()
+        and not entered.get("dry_run")
+    ):
+        version_error = _version_error(job, subject_value, entered["version"].strip())
+        if version_error:
+            st.error(version_error)
 
     if job == "distribute" and subject_value:
         _resolved_destinations(subject_value, entered)
@@ -237,6 +271,8 @@ def _form_tab(job: str, client) -> None:
         error = e
     if missing and request is not None:
         request, error = None, f"{', '.join(missing)} required"
+    if version_error:
+        request, error = None, version_error
     if blocked:
         st.warning(blocked)
         request, error = None, blocked
@@ -257,7 +293,12 @@ def _form_tab(job: str, client) -> None:
             f"A run with these exact settings is already {_live_status(client, active)}: "
             f"[{active.run_id}]({active.url}). Launching again would give you that run."
         )
-    elif active is None and error is not None and subject_value:
+    elif (
+        active is None
+        and error is not None
+        and subject_value
+        and error is not version_error  # shown already, by the field
+    ):
         st.caption(f"Not launchable yet: {error}")
 
     if job == "build" and subject_value and _has_config(subject_value, entered):
@@ -391,6 +432,56 @@ def _grid_versions(template: str):
     except Exception as e:  # the store can't be read: type the version instead
         st.caption(f"Couldn't list {template}'s grid versions ({e}); type one.")
         return None
+
+
+def _current_version(product: str) -> str | None:
+    """The product's current_version in product metadata (choices.current_version), or None
+    when it has none in its scheme, or the metadata can't be read."""
+    import streamlit as st
+
+    from dcpy.lifecycle.launch import choices
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def cached(product: str) -> str | None:
+        return choices.current_version(product)
+
+    try:
+        return cached(product)
+    except Exception as e:  # bad metadata: no default, keep the page up
+        st.caption(f"Couldn't read {product}'s current version ({e}).")
+        return None
+
+
+def _product_grid_versions(product: str):
+    """The product's grid versions (choices.product_grid_versions), or None when it has no
+    grid or the publishing store can't be read: the version is typed then."""
+    import streamlit as st
+
+    from dcpy.lifecycle.launch import choices
+
+    @st.cache_data(ttl=60, show_spinner=False)
+    def cached(product: str):
+        return choices.product_grid_versions(product)
+
+    try:
+        return cached(product)
+    except Exception as e:  # the store can't be read: type the version instead
+        st.caption(f"Couldn't list {product}'s grid versions ({e}); type one.")
+        return None
+
+
+def _version_error(job: str, subject: str, version: str) -> str | None:
+    """Why `version` won't do for the template or product (choices.validate_version), or
+    None. A check that can't run (a template it can't read) doesn't block the launch."""
+    from dcpy.lifecycle.launch import choices
+
+    try:
+        choices.validate_version(job, subject, version)
+    except ValueError as e:
+        return f"Version {version!r}: {e}"
+    except Exception:
+        return None
+    return None
 
 
 def _resolved_destinations(product: str, entered: dict) -> None:
