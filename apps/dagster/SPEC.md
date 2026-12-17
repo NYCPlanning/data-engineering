@@ -137,6 +137,11 @@ Distribution.
 A product on Postgres builds in its own database, named in dcpy.gde's `postgres_schemas.yml`;
 the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recipe.
 
+A build's outputs are parquet, one file per dataset (GeoParquet for spatial data). Builds don't
+export shapefiles, file geodatabases, CSVs or other formats; packaging generates those from the
+parquet, per destination. A target: today most products still export other formats from the
+build.
+
 ### Storage layout
 - Builds are disposable, in their own bucket: `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days by the container's lifecycle rule.
 - Drafts and published versions are kept, in `products`: `{product}/{version}/draft/{revision}/`, `{product}/{version}/published/`.
@@ -172,6 +177,8 @@ product metadata (Open Data, BYTES, SFTP, ...).
 - Today packaging pulls each dataset's files from BYTES, after GIS edits our published files by
   hand, so it's launched from de-tools. Later it generates them from the published version and
   runs right after publish. Distribute doesn't change.
+- Formats other than parquet (shapefile, file geodatabase, CSV, ...) are generated here, from the
+  build's parquet, never exported by the build.
 
 ### Distribute
 - Distribute reads only the package, never BYTES or the build.
