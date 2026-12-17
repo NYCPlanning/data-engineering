@@ -1,6 +1,10 @@
 name: CPDB
 product: cpdb
 version: 26exec
+
+env:
+  BUILD_ENGINE_DB: db-cpdb
+
 inputs:
   missing_versions_strategy: find_freshest
   datasets:
@@ -40,3 +44,37 @@ inputs:
     - name: edc_capitalprojects
     - name: ddc_capitalprojects_infrastructure
     - name: ddc_capitalprojects_publicbuildings
+
+
+stage_config:
+  builds.build:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dbt_seeds
+        run: dbt build --select config.materialized:seed --indirect-selection=cautious --full-refresh
+        command_type: shell
+      - name: dbt_staging
+        run: dbt build --select staging
+        command_type: shell
+      - name: preprocessing
+        run: ./bash/01_preprocessing.sh
+        command_type: shell
+      - name: build
+        run: ./bash/02_build.sh
+        command_type: shell
+      - name: dbt_models
+        run: dbt build --select intermediate core product
+        command_type: shell
+      - name: analysis
+        run: ./bash/04_analysis.sh
+        command_type: shell
+      - name: export
+        run: ./bash/05_export.sh
+        command_type: shell
+    destination: edm.publishing.builds
+    connector_args:
+      - name: build_note
+        value_from:
+          env: BUILD_NAME
