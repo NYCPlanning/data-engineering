@@ -61,6 +61,7 @@ def package_dataset(
     return result.model_copy(
         update={
             "key": key,
+            "written": written,
             "result_summary": "Packaged" if written else "Already packaged, same files",
         }
     )

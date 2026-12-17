@@ -1,9 +1,10 @@
 """Sensors on the publishing stores and on approvals.
 
-- `builds_mirror`: builds, drafts and published versions written outside Dagster (GitHub
-  Actions, the dcpy CLI, a bulk copy) become partitions and materializations of the product
-  assets. dcpy lists a batch of products per tick, round-robin
-  (dcpy.lifecycle.builds.artifacts.listing.listed_since).
+- `builds_mirror`: builds, drafts, published versions, packages and receipts written outside
+  Dagster (GitHub Actions, the dcpy CLI, a bulk copy) become partitions and materializations of
+  the product assets, a receipt of its destination's asset. dcpy lists a batch of products per
+  tick, round-robin (dcpy.lifecycle.builds.artifacts.listing.listed_since). What has no asset
+  (e.g. a receipt for a destination no longer in product metadata) is left out.
 - `approved_drafts`: when dcpy reports a draft as approved (dcpy.lifecycle.approvals), launch
   `publish` for it. The run key is the draft, so each approval launches publish once. Drafts
   whose version is already published are skipped: a patch is a new version.
@@ -12,27 +13,38 @@
   upload has settled (no file newer than DAGSTER_INBOX_SETTLE_SECONDS) and unless the version is
   published. The upload is the approval. The run key is the upload and its newest file's time,
   so an upload that failed to collect launches again once it's replaced.
+- `auto_distribute`: when a `package_datasets` run finishes, launch `distribute` for each package
+  it reported, to that dataset's destinations without `auto: false`. It reads the package runs,
+  not the assets, so packages the mirror reports (a backfill, a copy) are never pushed. The run
+  key is (product, version, dataset), so each package launches distribute once; re-pushes are
+  launched by hand. Stopped by default (DAGSTER_AUTO_DISTRIBUTE turns it on; the stack sets
+  it): turning it on is the switch for pushing to Open Data from here.
 """
 
 import os
 from datetime import datetime, timezone
 
 from dagster import (
+    AssetKey,
+    DagsterEventType,
+    DagsterRunStatus,
     DefaultSensorStatus,
     RunRequest,
+    RunsFilter,
     SensorEvaluationContext,
     SensorResult,
     SkipReason,
     sensor,
 )
-from dagster_utils import sensor_interval_seconds
+from dagster_utils import auto_distribute_on, sensor_interval_seconds
 
 from . import assets, reporting
-from .jobs import collect_job, publish_job, run_config
+from .jobs import collect_job, distribute_job, package_job, publish_job, run_config
 
 MIRROR_SENSOR = "builds_mirror"
 APPROVALS_SENSOR = "approved_drafts"
 INBOX_SENSOR = "inbox_uploads"
+AUTO_DISTRIBUTE_SENSOR = "auto_distribute"
 # An upload is collected once its newest file is this old, so a run doesn't start halfway
 # through one. The stack sets a few seconds.
 INBOX_SETTLE_ENV_VAR = "DAGSTER_INBOX_SETTLE_SECONDS"
@@ -44,13 +56,18 @@ MIRROR_BATCH = 10
 MIRROR_BUDGET_SECONDS = 25
 
 
-def make_mirror_sensor(product_names: list[str]):
+def make_mirror_sensor(product_names: list[str], distribution_keys: set[AssetKey]):
+    """`distribution_keys`: the package and destination assets defined."""
+    defined = distribution_keys | {
+        assets.asset_key(p, kind) for p in product_names for kind in assets.KINDS
+    }
+
     @sensor(
         name=MIRROR_SENSOR,
         minimum_interval_seconds=sensor_interval_seconds(),
         default_status=DefaultSensorStatus.RUNNING,
-        description="Reports builds, drafts and published versions as partitions of the "
-        "product assets, for those Dagster didn't write.",
+        description="Reports builds, drafts, published versions, packages and receipts as "
+        "partitions of the product assets, for those Dagster didn't write.",
     )
     def builds_mirror(context: SensorEvaluationContext) -> SensorResult:
         from dcpy.lifecycle.builds.artifacts import listing
@@ -58,7 +75,12 @@ def make_mirror_sensor(product_names: list[str]):
         found = listing.listed_since(
             product_names, context.cursor, MIRROR_BATCH, MIRROR_BUDGET_SECONDS
         )
-        listed = [p for artifacts in found.listed for p in reporting.listed(artifacts)]
+        listed = [
+            p
+            for artifacts in found.listed
+            for p in reporting.listed(artifacts)
+            if p.asset in defined
+        ]
         new, skipped = reporting.unreported(context.instance, listed)
         if skipped:
             context.log.warning(
@@ -194,3 +216,106 @@ def make_inbox_sensor(product_names: list[str]):
         return requests
 
     return inbox_uploads
+
+
+def distribute_run_key(product: str, version: str, dataset: str) -> str:
+    return f"distribute:{product}/{version}/{dataset}"
+
+
+_FINISHED = [
+    DagsterRunStatus.SUCCESS,
+    DagsterRunStatus.FAILURE,
+    DagsterRunStatus.CANCELED,
+]
+
+
+def packaged_by_run(instance, run_id: str) -> list[tuple[str, str, str]]:
+    """(product, version, dataset) of each package a run reported."""
+    found = []
+    for entry in instance.all_logs(
+        run_id, of_type=DagsterEventType.ASSET_MATERIALIZATION
+    ):
+        m = entry.asset_materialization
+        packaged = m and m.partition and assets.packaged_dataset(m.asset_key)
+        if packaged:
+            product, dataset = packaged
+            found.append((product, m.partition, dataset))
+    return found
+
+
+def make_auto_distribute_sensor(product_names: list[str]):
+    known = set(product_names)
+
+    @sensor(
+        name=AUTO_DISTRIBUTE_SENSOR,
+        job=distribute_job,
+        minimum_interval_seconds=sensor_interval_seconds(),
+        default_status=DefaultSensorStatus.RUNNING
+        if auto_distribute_on()
+        else DefaultSensorStatus.STOPPED,
+        description="Launches distribute for each package a package_datasets run reports, to "
+        "its dataset's destinations without `auto: false`, once.",
+    )
+    def auto_distribute(context: SensorEvaluationContext):
+        from dcpy.lifecycle import product_metadata
+        from dcpy.lifecycle.launch import DistributeRequest
+
+        # The cursor is the last package run seen, by when it finished. The first tick starts
+        # from the latest one, so turning the sensor on pushes nothing packaged before.
+        finished = RunsFilter(job_name=package_job.name, statuses=_FINISHED)
+        if context.cursor is None:
+            latest = context.instance.get_run_records(
+                finished, limit=1, order_by="update_timestamp"
+            )
+            after = latest[0].update_timestamp.timestamp() if latest else 0.0
+            context.update_cursor(str(after))
+            return SkipReason(
+                "Started: distributing packages from runs finished from now on"
+            )
+
+        after = float(context.cursor)
+        records = context.instance.get_run_records(
+            RunsFilter(
+                job_name=package_job.name,
+                statuses=_FINISHED,
+                updated_after=datetime.fromtimestamp(after, tz=timezone.utc),
+            ),
+            order_by="update_timestamp",
+            ascending=True,
+        )
+        if not records:
+            return SkipReason("No package runs finished")
+        context.update_cursor(str(records[-1].update_timestamp.timestamp()))
+
+        org_md = None
+        requests = []
+        for record in records:
+            run_id = record.dagster_run.run_id
+            for product, version, dataset in packaged_by_run(context.instance, run_id):
+                if product not in known:
+                    continue
+                org_md = org_md or product_metadata.load()
+                paths = org_md.query_auto_destinations(
+                    product_ids={product}, dataset_ids={dataset}
+                )
+                if not paths:
+                    context.log.info(f"{product}.{dataset}: no automatic destinations")
+                    continue
+                request = DistributeRequest(
+                    product=product,
+                    version=version,
+                    datasets=[dataset],
+                    destination_ids=[p.split(".")[2] for p in paths],
+                )
+                requests.append(
+                    RunRequest(
+                        run_key=distribute_run_key(product, version, dataset),
+                        run_config=run_config("distribute", request),
+                        tags={"product": product, "package_run": run_id},
+                    )
+                )
+        if not requests:
+            return SkipReason(f"{len(records)} package run(s), nothing to distribute")
+        return requests
+
+    return auto_distribute

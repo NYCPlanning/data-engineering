@@ -341,6 +341,7 @@ Env vars for `de-dagster-runner` (what ingest reads, plus `BUILD_ENGINE_SERVER` 
 | `DCPY_LIFECYCLE_DATA_DIR` | plain, optional | local scratch for runs; defaults to `.lifecycle/` in the working directory |
 | `DCPY_KEEP_STAGING` | plain, optional | `true` keeps each ingest run's staging dir (`<data dir>/ingest/staging/<run_id>`) for debugging; by default a pushing run deletes it when it ends, pass or fail |
 | `DAGSTER_SENSOR_INTERVAL_SECONDS` | plain, optional | every sensor's tick interval (default 60) |
+| `DAGSTER_AUTO_DISTRIBUTE` | plain, optional | `1`: the `auto_distribute` sensor starts running (default stopped; the UI's start/stop wins) |
 | `BUILD_ENGINE_SERVER` | secret | `postgresql://<user>:<pw>@<host>:5432`: the Postgres build engine, with no database, trailing slash or query (`dcpy.lifecycle.builds.build` splits it with a regex for dbt, and appends the database). dbt gets the password as written, so pick one that needs no URL-encoding. The role needs `CREATEDB` (the `postgres_schemas` asset creates missing build databases), and PostGIS must be allow-listed on the server (`azure.extensions`). Don't set `BUILD_ENGINE_DB` or `BUILD_ENGINE_SCHEMA`: the build job sets each build's database from `python/gde/dcpy/gde/postgres_schemas.yml`, where a product's build database is decided, and its schema from the build id |
 | `SOCRATA_USER`, `SOCRATA_PASSWORD` | secret, optional | Socrata sources work anonymously, rate-limited |
 | `AXWAY_SFTP_USER`, `AXWAY_SFTP_PASSWORD` | secret | `axway` sources (DOF PLUTO inputs) |

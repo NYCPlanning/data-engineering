@@ -16,9 +16,11 @@ assembly: []
 
 custom: {}
 
+# Only the stack's destinations are distributed to when a package is written (auto).
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: source_data_versions.csv
     custom:
@@ -33,6 +35,7 @@ destinations:
     four_four: b7pm-uzu7
 - id: my_edm_publishing_destination
   type: edm.publishing.published
+  auto: false
   files:
   - id: source_data_versions.csv
     custom:
@@ -45,6 +48,7 @@ destinations:
 # A published version's files, as the package source for distributing it
 - id: published
   type: edm.publishing.published
+  auto: false
   files:
   - id: primary_csv
     custom:
