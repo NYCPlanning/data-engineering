@@ -2258,6 +2258,101 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
+def _(con, mo, pd, selected_district, source_note):
+    _access = (
+        con.execute(
+            """
+            SELECT
+                district.transit_access_residents AS residents,
+                district.transit_access_residents_at_or_above_median_block AS above_median,
+                district.transit_access_residents_at_or_below_10th_percentile AS below_10th,
+                district.transit_access_residents_not_in_file AS not_in_file,
+                district.median_acres_reachable_by_transit AS median_acres,
+                district.median_acres_reachable_by_transit_percentile AS median_percentile,
+                district.transit_access_covered_share AS covered_share,
+                city.residents AS city_residents,
+                city.above_median AS city_above_median,
+                city.below_10th AS city_below_10th,
+                city.not_in_file AS city_not_in_file
+            FROM dim_community_district AS district
+            CROSS JOIN (
+                SELECT
+                    sum(transit_access_residents) AS residents,
+                    sum(transit_access_residents_at_or_above_median_block) AS above_median,
+                    sum(transit_access_residents_at_or_below_10th_percentile) AS below_10th,
+                    sum(transit_access_residents_not_in_file) AS not_in_file
+                FROM dim_community_district
+            ) AS city
+            WHERE district.borocd = ?
+            """,
+            [selected_district],
+        )
+        .df()
+        .iloc[0]
+    )
+
+    def _resident_share(count, city_count, label):
+        share = count / _access["residents"] if _access["residents"] else float("nan")
+        return mo.stat(
+            "n/a" if share != share else f"{share:.0%}",
+            label=label,
+            caption=f"{count:,.0f} residents · NYC: {city_count / _access['city_residents']:.0%}",
+            bordered=True,
+        )
+
+    mo.vstack(
+        [
+            mo.vstack(
+                [
+                    mo.md("**Transit access, residents in 2020**"),
+                    mo.hstack(
+                        [
+                            _resident_share(
+                                _access["above_median"],
+                                _access["city_above_median"],
+                                "At or above the median block",
+                            ),
+                            _resident_share(
+                                _access["below_10th"],
+                                _access["city_below_10th"],
+                                "At or below the 10th percentile",
+                            ),
+                            _resident_share(
+                                _access["not_in_file"],
+                                _access["city_not_in_file"],
+                                "Not in the access file",
+                            ),
+                            mo.stat(
+                                "n/a"
+                                if pd.isna(_access["median_acres"])
+                                else f"{_access['median_acres']:,.0f}",
+                                label="Median acres reachable",
+                                caption="n/a"
+                                if pd.isna(_access["median_acres"])
+                                else f"{_access['median_percentile']:.0f}th percentile block · "
+                                f"{_access['covered_share']:.0%} of the district's area covered",
+                                bordered=True,
+                            ),
+                        ],
+                        justify="start",
+                        gap=1,
+                        widths="equal",
+                    ),
+                ],
+                gap=0.25,
+            ),
+            source_note(
+                "Percentiles are among the access file's blocks, so the median block is the 50th. Residents are 2020 "
+                "Census block counts, via DCP Population FactFinder, in the district holding most of each block's area. "
+                "The median weights the district's blocks by area."
+            ),
+        ],
+        gap=0.5,
+    )
+    return
+
+
+@app.cell(hide_code=True)
 def _(
     add_district_outline,
     add_legend,
@@ -2830,101 +2925,6 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(con, mo, pd, selected_district, source_note):
-    _access = (
-        con.execute(
-            """
-            SELECT
-                district.transit_access_residents AS residents,
-                district.transit_access_residents_at_or_above_median_block AS above_median,
-                district.transit_access_residents_at_or_below_10th_percentile AS below_10th,
-                district.transit_access_residents_not_in_file AS not_in_file,
-                district.median_acres_reachable_by_transit AS median_acres,
-                district.median_acres_reachable_by_transit_percentile AS median_percentile,
-                district.transit_access_covered_share AS covered_share,
-                city.residents AS city_residents,
-                city.above_median AS city_above_median,
-                city.below_10th AS city_below_10th,
-                city.not_in_file AS city_not_in_file
-            FROM dim_community_district AS district
-            CROSS JOIN (
-                SELECT
-                    sum(transit_access_residents) AS residents,
-                    sum(transit_access_residents_at_or_above_median_block) AS above_median,
-                    sum(transit_access_residents_at_or_below_10th_percentile) AS below_10th,
-                    sum(transit_access_residents_not_in_file) AS not_in_file
-                FROM dim_community_district
-            ) AS city
-            WHERE district.borocd = ?
-            """,
-            [selected_district],
-        )
-        .df()
-        .iloc[0]
-    )
-
-    def _resident_share(count, city_count, label):
-        share = count / _access["residents"] if _access["residents"] else float("nan")
-        return mo.stat(
-            "n/a" if share != share else f"{share:.0%}",
-            label=label,
-            caption=f"{count:,.0f} residents · NYC: {city_count / _access['city_residents']:.0%}",
-            bordered=True,
-        )
-
-    mo.vstack(
-        [
-            mo.vstack(
-                [
-                    mo.md("**Transit access, residents in 2020**"),
-                    mo.hstack(
-                        [
-                            _resident_share(
-                                _access["above_median"],
-                                _access["city_above_median"],
-                                "At or above the median block",
-                            ),
-                            _resident_share(
-                                _access["below_10th"],
-                                _access["city_below_10th"],
-                                "At or below the 10th percentile",
-                            ),
-                            _resident_share(
-                                _access["not_in_file"],
-                                _access["city_not_in_file"],
-                                "Not in the access file",
-                            ),
-                            mo.stat(
-                                "n/a"
-                                if pd.isna(_access["median_acres"])
-                                else f"{_access['median_acres']:,.0f}",
-                                label="Median acres reachable",
-                                caption="n/a"
-                                if pd.isna(_access["median_acres"])
-                                else f"{_access['median_percentile']:.0f}th percentile block · "
-                                f"{_access['covered_share']:.0%} of the district's area covered",
-                                bordered=True,
-                            ),
-                        ],
-                        justify="start",
-                        gap=1,
-                        widths="equal",
-                    ),
-                ],
-                gap=0.25,
-            ),
-            source_note(
-                "Percentiles are among the access file's blocks, so the median block is the 50th. Residents are 2020 "
-                "Census block counts, via DCP Population FactFinder, in the district holding most of each block's area. "
-                "The median weights the district's blocks by area."
-            ),
-        ],
-        gap=0.5,
-    )
-    return
-
-
-@app.cell(hide_code=True)
 def _(mo):
     mo.vstack(
         [
@@ -3348,6 +3348,7 @@ def _(con):
         SELECT school_name, school_type, school_subgroup, ST_X(geom) AS lon, ST_Y(geom) AS lat
         FROM dim_school
     """).df()
+
     school_capacity_projects = con.sql("""
         SELECT
             project_name,
