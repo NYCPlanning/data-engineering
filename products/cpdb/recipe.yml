@@ -2,9 +2,6 @@ name: CPDB
 product: cpdb
 version: 26exec
 
-env:
-  BUILD_ENGINE_DB: db-cpdb
-
 inputs:
   missing_versions_strategy: find_freshest
   datasets:
