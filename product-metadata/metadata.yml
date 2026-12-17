@@ -23,6 +23,12 @@ attributes:
     purpose or use the dataset, or applications utilizing the dataset, provided by any
     third party.
 
+# Per destination type. `auto`: whether a newly packaged version is distributed there
+# automatically (default true). BYTES pushes are launched by hand.
+destination_type_defaults:
+  bytes:
+    auto: false
+
 products:
 - building_elevation_and_subgrade
 - census_equivalency_tract_table
