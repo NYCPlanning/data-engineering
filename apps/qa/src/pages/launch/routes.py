@@ -54,12 +54,19 @@ JOBS = {
         ":material/publish:",
         "Publish an approved draft: copy it to the published folder.",
     ),
+    "package_datasets": Route(
+        "lifecycle/package_datasets.py",
+        "lifecycle-package_datasets",
+        "Package",
+        ":material/inventory_2:",
+        "Package a published version's datasets from a source (e.g. BYTES) into the published store.",
+    ),
     "distribute": Route(
         "lifecycle/distribute.py",
         "lifecycle-distribute",
         "Distribute",
         ":material/share:",
-        "Package a published version and push it to its destinations (Open Data, ...).",
+        "Push a published version's dataset packages to their destinations (Open Data, ...).",
     ),
 }
 

@@ -1,5 +1,6 @@
-"""What a product has in the publishing stores: its builds, drafts and published versions, for
-mirroring them somewhere else (e.g. as an orchestrator's partitions).
+"""What a product has in the publishing stores: its builds, drafts and published versions, its
+datasets' packages and their receipts, for mirroring them somewhere else (e.g. as an
+orchestrator's partitions).
 
 Listing reads the stores; there's no catalog of builds yet. `listed_since` lists a batch of
 products per call, round-robin, so a frequent caller doesn't list every product every time."""
@@ -19,6 +20,9 @@ class ProductArtifacts:
     builds: list[str] = field(default_factory=list)  # build ids
     drafts: list[tuple[str, str]] = field(default_factory=list)  # (version, revision)
     published: list[str] = field(default_factory=list)  # versions
+    packages: list[tuple[str, str]] = field(default_factory=list)  # (version, dataset)
+    # (version, dataset, destination), once however many times it was pushed
+    receipts: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 def list_published(product: str) -> list[str]:
@@ -37,11 +41,14 @@ def list_product(product: str) -> ProductArtifacts:
     name = products.publishing_name(product)
     builds = connector.get_builds_default_connector()
     drafts = connector.get_drafts_default_connector()
+    published = connector.get_published_default_connector()
     return ProductArtifacts(
         product=product,
         builds=sorted(LAYOUT.list_builds(name, builds.storage)),
         drafts=sorted(LAYOUT.list_drafts(name, drafts.storage)),
         published=list_published(product),
+        packages=sorted(LAYOUT.list_packages(name, published.storage)),
+        receipts=sorted(LAYOUT.list_receipts(name, published.storage)),
     )
 
 

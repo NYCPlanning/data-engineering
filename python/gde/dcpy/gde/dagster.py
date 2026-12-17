@@ -32,6 +32,7 @@ JOB_OPS = {
     "build": "plan",
     "promote": "promote_build",
     "publish": "publish_draft",
+    "package_datasets": "package_version",
     "distribute": "distribute_version",
 }
 

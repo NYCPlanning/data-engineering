@@ -1,4 +1,5 @@
-"""One request model per job a person can launch: ingest, build, promote, publish, distribute.
+"""One request model per job a person can launch: ingest, build, promote, publish,
+package_datasets, distribute.
 
 Every launcher (the CLI, an orchestrator's job config, a web form built from the JSON schema)
 builds one of these, so the same validation runs no matter where a run starts. Fields stay
@@ -124,11 +125,34 @@ class PublishRequest(_Request):
     )
 
 
-class DistributeRequest(_Request):
-    """Package a product's datasets and push them to their destinations."""
+class PackageRequest(_Request):
+    """Package a product version's datasets: write each one's package to the published store,
+    assembled from a source in product metadata."""
 
     product: str = Field(description="Product, e.g. pluto")
-    source: str = Field(description="Package source id, e.g. bytes")
+    source: str = Field(
+        description="The destination in each dataset's product metadata to pull the "
+        "package's files from, e.g. bytes"
+    )
+    version: str | None = Field(
+        None,
+        description="Version to package. Blank: each dataset's current_version in product "
+        "metadata.",
+    )
+    datasets: list[str] = Field(
+        default_factory=list,
+        description="Dataset ids. Empty: every dataset with the source among its "
+        "destinations.",
+    )
+    validate_dataset_files: bool = Field(
+        False, description="Validate the assembled dataset files"
+    )
+
+
+class DistributeRequest(_Request):
+    """Push a product version's dataset packages to their destinations."""
+
+    product: str = Field(description="Product, e.g. pluto")
     version: str | None = Field(
         None,
         description="Version to distribute. Blank: each dataset's current_version in "
@@ -153,9 +177,6 @@ class DistributeRequest(_Request):
     metadata_only: bool = Field(
         False, description="Only push metadata (including attachments)"
     )
-    validate_dataset_files: bool = Field(
-        False, description="Validate assembled dataset files"
-    )
     dry_run: bool = Field(False, description="Only list the destinations")
 
 
@@ -164,6 +185,7 @@ REQUESTS: dict[str, type[_Request]] = {
     "build": BuildRequest,
     "promote": PromoteRequest,
     "publish": PublishRequest,
+    "package_datasets": PackageRequest,
     "distribute": DistributeRequest,
 }
 

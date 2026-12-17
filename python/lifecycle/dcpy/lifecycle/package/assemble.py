@@ -257,6 +257,22 @@ def pull_destination_files(
                 )
 
 
+def _excel_data_dictionaries(dataset_metadata: md.Metadata) -> list[md.File]:
+    return [
+        f.file
+        for f in dataset_metadata.files
+        if f.file.type == xlsx_writer.EXCEL_DATA_DICT_METADATA_FILE_TYPE
+    ]
+
+
+def generated_files(dataset_metadata: md.Metadata) -> set[str]:
+    """Files assembling generates rather than pulls, relative to the package (the OTI data
+    dictionaries). They're made from the dataset's metadata, packaged beside them."""
+    return {
+        f"attachments/{f.filename}" for f in _excel_data_dictionaries(dataset_metadata)
+    }
+
+
 def assemble_dataset_package(
     *,
     product: str,
@@ -313,12 +329,7 @@ def assemble_dataset_package(
                 validation_errors=validation_result.get_errors_list(),
             )
 
-    excel_data_dictionaries = [
-        f.file
-        for f in dataset_metadata.files
-        if f.file.type == xlsx_writer.EXCEL_DATA_DICT_METADATA_FILE_TYPE
-    ]
-    for f in excel_data_dictionaries:
+    for f in _excel_data_dictionaries(dataset_metadata):
         # this should eventually be generalized into something that will
         # generate all required missing files, or just running through a list of
         # packaging steps. But for now, it's just the OTI files.

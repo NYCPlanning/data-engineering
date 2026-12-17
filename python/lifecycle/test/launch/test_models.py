@@ -52,7 +52,9 @@ def test_publish_rejects_acl_and_bad_revision():
 
 def test_requests_reject_unknown_fields():
     with pytest.raises(ValidationError):
-        DistributeRequest(product="pluto", source="bytes", destinations=["socrata"])
+        DistributeRequest(product="pluto", destinations=["socrata"])
+    with pytest.raises(ValidationError):
+        DistributeRequest(product="pluto", source="bytes")
 
 
 def test_json_schemas_match_snapshot():

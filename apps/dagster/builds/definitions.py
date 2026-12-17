@@ -4,6 +4,7 @@ from . import assets
 from .jobs import (
     build_job,
     distribute_job,
+    package_job,
     promote_job,
     publish_job,
     published_grid_job,
@@ -28,6 +29,7 @@ defs = Definitions(
         build_job,
         promote_job,
         publish_job,
+        package_job,
         distribute_job,
         published_grid_job,
         sync_postgres_schemas,
