@@ -89,30 +89,37 @@ inputs:
 stage_config:
   builds.build:
     commands:
-      - name: setup
-        run: bash pluto_build/00_setup.sh
-        command_type: shell
-
       - name: dbt_staging
-        run: bash pluto_build/01a_dbt_staging.sh
+        run: cd pluto_build && bash 01a_dbt_staging.sh
         command_type: shell
 
       - name: build
-        run: bash pluto_build/02_build.sh
+        run: cd pluto_build && bash 02_build.sh
         command_type: shell
 
       - name: corrections
-        run: bash pluto_build/03_corrections.sh
+        run: cd pluto_build && bash 03_corrections.sh
         command_type: shell
 
       - name: archive
-        run: bash pluto_build/04_archive.sh
+        run: cd pluto_build && bash 04_archive.sh
         command_type: shell
 
       - name: qaqc
-        run: bash pluto_build/05_qaqc.sh
+        run: cd pluto_build && bash 05_qaqc.sh
+        command_type: shell
+      - name: export
+        run: cd pluto_build && bash 06_export.sh
         command_type: shell
 
       - name: custom_qaqc
         run: bash pluto_build/07_custom_qaqc.sh
         command_type: shell
+      - name: copy_output
+        run: cp -r pluto_build/output/. "${BUILD_ENV_OUTPUT_DIR:?not set}"/
+        command_type: shell
+    destination: edm.publishing.builds
+    connector_args:
+      - name: build_note
+        value_from:
+          env: BUILD_NAME
