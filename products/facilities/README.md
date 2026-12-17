@@ -35,7 +35,7 @@ Each surveyed building is also a FacDB record of its own, so a building no other
 | Several : any | Each AIMS building keeps its own record and scores. The other records at the BIN stay unscored. |
 | No BIN | The AIMS record stays, placed by its BBL, its address, or its footprint. |
 
-Program records never get scores. FacDB leaves out AIMS's shelters, non-shelters, and juvenile justice buildings, so their locations aren't published.
+Program records never get scores. FacDB leaves out AIMS's shelters, so their locations aren't published.
 
 AIMS buildings whose BIN or BBL disagrees with Geosupport or PLUTO are listed for review with the other agency facility lists (see [Reviewing a draft](#reviewing-a-draft)).
 

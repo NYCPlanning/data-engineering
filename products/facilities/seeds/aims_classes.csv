@@ -14,12 +14,14 @@ FIRE DEPARTMENT BUILDINGS,Fire Department Building,Fire Services
 PRECINCT HOUSES,Police Station,Police Services
 POLICE BUILDINGS NON-PRECINCT,Police Department Building,Other Public Safety
 COURT BUILDINGS,Court Building,Courthouses and Judicial
+JUVENILE JUSTICE BUILDINGS,Juvenile Justice Facility,Detention and Correctional
 CORRECTION FACILITIES,Correctional Facility,Detention and Correctional
 RIKERS ISLAND FACILITIES,Correctional Facility,Detention and Correctional
 HOSPITAL BUILDINGS,Hospital Building,Hospitals and Clinics
 CLINICS/LABS. CLASSROOMS,Clinic or Laboratory,Hospitals and Clinics
 OCME FACILITIES,Medical Examiner Facility,Other Health Care
 ANIMAL SHELTERS,Animal Shelter,Other Public Safety
+NON-SHELTERS,Social Services Building,Financial Assistance and Social Services
 SENIOR CENTER,Senior Center,Senior Services
 PUBLIC OFFICE BUILDINGS,City Office Building,City Government Offices
 ADMINISTRATIVE BUILDINGS,City Office Building,City Government Offices

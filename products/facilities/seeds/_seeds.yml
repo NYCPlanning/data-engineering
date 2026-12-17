@@ -49,8 +49,8 @@ seeds:
   - name: aims_classes
     description: >
       The facility type and subgroup for each AIMS asset class in
-      omb_aims_buildings. Classes the build leaves out (shelters and juvenile
-      justice buildings) aren't listed.
+      omb_aims_buildings. Shelters, which the build leaves out, aren't
+      listed.
     columns:
       - name: class_name
         description: AIMS asset class, matching omb_aims_buildings.class_name.

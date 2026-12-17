@@ -349,9 +349,8 @@ def dot_facilities(df: pd.DataFrame):
     )
 
 
-# AIMS surveys shelters and juvenile justice buildings, but FacDB doesn't publish
-# their locations
-_AIMS_EXCLUDED_CLASSES = ["SHELTERS", "NON-SHELTERS", "JUVENILE JUSTICE BUILDINGS"]
+# AIMS surveys shelters, but FacDB doesn't publish their locations
+_AIMS_EXCLUDED_CLASSES = ["SHELTERS"]
 
 
 def omb_aims_buildings(df: pd.DataFrame):
@@ -435,14 +434,6 @@ def acs_facilities(df: pd.DataFrame):
     dcas["section"] = "dcas"
     dcas["borough_code"] = dcas.boro.map(_BOROUGH_CODES)
     dcas["street_address"] = dcas.address
-
-    # Non-secure detention and limited secure placement sites aren't published
-    leased = leased[leased.building_use != "LSP"]
-    named = named[
-        ~named.facility_name.str.contains(
-            "NON SECURED DETENTION|LIMITED SECURED PLACEMENT", na=False
-        )
-    ]
 
     sites = pd.concat([leased, named, dcas], ignore_index=True)
     sites["site_key"] = (
