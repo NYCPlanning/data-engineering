@@ -76,6 +76,3 @@ mkdir -p qaqc && (
 wait 
 cd ..
 
-if [ -z "${SKIP_UPLOAD}" ]; then
-    python3 -m dcpy.lifecycle.stores.publishing upload -p db-pluto
-fi

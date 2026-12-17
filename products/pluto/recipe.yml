@@ -115,9 +115,6 @@ stage_config:
       - name: custom_qaqc
         run: bash pluto_build/07_custom_qaqc.sh
         command_type: shell
-      - name: copy_output
-        run: cp -r pluto_build/output/. "${BUILD_ENV_OUTPUT_DIR:?not set}"/
-        command_type: shell
     destination: edm.publishing.builds
     connector_args:
       - name: build_note
