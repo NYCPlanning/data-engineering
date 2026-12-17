@@ -57,6 +57,15 @@ def published(product: str, version: str, **metadata) -> Partition:
     )
 
 
+def packaged(product: str, dataset: str, version: str, **metadata) -> Partition:
+    return Partition(
+        assets.package_key(product, dataset),
+        assets.partitions_def_name(product, assets.PUBLISHED),
+        version,
+        metadata,
+    )
+
+
 def distributed(
     product: str, dataset: str, destination: str, version: str, **metadata
 ) -> Partition:
@@ -75,6 +84,8 @@ def listed(artifacts: ProductArtifacts) -> list[Partition]:
         *(build(p, b) for b in artifacts.builds),
         *(draft(p, v, r) for v, r in artifacts.drafts),
         *(published(p, v) for v in artifacts.published),
+        *(packaged(p, ds, v) for v, ds in artifacts.packages),
+        *(distributed(p, ds, dest, v) for v, ds, dest in artifacts.receipts),
     ]
 
 

@@ -18,10 +18,12 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
 - `publish` (PublishRequest): a draft to its published version, reported as a partition of
   `<product>/published`, with the approval dcpy recorded.
 - `package_datasets` (PackageRequest): writes a version's dataset packages to the published store,
-  assembled from a source in product metadata (e.g. BYTES). Not reported as assets yet.
+  assembled from a source in product metadata (e.g. BYTES). Each package written is reported as
+  a partition (the version) of `<product>/<dataset>.package`; one already there with the same
+  files isn't. The auto_distribute sensor distributes what it reports.
 - `distribute` (DistributeRequest): pushes a version's dataset packages to the product
   metadata's destinations, each push leaving a receipt; each one that succeeds is reported as
-  a partition (the version) of `<product>/<dataset>/<destination>`.
+  a partition (the version) of `<product>/<dataset>.<destination>`, with its receipt.
 - `collect` (CollectRequest): a product we don't build (dcpy.lifecycle.builds.collect). One op
   collects the upload (or its files at a destination, e.g. BYTES) into a build, reported as a
   partition of `<product>/builds`; the next publishes that build with no draft, reported as a
@@ -366,6 +368,20 @@ def package_datasets_op(context: OpExecutionContext) -> None:
         context.log.info(
             f"{r.product}.{r.dataset} {r.version}: {r.result_summary} {r.key}"
         )
+    reporting.report(
+        context,
+        [
+            reporting.packaged(
+                r.product,
+                r.dataset,
+                r.version,
+                package=r.key or "",
+                package_source=r.source_id,
+            )
+            for r in results
+            if r.success and r.written
+        ],
+    )
     failed = [r for r in results if not r.success]
     for r in failed:
         context.log.error(

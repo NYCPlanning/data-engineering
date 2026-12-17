@@ -79,7 +79,7 @@ python apps/stack/launch.py build '{"product": "template"}'
 
 It prints the run's URL and waits (a few minutes; dbt runs in `transform`). The build lands in
 `builds/template/<build id>/build/` (bucket `builds`) and shows as partition `<build id>` of
-`template/builds` (Assets, group `template`); the build engine is the `template` database (the
+`template/builds` (Assets, group `product_template`); the build engine is the `template` database (the
 build job sets `BUILD_ENGINE_DB` from `python/gde/dcpy/gde/postgres_schemas.yml`), schema
 `template_<build id>`. Its `build_metadata.json` has every
 dbt node's status and timing (`dbt_nodes`). If an op fails, re-execute from it in the UI.
@@ -104,14 +104,18 @@ reports partition `24Q3` of `template/published`. Published versions are immutab
 24Q3 again, clear `template/24Q3/` first, as the test does.
 
 Then package it: the dataset's files, pulled from its published files (the `published` source
-in template's product metadata), land in `products/template/24Q3/packages/template/`:
+in template's product metadata), land in `products/template/24Q3/packages/template/`, reported
+as partition `24Q3` of `template/template.package` (group `product_template_distribution`):
 
 ```bash
 python apps/stack/launch.py package_datasets '{"product": "template", "source": "published",
   "version": "24Q3"}'
 ```
 
-and distribute the package to the stack's two destinations (`stack_blob` and `stack_sftp`):
+Within a few seconds the `auto_distribute` sensor (running in the stack; `DAGSTER_AUTO_DISTRIBUTE`)
+launches a `distribute` run (Runs, run key `distribute:template/24Q3/template`) to template's
+destinations without `auto: false`, the stack's two: `stack_blob` and `stack_sftp`. To push
+again, launch it by hand:
 
 ```bash
 python apps/stack/launch.py distribute '{"product": "template", "version": "24Q3",
@@ -120,8 +124,9 @@ python apps/stack/launch.py distribute '{"product": "template", "version": "24Q3
 
 Files land in `stack-destination/template/24Q3/template/` and on the SFTP server under
 `upload/template/24Q3/`, each push leaves a receipt in
-`products/template/24Q3/receipts/template.<destination>/`, and each is reported as partition `24Q3` of `template/template/stack_blob` and
-`template/template/stack_sftp`. Each job's config is one field, `request`, dcpy's launch request
+`products/template/24Q3/receipts/template.<destination>/`, and each is reported as partition
+`24Q3` of `template/template.stack_blob` and `template/template.stack_sftp`, the receipt in its
+metadata. Each job's config is one field, `request`, dcpy's launch request
 (`dcpy lifecycle launch schema build`); Launchpad takes the same, e.g. for `build`:
 
 ```yaml
@@ -131,8 +136,8 @@ ops:
       request: {product: template}
 ```
 
-`tests/test_builds.py` runs all of this. The `builds_mirror` sensor reports builds, drafts and
-published versions written outside Dagster (a dcpy CLI build, a copy), and the
+`tests/test_builds.py` runs all of this. The `builds_mirror` sensor reports builds, drafts,
+published versions, packages and receipts written outside Dagster (a dcpy CLI build, a copy), and the
 `published_grid` job (schedule `published_grid_daily`) adds each product's grid (from its first
 published version through today's, plus its cadence's `ahead`) as partitions of
 `<product>/published`; `tests/test_grid.py` runs it.
