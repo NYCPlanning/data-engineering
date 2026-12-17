@@ -18,6 +18,7 @@ DATASET = "template"
 VERSION = "24Q3"
 REVISION = "1"
 PUBLISHING = "products"
+BUILDS = "builds"
 DESTINATION = "stack-destination"
 APPROVER = "stack-test"
 # Seconds to wait for the approvals sensor to launch publish and the run to finish.
@@ -32,7 +33,8 @@ ASSETS = {
     "stack_sftp": [PRODUCT, DATASET, "stack_sftp"],
 }
 
-# What the build uploads to builds/template/<build id>/build/, hardcoded so a change shows.
+# What the build uploads to builds/template/<build id>/build/ (the builds bucket), hardcoded so
+# a change shows.
 BUILD_FILES = {
     "build_metadata.json",
     "recipe.lock.yml",
@@ -92,17 +94,17 @@ def _publish_runs(stack: Stack) -> list[list[str]]:
     )
 
 
-def _metadata(stack: Stack, prefix: str) -> dict:
-    return json.loads(
-        stack.read_blob(PUBLISHING, f"{prefix}/build/build_metadata.json")
-    )
+def _metadata(stack: Stack, bucket: str, prefix: str) -> dict:
+    return json.loads(stack.read_blob(bucket, f"{prefix}/build/build_metadata.json"))
 
 
 @pytest.fixture
 def cleared(stack: Stack) -> Stack:
     """Nothing built, drafted, published, approved, distributed or reported for template."""
-    stack.clear_blob(PUBLISHING, f"builds/{PRODUCT}/")
+    stack.clear_blob(BUILDS, f"{PRODUCT}/")
     stack.clear_blob(PUBLISHING, f"{PRODUCT}/")
+    # from before builds had a bucket of their own
+    stack.clear_blob(PUBLISHING, f"builds/{PRODUCT}/")
     stack.clear_blob(DESTINATION, f"{PRODUCT}/")
     stack.clear_blob(DESTINATION, f"approvals/{PRODUCT}/")
     stack.clear_blob(DESTINATION, f"reviews/{PRODUCT}/")
@@ -134,11 +136,11 @@ def cleared(stack: Stack) -> Stack:
 def test_build_promote_approve_publish_distribute(cleared: Stack):
     stack = cleared
 
-    # build: every stage, uploaded and reported as a partition of template/builds
+    # build: every stage, uploaded to the builds bucket (at its root, nothing in products) and
+    # reported as a partition of template/builds
     _execute(stack, "build", "plan", {"product": PRODUCT})
-    builds = {
-        k.split("/")[2] for k in stack.list_blob(PUBLISHING, f"builds/{PRODUCT}/")
-    }
+    builds = {k.split("/")[1] for k in stack.list_blob(BUILDS, f"{PRODUCT}/")}
+    assert not stack.list_blob(PUBLISHING, f"builds/{PRODUCT}/")
     assert len(builds) == 1, builds
     build_id = builds.pop()
     assert build_id.endswith(f"-{VERSION}")
@@ -147,15 +149,15 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     assert stack.sql(
         BUILD_DATABASE, f"select count(*) from pg_tables where schemaname = '{schema}'"
     ) != [["0"]]
-    prefix = f"builds/{PRODUCT}/{build_id}/build/"
+    prefix = f"{PRODUCT}/{build_id}/build/"
     assert {
-        k.removeprefix(prefix) for k in stack.list_blob(PUBLISHING, prefix)
+        k.removeprefix(prefix) for k in stack.list_blob(BUILDS, prefix)
     } == BUILD_FILES
     # `in`, not ==: a mirror tick that listed before the fixture cleared the store can still
     # report an earlier build after the wipe
     assert build_id in _materialized(stack, "builds")
     # dbt's per-node results are in the build metadata
-    nodes = _metadata(stack, f"builds/{PRODUCT}/{build_id}")["dbt_nodes"]
+    nodes = _metadata(stack, BUILDS, f"{PRODUCT}/{build_id}")["dbt_nodes"]
     assert any(n["unique_id"].startswith("model.") for n in nodes)
     assert all(n["status"] in {"success", "pass"} for n in nodes), nodes
 
@@ -186,7 +188,7 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         time.sleep(1)
     assert _publish_runs(stack) == [["SUCCESS"]]
     assert VERSION in _materialized(stack, "published")
-    approval = _metadata(stack, published)["approval"]
+    approval = _metadata(stack, PUBLISHING, published)["approval"]
     assert approval["approver"] == APPROVER
     assert (approval["product"], approval["version"], approval["revision"]) == (
         PRODUCT,

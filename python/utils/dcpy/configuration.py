@@ -70,6 +70,9 @@ PRIVATE_BUCKET = env.get("PRIVATE_BUCKET", RECIPES_BUCKET)
 
 PUBLISHING_BUCKET = env.get("PUBLISHING_BUCKET")
 PUBLISHING_BUCKET_ROOT_FOLDER: str = env.get("PUBLISHING_BUCKET_ROOT_FOLDER", "")
+# Builds and their plans: at the root of a bucket of their own when set (Azure's `builds`), or
+# under `builds/` in PUBLISHING_BUCKET when unset (DigitalOcean). See dcpy.lifecycle.stores.models.
+BUILDS_BUCKET = env.get("BUILDS_BUCKET") or None
 
 LOGGING_SCHEMA = "product_data"
 LOGGING_TABLE_NAME = "event_logging"

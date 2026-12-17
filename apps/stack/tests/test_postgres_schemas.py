@@ -9,7 +9,7 @@ import pytest
 from conftest import Stack
 
 EXPECTED = DATABASE = "template"
-PUBLISHING = "products"
+BUILDS = "builds"
 # Both well past the grace period, so only the builds store decides.
 STALE_BUILD = "20200101T0000-24Q3"
 LIVE_BUILD = "20200102T0000-24Q3"
@@ -52,9 +52,9 @@ def _materializations(stack: Stack) -> int:
 def test_postgres_schemas(stack: Stack, thorough: bool):
     """Smoke: one materialization creates the database, the next prunes. Comprehensive: a dry
     run before the pruning one, which drops nothing."""
-    live_prefix = f"builds/template/{LIVE_BUILD}/"
-    stack.clear_blob(PUBLISHING, f"builds/template/{STALE_BUILD}/")
-    stack.clear_blob(PUBLISHING, live_prefix)
+    live_prefix = f"template/{LIVE_BUILD}/"
+    stack.clear_blob(BUILDS, f"template/{STALE_BUILD}/")
+    stack.clear_blob(BUILDS, live_prefix)
     stack.sql("postgres", f'drop database if exists "{EXPECTED}" with (force)')
     before = _materializations(stack)
 
@@ -64,7 +64,7 @@ def test_postgres_schemas(stack: Stack, thorough: bool):
     assert ["postgis"] in stack.sql(EXPECTED, "select extname from pg_extension")
 
     # A build in the store, and schemas owned by the build engine's role, as a build's are.
-    stack.put_blob(PUBLISHING, f"{live_prefix}build/build_metadata.json", "{}")
+    stack.put_blob(BUILDS, f"{live_prefix}build/build_metadata.json", "{}")
     for schema in SEEDED:
         stack.sql(
             DATABASE,
@@ -86,6 +86,6 @@ def test_postgres_schemas(stack: Stack, thorough: bool):
         assert _schemas(stack) == {LIVE, OTHER}
         assert DATABASE in _databases(stack)
     finally:
-        stack.clear_blob(PUBLISHING, live_prefix)
+        stack.clear_blob(BUILDS, live_prefix)
         for schema in (LIVE, OTHER):
             stack.sql(DATABASE, f'drop schema if exists "{schema}" cascade')

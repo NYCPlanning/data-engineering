@@ -54,6 +54,8 @@ from dcpy.lifecycle.stores.models import (
     DraftKey,
     ProductKey,
     PublishKey,
+    bucket_for,
+    builds_bucket,
 )
 from dcpy.utils import s3, s3_metadata
 from dcpy.utils.logging import logger
@@ -68,13 +70,16 @@ def _prefix_exists(bucket: str, prefix: str) -> bool:
 
 
 class _BucketLister:
-    """The default bucket, for listing versions with the layout."""
+    """A bucket (the publishing bucket by default), for listing versions with the layout."""
+
+    def __init__(self, bucket: str | None = None):
+        self.bucket = bucket
 
     def exists(self, key: str) -> bool:
-        return _prefix_exists(_bucket(), key)
+        return _prefix_exists(self.bucket or _bucket(), key)
 
     def get_subfolders(self, prefix: str) -> list[str]:
-        return s3.get_subfolders(_bucket(), f"{prefix}/")
+        return s3.get_subfolders(self.bucket or _bucket(), f"{prefix}/")
 
 
 def _bucket() -> str:
@@ -85,18 +90,24 @@ def _bucket() -> str:
 
 
 def exists(key: ProductKey) -> bool:
-    return _prefix_exists(_bucket(), key.path)
+    return _prefix_exists(bucket_for(key), key.path)
 
 
 _METADATA_KEY = f"{LAYOUT.CONTENT_STAGE}/build_metadata.json"
 
 
 def _copy_to_new_folder(
-    source: str, target: str, build_metadata: BuildMetadata, *, max_files: int
+    source: str,
+    target: str,
+    build_metadata: BuildMetadata,
+    *,
+    max_files: int,
+    source_bucket: str | None = None,
 ) -> None:
-    """Copy `source/` to `target/`, which mustn't exist yet: drafts and published versions
-    are immutable. build_metadata.json is written once, from `build_metadata`, rather than
-    copied and then rewritten."""
+    """Copy `source/` (in `source_bucket`, by default the publishing bucket) to `target/` in
+    the publishing bucket, which mustn't exist yet: drafts and published versions are
+    immutable. build_metadata.json is written once, from `build_metadata`, rather than copied
+    and then rewritten."""
     bucket = _bucket()
     if _prefix_exists(bucket, target):
         raise FileExistsError(
@@ -104,9 +115,10 @@ def _copy_to_new_folder(
             "version or revision."
         )
     s3.copy_folder(
-        bucket,
+        source_bucket or bucket,
         source,
         target,
+        target_bucket=bucket,
         max_files=max_files,
         keep_existing=True,
         exclude={_METADATA_KEY},
@@ -130,7 +142,7 @@ def _copy_to_new_folder(
 def get_build_metadata(product_key: ProductKey) -> BuildMetadata:
     """Retrieve a product build metadata from s3."""
     key = f"{LAYOUT.files_path(product_key)}/build_metadata.json"
-    bucket = _bucket()
+    bucket = bucket_for(product_key)
     if not s3.object_exists(bucket, key):
         if not exists(product_key):
             raise FileNotFoundError(f"Product {product_key} does not exist")
@@ -200,7 +212,9 @@ def get_draft_revision_label(product: str, version: str, revision_num: int) -> s
 # Replace with: builds.list_builds(product)
 # Search for: "publishing.get_builds"
 def get_builds(product: str) -> list[str]:
-    return sorted(LAYOUT.list_builds(product, _BucketLister()), reverse=True)
+    return sorted(
+        LAYOUT.list_builds(product, _BucketLister(builds_bucket())), reverse=True
+    )
 
 
 def get_previous_version(
@@ -241,7 +255,7 @@ def get_previous_version(
 # Replace with: builds.get_filenames(product, build) [currently NotImplemented]
 # Search for: "publishing.get_filenames"
 def get_filenames(product_key: ProductKey) -> set[str]:
-    return s3.get_filenames(_bucket(), LAYOUT.files_path(product_key))
+    return s3.get_filenames(bucket_for(product_key), LAYOUT.files_path(product_key))
 
 
 def generate_metadata() -> dict[str, str]:
@@ -260,7 +274,7 @@ def upload(
     if not output_path.is_dir():
         raise Exception("'upload' expects output_path to be a directory, not a file")
     s3.upload_folder(
-        _bucket(),
+        bucket_for(build_key),
         output_path,
         Path(build_key.path),
         contents_only=True,
@@ -311,8 +325,8 @@ def promote_to_draft(
     draft_revision_summary: str = "",
     download_metadata: bool = False,
 ) -> DraftKey:
-    bucket = _bucket()
-    if s3.list_objects(bucket, f"{build_key.path}/failed/"):
+    builds_bucket = bucket_for(build_key)
+    if s3.list_objects(builds_bucket, f"{build_key.path}/failed/"):
         raise ValueError(f"{build_key} failed, so it can't be promoted to draft")
     version = get_version(build_key)
 
@@ -333,14 +347,18 @@ def promote_to_draft(
     draft_key = DraftKey(build_key.product, version, draft_revision_label)
     whole_build = replace(build_key, stage=None).path + "/"
     _copy_to_new_folder(
-        whole_build, draft_key.path + "/", build_metadata, max_files=max_files
+        whole_build,
+        draft_key.path + "/",
+        build_metadata,
+        max_files=max_files,
+        source_bucket=builds_bucket,
     )
 
     logger.info(
         f"Promoted {build_key.product} to drafts as {version}/{draft_revision_label}"
     )
     if not keep_build:
-        s3.delete(bucket, whole_build)
+        s3.delete(builds_bucket, whole_build)
 
     if download_metadata:
         download_file(
@@ -448,7 +466,8 @@ def download_published_version(
 def file_exists(product_key: ProductKey, filepath: str) -> bool:
     """Returns true if given file exists within outputs for given product key"""
     return s3.object_exists(
-        bucket=_bucket(), key=f"{LAYOUT.files_path(product_key)}/{filepath}"
+        bucket=bucket_for(product_key),
+        key=f"{LAYOUT.files_path(product_key)}/{filepath}",
     )
 
 
@@ -459,15 +478,18 @@ def file_exists(product_key: ProductKey, filepath: str) -> bool:
 def get_file(product_key: ProductKey, filepath: str) -> BytesIO:
     """Returns file as BytesIO given product key and path within output folder"""
     return s3.get_file_as_stream(
-        _bucket(), f"{LAYOUT.files_path(product_key)}/{filepath}"
+        bucket_for(product_key), f"{LAYOUT.files_path(product_key)}/{filepath}"
     )
 
 
 T = TypeVar("T")
 
 
-def _read_data_helper(path: str, filereader: Callable[[BytesIO], T], **kwargs) -> T:
-    bucket = _bucket()
+def _read_data_helper(
+    product_key: ProductKey, filepath: str, filereader: Callable[[BytesIO], T], **kwargs
+) -> T:
+    bucket = bucket_for(product_key)
+    path = f"{LAYOUT.files_path(product_key)}/{filepath}"
     if not s3.object_exists(bucket, path):
         raise FileNotFoundError(f"publishing file {path} not found.")
     with s3.get_file_as_stream(bucket, path) as stream:
@@ -483,9 +505,7 @@ def read_csv(product_key: ProductKey, filepath: str, **kwargs) -> pd.DataFrame:
     product_key -- a key to find a specific instance of a data product
     filepath -- the filepath of the desired csv in the output folder
     """
-    return _read_data_helper(
-        f"{LAYOUT.files_path(product_key)}/{filepath}", pd.read_csv, **kwargs
-    )
+    return _read_data_helper(product_key, filepath, pd.read_csv, **kwargs)
 
 
 def read_shapefile(product_key: ProductKey, filepath: str) -> gpd.GeoDataFrame:
@@ -497,9 +517,7 @@ def read_shapefile(product_key: ProductKey, filepath: str) -> gpd.GeoDataFrame:
     """
     import geopandas as gpd
 
-    return _read_data_helper(
-        f"{LAYOUT.files_path(product_key)}/{filepath}", gpd.read_file
-    )
+    return _read_data_helper(product_key, filepath, gpd.read_file)
 
 
 def get_zip(product_key: ProductKey, filepath: str) -> ZipFile:
@@ -510,7 +528,7 @@ def get_zip(product_key: ProductKey, filepath: str) -> ZipFile:
     filepath -- the filepath of the desired csv in the output folder
     """
     stream = s3.get_file_as_stream(
-        _bucket(), f"{LAYOUT.files_path(product_key)}/{filepath}"
+        bucket_for(product_key), f"{LAYOUT.files_path(product_key)}/{filepath}"
     )
     zip = ZipFile(stream)
     return zip
@@ -539,7 +557,9 @@ def download_file(
     )
     logger.info(f"Downloading {product_key}, {filepath} -> {output_filepath}")
     s3.download_file(
-        _bucket(), f"{LAYOUT.files_path(product_key)}/{filepath}", output_filepath
+        bucket_for(product_key),
+        f"{LAYOUT.files_path(product_key)}/{filepath}",
+        output_filepath,
     )
     return output_filepath
 

@@ -54,7 +54,7 @@ transform, export, upload; `template_build_in_runner.sh`) and `products/template
 tests against it. Inputs come from the seed (see [Seed data](#seed-data)), the build engine is the
 `template` database (schema `db_template`; template's build database in
 `python/gde/dcpy/gde/postgres_schemas.yml`), and the build lands in
-`products/builds/template/<build id>/`. It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
+`builds/template/<build id>/` (the `builds` bucket). It takes about three minutes from a cold `up` (Apple silicon, emulated) and prints each step's
 log as it goes. `TEMPLATE_PLAN_ARGS` replaces the plan's arguments (default `recipe`). This is what
 CI runs for template (`template_test.yml`, `template_build.yml`, through `stack_test.yml`), so
 template never touches DigitalOcean, Azure storage or a real build database.
@@ -66,7 +66,7 @@ docker compose -f apps/stack/docker-compose.yml exec postgres psql -U de_build -
   -c "select borough, places_count from db_template.templatedb_boroughs"
 ```
 
-and list `products/builds/template/` as in [Check what landed](#archives-dagster-didnt-write).
+and list `template/` in the `builds` bucket as in [Check what landed](#archives-dagster-didnt-write).
 
 ## Build, promote, approve, publish and distribute template through Dagster
 
@@ -78,7 +78,7 @@ python apps/stack/launch.py build '{"product": "template"}'
 ```
 
 It prints the run's URL and waits (a few minutes; dbt runs in `transform`). The build lands in
-`products/builds/template/<build id>/build/` and shows as partition `<build id>` of
+`builds/template/<build id>/build/` (bucket `builds`) and shows as partition `<build id>` of
 `template/builds` (Assets, group `template`); the build engine is the `template` database (the
 build job sets `BUILD_ENGINE_DB` from `python/gde/dcpy/gde/postgres_schemas.yml`), schema
 `template_<build id>`. Its `build_metadata.json` has every
@@ -210,7 +210,8 @@ All S3 traffic from the runner goes to `http://de-blob-gateway:7070` with the lo
 `DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse DigitalOcean outright.
 
 The runner uses Azure's buckets and layout: `RECIPES_BUCKET=recipes`, `PUBLISHING_BUCKET=products`,
-`PRIVATE_BUCKET=recipes`. Ingest archives land in `recipes/ingest/datasets/` and
+`BUILDS_BUCKET=builds`, `PRIVATE_BUCKET=recipes`. Builds and their plans land at the root of
+`builds` (`builds/<product>/<build id>/`), drafts and published versions in `products`. Ingest archives land in `recipes/ingest/datasets/` and
 `recipes/ingest/raw/`, and `edm.private` (files other teams hand over) uses the inbox,
 `recipes/inbox/`. Inbox templates (`type: inbox`) name no bucket; their keys are relative to the
 inbox.

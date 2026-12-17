@@ -62,8 +62,8 @@ az containerapp create \
 Use `/_stcore/health` on port 8501 for the QA container's health probe.
 
 `de-tools` reads the same stores as `de-dagster-runner`, so give it the same buckets and layout:
-`RECIPES_BUCKET=recipes`, `PUBLISHING_BUCKET=products`, `PRIVATE_BUCKET=recipes`,
-`RECIPES_BUCKET_ROOT_FOLDER=ingest` (see the runner's env table below). No bucket, folder or
+`RECIPES_BUCKET=recipes`, `PUBLISHING_BUCKET=products`, `BUILDS_BUCKET=builds`,
+`PRIVATE_BUCKET=recipes`, `RECIPES_BUCKET_ROOT_FOLDER=ingest` (see the runner's env table below). No bucket, folder or
 database on Azure has an `edm-` or `db-` name.
 
 The launcher at `/lifecycle` (a page per job, `/lifecycle-<job>`) starts runs on Dagster through its GraphQL API: the run backend `dcpy.gde.setup()` registers (`dcpy.gde.dagster`), behind `dcpy.lifecycle.launch`.
@@ -329,7 +329,8 @@ Env vars for `de-dagster-runner` (what ingest reads, plus `BUILD_ENGINE_SERVER` 
 | `AWS_SECRET_ACCESS_KEY` | secret | gateway secret key |
 | `AWS_DEFAULT_REGION` | plain | `us-east-1`; the signing region, should match the gateway's |
 | `RECIPES_BUCKET` | plain | `recipes` (the default): ingest archives under `ingest/`, the inbox under `inbox/` |
-| `PUBLISHING_BUCKET` | plain | `products`: the publishing store. Required, no default in lifecycle |
+| `PUBLISHING_BUCKET` | plain | `products`: drafts and published versions. Required, no default in lifecycle |
+| `BUILDS_BUCKET` | plain | `builds`: builds and their plans, at the bucket's root. Unset, they go in `products/builds/`. The container has a lifecycle rule deleting blobs after 90 days |
 | `PRIVATE_BUCKET` | plain | `recipes`: there's no private bucket on Azure (unset means the recipes bucket too) |
 | `INBOX_ROOT_FOLDER` | plain, optional | defaults to `inbox`: `edm.private` reads `recipes/inbox/<id>/<version>/`, and `type: inbox` template sources read `recipes/inbox/<key>` |
 | `RECIPES_BUCKET_ROOT_FOLDER` | plain, optional | defaults to `ingest`: ingest writes, and builds read, `recipes/ingest/datasets/` and `ingest/raw/` |
@@ -367,7 +368,7 @@ az containerapp create --name de-dagster-runner \
   --env-vars DAGSTER_PG_URL=secretref:dagster-pg-url DCPY_CATALOG_PG_URL=secretref:catalog-pg-url \
     AWS_S3_ENDPOINT=https://de-blob-gateway.itd-data.dcp.nycnet AWS_DEFAULT_REGION=us-east-1 \
     AWS_ACCESS_KEY_ID=secretref:s3-key AWS_SECRET_ACCESS_KEY=secretref:s3-secret \
-    RECIPES_BUCKET=recipes PUBLISHING_BUCKET=products PRIVATE_BUCKET=recipes \
+    RECIPES_BUCKET=recipes PUBLISHING_BUCKET=products BUILDS_BUCKET=builds PRIVATE_BUCKET=recipes \
     DCPY_CATALOG_STORES=edm.recipes.datasets,do.edm.recipes.datasets # etc.
 
 # on an existing runner
