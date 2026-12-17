@@ -275,6 +275,14 @@ _STATUS_MEANINGS = {
 }
 
 
+def _difference_text(row: dict[str, str]) -> str:
+    """The row's description, or for a row tracked in ADO (its write-up lives there),
+    the work item's title without its leading [output] tag."""
+    if row["description"]:
+        return row["description"]
+    return re.sub(r"^\[[^\]]*\]\s*", "", row["ado_title"])
+
+
 def _status_cell(row: dict[str, str]) -> str:
     """Status, plus which side the build follows when the difference is deliberate."""
     status = row["status"].capitalize()
@@ -337,7 +345,7 @@ def _known_differences_section(
     )
     for row in rows:
         _warn_on_internal_references(
-            row["description"], f"known difference {row['id']}"
+            _difference_text(row), f"known difference {row['id']}"
         )
     # the reviewers who sign off on this group's outputs
     required = _required_reviewers(outputs)
@@ -362,8 +370,8 @@ def _known_differences_section(
                 rows=[
                     [
                         row["id"],
-                        row["scope"],
-                        row["description"],
+                        row["scope"] or "–",
+                        _difference_text(row),
                         _status_cell(row),
                     ]
                     + [_REVIEW_STATUS_LABELS[row[column]] for column, _ in reviewers]
