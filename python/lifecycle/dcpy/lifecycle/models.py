@@ -18,11 +18,13 @@ class LifecycleDatasetResult(SortedSerializedBase):
 class DistributeResult(LifecycleDatasetResult):
     destination_id: str
     local_package_path: Path | None = None
+    receipt: str | None = None  # the push's receipt, in the published store
 
 
 class PackageAssembleResult(LifecycleDatasetResult):
     source_id: str
     package_path: Path | None = None
+    key: str | None = None  # the package, in the published store
     validation_errors: list[tuple] = []
 
 

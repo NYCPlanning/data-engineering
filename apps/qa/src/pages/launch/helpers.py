@@ -15,6 +15,8 @@ from dcpy.lifecycle.launch.models import REQUESTS
 from dcpy.lifecycle.launch.runs import RunStatus
 
 JOBS = list(REQUESTS)
+# The jobs acting on a published version's datasets.
+DISTRIBUTION_JOBS = ("package_datasets", "distribute")
 
 # The field naming what a run is for, per job: its runs are tagged with it (dcpy's launch helper),
 # so it's also what recent runs are listed by.
@@ -104,9 +106,13 @@ def _options(job: str, name: str, subject: str | None) -> list[str] | None:
             return choices.template_modes(subject)
         return None
     if name == "product":
-        # Distribute also takes products built elsewhere (product metadata only); the rest
-        # act on builds and drafts, so only products with a folder under products/.
-        return choices.products() if job == "distribute" else choices.product_folders()
+        # Package and distribute also take products built elsewhere (product metadata only);
+        # the rest act on builds and drafts, so only products with a folder under products/.
+        return (
+            choices.products()
+            if job in DISTRIBUTION_JOBS
+            else choices.product_folders()
+        )
     product = subject
     if not product:
         return None
@@ -114,8 +120,10 @@ def _options(job: str, name: str, subject: str | None) -> list[str] | None:
         return choices.recipe_files(product)
     if job == "distribute" and name == "destination_ids":
         return choices.destinations(product)
-    if job == "distribute" and name == "datasets":
+    if job in DISTRIBUTION_JOBS and name == "datasets":
         return choices.datasets(product)
+    if job == "package_datasets" and name == "source":
+        return choices.destinations(product)
     if job == "distribute" and name == "destination_tags":
         return choices.destination_tags(product)
     if job == "distribute" and name == "destination_types":

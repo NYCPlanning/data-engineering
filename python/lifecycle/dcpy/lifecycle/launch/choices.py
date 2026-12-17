@@ -87,20 +87,19 @@ def distribute_destinations(
 ) -> list[str]:
     """The destinations (product.dataset.destination_id) a distribute request with these
     filters goes to, as its dry run lists them."""
+    from dcpy.lifecycle.distribute import requests
     from dcpy.lifecycle.launch.models import DistributeRequest
-    from dcpy.lifecycle.scripts import package_and_distribute
 
     request = DistributeRequest.model_validate(
         {
             "product": product,
-            "source": "",  # doesn't pick destinations
             "datasets": datasets,
             "destination_ids": destination_ids,
             "destination_tags": destination_tags,
             "destination_types": destination_types,
         }
     )
-    return package_and_distribute.request_destinations(request, org_md)
+    return requests.request_destinations(request, org_md)
 
 
 def datasets(product: str, org_md: OrgMetadata | None = None) -> list[str]:

@@ -17,8 +17,11 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   requested from the approvals source, in its own op.
 - `publish` (PublishRequest): a draft to its published version, reported as a partition of
   `<product>/published`, with the approval dcpy recorded.
-- `distribute` (DistributeRequest): to the product metadata's destinations; each one that
-  succeeds is reported as a partition (the version) of `<product>/<dataset>/<destination>`.
+- `package_datasets` (PackageRequest): writes a version's dataset packages to the published store,
+  assembled from a source in product metadata (e.g. BYTES). Not reported as assets yet.
+- `distribute` (DistributeRequest): pushes a version's dataset packages to the product
+  metadata's destinations, each push leaving a receipt; each one that succeeds is reported as
+  a partition (the version) of `<product>/<dataset>/<destination>`.
 - `published_grid`: adds each product's grid (dcpy.lifecycle.product_versions.grid) as
   partitions of `<product>/published`.
 
@@ -42,6 +45,7 @@ from dagster import (
 from dcpy.lifecycle.launch import (
     BuildRequest,
     DistributeRequest,
+    PackageRequest,
     PromoteRequest,
     PublishRequest,
 )
@@ -61,6 +65,7 @@ FIRST_OPS = {
     "build": ("plan", BuildRequest),
     "promote": ("promote_build", PromoteRequest),
     "publish": ("publish_draft", PublishRequest),
+    "package_datasets": ("package_version", PackageRequest),
     "distribute": ("distribute_version", DistributeRequest),
 }
 
@@ -341,13 +346,41 @@ def publish_job():
     publish_op()
 
 
+### package
+@op(name="package_version", config_schema=REQUEST_CONFIG)
+def package_datasets_op(context: OpExecutionContext) -> None:
+    from dcpy.lifecycle.package import dataset_packages
+
+    request = _request(context, PackageRequest)
+    results = dataset_packages.run_request(request)
+    for r in results:
+        context.log.info(
+            f"{r.product}.{r.dataset} {r.version}: {r.result_summary} {r.key}"
+        )
+    failed = [r for r in results if not r.success]
+    for r in failed:
+        context.log.error(
+            f"{r.product}.{r.dataset}: {r.result_summary}\n{r.result_details}"
+        )
+    if failed:
+        raise Failure(f"{len(failed)} of {len(results)} package(s) failed; see the log")
+
+
+@job(
+    name="package_datasets",
+    description="Package a product version's datasets (dcpy.lifecycle.launch.PackageRequest).",
+)
+def package_job():
+    package_datasets_op()
+
+
 ### distribute
 @op(name="distribute_version", config_schema=REQUEST_CONFIG)
 def distribute_op(context: OpExecutionContext) -> None:
-    from dcpy.lifecycle.scripts import package_and_distribute
+    from dcpy.lifecycle.distribute import requests
 
     request = _request(context, DistributeRequest)
-    results = package_and_distribute.run_request(request)
+    results = requests.run_request(request)
     ok = [r for r in results if r.success and not request.dry_run]
     reporting.report(
         context,
@@ -357,7 +390,7 @@ def distribute_op(context: OpExecutionContext) -> None:
                 r.dataset,
                 r.destination_id,
                 r.version,
-                source=request.source,
+                receipt=r.receipt or "",
                 summary=r.result_summary or "",
             )
             for r in ok
