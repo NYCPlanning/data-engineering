@@ -1,12 +1,17 @@
-"""Each buildable product's assets (dcpy.lifecycle.products.buildable), in a group named after
-the product:
+"""Each buildable product's assets (dcpy.lifecycle.products.buildable). In group
+`product_<product>`:
 
 - `<product>/builds`: partition = build id (`{timestamp}-{version}`)
 - `<product>/drafts`: partition = `<version>/<revision>`. Not for a product we don't build
   (dcpy.lifecycle.builds.collect): its builds are published with no draft.
 - `<product>/published`: partition = version
-- `<product>/<dataset>/<destination>`: one per destination in the product's metadata,
-  partitioned like `published` (a distribution is of a published version)
+
+and in `product_<product>_distribution`, partitioned like `published` (a dataset has its
+product's versions):
+
+- `<product>/<dataset>.package`: the dataset's package, one per dataset with destinations in the
+  product's metadata
+- `<product>/<dataset>.<destination>`: the package pushed there, one per destination
 
 Partitions are dynamic and only ever added: by the jobs as they write, by the mirror sensor for
 what was written elsewhere, and by the grid job for versions a cadence expects. Nothing
@@ -22,6 +27,7 @@ BUILDS = "builds"
 DRAFTS = "drafts"
 PUBLISHED = "published"
 KINDS = (BUILDS, DRAFTS, PUBLISHED)
+PACKAGE = "package"
 
 # Partitions definitions are stored by name, apart from asset keys, so renaming a kind's asset
 # keeps its partitions. Never change these values: a new name starts with no partitions.
@@ -32,12 +38,31 @@ def asset_key(product: str, kind: str) -> AssetKey:
     return AssetKey([product, kind])
 
 
+def package_key(product: str, dataset: str) -> AssetKey:
+    return AssetKey([product, f"{dataset}.{PACKAGE}"])
+
+
 def destination_key(product: str, dataset: str, destination: str) -> AssetKey:
-    return AssetKey([product, dataset, destination])
+    return AssetKey([product, f"{dataset}.{destination}"])
+
+
+def packaged_dataset(key: AssetKey) -> tuple[str, str] | None:
+    """(product, dataset) of a package asset's key, else None."""
+    if len(key.path) != 2 or not key.path[1].endswith(f".{PACKAGE}"):
+        return None
+    return key.path[0], key.path[1].removesuffix(f".{PACKAGE}")
+
+
+def product_group(product: str) -> str:
+    return f"product_{product}"
+
+
+def distribution_group(product: str) -> str:
+    return f"product_{product}_distribution"
 
 
 def partitions_def_name(product: str, kind: str) -> str:
-    """Destinations share their product's `published` partitions."""
+    """Packages and destinations share their product's `published` partitions."""
     return f"{product}__{PARTITIONS_DEF_SUFFIXES[kind]}"
 
 
@@ -54,6 +79,7 @@ class Destination:
     product: str
     dataset: str
     destination: str
+    type: str
 
 
 def buildable_products() -> list[str]:
@@ -69,10 +95,12 @@ def destinations(product_names: list[str]) -> list[Destination]:
     """Every destination in the products' metadata. Products without metadata have none."""
     org_md = product_metadata.load()
     known = set(org_md.metadata.products)
-    paths = org_md.query_product_dataset_destinations(
-        product_ids={p for p in product_names if p in known}
-    )
-    return [Destination(*p.split(".")) for p in sorted(paths)]
+    found = [
+        Destination(p, d["dataset_id"], d["destination_id"], d["destination_type"])
+        for p in sorted(set(product_names) & known)
+        for d in org_md.product(p).all_destinations()
+    ]
+    return sorted(found, key=lambda d: (d.product, d.dataset, d.destination))
 
 
 _DESCRIPTIONS = {
@@ -88,7 +116,7 @@ def product_specs(product: str, collected: bool = False) -> list[AssetSpec]:
         AssetSpec(
             key=asset_key(product, kind),
             partitions_def=partitions_def(product, kind),
-            group_name=product,
+            group_name=product_group(product),
             description=_DESCRIPTIONS[kind].format(p=product),
             tags={"product": product},
         )
@@ -97,12 +125,39 @@ def product_specs(product: str, collected: bool = False) -> list[AssetSpec]:
     ]
 
 
+# Dagster shows an icon for a kind it knows; Open Data is Socrata.
+_DESTINATION_KINDS = {"open_data": "socrata"}
+
+
+def package_spec(product: str, dataset: str) -> AssetSpec:
+    return AssetSpec(
+        key=package_key(product, dataset),
+        partitions_def=partitions_def(product, PUBLISHED),
+        group_name=distribution_group(product),
+        description=f"Packages of {product}.{dataset}: one partition per version packaged.",
+        deps=[asset_key(product, PUBLISHED)],
+        kinds={PACKAGE},
+        tags={"product": product, "dataset": dataset},
+    )
+
+
 def destination_spec(d: Destination) -> AssetSpec:
     return AssetSpec(
         key=destination_key(d.product, d.dataset, d.destination),
         partitions_def=partitions_def(d.product, PUBLISHED),
-        group_name=d.product,
-        description=f"Versions of {d.product}.{d.dataset} distributed to {d.destination}.",
-        deps=[asset_key(d.product, PUBLISHED)],
-        tags={"product": d.product},
+        group_name=distribution_group(d.product),
+        description=f"Versions of {d.product}.{d.dataset} distributed to {d.destination} "
+        f"({d.type}).",
+        deps=[package_key(d.product, d.dataset)],
+        kinds={_DESTINATION_KINDS.get(d.type, d.type)},
+        tags={"product": d.product, "dataset": d.dataset, "destination": d.destination},
     )
+
+
+def distribution_specs(found: list[Destination]) -> list[AssetSpec]:
+    """A package asset per dataset with destinations, and an asset per destination."""
+    datasets = sorted({(d.product, d.dataset) for d in found})
+    return [
+        *(package_spec(p, ds) for p, ds in datasets),
+        *(destination_spec(d) for d in found),
+    ]

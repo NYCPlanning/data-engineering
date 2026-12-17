@@ -25,6 +25,7 @@ class PackageAssembleResult(LifecycleDatasetResult):
     source_id: str
     package_path: Path | None = None
     key: str | None = None  # the package, in the published store
+    written: bool = False  # False when the same package was already there
     validation_errors: list[tuple] = []
 
 
