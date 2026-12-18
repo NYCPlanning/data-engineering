@@ -68,9 +68,10 @@ def _get_preprocessor(ds: InputDataset):
         return identity
 
 
-# Rows per batch when streaming a parquet file into Postgres. Sized to keep peak
-# memory well under a standard CI runner (~7GB) while limiting round-trips.
-PARQUET_LOAD_BATCH_SIZE = 100_000
+# Rows per batch when streaming a parquet file into Postgres; peak memory grows with
+# it, load time barely does. dcp_developments 26Q2.1 (808k rows, 120 columns) peaks at
+# 0.66 GiB with 10k rows, 1.0 GiB with 25k, 1.9 GiB with 100k, all in about 5 minutes.
+PARQUET_LOAD_BATCH_SIZE = 10_000
 
 
 def _sanitize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -116,18 +117,29 @@ def _load_parquet_chunked(
     pg_client: postgres.PostgresClient,
     include_ogc_fid_col: bool = True,
 ):
-    """Stream a parquet file into Postgres in batches, never holding it all in memory.
+    """Stream a parquet or geoparquet file into Postgres in batches, never holding it
+    all in memory. Makes the same table as loading the whole frame with _load_df.
 
-    Only safe for plain (non-geo, un-preprocessed) parquet — see load_dataset_into_pg
-    for why the preprocessor / geoparquet cases still read the whole frame.
+    The table is created from a sample with the whole file's dtypes and geometry types
+    (see geoparquet.read_sample_df), then emptied, and the batches appended to it: a
+    table created from the first batch could get a column or geometry type the later
+    batches don't fit. Not for datasets with a preprocessor (see load_dataset_into_pg).
     """
-    for i, batch in enumerate(
-        geoparquet.iter_batches_df(local_dataset_path, PARQUET_LOAD_BATCH_SIZE)
+    batch_size = PARQUET_LOAD_BATCH_SIZE
+    sample = geoparquet.read_sample_df(local_dataset_path, batch_size)
+    pg_client.insert_dataframe(
+        _drop_loader_owned_columns(_sanitize_columns(sample)), ds_table_name
+    )
+    pg_client.truncate_table(ds_table_name)
+    for batch in geoparquet.iter_batches_df(
+        local_dataset_path, batch_size, dtypes=sample.dtypes
     ):
+        if not len(batch):
+            continue
         pg_client.insert_dataframe(
             _drop_loader_owned_columns(_sanitize_columns(batch)),
             ds_table_name,
-            if_exists="replace" if i == 0 else "append",
+            if_exists="append",
         )
 
     if include_ogc_fid_col:
@@ -199,12 +211,12 @@ def load_dataset_into_pg(
             df = preprocessor(ds.id, raw_df) if has_preprocessor else raw_df
             _load_df(df, ds_table_name, pg_client, include_ogc_fid_col)
         case "pandas", DatasetType.parquet:
-            # A preprocessor may need the whole frame, and geoparquet needs geometry
-            # reconstructed into a GeoDataFrame — neither is safe to stream in batches.
-            # The plain path streams to keep large files off the runner's memory.
-            if has_preprocessor or geoparquet.is_geoparquet(local_dataset_path):
+            # A preprocessor may need the whole frame (it can aggregate, dedupe or
+            # reshape across rows), so it isn't safe to stream in batches. Everything
+            # else streams to keep large files off the runner's memory.
+            if has_preprocessor:
                 raw_df = geoparquet.read_df(local_dataset_path)
-                df = preprocessor(ds.id, raw_df) if has_preprocessor else raw_df
+                df = preprocessor(ds.id, raw_df)
                 _load_df(df, ds_table_name, pg_client, include_ogc_fid_col)
             else:
                 _load_parquet_chunked(
