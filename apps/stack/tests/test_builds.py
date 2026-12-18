@@ -185,6 +185,11 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     assert {
         k.removeprefix(prefix) for k in stack.list_blob(BUILDS, prefix)
     } == BUILD_FILES
+    # the plan: the lock file, beside the build's stages
+    plan = f"{PRODUCT}/{build_id}/plan/"
+    assert {k.removeprefix(plan) for k in stack.list_blob(BUILDS, plan)} == {
+        "recipe.lock.yml"
+    }
     # `in`, not ==: a mirror tick that listed before the fixture cleared the store can still
     # report an earlier build after the wipe
     assert build_id in _materialized(stack, "builds")

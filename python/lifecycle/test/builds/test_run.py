@@ -135,3 +135,50 @@ config:
             ),
             products_dir=products_dir,
         )
+
+
+def test_upload_pushes_every_stage_and_the_plan(
+    planned: run.PlannedBuild, create_buckets, tmp_path: Path, monkeypatch
+):
+    """The plan (the lock file) goes to the build's plan/ in the builds store, beside
+    build/, package/ and qa/."""
+    from dcpy.lifecycle import connector_registry
+    from dcpy.lifecycle.stores import connectors
+    from dcpy.lifecycle.stores.models import LAYOUT
+    from dcpy.utils import s3
+
+    bucket = "run-upload-builds"
+    s3.client().create_bucket(Bucket=bucket)
+    builds = connectors.create_builds_connector(
+        conn_type="edm.publishing.builds", s3_bucket=bucket
+    )
+    connector_registry.connectors.register(builds, conn_type=builds.conn_type)
+    monkeypatch.setenv("DCPY_BUILDS_CONNECTOR", builds.conn_type)
+
+    output = Path(planned.lock_path).parent
+    (output / "build_metadata.json").write_text("{}")
+    stage_dirs = {}
+    for stage in ("package", "qa"):
+        stage_dirs[stage] = tmp_path / f"local_{stage}"
+        stage_dirs[stage].mkdir()
+        (stage_dirs[stage] / f"{stage}.txt").write_text(stage)
+
+    uploaded = run.upload(planned, output, stage_dirs["package"], stage_dirs["qa"])
+
+    assert sorted(uploaded) == ["build", "package", "plan", "qa"]
+    root = f"{LAYOUT.build_root('test_product', planned.build_id)}/"
+    listed = s3.client().list_objects_v2(Bucket=bucket, Prefix=root)
+    keys = {o["Key"].removeprefix(root) for o in listed.get("Contents", [])}
+    assert {
+        "plan/recipe.lock.yml",
+        "build/recipe.lock.yml",
+        "build/build_metadata.json",
+        "package/package.txt",
+        "qa/qa.txt",
+    } <= keys
+    assert not any(k.startswith("build/plan/") for k in keys)
+    plan = s3.client().get_object(Bucket=bucket, Key=f"{root}plan/recipe.lock.yml")
+    assert plan["Body"].read().decode() == Path(planned.lock_path).read_text()
+    # the build's id is still the only thing listed under the product
+    assert LAYOUT.list_builds("test_product", builds.storage) == [planned.build_id]
+    assert LAYOUT.list_plans("test_product", builds.storage) == [planned.build_id]
