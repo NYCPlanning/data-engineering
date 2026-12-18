@@ -1231,7 +1231,7 @@ def test_package_form(fake):
 PRODUCT_GRID = choices.GridVersions(
     versions=["26v4", "26v3.1", "26v3", "26v2.2"],
     archived=frozenset({"26v2.2", "26v3"}),
-    default="26v3",
+    default="26v3.1",
     done_label="published",
 )
 
@@ -1266,11 +1266,11 @@ def test_build_version_from_the_product_grid(fake):
         "26v3 (published)",
         "26v2.2 (published)",
     ]
-    assert version.value == "26v3"  # the current_version in product metadata
+    assert version.value == "26v3.1"  # the next after the newest published, not current
     assert "type another" in version.help
     _launch_button(at, "build").click().run()
     assert not at.exception
-    assert fake.launched[-1]["request"]["version"] == "26v3"
+    assert fake.launched[-1]["request"]["version"] == "26v3.1"
 
     at.selectbox(key="launch_build_version_template").set_value("26v4").run()
     _launch_button(at, "build").click().run()

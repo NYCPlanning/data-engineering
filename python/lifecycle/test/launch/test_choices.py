@@ -291,17 +291,14 @@ def test_current_version_only_in_the_scheme(monkeypatch):
     assert choices.current_version("nothing") is None
 
 
-def _product_grid(published: list[str], current: str | None = None, product="pluto"):
+def _product_grid(published: list[str], product="pluto"):
     return choices.product_grid_versions(
-        product,
-        published=lambda p: published,
-        current=lambda p: current,
-        today=TODAY,
+        product, published=lambda p: published, today=TODAY
     )
 
 
 def test_product_grid_versions():
-    g = _product_grid(["26v3", "26v3.1", "26v4"], current="26v4")
+    g = _product_grid(["26v3", "26v3.1", "26v4"])
     assert g is not None
     # from the first published through today's (26v4.2: December), plus one ahead
     assert g.versions == [
@@ -315,15 +312,21 @@ def test_product_grid_versions():
     ]
     assert g.archived == {"26v3", "26v3.1", "26v4"}
     assert g.done_label == "published"
-    assert g.default == "26v4"
+    assert g.default == "26v4.1"  # the next after the newest published
 
 
-def test_product_grid_adds_a_current_patch():
-    g = _product_grid(["26v4"], current="26v4.0.1")
+def test_product_grid_default_after_a_published_patch():
+    g = _product_grid(["26v4", "26v4.0.1"])
     assert g is not None
-    assert g.versions == ["27v1", "26v4.2", "26v4.1", "26v4.0.1", "26v4"]
-    assert g.default == "26v4.0.1"
-    assert _product_grid(["26v4"]).default is None  # no current_version
+    assert g.default == "26v4.1"
+    assert _product_grid(["26v4", "26v4.1", "26v4.2", "27v1"]).default == "27v1.1"
+
+
+def test_product_grid_default_with_older_gaps():
+    # an unpublished version behind the newest published one isn't the next to build
+    g = _product_grid(["26v3", "26v4"])
+    assert g is not None and "26v3.1" in g.versions
+    assert g.default == "26v4.1"
 
 
 def test_no_product_grid():
