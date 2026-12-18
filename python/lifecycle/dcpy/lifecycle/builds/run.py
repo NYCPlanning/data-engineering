@@ -19,6 +19,7 @@ directory, and the build engine schema and dbt's target follow from the build id
 
 import os
 import shutil
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -182,15 +183,24 @@ def upload(
     package_path: Path | None = None,
     qa_path: Path | None = None,
 ) -> dict[BuildStage, str]:
-    """Upload the build's stages to the builds store. Returns each stage's path there."""
+    """Upload the build's stages to the builds store. Returns each local path uploaded,
+    by stage. The plan is the lock file, which also stays in the build's output."""
     from dcpy.lifecycle.builds import build as build_build
     from dcpy.lifecycle.builds.connector import get_builds_default_connector
 
-    with _in_build(build):
+    with _in_build(build), tempfile.TemporaryDirectory() as tmp:
         build_build.upload_build(Path(output_path), Path(build.lock_path))
         uploaded: dict[BuildStage, str] = {"build": str(output_path)}
+        plan_path = Path(tmp) / "plan"
+        plan_path.mkdir()
+        shutil.copy(build.lock_path, plan_path / LOCK_FILE)
         conn = get_builds_default_connector()
-        for stage, path in (("package", package_path), ("qa", qa_path)):
+        stages: tuple[tuple[BuildStage, Path | None], ...] = (
+            ("plan", plan_path),
+            ("package", package_path),
+            ("qa", qa_path),
+        )
+        for stage, path in stages:
             if path is None:
                 continue
             conn.push_versioned(
@@ -200,7 +210,7 @@ def upload(
                 connector_args={},
                 stage=stage,
             )
-            uploaded[stage] = str(path)  # type: ignore[index]
+            uploaded[stage] = build.lock_path if stage == "plan" else str(path)
     return uploaded
 
 
