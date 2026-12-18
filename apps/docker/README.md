@@ -455,6 +455,10 @@ CLI (`python -m dcpy.gde migrate-do-to-azure copy|root-set|show`) for runs from 
     rewrite made it newer than every real archive date.
   - the `raw/` folders those versions were ingested from (by the version in each raw
     config.json).
+  - the `raw/` folders builds read straight from the raw store (`source:
+    edm.recipes.raw_datasets`, CSCL's `dcp_cscl_gdb`): those a build record's
+    `build_metadata.json` names, and those a current `products/*/recipe.yml` pins (directly or
+    through `dataset_defaults`), so a pinned version is copied before any build uses it.
 - **Private datasets:** all of `edm-private/datasets/`, to the inbox,
   `recipes/inbox/<id>/<version>/`, where `edm.private` reads on Azure. These folders have no
   config.json: a folder is complete when every source key is at the destination with its size.

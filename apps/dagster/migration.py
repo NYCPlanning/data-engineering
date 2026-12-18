@@ -88,7 +88,8 @@ def _root_folder() -> str:
     description=(
         "What the DigitalOcean -> Azure copy copies, one manifest row per folder "
         "(do_azure_migration.items): published product versions, the recipe versions any "
-        "build used plus each dataset's latest (dcpy.gde.migrate_root_set)."
+        "build used plus each dataset's latest, and the raw folders builds and recipes read "
+        "straight from the raw store (dcpy.gde.migrate_root_set)."
     ),
     config_schema={
         # DigitalOcean's buckets, when they aren't DO_*_BUCKET or DigitalOcean's edm-* names
@@ -135,6 +136,8 @@ def migration_plan(context: AssetExecutionContext) -> MaterializeResult:
             "archived_versions": archived,
             "untraceable_published_versions": root.untraceable,
             "unresolved_inputs": len(root.unresolved),
+            "root_set_raw_inputs": len(root.raw),
+            "unresolved_raw_inputs": sorted(f"{d}/{v}" for d, v in root.raw_unresolved),
             "manifest": migrate_manifest.totals_metadata(migrate_manifest.totals()),
         }
     )

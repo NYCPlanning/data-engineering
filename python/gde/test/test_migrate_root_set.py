@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 import pytest
 from moto import mock_aws
 
+from dcpy import configuration
 from dcpy.gde import migrate_root_set as root_set
 from dcpy.utils import s3
 
@@ -149,6 +150,95 @@ def test_compute():
     assert found.unresolved == {("dcp_zoning", "old"): {"db-colp/publish/2024-06-05/"}}
 
 
+RAW_TS = "2026-11-06T13:03:25.754366-05:00"
+RAW = "edm.recipes.raw_datasets"
+
+
+def test_raw_inputs_kept_apart():
+    record = root_set.BuildRecord(
+        "db-cscl/draft/26d/1/",
+        "draft",
+        build_metadata=_metadata(
+            {"id": "dcp_cscl_gdb", "version": RAW_TS, "source": RAW},
+            {"id": "dcp_cscl_gdb", "version": RAW_TS, "source": RAW},
+            {"id": "dcp_colp", "version": "20240101", "source": "edm.recipes.datasets"},
+        ),
+    )
+    assert root_set.raw_inputs(record) == [
+        root_set.InputRef("dcp_cscl_gdb", RAW_TS, RAW)
+    ]
+    assert root_set.inputs(record) == [
+        root_set.InputRef("dcp_colp", "20240101", "edm.recipes.datasets")
+    ]
+    found = root_set.compute([record], ARCHIVED)
+    assert found.raw == {("dcp_cscl_gdb", RAW_TS): {"db-cscl/draft/26d/1/"}}
+    # not a processed version: neither in the set nor unresolved
+    assert ("dcp_cscl_gdb", RAW_TS) not in found.pairs
+    assert ("dcp_cscl_gdb", RAW_TS) not in found.unresolved
+    assert found.build_used == {("dcp_colp", "20240101")}
+
+
+def test_recipe_raw_inputs():
+    recipe = {
+        "inputs": {
+            "dataset_defaults": {"source": RAW},
+            "datasets": [
+                {"name": "dcp_cscl_gdb", "version": RAW_TS, "import_as": "a"},
+                {"name": "dcp_cscl_gdb", "version": RAW_TS, "import_as": "b"},
+                {
+                    "name": "own_source",
+                    "version": "1",
+                    "source": "edm.recipes.datasets",
+                },
+                {"name": "unpinned"},
+            ],
+        }
+    }
+    assert root_set.recipe_raw_inputs(recipe) == [
+        root_set.InputRef("dcp_cscl_gdb", RAW_TS, RAW)
+    ]
+    # a dataset's own source wins over the defaults
+    recipe = {
+        "inputs": {
+            "datasets": [
+                {"name": "a", "version": "1"},
+                {"name": "b", "version": RAW_TS, "source": RAW},
+            ]
+        }
+    }
+    assert root_set.recipe_raw_inputs(recipe) == [root_set.InputRef("b", RAW_TS, RAW)]
+    assert root_set.recipe_raw_inputs({}) == []
+
+
+def test_pinned_raw_inputs(tmp_path):
+    (tmp_path / "cscl").mkdir()
+    (tmp_path / "cscl" / "recipe.yml").write_text(
+        f"inputs:\n  dataset_defaults:\n    source: {RAW}\n"
+        f"  datasets:\n  - name: dcp_cscl_gdb\n    version: '{RAW_TS}'\n"
+    )
+    (tmp_path / "templated").mkdir()
+    (tmp_path / "templated" / "recipe.yml").write_text("version: {{ version }\n")
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "plain" / "recipe.yml").write_text(
+        "inputs:\n  datasets:\n  - name: dcp_colp\n    version: '1'\n"
+    )
+    pinned = root_set.pinned_raw_inputs(tmp_path)
+    assert pinned == [
+        (root_set.InputRef("dcp_cscl_gdb", RAW_TS, RAW), "cscl/recipe.yml")
+    ]
+    found = root_set.compute([], ARCHIVED, pinned)
+    assert found.raw == {("dcp_cscl_gdb", RAW_TS): {"cscl/recipe.yml"}}
+
+
+def test_cscl_recipe_pins_a_raw_version():
+    """The repo's CSCL recipe reads dcp_cscl_gdb from the raw store."""
+    pinned = root_set.pinned_raw_inputs(configuration.PRODUCTS_DIR)
+    assert any(
+        ref.dataset_id == "dcp_cscl_gdb" and reason == "cscl/recipe.yml"
+        for ref, reason in pinned
+    )
+
+
 def test_latest_ignores_last_modified_when_a_version_has_a_real_date():
     found = {
         "26a": root_set.Archive(_at("2026-01-01"), 1, "config"),
@@ -272,7 +362,7 @@ def test_archived_versions_read_archive_dates(client):
     assert archived["bare"]["1"].dated_by == "last_modified"
 
 
-def test_gather(client):
+def test_gather(client, tmp_path):
     _put(
         client,
         "publishing",
@@ -300,6 +390,7 @@ def test_gather(client):
         recipes_bucket="recipes",
         publishing_bucket="publishing",
         prefixes=["db-colp"],
+        products_dir=tmp_path,
     )
     assert found.versions == {
         "dcp_colp": ["20240101", "20240601"],
