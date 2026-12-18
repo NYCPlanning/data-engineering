@@ -291,7 +291,7 @@ def product_grid_versions(
         default=None,
     )
     upcoming = [v for v in newest if latest is None or versioning.parse(v) > latest]
-    if upcoming:
+    if upcoming or latest is None:
         default = upcoming[-1]
     else:
         # Published through the end of the grid: the newest one's successor.
