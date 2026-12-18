@@ -109,13 +109,6 @@ def execute_file_via_shell(engine_uri: str, path: Path, **kwargs) -> None:
         )
 
 
-def execute_query_via_shell(engine_uri: str, sql_statement) -> None:
-    """Execute sql via psql shell."""
-    cmd = f"psql {engine_uri} -v ON_ERROR_STOP=1 {sql_statement}"
-    if os.system(cmd) != 0:
-        raise Exception(f"Command has errors! {cmd}")
-
-
 class PostgresClient:
     def __init__(
         self,
