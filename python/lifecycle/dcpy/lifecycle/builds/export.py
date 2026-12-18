@@ -189,13 +189,22 @@ def export_geodataset_from_postgres(
     geom_column: str = "geom",
     geometry_type: str | None = None,  # "points" | "polygons" | None (no filter)
     layer: str | None = None,
+    keep_integer_types: bool = False,
+    geometry_name: str | None = None,
 ) -> None:
     """Export a geospatial table from postgres as a zipped shapefile or FGDB, a
-    GeoPackage, or GeoParquet."""
+    GeoPackage, or GeoParquet.
+
+    keep_integer_types: write whole-number columns as integer fields of the column's
+    width, even when they have NULLs (default: such columns come out as decimals).
+    geometry_name: name of the FGDB geometry column (default: GDAL's SHAPE).
+    """
     logger.info(
         f"Exporting geospatial table {table_name} to {file_path} in format {format}"
     )
-    gdf = _read_filtered_gdf(table_name, pg_client, geom_column, geometry_type)
+    gdf = _read_filtered_gdf(
+        table_name, pg_client, geom_column, geometry_type, keep_integer_types
+    )
 
     if format == ExportFormat.geopackage:
         datastores.write_gpkg([(layer or table_name, gdf)], file_path)
@@ -208,7 +217,17 @@ def export_geodataset_from_postgres(
         if format == ExportFormat.shapefile:
             datastores.write_shapefile_zip(gdf, table_name, file_path, tmp_dir)
         elif format == ExportFormat.gdb:
-            datastores.write_gdb_zip([(layer or table_name, gdf)], file_path, tmp_dir)
+            layer_name = layer or table_name
+            datastores.write_gdb_zip(
+                [(layer_name, gdf)],
+                file_path,
+                tmp_dir,
+                layer_options=(
+                    {layer_name: {"GEOMETRY_NAME": geometry_name}}
+                    if geometry_name
+                    else None
+                ),
+            )
 
 
 def _read_filtered_gdf(
@@ -216,8 +235,13 @@ def _read_filtered_gdf(
     client: postgres.PostgresClient | duckdb_utils.DuckDBClient,
     geom_column: str = "geom",
     geometry_type: str | None = None,
+    keep_integer_types: bool = False,
 ):
     gdf = client.read_table_gdf(table_name, geom_column=geom_column)
+    if keep_integer_types:
+        gdf = datastores.apply_integer_dtypes(
+            gdf, client.get_integer_column_dtypes(table_name)
+        )
     return datastores.filter_geometry_type(gdf, geometry_type, table_name)
 
 
@@ -525,6 +549,9 @@ def export(
         layers = []
         allow_empty: set[str] = set()
         layer_options: dict[str, dict[str, str]] = {}
+        # custom.geometry_name, for the non-parquet FGDB path (parquet-first FGDBs take
+        # GEOMETRY_NAME through layer_options instead)
+        geometry_names: dict[str, dict[str, str]] = {}
         arcs: dict[str, str] = {}
         for output in entries:
             custom = output.custom or {}
@@ -538,6 +565,7 @@ def export(
                     geo_client,
                     geom_column=custom.get("geom_column", "geom"),
                     geometry_type=custom.get("geometry_type"),
+                    keep_integer_types=custom.get("keep_integer_types", False),
                 )
             elif "geometry_type" in custom:
                 raise ValueError(
@@ -546,6 +574,8 @@ def export(
             else:
                 gdf = geo_client.read_table_df(output.name)
             layers.append((layer_name, gdf))
+            if custom.get("geometry_name"):
+                geometry_names[layer_name] = {"GEOMETRY_NAME": custom["geometry_name"]}
             if custom.get("allow_empty"):
                 allow_empty.add(layer_name)
             layer_options[layer_name] = {
@@ -580,7 +610,11 @@ def export(
         else:
             with tempfile.TemporaryDirectory() as tmp_str:
                 datastores.write_gdb_zip(
-                    layers, dataset_files_folder / filename, Path(tmp_str), allow_empty
+                    layers,
+                    dataset_files_folder / filename,
+                    Path(tmp_str),
+                    allow_empty,
+                    layer_options=geometry_names or None,
                 )
 
     if from_parquet:

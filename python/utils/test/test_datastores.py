@@ -169,3 +169,43 @@ def test_filter_geometry_type_without_null_geometry_does_not_warn():
 def test_filter_geometry_type_raises_on_unknown_family():
     with pytest.raises(ValueError, match="Unknown geometry_type 'point'"):
         datastores.filter_geometry_type(_point_gdf([Point(0, 0)]), "point", "mytable")
+
+
+def test_apply_integer_dtypes_keeps_whole_numbers_and_nulls():
+    df = pd.DataFrame({"cd": [101.0, None, 503.0], "name": ["a", "b", "c"]})
+    result = datastores.apply_integer_dtypes(df, {"cd": "Int16", "missing": "Int32"})
+    assert str(result["cd"].dtype) == "Int16"
+    assert result["cd"].tolist()[0] == 101
+    assert result["cd"].isna().tolist() == [False, True, False]
+    assert result["name"].tolist() == ["a", "b", "c"]
+
+
+def test_write_gdb_zip_keeps_integer_types_and_geometry_name(tmp_path):
+    import pyogrio
+
+    gdf = gpd.GeoDataFrame(
+        {"cd": pd.array([101, None], dtype="Int16"), "lot": [1.5, 2.0]},
+        geometry=[Point(0, 0), Point(1, 1)],
+        crs="EPSG:2263",
+    )
+    path = tmp_path / "out.gdb.zip"
+    datastores.write_gdb_zip(
+        [("layer", gdf)],
+        path,
+        tmp_path,
+        layer_options={"layer": {"GEOMETRY_NAME": "Shape"}},
+    )
+    info = pyogrio.read_info(str(path), layer="layer")
+    assert dict(zip(info["fields"], info["dtypes"])) == {
+        "cd": "int16",
+        "lot": "float64",
+    }
+    assert info["geometry_name"] == "Shape"
+
+
+def test_write_gdb_zip_defaults_unchanged_without_layer_options(tmp_path):
+    import pyogrio
+
+    path = tmp_path / "out.gdb.zip"
+    datastores.write_gdb_zip([("layer", _point_gdf([Point(0, 0)]))], path, tmp_path)
+    assert pyogrio.read_info(str(path), layer="layer")["geometry_name"] == "SHAPE"

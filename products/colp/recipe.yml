@@ -20,11 +20,13 @@ exports:
     - name: colp
       format: shp
       filename: colp.shp.zip
-      custom: { geom_column: GEOM }
+      # keep_integer_types / geometry_name: same field types and geometry name as the
+      # old ogr2ogr export, so GIS scripts that read these files keep working
+      custom: { geom_column: GEOM, keep_integer_types: true }
     - name: colp
       format: gdb
       filename: colp.gdb.zip
-      custom: { geom_column: GEOM }
+      custom: { geom_column: GEOM, keep_integer_types: true, geometry_name: Shape }
     - name: ipis_unmapped
       format: csv
       group: qaqc
