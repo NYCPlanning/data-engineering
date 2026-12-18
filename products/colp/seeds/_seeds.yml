@@ -10,7 +10,10 @@ seeds:
         source: text
         cleaned: text
   - name: modifications
-    description: Hand-made corrections applied to COLP by apply_correction.
+    description: |
+      Hand-made corrections applied to COLP by int__colp_corrected. A fix can change any
+      COLP column except DCPEDITED and GEOM. A fix naming a column COLP doesn't have fails
+      the build (tests/modifications_field_is_a_colp_column.sql).
     config:
       column_types:
         uid: text

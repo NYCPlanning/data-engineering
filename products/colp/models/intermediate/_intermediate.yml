@@ -44,7 +44,7 @@ models:
         tests:
           - not_null
   - name: int__colp_corrected
-    description: int__colp with the fixes in seeds/modifications.csv applied. Replaces apply_correction.
+    description: int__colp with the fixes in seeds/modifications.csv applied, for any column (read from int__colp when dbt compiles). Replaces apply_correction.
     columns:
       - name: natural_key
         tests:

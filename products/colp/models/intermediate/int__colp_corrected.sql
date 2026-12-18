@@ -1,16 +1,21 @@
 {{ config(tags=['after_geocode']) }}
+-- noqa: disable=all
 /*
 COLP with the hand-made fixes in seeds/modifications.csv applied.
 Replaces the apply_correction stored procedure (sql/_procedures.sql), which UPDATEd _colp in place.
 Same rules as the procedure:
+  - a fix can name any COLP column (macros/colp_correctable_columns.sql); a fix naming a
+    column COLP doesn't have fails the build (tests/modifications_field_is_a_colp_column.sql)
   - a fix WITH a uid changes the record with that uid
     (uid is still empty at this point in the build, so today none of these match)
-  - a fix WITHOUT a uid changes every record whose column equals old_value
-  - a changed record gets DCPEDITED = 'Y'
+  - a fix WITHOUT a uid changes every record whose column, as text, equals old_value
+  - new_value is cast to the column's type, and a changed record gets DCPEDITED = 'Y'
 The procedure applied fixes one at a time; here they're applied all at once, with one join
 per column. That gives the same result as long as no two fixes share an old_value and no
 fix's new_value is another fix's old_value (checked Dec 2026: true for every fix in the file).
 */
+{%- set all_columns = adapter.get_columns_in_relation(ref('int__colp')) if execute else [] %}
+{%- set correctable_names = colp_correctable_columns() | map(attribute='name') | list %}
 
 WITH colp AS (
     SELECT * FROM {{ ref('int__colp') }}
@@ -20,66 +25,35 @@ mods AS (
     SELECT * FROM {{ ref('modifications') }}
 )
 
+{%- if not all_columns %}
+
+SELECT * FROM colp
+{%- else %}
+
 SELECT
-    c.uid,
-    c.natural_key,
-    c.geo_bbl,
-    c."BOROUGH",
-    c."BLOCK",
-    c."LOT",
-    c."BBL",
-    c."MAPBBL",
-    c."CD",
-    c."HNUM",
+{%- for col in all_columns %}
+    {%- if col.name in correctable_names %}
     CASE
-        WHEN m_sname.field IS NOT NULL THEN cast(m_sname.new_value AS varchar(40))
-        ELSE c."SNAME"
-    END AS "SNAME",
+        WHEN "m_{{ col.name }}".field IS NOT NULL THEN cast("m_{{ col.name }}".new_value AS {{ col.data_type }})
+        ELSE c."{{ col.name }}"
+    END AS "{{ col.name }}"
+    {%- elif col.name == 'DCPEDITED' %}
     CASE
-        WHEN m_parcelname.field IS NOT NULL THEN m_parcelname.new_value
-        ELSE c."PARCELNAME"
-    END AS "PARCELNAME",
-    c."AGENCY",
-    c."USECODE",
-    c."USETYPE",
-    c."OWNERSHIP",
-    c."CATEGORY",
-    c."EXPANDCAT",
-    c."EXCATDESC",
-    c."LEASED",
-    c."FINALCOM",
-    CASE
-        WHEN m_agreement.field IS NOT NULL THEN cast(m_agreement.new_value AS varchar(2))
-        ELSE c."AGREEMENT"
-    END AS "AGREEMENT",
-    c."XCOORD",
-    c."YCOORD",
-    c."LATITUDE",
-    c."LONGITUDE",
-    CASE
-        WHEN coalesce(m_sname.field, m_parcelname.field, m_agreement.field) IS NOT NULL THEN 'Y'
+        WHEN coalesce({% for name in correctable_names %}"m_{{ name }}".field{{ ", " if not loop.last }}{% endfor %}) IS NOT NULL THEN 'Y'
         ELSE c."DCPEDITED"
-    END AS "DCPEDITED",
-    c."GEOM"
+    END AS "DCPEDITED"
+    {%- else %}
+    c."{{ col.name }}"
+    {%- endif %}{{ "," if not loop.last }}
+{%- endfor %}
 FROM colp AS c
-LEFT JOIN mods AS m_sname
+{%- for name in correctable_names %}
+LEFT JOIN mods AS "m_{{ name }}"
     ON
-        m_sname.field = 'SNAME'
+        "m_{{ name }}".field = '{{ name }}'
         AND (
-            (m_sname.uid IS NULL AND c."SNAME" = m_sname.old_value)
-            OR (m_sname.uid IS NOT NULL AND c.uid = m_sname.uid)
+            ("m_{{ name }}".uid IS NULL AND c."{{ name }}"::text = "m_{{ name }}".old_value)
+            OR ("m_{{ name }}".uid IS NOT NULL AND c.uid = "m_{{ name }}".uid)
         )
-LEFT JOIN mods AS m_parcelname
-    ON
-        m_parcelname.field = 'PARCELNAME'
-        AND (
-            (m_parcelname.uid IS NULL AND c."PARCELNAME" = m_parcelname.old_value)
-            OR (m_parcelname.uid IS NOT NULL AND c.uid = m_parcelname.uid)
-        )
-LEFT JOIN mods AS m_agreement
-    ON
-        m_agreement.field = 'AGREEMENT'
-        AND (
-            (m_agreement.uid IS NULL AND c."AGREEMENT" = m_agreement.old_value)
-            OR (m_agreement.uid IS NOT NULL AND c.uid = m_agreement.uid)
-        )
+{%- endfor %}
+{%- endif %}

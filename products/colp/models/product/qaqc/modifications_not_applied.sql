@@ -8,7 +8,6 @@ SELECT
     m.old_value,
     m.new_value
 FROM {{ ref('modifications') }} AS m
-WHERE m.field IN ('SNAME', 'PARCELNAME', 'AGREEMENT')
 EXCEPT ALL
 SELECT
     a.uid,
