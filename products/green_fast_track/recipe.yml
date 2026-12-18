@@ -270,10 +270,3 @@ stage_config:
         run: dbt build
         command_type: shell
     destination: edm.publishing.builds
-    connector_args:
-      # BuildsConnector.push requires build_note; BUILD_NAME is already how the recipe's own
-      # build_name gets set at plan time (see products/edde/recipe.yml for the same pattern,
-      # though edde doesn't set it)
-      - name: build_note
-        value_from:
-          env: BUILD_NAME

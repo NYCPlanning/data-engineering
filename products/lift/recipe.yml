@@ -121,7 +121,3 @@ stage_config:
         dbt build --select product &&
         dbt test --select assert_ahft_cds_in_lift
     destination: edm.publishing.builds
-    connector_args:
-    - name: build_note
-      value_from:
-        env: BUILD_NAME
