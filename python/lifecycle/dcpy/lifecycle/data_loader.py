@@ -69,9 +69,9 @@ def _get_preprocessor(ds: InputDataset):
 
 
 # Rows per batch when streaming a parquet file into Postgres; peak memory grows with
-# it. Sized to keep a wide file (dcp_developments: 120 columns) well under an 8 GiB
-# runner while limiting round-trips.
-PARQUET_LOAD_BATCH_SIZE = 100_000
+# it, load time barely does. dcp_developments 26Q2.1 (808k rows, 120 columns) peaks at
+# 0.66 GiB with 10k rows, 1.0 GiB with 25k, 1.9 GiB with 100k, all in about 5 minutes.
+PARQUET_LOAD_BATCH_SIZE = 10_000
 
 
 def _sanitize_columns(df: pd.DataFrame) -> pd.DataFrame:
