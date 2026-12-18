@@ -8,6 +8,7 @@ def colp():
         RecordsByAgencyUsetype,
         RecordsByUsetype,
     )
+    from .components.geo_fallback_report import GeoFallbackReport
     from .components.geospatial_check import GeospatialCheck
     from .components.manual_correction_report import ManualCorrection
     from .components.outlier_report import OutlierReport
@@ -47,6 +48,7 @@ def colp():
         OutlierReport(data=data)()
         ManualCorrection(data=data)()
         GeospatialCheck(data=data)()
+        GeoFallbackReport(data=data)()
 
         usetype_changes = data["usetype_changes"]
         if usetype_changes is None:
