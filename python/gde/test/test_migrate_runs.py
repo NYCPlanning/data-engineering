@@ -212,6 +212,8 @@ def _keys(dest, bucket: str) -> list[str]:
 
 def _plan(stores, templates, **kwargs):
     source, _ = stores
+    # no recipes, unless a test passes some
+    kwargs.setdefault("products_dir", templates.parent / "no_products")
     return migrate_runs.plan(
         source, BUCKETS, recipes_root_folder="ingest", templates_dir=templates,
         products=["db-pluto"], input_prefixes=["db-pluto"], workers=2, **kwargs,
@@ -263,6 +265,68 @@ def test_plan_rows(stores, templates, fake):
         "hra_facilities", "edm-recipes", "inbox/hra/facilities/HRA_Buildings_AIMS_2025.xlsx",
     )  # fmt: skip
     assert set(fake.statuses().values()) == {"pending"}
+
+
+RAW_SOURCE = "edm.recipes.raw_datasets"
+
+
+def test_plan_raw_inputs(stores, templates, fake, tmp_path):
+    """Raw folders builds read straight from the raw store are planned: one a build record
+    names, and one a recipe pins that no build has used yet."""
+    source, _ = stores
+    raw = {
+        f"raw/dcp_cscl_gdb/{ts}/{name}": body
+        for ts in ("2026-09-17T14:26:25", "2026-11-06T13:03:25", "2026-01-01T00:00:00")
+        for name, body in (("config.json", "{}"), ("ETL Working GDB.gdb.zip", ts))
+    }
+    for key, body in raw.items():
+        source.put_object(Bucket="do-recipes", Key=key, Body=body)
+    source.put_object(
+        Bucket="do-publishing",
+        Key="db-pluto/draft/26d/1-raw/build_metadata.json",
+        Body=json.dumps(
+            {
+                "recipe": {
+                    "inputs": {
+                        "datasets": [
+                            {
+                                "id": "dcp_cscl_gdb",
+                                "version": "2026-09-17T14:26:25",
+                                "source": RAW_SOURCE,
+                            }
+                        ]
+                    }
+                }
+            }
+        ),
+    )
+    products = tmp_path / "products"
+    (products / "cscl").mkdir(parents=True)
+    (products / "cscl" / "recipe.yml").write_text(
+        f"inputs:\n  dataset_defaults:\n    source: {RAW_SOURCE}\n  datasets:\n"
+        "  - name: dcp_cscl_gdb\n    version: '2026-11-06T13:03:25'\n"
+        "  - name: dcp_cscl_gdb\n    version: 'not-on-do'\n"
+    )
+    planned = _plan(stores, templates, products_dir=products)
+    assert {(r.area, r.source_prefix) for r in planned.rows} == EXPECTED_ROWS | {
+        ("raw", "raw/dcp_cscl_gdb/2026-09-17T14:26:25/"),
+        ("raw", "raw/dcp_cscl_gdb/2026-11-06T13:03:25/"),
+    }
+    by_prefix = {r.source_prefix: r for r in planned.rows}
+    pinned = by_prefix["raw/dcp_cscl_gdb/2026-11-06T13:03:25/"]
+    assert (pinned.key, pinned.version, pinned.objects, pinned.dest_prefix) == (
+        "dcp_cscl_gdb", "2026-11-06T13:03:25", 2,
+        "ingest/raw/dcp_cscl_gdb/2026-11-06T13:03:25/",
+    )  # fmt: skip
+    assert "dcp_cscl_gdb" in planned.recipe_keys
+    assert planned.root_set.raw_unresolved == {
+        ("dcp_cscl_gdb", "not-on-do"): {"cscl/recipe.yml"}
+    }
+
+    _copy(stores, templates, "dcp_cscl_gdb", execute_=True)
+    assert _keys(stores[1], "edm-recipes") == sorted(
+        f"ingest/{k}" for k in raw if "2026-01-01" not in k
+    )
 
 
 def test_dry_run_copies_nothing(stores, templates, fake):
