@@ -251,6 +251,10 @@ def _recipes_connector() -> MagicMock:
 @pytest.mark.usefixtures("file_setup_teardown")
 @pytest.mark.usefixtures("create_buckets")
 class TestRecipesNoDefaults(TestCase):
+    @pytest.fixture(autouse=True)
+    def _tmp_path(self, tmp_path):
+        self.tmp_path = tmp_path
+
     def test_plan_recipe_default_type(self):
         """Tests that default type is pg_dump if found when not otherwise specified."""
         add_required_version_var_to_env()
@@ -268,7 +272,9 @@ class TestRecipesNoDefaults(TestCase):
             DatasetType.pg_dump,
             DatasetType.parquet,
         }
-        lock_file = plan.plan(RECIPE_NO_DEFAULTS_PATH)
+        lock_file = plan.plan(
+            RECIPE_NO_DEFAULTS_PATH, output_path=self.tmp_path / "recipe.lock.yml"
+        )
         plan.recipe_from_yaml(lock_file)
 
     def test_plan_recipe_populates_archive_date(self):
