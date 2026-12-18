@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import csv
 import os
+import subprocess
+import sys
+from collections import deque
 from enum import Enum
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 import pandas as pd
 import typer
@@ -58,20 +61,52 @@ def generate_schema_tests_name(schema: str):
     return schema + "__tests"
 
 
+PSQL_ERROR_TAIL_LINES = 20
+
+
+class PsqlError(Exception):
+    """psql exited non-zero. The message carries the tail of psql's stderr."""
+
+
+def _redact_connection(text: str, engine_uri: str) -> str:
+    """Strip the connection string, and its password on its own, from psql output."""
+    text = text.replace(engine_uri, "<engine_uri>")
+    try:
+        password = urlsplit(engine_uri).password
+    except ValueError:
+        password = None
+    if password:
+        text = text.replace(password, "***").replace(unquote(password), "***")
+    return text
+
+
 def execute_file_via_shell(engine_uri: str, path: Path, **kwargs) -> None:
-    """Execute a .sql script at given path using psql CLI and kwargs to set variables."""
-    psql_vars = [f"--variable {name}={value}" for (name, value) in kwargs.items()]
-    psql_vars_text = " ".join(psql_vars)
-    cmd = f"psql {engine_uri} --variable ON_ERROR_STOP=1 {psql_vars_text} -f {path}"
-    if os.system(cmd) != 0:
-        raise Exception(f"{path} has errors!")
+    """Execute a .sql script at given path using psql CLI and kwargs to set variables.
 
+    psql's stdout and stderr still go to this process's own. On failure, the last
+    PSQL_ERROR_TAIL_LINES lines of stderr (psql's ERROR, DETAIL, HINT lines) are put in
+    the PsqlError's message, with the connection string redacted.
+    """
+    cmd = ["psql", engine_uri, "--variable", "ON_ERROR_STOP=1"]
+    for name, value in kwargs.items():
+        cmd += ["--variable", f"{name}={value}"]
+    cmd += ["-f", str(path)]
 
-def execute_query_via_shell(engine_uri: str, sql_statement) -> None:
-    """Execute sql via psql shell."""
-    cmd = f"psql {engine_uri} -v ON_ERROR_STOP=1 {sql_statement}"
-    if os.system(cmd) != 0:
-        raise Exception(f"Command has errors! {cmd}")
+    tail: deque[str] = deque(maxlen=PSQL_ERROR_TAIL_LINES)
+    with subprocess.Popen(
+        cmd, stderr=subprocess.PIPE, text=True, errors="replace"
+    ) as proc:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            line = _redact_connection(line, engine_uri)
+            sys.stderr.write(line)
+            sys.stderr.flush()
+            tail.append(line.rstrip("\n"))
+    if proc.returncode != 0:
+        stderr_tail = "\n".join(tail) if tail else "(no stderr output)"
+        raise PsqlError(
+            f"{path} has errors! psql exited {proc.returncode}:\n{stderr_tail}"
+        )
 
 
 class PostgresClient:
