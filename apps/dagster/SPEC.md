@@ -89,7 +89,7 @@ silent change in outputs fails the test.
 ### Builds → distribute
 - template_db, its inputs seeded in recipes storage.
 - Two destinations: blob storage and SFTP.
-- Create a partition, then build → promote → approve → publish → package → distribute.
+- Create a partition, then build (through package) → promote → approve → publish → distribute.
 - Pass: every asset materialized, the expected build files are in blob storage, each
   destination has a receipt and its asset was materialized from it, and each destination's
   files pull back through the connector that pushed them.
@@ -138,22 +138,31 @@ transform, package, QA), each a dcpy call. It reports the build as a partition o
 (`<version>/<revision>`); published versions are partitioned by the official version, the
 product's version grid. A patch is a new version, never an overwrite. Approval comes through dcpy (today, a label on the draft's
 GitHub issue, which promote requests unless told not to); a sensor launches publish when a draft is approved, and publish records the
-approval in the version's metadata. Datasets are packaged and distributed one by one; see
-Distribution.
+approval in the version's metadata. The build packages each dataset-variant; each is
+distributed on its own. See Distribution.
 
 A product on Postgres builds in its own database, named in dcpy.gde's `postgres_schemas.yml`;
 the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recipe.
 
-A build's outputs are parquet, one file per dataset (GeoParquet for spatial data). Builds don't
-export shapefiles, file geodatabases, CSVs or other formats; packaging generates those from the
-parquet, per destination. A target: today most products still export other formats from the
-build.
+A build's transform outputs parquet: one file per dataset-variant (GeoParquet for spatial data),
+each exported from a build table the recipe lists, optionally renamed. A table with curved
+geometry exports two files that sort together: `<name>.parquet` (linear) and
+`<name>.arcs.parquet` (its arcs). Builds don't output metadata files; a recipe may add a build
+step that does, outside the process. The build's package stage then makes the packages from
+those files, so QA and review see exactly what ships (see Distribution > Package). A target:
+today most products still export other formats from the transform, and their package section
+copies them.
+
+QA runs after package. Automated checks compare the parquet (CSCL's prod comparison becomes
+parquet to parquet); GIS reviews the packages in the draft.
 
 ### Storage layout
 - Builds are disposable, in their own bucket: `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days by the container's lifecycle rule.
 - Drafts and published versions are kept, in `products`: `{product}/{version}/draft/{revision}/`, `{product}/{version}/published/`.
-- Packages and receipts are kept with their version, in `products`:
-  `{product}/{version}/packages/{dataset}/`, `{product}/{version}/receipts/`.
+- A build's packages: `{product}/{build id}/package/{dataset}/`; promote and publish copy them
+  with the rest: `{product}/{version}/published/package/{dataset}/`.
+- Receipts are kept with their version: `{product}/{version}/receipts/`. Packages made from
+  BYTES (Distribution > Package): `{product}/{version}/packages/{dataset}/`.
 - Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
 
 ### Later
@@ -161,12 +170,14 @@ build.
 
 ## Distribution
 
-A product is built, reviewed and published whole; its datasets leave one by one. After publish,
-each dataset is packaged on its own, and each package goes to that dataset's destinations in
-product metadata (Open Data, BYTES, SFTP, ...).
+A product is built, reviewed and published whole, packages included; its datasets leave one by
+one. Each dataset's package goes to that dataset's destinations in product metadata (Open Data,
+BYTES, SFTP, ...).
 
 ### Assets
-- `<product>/<dataset>.package`: the dataset's package at a version.
+- `<product>/<dataset>.package`: the dataset(-variant)'s package at a version, the folder external
+  users are pointed to: fully packaged, with its metadata. Publish materializes it (or a
+  package-from-BYTES run), and its materialization drives distribution.
 - `<product>/<dataset>.<destination>`: that version pushed to a destination, one asset per
   destination in the dataset's metadata.
 - Both share `<product>__published`'s partitions: a dataset has its product's versions. A dataset
@@ -179,22 +190,35 @@ product metadata (Open Data, BYTES, SFTP, ...).
   declares them, every dataset has one.
 
 ### Package
-- One folder per dataset: `{product}/{version}/packages/{dataset}/`, its files and attachments.
-  Kept, never rewritten; a fix is a patch version.
-- Today packaging pulls each dataset's files from BYTES, after GIS edits our published files by
-  hand, so it's launched from de-tools. Later it generates them from the published version and
-  runs right after publish. Distribute doesn't change.
-- Formats other than parquet (shapefile, file geodatabase, CSV, ...) are generated here, from the
-  build's parquet, never exported by the build.
+- A dataset-variant's package is one folder of its files and attachments, made by the build's
+  package stage, reviewed in the draft and copied by publish. Never rewritten; a fix is a new
+  draft (or a patch version once published).
+- The recipe's `package` section lists output files. Each names its dataset(-variant), its input
+  build files (one, or many: e.g. a file geodatabase's layers), a format and a filename. Formats:
+  parquet, shapefile, file geodatabase, CSV, fixed-width DAT, and copy (a file as the transform
+  exported it). Curves are recurved for formats that hold them (file geodatabase) and linearized
+  otherwise. A build file may go into more than one dataset's package. A product can name a
+  Python module (e.g. `products/<p>/package.py`) for what nothing declarative covers.
+- Product metadata describes data, not its construction: which files a package holds and how
+  they're assembled is the recipe's (product metadata's `assembly` goes). An entry matched to a
+  product-metadata dataset file is stamped from it (Esri layer documentation, shapefile XML),
+  and the dataset's attachments (OTI data dictionary) are generated. Product metadata isn't
+  required: without it, files are packaged unstamped.
+- Packages carry product metadata as it was at build time. A later change to product metadata
+  touches no package.
+- Stopgap: products whose files GIS edits on BYTES are packaged from BYTES after publish
+  (`package_datasets`, launched from de-tools) until GIS's steps move into our package sections;
+  then the from-BYTES path goes.
 
 ### Distribute
-- Distribute reads only the package, never BYTES or the build.
+- Distribute reads only the package (`published/package/{dataset}/`, or a package made from
+  BYTES), never BYTES or the build.
 - Each push writes a receipt: `{product}/{version}/receipts/{dataset}.{destination}/{timestamp}.json`.
   Receipts are the record of distribution; `builds_mirror` reports them like builds and drafts.
   Pushing a version again writes another receipt.
-- A sensor launches distribute when the package job materializes a package, to each of that
-  dataset's destinations without `auto: false`. It ignores the mirror's reports, so a backfill
-  never pushes.
+- A sensor launches distribute when a run materializes a package (publish, or packaging from
+  BYTES), to each of that dataset's destinations without `auto: false`. It ignores the mirror's
+  reports, so a backfill never pushes.
 - Product metadata sets `auto: false` per destination; BYTES has it by default. Those, and
   re-pushes, are launched from de-tools.
 
@@ -211,7 +235,11 @@ published versions, but no drafts.
   makes the product buildable (so it gets assets), and its build is the `collect` job.
 
 ### Later
-- Holding back a dataset with a line on the approval issue, once packaging runs on its own.
+- Holding back a dataset with a line on the approval issue.
+- Repackage: a new build from an existing build's parquet, rerunning package and QA, for a
+  metadata-only fix. When it first hurts.
+- Pin a product-metadata ref per build, to package history (wants product-metadata in its own
+  repo).
 - Comparing receipts with the catalog's Open Data versions, to catch edits made on Socrata by hand.
 
 ## Launching runs
