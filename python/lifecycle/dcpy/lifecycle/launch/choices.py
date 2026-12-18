@@ -191,7 +191,7 @@ class GridVersions:
     # Done already: archived by every dataset of a template with a grid, or published.
     archived: frozenset[str]
     # A template's: the newest not yet archived whose cycle has started, else the newest. A
-    # product's: its current_version (None when it has none in its scheme).
+    # product's: the first grid version after its newest published one, the next to build.
     default: str | None
     # How a done version is marked: 26c (archived), 26v2 (published).
     done_label: str = "archived"
@@ -265,13 +265,13 @@ def product_grid_versions(
     product: str,
     *,
     published: Callable[[str], list[str]] = _published,
-    current: Callable[[str], str | None] = current_version,
     today: date | None = None,
 ) -> GridVersions | None:
-    """`product`'s grid (product_versions.grid) from its
-    published versions, newest first, the published ones marked. The default is its
-    current_version, added when it's off the grid (a patch). None when it has no grid: no
-    declared version_scheme, nothing published in it, or no successor rule."""
+    """`product`'s grid (product_versions.grid) from its published versions, newest first, the
+    published ones marked. The default is the next version to build: the first grid version
+    after its newest published one, or that one's successor (added) past the grid's end. None
+    when it has no grid: no declared version_scheme, nothing published in it, or no successor
+    rule."""
     from dcpy.lifecycle import product_versions
 
     versioning = product_versions.versioning(product)
@@ -284,12 +284,28 @@ def product_grid_versions(
         return None
     if not grid:
         return None
-    default = current(product)
-    if default is not None and default not in grid:
-        grid.append(default)
     newest = sorted(grid, key=versioning.parse, reverse=True)
     done = frozenset(v for v in newest if v in listed)
+    latest = max(
+        (versioning.parse(v) for v in listed if _in_scheme(versioning, v)),
+        default=None,
+    )
+    upcoming = [v for v in newest if latest is None or versioning.parse(v) > latest]
+    if upcoming:
+        default = upcoming[-1]
+    else:
+        # Published through the end of the grid: the newest one's successor.
+        default = versioning.next(latest).label
+        newest.insert(0, default)
     return GridVersions(newest, done, default, done_label="published")
+
+
+def _in_scheme(versioning, version: str) -> bool:
+    try:
+        versioning.parse(version)
+        return True
+    except ValueError:
+        return False
 
 
 def validate_version(
