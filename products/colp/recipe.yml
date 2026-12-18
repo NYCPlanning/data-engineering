@@ -10,6 +10,8 @@ inputs:
     version: "20250317"
   - name: dof_air_rights_lots
   - name: dcp_boroboundaries_wi
+  - name: dcp_pluto
+  - name: dcp_mappluto_wi
 
 exports:
   output_folder: output
