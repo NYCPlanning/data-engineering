@@ -147,7 +147,8 @@ def _form_tab(job: str, client) -> None:
     # The grid versions (an ingest template's, or a product's built here), when there's a grid:
     # picked from, or another typed.
     grid = None
-    # The product's current_version in product metadata: the version's default.
+    # The product's current_version in product metadata: the default for distribution jobs,
+    # and for a product without a grid.
     current = None
     if subject_value and job != "ingest":
         current = _current_version(subject_value)
@@ -179,7 +180,7 @@ def _form_tab(job: str, client) -> None:
             for f in fields
         ]
     elif grid:
-        # A template's next version to archive, a product's current one.
+        # A template's next version to archive, a product's next to build.
         fields = [
             replace(f, default=grid.default) if f.name == "version" else f
             for f in fields
