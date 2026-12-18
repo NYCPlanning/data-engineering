@@ -26,6 +26,20 @@ _GEOMETRY_FAMILIES = {
 }
 
 
+def apply_integer_dtypes(df, dtypes: dict[str, str]):
+    """Cast columns to pandas nullable integer dtypes (e.g. {"CD": "Int16"}).
+
+    numpy integers can't hold NULL, so a database integer column with any NULLs is read
+    as float64 and then written to a shapefile or FGDB as a decimal field (101.0, not
+    101). A nullable dtype keeps it whole, and its width picks the file's field type
+    (Int16 -> short integer in an FGDB). Columns not in df are skipped.
+    """
+    for column, dtype in dtypes.items():
+        if column in df.columns:
+            df[column] = df[column].astype(dtype)
+    return df
+
+
 def filter_geometry_type(gdf, geometry_type: str | None, label: str):
     """Keep only rows in one geometry family ("points" | "polygons" | "lines").
 
@@ -114,6 +128,7 @@ def _write_layers(
     path: Path,
     driver: str,
     allow_empty: set[str] | None = None,
+    layer_options: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """Write one or more named layers to a single multi-layer file (FGDB or GeoPackage).
 
@@ -125,11 +140,15 @@ def _write_layers(
     filter matched nothing. Layers named in `allow_empty` (recipe `custom.allow_empty`)
     are written as schema-only instead, for feature classes that are legitimately
     empty upstream and still have to appear in the output.
+
+    `layer_options` maps a layer name to GDAL layer creation options for it (e.g.
+    {"colp": {"GEOMETRY_NAME": "Shape"}}). Layers not in it get GDAL's defaults.
     """
     import geopandas as gpd
     import pyogrio
 
     allow_empty = allow_empty or set()
+    layer_options = layer_options or {}
     # The file is created on the first layer and the rest are appended. You can't write
     # multiple layers in one call. write_dataframe handles both GeoDataFrames (spatial,
     # one geometry type per layer) and plain DataFrames (non-spatial tables like
@@ -150,6 +169,7 @@ def _write_layers(
             driver=driver,
             layer=layer_name,
             append=i > 0,
+            layer_options=layer_options.get(layer_name) or None,
             **write_kwargs,
         )
 
@@ -159,12 +179,15 @@ def write_gdb_zip(
     file_path: Path,
     tmp_dir: Path,
     allow_empty: set[str] | None = None,
+    layer_options: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """Write one or more named layers to a zipped FGDB. See `_write_layers`."""
     import shutil
 
     gdb_name = file_path.stem
-    _write_layers(layers, tmp_dir / f"{gdb_name}.gdb", "OpenFileGDB", allow_empty)
+    _write_layers(
+        layers, tmp_dir / f"{gdb_name}.gdb", "OpenFileGDB", allow_empty, layer_options
+    )
     shutil.make_archive(
         str(file_path.with_suffix("")), "zip", tmp_dir, f"{gdb_name}.gdb"
     )

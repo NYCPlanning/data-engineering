@@ -32,3 +32,32 @@ def test_generate_engine_uri_carries_pgoptions(monkeypatch):
         "server/db?options=--search_path%3Dpr_101,public"
         "%20-c%20jit%3Doff%20-c%20default_transaction_read_only%3Doff"
     )
+
+
+def test_get_integer_column_dtypes(monkeypatch):
+    import pandas as pd
+
+    client = postgres.PostgresClient.__new__(postgres.PostgresClient)
+    client.schema = "s"
+    columns = pd.DataFrame(
+        {
+            "column_name": ["a", "b", "c", "d", "e", "f", "g"],
+            "data_type": [
+                "smallint",
+                "integer",
+                "bigint",
+                "numeric",
+                "numeric",
+                "double precision",
+                "text",
+            ],
+            "numeric_scale": [0, 0, 0, 0, 2, None, None],
+        }
+    )
+    monkeypatch.setattr(client, "execute_select_query", lambda *a, **k: columns)
+    assert client.get_integer_column_dtypes("t") == {
+        "a": "Int16",
+        "b": "Int32",
+        "c": "Int64",
+        "d": "Int64",
+    }
