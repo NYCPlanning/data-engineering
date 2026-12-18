@@ -5,10 +5,42 @@ from ruamel.yaml import YAML
 
 from dcpy.lifecycle.builds import plan
 from dcpy.lifecycle.builds.models import InputDataset, Recipe
+from dcpy.utils.logging import logger
 
 DEFAULT_RECIPE = "recipe.yml"
 
 app = typer.Typer(add_completion=False)
+
+
+def invoke_dbt(run_args: list[str]) -> None:
+    """Run a dbt command in this process (dbt's programmatic API), logging each node's status.
+
+    Raises RuntimeError if dbt raises, or if any node errors or any test fails, so a build
+    script stops at the first failed dbt step.
+    """
+    from dbt.cli.main import dbtRunner, dbtRunnerResult
+    from dbt.contracts.results import RunExecutionResult
+
+    dbt_cli_call = f"dbt {' '.join(run_args)}"
+    logger.info(f"Running '{dbt_cli_call}' ...")
+    runner_result: dbtRunnerResult = dbtRunner().invoke(run_args)
+
+    # dbtRunnerResult attributes: https://docs.getdbt.com/reference/programmatic-invocations#dbtrunnerresult
+    if runner_result.exception:
+        raise RuntimeError(runner_result.exception)
+
+    match runner_result.result:
+        case RunExecutionResult():
+            for r in runner_result.result:
+                logger.info(f"{r.node.name}: {r.status}")
+
+    if not runner_result.success:
+        logger.error(f"dbt error with args: {dbt_cli_call}")
+        raise RuntimeError(
+            "dbt invocation completed with at least one handled error "
+            "(e.g. test failure, model build error)"
+        )
+
 
 yaml = YAML()
 
