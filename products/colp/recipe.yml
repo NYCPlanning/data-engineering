@@ -10,6 +10,8 @@ inputs:
     version: "20250317"
   - name: dof_air_rights_lots
   - name: dcp_boroboundaries_wi
+  - name: dcp_pluto
+  - name: dcp_mappluto_wi
 
 exports:
   output_folder: output
@@ -26,6 +28,9 @@ exports:
       filename: colp.gdb.zip
       custom: { geom_column: GEOM }
     - name: ipis_unmapped
+      format: csv
+      group: qaqc
+    - name: geo_fallback
       format: csv
       group: qaqc
     - name: ipis_colp_geoerrors
