@@ -15,6 +15,13 @@ from dcpy.lifecycle import data_loader
 BATCH_SIZE = 2
 
 
+@pytest.fixture
+def pg(clean_build_engine):
+    """clean_build_engine drops the schema; the loader needs it to exist."""
+    clean_build_engine.create_schema()
+    return clean_build_engine
+
+
 def _mixed(path: Path) -> Path:
     """Read two rows at a time: the first batch has no nulls, a whole batch has no
     geometry, and a multipoint and a date turn up late."""
@@ -91,9 +98,9 @@ def _rows(pg_client, table: str, geom: str | None) -> pd.DataFrame:
     [(_mixed, "wkb_geometry"), (_uniform, "geometry"), (_plain, None)],
 )
 def test_streamed_load_matches_whole_frame_load(
-    clean_build_engine, tmp_path, monkeypatch, make_file, geom
+    pg, tmp_path, monkeypatch, make_file, geom
 ):
-    pg_client = clean_build_engine
+    pg_client = pg
     monkeypatch.setattr(data_loader, "PARQUET_LOAD_BATCH_SIZE", BATCH_SIZE)
     path = make_file(tmp_path / "data.parquet")
 
@@ -104,17 +111,15 @@ def test_streamed_load_matches_whole_frame_load(
         _columns(pg_client, "streamed"), _columns(pg_client, "whole")
     )
     streamed_geom = _geometry_columns(pg_client, "streamed")
-    pd.testing.assert_frame_equal(
-        streamed_geom, _geometry_columns(pg_client, "whole")
-    )
+    pd.testing.assert_frame_equal(streamed_geom, _geometry_columns(pg_client, "whole"))
     assert len(streamed_geom) == (1 if geom else 0)
     pd.testing.assert_frame_equal(
         _rows(pg_client, "streamed", geom), _rows(pg_client, "whole", geom)
     )
 
 
-def test_streamed_load_of_mixed_geometry(clean_build_engine, tmp_path, monkeypatch):
-    pg_client = clean_build_engine
+def test_streamed_load_of_mixed_geometry(pg, tmp_path, monkeypatch):
+    pg_client = pg
     monkeypatch.setattr(data_loader, "PARQUET_LOAD_BATCH_SIZE", BATCH_SIZE)
 
     data_loader._load_parquet_chunked(
