@@ -6,13 +6,14 @@ pushes the package to the stack's blob storage and SFTP server (template's desti
 `auto: false`), leaving a receipt per push. A package the mirror reports isn't distributed.
 
 template's inputs are in the seed (see apps/stack/README.md). Its recipe pins version 24Q3. Its
-build database, `template`, comes from dcpy/gde/postgres_schemas.yml, not its recipe."""
+build database, `template`, comes from dcpy/gde/postgres_schemas.yml, not its recipe. The build
+run's lifecycle data dir is gone once the run is over, and its inputs stay in the input cache."""
 
 import json
 import time
 
 import pytest
-from conftest import Stack
+from conftest import RUNNER, Stack
 
 PRODUCT = "template"
 BUILD_DATABASE = "template"
@@ -33,6 +34,20 @@ DISTRIBUTE_TIMEOUT = 300
 MIRROR_TIMEOUT = 180
 # A version only the mirror reports a package for.
 MIRRORED_VERSION = "24Q4"
+# The runner's lifecycle dirs (docker-compose.yml): each run's own, and the input cache.
+RUN_DIRS_SENSOR = "lifecycle_run_dirs"
+RUN_DIRS = "/tmp/dcpy-lifecycle/runs"
+INPUT_CACHE = "/tmp/dcpy-lifecycle/cache"
+# template's inputs (its recipe.yml)
+INPUTS = {
+    "nypl_libraries",
+    "bpl_libraries",
+    "qpl_libraries",
+    "dpr_parksproperties",
+    "dpr_greenthumb",
+    "lpc_landmarks",
+    "dcp_boroboundaries_wi",
+}
 
 ASSETS = {
     "builds": [PRODUCT, "builds"],
@@ -125,6 +140,12 @@ def _publish_runs(stack: Stack) -> list[list[str]]:
     )
 
 
+def _runner_ls(stack: Stack, path: str) -> set[str]:
+    """What's in a folder on the runner; nothing if it isn't there."""
+    out = stack.exec(RUNNER, "sh", "-c", f"ls -1 {path} 2>/dev/null || true")
+    return set(out.stdout.split())
+
+
 def _metadata(stack: Stack, bucket: str, prefix: str) -> dict:
     return json.loads(stack.read_blob(bucket, f"{prefix}/build/build_metadata.json"))
 
@@ -170,7 +191,7 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
 
     # build: every stage, uploaded to the builds bucket (at its root, nothing in products) and
     # reported as a partition of template/builds
-    _execute(stack, "build", "plan", {"product": PRODUCT})
+    build_run = _execute(stack, "build", "plan", {"product": PRODUCT})
     builds = {k.split("/")[1] for k in stack.list_blob(BUILDS, f"{PRODUCT}/")}
     assert not stack.list_blob(PUBLISHING, f"builds/{PRODUCT}/")
     assert len(builds) == 1, builds
@@ -197,6 +218,10 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     nodes = _metadata(stack, BUILDS, f"{PRODUCT}/{build_id}")["dbt_nodes"]
     assert any(n["unique_id"].startswith("model.") for n in nodes)
     assert all(n["status"] in {"success", "pass"} for n in nodes), nodes
+    # the run's lifecycle data dir is deleted once it's over; its inputs stay in the cache
+    stack.wait_for_ticks(RUN_DIRS_SENSOR)
+    assert build_run not in _runner_ls(stack, RUN_DIRS)
+    assert _runner_ls(stack, INPUT_CACHE) >= INPUTS
 
     # promote: the whole build, as draft revision 1
     _execute(

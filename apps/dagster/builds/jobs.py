@@ -8,7 +8,9 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
 
 - `build` (BuildRequest): one op per stage, each a dcpy.lifecycle.builds.run call: plan, load,
   transform (dbt runs here), package, qa, then upload, which reports the build as a partition
-  of `<product>/builds`. Re-executing from a failed op picks up from the stages before it.
+  of `<product>/builds`. Re-executing from a failed op picks up from the stages before it,
+  while the failed run's lifecycle data dir is kept (run_data: DCPY_LIFECYCLE_RUNS_DIR,
+  DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS).
   Each stage runs with BUILD_ENGINE_DB set to the product's build database, from
   dcpy/gde/postgres_schemas.yml (none for a product that isn't on Postgres); plan fails a
   Postgres product that isn't listed there, or a recipe that sets BUILD_ENGINE_DB itself.
@@ -31,13 +33,16 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
 - `published_grid`: adds each product's grid (dcpy.lifecycle.product_versions.grid) as
   partitions of `<product>/published`.
 
-Runs are tagged with their product (launchers set `product`); dagster.yaml runs one at a time
+Every op runs in its run's own lifecycle data dir (run_data.use_run_dir), deleted once the run
+is over. Runs are tagged with their product (launchers set `product`); dagster.yaml runs one at a time
 per product.
 """
 
 import os
 from pathlib import Path
 from typing import Callable
+
+from run_data import use_run_dir
 
 from dagster import (
     Failure,
@@ -123,6 +128,7 @@ def _build_engine_env(build: dict) -> dict:
 
 @op(name="plan", config_schema=REQUEST_CONFIG, out=Out(dict))
 def plan_op(context: OpExecutionContext) -> dict:
+    use_run_dir(context)
     from dcpy.gde import postgres_schemas
     from dcpy.lifecycle.builds import recipe_config, run
     from dcpy.lifecycle.launch import CONFIG_TAG
@@ -156,6 +162,7 @@ def plan_op(context: OpExecutionContext) -> dict:
 
 @op(name="load", out=Out(dict))
 def load_op(context: OpExecutionContext, build: dict) -> dict:
+    use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
     result = run.load(_planned(build))
@@ -166,6 +173,7 @@ def load_op(context: OpExecutionContext, build: dict) -> dict:
 @op(name="transform", out=Out(dict))
 def transform_op(context: OpExecutionContext, build: dict) -> dict:
     """The recipe's build commands (dbt among them), the export and the build metadata."""
+    use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
     output = run.transform(_planned(build))
@@ -175,6 +183,7 @@ def transform_op(context: OpExecutionContext, build: dict) -> dict:
 
 @op(name="package", out=Out(dict))
 def package_op(context: OpExecutionContext, build: dict) -> dict:
+    use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
     path = run.package(_planned(_stage_free(build)))
@@ -183,6 +192,7 @@ def package_op(context: OpExecutionContext, build: dict) -> dict:
 
 @op(name="qa", out=Out(dict))
 def qa_op(context: OpExecutionContext, build: dict) -> dict:
+    use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
     path = run.qa(_planned(_stage_free(build)))
@@ -192,6 +202,7 @@ def qa_op(context: OpExecutionContext, build: dict) -> dict:
 @op(name="upload")
 def upload_op(context: OpExecutionContext, build: dict) -> None:
     """Upload every stage, then report the build as a partition of `<product>/builds`."""
+    use_run_dir(context)
     from dcpy.lifecycle.builds import run
     from dcpy.lifecycle.builds.artifacts import builds as build_artifacts
 
@@ -241,6 +252,7 @@ def build_job():
 ### promote
 @op(name="promote_build", config_schema=REQUEST_CONFIG, out=Out(dict))
 def promote_op(context: OpExecutionContext) -> dict:
+    use_run_dir(context)
     from dcpy.lifecycle import approvals
     from dcpy.lifecycle.builds import run
 
@@ -281,6 +293,7 @@ def _run_link(context: OpExecutionContext) -> str | None:
 def request_review_op(context: OpExecutionContext, promoted: dict) -> None:
     """Asks the approvals source for a review of the new draft (dcpy.lifecycle.approvals). Its
     own op, so a failed request re-executes without promoting again."""
+    use_run_dir(context)
     from dcpy.lifecycle.builds import run
     from dcpy.lifecycle.stores.models import DraftKey
 
@@ -323,6 +336,7 @@ def _approval_metadata(approval) -> dict:
 
 @op(name="publish_draft", config_schema=REQUEST_CONFIG)
 def publish_op(context: OpExecutionContext) -> None:
+    use_run_dir(context)
     from dcpy.lifecycle.builds import run
     from dcpy.lifecycle.builds.artifacts import published
 
@@ -360,6 +374,7 @@ def publish_job():
 ### package
 @op(name="package_version", config_schema=REQUEST_CONFIG)
 def package_datasets_op(context: OpExecutionContext) -> None:
+    use_run_dir(context)
     from dcpy.lifecycle.package import dataset_packages
 
     request = _request(context, PackageRequest)
@@ -402,6 +417,7 @@ def package_job():
 ### collect
 @op(name="collect_files", config_schema=REQUEST_CONFIG, out=Out(dict))
 def collect_op(context: OpExecutionContext) -> dict:
+    use_run_dir(context)
     from dcpy.lifecycle.builds import collect
     from dcpy.lifecycle.builds.artifacts import builds as build_artifacts
 
@@ -427,6 +443,7 @@ def collect_op(context: OpExecutionContext) -> dict:
 @op(name="publish_build")
 def publish_build_op(context: OpExecutionContext, collected: dict) -> None:
     """Its own op, so a failed publish re-executes without collecting again."""
+    use_run_dir(context)
     from dcpy.lifecycle.builds import collect
     from dcpy.lifecycle.builds.artifacts import published
 
@@ -460,6 +477,7 @@ def collect_job():
 ### distribute
 @op(name="distribute_version", config_schema=REQUEST_CONFIG)
 def distribute_op(context: OpExecutionContext) -> None:
+    use_run_dir(context)
     from dcpy.lifecycle.distribute import requests
 
     request = _request(context, DistributeRequest)
