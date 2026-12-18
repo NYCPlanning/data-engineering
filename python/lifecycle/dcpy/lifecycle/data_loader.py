@@ -24,9 +24,24 @@ from dcpy.utils import postgres
 from dcpy.utils.logging import logger
 
 
+def pull_dir(ds: InputDataset, root: Path) -> Path:
+    """The folder under `root` a dataset is pulled to, by its connector's layout (by default
+    `<id>/<version>/`)."""
+    assert ds.source, f"Cannot import a dataset with no source: {ds}"
+    return root / connectors.pull[ds.source].get_pull_local_sub_path(
+        key=ds.id, version=ds.version, pull_conf=ds.custom
+    )
+
+
 def pull_dataset(
-    ds: InputDataset, stage: str, *, dest_dir_override: Path | None = None
+    ds: InputDataset,
+    stage: str,
+    *,
+    dest_dir_override: Path | None = None,
+    root: Path | None = None,
 ) -> Path:
+    """Pull a dataset to `dest_dir_override`, or else to its pull_dir under `root` (by
+    default the stage's local data path)."""
     logger.info(f"Pulling {ds.id} to destination: {ds.destination}")
 
     if not ds.is_resolved:
@@ -39,14 +54,11 @@ def pull_dataset(
     ds.custom["file_type"] = ds.file_type or "Other"
     connector = connectors.pull[ds.source]
 
-    stage_path = config.local_data_path_for_stage(stage)
-    conn_sub_path = connector.get_pull_local_sub_path(
-        key=ds.id, version=ds.version, pull_conf=ds.custom
-    )
     pull_res = connector.pull(
         key=ds.id,
         version=ds.version,
-        destination_path=dest_dir_override or stage_path / conn_sub_path,
+        destination_path=dest_dir_override
+        or pull_dir(ds, root or config.local_data_path_for_stage(stage)),
         **ds.custom,
     )
     logger.info(f"Pulled {ds.id} to {pull_res['path']}.")

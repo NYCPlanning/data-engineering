@@ -230,8 +230,12 @@ services:
       DO_RECIPES_BUCKET: digitalocean-recipes
       DO_S3_ACCESS_KEY_ID: local
       DO_S3_SECRET_ACCESS_KEY: local-secret
-      # Keep run scratch out of the mounted repo (Azure uses the default, inside the image).
+      # Run scratch: the runner entrypoint's defaults, with a smaller input cache. Here too, so
+      # jobs the tests run with `docker compose exec ... dagster` use them.
       DCPY_LIFECYCLE_DATA_DIR: /tmp/dcpy-lifecycle
+      DCPY_LIFECYCLE_RUNS_DIR: /tmp/dcpy-lifecycle/runs
+      DCPY_LIFECYCLE_CACHE_DIR: /tmp/dcpy-lifecycle/cache
+      DCPY_LIFECYCLE_CACHE_MAX_GIB: "1"
       # The version catalog, in our own database, not Dagster's (see postgres-init/).
       DCPY_CATALOG_PG_URL: postgresql://de_apps:de_apps@postgres:5432/de_apps
       # Stores the version_catalog asset sweeps, so planning answers do.* inputs from the catalog.

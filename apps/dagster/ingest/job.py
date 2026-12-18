@@ -15,6 +15,8 @@ version is already archived, dcpy exits before downloading and nothing is report
 import os
 import shutil
 
+from run_data import use_run_dir
+
 from dagster import Field, OpExecutionContext, Permissive, job, op
 from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle.ingest import run
@@ -70,10 +72,16 @@ def ingest_op(context: OpExecutionContext) -> None:
 
 def run_request(context: OpExecutionContext, request: IngestRequest) -> IngestResult:
     """dcpy's ingest for the request, staged in a directory of the run's own."""
+    use_run_dir(context)
     context.log.info(f"Request: {request.model_dump_json()}")
 
-    # One staging dir per run: two runs on the runner at once mustn't share one.
-    staging_dir = run.INGEST_STAGING_DIR / context.run_id
+    # One staging dir per run: two runs on the runner at once mustn't share one. Under the
+    # run's own data dir when it has one (run_data), so it's read here, not at import.
+    staging_dir = (
+        lifecycle_config.local_data_path_for_stage(run.LIFECYCLE_STAGE)
+        / run.INGEST_STAGING_DIR.name
+        / context.run_id
+    )
     keep = not request.push or _keep_staging()
     try:
         result = ingest_script.run_request(request, staging_dir=staging_dir)
