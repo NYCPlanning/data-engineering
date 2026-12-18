@@ -15,7 +15,9 @@ models:
   - name: ipis_colp_georesults
     description: "Geosupport 1B results joined to COLP records. Most other QAQC tables read it. Not exported."
   - name: ipis_unmapped
-    description: "IPIS records that couldn't be placed on a lot (no XCOORD). Exported as csv."
+    description: "IPIS records that couldn't be placed on a lot (no XCOORD). They're still in colp, with no location. Exported as csv."
+  - name: geo_fallback
+    description: "Records Geosupport couldn't geocode by BBL, placed by their address or DCAS x/y instead (int__geo_fallback). Exported as csv."
   - name: ipis_modified_hnums
     description: "Records whose house number was changed for display. Exported as csv."
   - name: ipis_modified_names
