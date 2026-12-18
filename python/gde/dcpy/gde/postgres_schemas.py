@@ -9,8 +9,15 @@ daily; `dcpy postgres-schemas sync` runs it by hand.
 - Schemas are pruned there and in the cluster's other build databases
   (dcpy.lifecycle.stores.connectors.BUILD_DBS) that exist, except `PRESERVED_DATABASES`.
 - A build's own schema, `<product>_<build id>` (run.PlannedBuild.schema_name, e.g.
-  `template_20261205t1432_24q3`), and its tests schema are dropped when the build is gone from
-  the builds store and it's older than `grace`: a build's schema exists before its upload.
+  `template_20261205t1432_24q3`), and its tests schema are dropped when either:
+  - its build started more than `keep` ago (14 days; DCPY_BUILD_SCHEMA_KEEP_DAYS,
+    `--keep-days`) and the build backs no open draft. An open draft is one in the drafts store
+    of a version that isn't published; its build_metadata.json names the build it was promoted
+    from (`build_id`). A draft that names none protects every build of its version. When a
+    product's drafts can't be listed, this rule keeps its schemas.
+  - or its build is gone from the builds store (90 days) and it's older than `grace`: a
+    build's schema exists before its upload. Open drafts don't protect against this one.
+  When a product's builds can't be listed, neither rule drops its schemas.
 - Every other schema is a branch's, as admin/ops/clean_build_artifacts.py has it: dropped when
   no branch of this repo (nor `nightly_qa`) has its name. Only with the full branch list from
   GitHub (GHP_TOKEN); without one, they're all kept.
@@ -70,6 +77,9 @@ PROTECTED_BRANCH_SCHEMAS = {"nightly_qa"}
 # The database to connect to for creating others.
 MAINTENANCE_DB = "postgres"
 DEFAULT_GRACE = timedelta(days=7)
+# How long a build's schema outlives its build's start, unless an open draft needs it.
+DEFAULT_KEEP = timedelta(days=14)
+KEEP_DAYS_ENV = "DCPY_BUILD_SCHEMA_KEEP_DAYS"
 TESTS_SUFFIX = metadata.tests_schema_name("")
 
 
@@ -77,6 +87,21 @@ TESTS_SUFFIX = metadata.tests_schema_name("")
 class Drop:
     schema: str
     reason: str
+
+
+@dataclass(frozen=True)
+class OpenDrafts:
+    """A product's drafts of versions not yet published: the builds they were promoted from,
+    and the versions of those that don't say (each protects every build of its version)."""
+
+    build_ids: frozenset[str] = frozenset()
+    versions: frozenset[str] = frozenset()
+
+
+def keep_period() -> timedelta:
+    """DCPY_BUILD_SCHEMA_KEEP_DAYS, or 14 days."""
+    days = os.environ.get(KEEP_DAYS_ENV)
+    return timedelta(days=int(days)) if days else DEFAULT_KEEP
 
 
 ### A product's build database
@@ -157,9 +182,16 @@ def build_schema_name(product: str, build_id: str) -> str:
     return metadata.build_schema_name(product, build_id)
 
 
-def _build_schema(schema: str, prefixes: Iterable[str]) -> tuple[str, datetime] | None:
-    """(prefix, start time) if `schema` is a build's, for one of the product prefixes
-    (metadata.schema_name of the product). The longest prefix wins."""
+def _version_part(version: str) -> str:
+    """A version as it ends a build's schema name (`26v3.1` -> `26v3_1`)."""
+    return metadata.build_schema_name("", version).removeprefix("_")
+
+
+def _build_schema(
+    schema: str, prefixes: Iterable[str]
+) -> tuple[str, datetime, str] | None:
+    """(prefix, start time, version part) if `schema` is a build's, for one of the product
+    prefixes (metadata.schema_name of the product). The longest prefix wins."""
     for prefix in sorted(prefixes, key=len, reverse=True):
         rest = schema.removeprefix(prefix + "_")
         if rest == schema:
@@ -168,9 +200,10 @@ def _build_schema(schema: str, prefixes: Iterable[str]) -> tuple[str, datetime] 
         if not version:
             continue
         try:
-            return prefix, datetime.strptime(timestamp.upper(), BUILD_TIMESTAMP_FORMAT)
+            started = datetime.strptime(timestamp.upper(), BUILD_TIMESTAMP_FORMAT)
         except ValueError:
             continue
+        return prefix, started, version
     return None
 
 
@@ -178,19 +211,28 @@ def stale_build_schemas(
     schemas: Iterable[str],
     *,
     builds: Mapping[str, Iterable[str] | None],
+    open_drafts: Mapping[str, OpenDrafts | None],
     now: datetime,
     grace: timedelta = DEFAULT_GRACE,
+    keep: timedelta = DEFAULT_KEEP,
 ) -> tuple[list[Drop], list[str]]:
     """The builds' schemas to drop, and the schemas that aren't a build's.
 
     builds: each product -> its build ids in the builds store, or None when they couldn't be
       listed (its schemas are then kept).
+    open_drafts: each product -> its open drafts, or None (or missing) when they couldn't be
+      listed (its schemas are then kept from the `keep` rule, not from the builds store's).
     """
     prefixes = {metadata.schema_name(p): p for p in builds}
     live = {
         build_schema_name(product, build_id)
         for product, ids in builds.items()
         for build_id in ids or []
+    }
+    drafted = {
+        build_schema_name(product, build_id)
+        for product, drafts in open_drafts.items()
+        for build_id in (drafts.build_ids if drafts else [])
     }
     drops, others = [], []
     for schema in sorted(schemas):
@@ -199,12 +241,20 @@ def stale_build_schemas(
         if not found:
             others.append(schema)
             continue
-        prefix, started = found
-        if builds[prefixes[prefix]] is None or base in live:
+        prefix, started, version = found
+        product = prefixes[prefix]
+        if builds[product] is None:
             continue
-        if now - started < grace:
+        age = now - started
+        if base not in live and age >= grace:
+            drops.append(Drop(schema, "its build is gone from the builds store"))
             continue
-        drops.append(Drop(schema, "its build is gone from the builds store"))
+        drafts = open_drafts.get(product)
+        if drafts is None or age < keep or base in drafted:
+            continue
+        if version in {_version_part(v) for v in drafts.versions}:
+            continue
+        drops.append(Drop(schema, f"older than {keep.days} days, no open draft"))
     return drops, others
 
 
@@ -245,6 +295,50 @@ def existing_builds(product_names: Iterable[str]) -> dict[str, list[str] | None]
             found[product] = build_artifacts.list_builds(product)
         except Exception as e:
             logger.warning(f"Keeping {product}'s build schemas: can't list builds: {e}")
+            found[product] = None
+    return found
+
+
+def _open_drafts(product: str) -> OpenDrafts:
+    from dcpy.lifecycle.builds import connector
+    from dcpy.lifecycle.builds.artifacts import drafts as draft_artifacts
+    from dcpy.lifecycle.builds.artifacts import listing
+    from dcpy.lifecycle.stores.models import LAYOUT
+
+    published = set(listing.list_published(product))
+    storage = connector.get_drafts_default_connector().storage
+    build_ids, versions = set(), set()
+    for version, revision in LAYOUT.list_drafts(
+        products.publishing_name(product), storage
+    ):
+        if version in published:
+            continue
+        try:
+            build_id = draft_artifacts.get_metadata(
+                product, f"{version}.{revision}"
+            ).build_id
+        except Exception as e:
+            logger.warning(
+                f"Keeping {product}'s {version} build schemas: can't read draft "
+                f"{version}/{revision}'s metadata: {e}"
+            )
+            build_id = None
+        if build_id:
+            build_ids.add(build_id)
+        else:
+            versions.add(version)
+    return OpenDrafts(frozenset(build_ids), frozenset(versions))
+
+
+def open_drafts(product_names: Iterable[str]) -> dict[str, OpenDrafts | None]:
+    """Each product's open drafts (of versions not yet published), from the drafts and
+    published stores; None where listing failed."""
+    found: dict[str, OpenDrafts | None] = {}
+    for product in product_names:
+        try:
+            found[product] = _open_drafts(product)
+        except Exception as e:
+            logger.warning(f"Keeping {product}'s build schemas: can't list drafts: {e}")
             found[product] = None
     return found
 
@@ -366,20 +460,29 @@ def sync(
     *,
     dry_run: bool = False,
     grace: timedelta = DEFAULT_GRACE,
+    keep: timedelta | None = None,
     products_dir: Path = PRODUCTS_DIR,
     now: datetime | None = None,
     engine: BuildEngine | None = None,
 ) -> SyncResult:
     """Create the missing kept-up databases, then drop stale schemas: builds' and branches'.
-    Logs every drop with its reason."""
+    Logs every drop with its reason. `keep` defaults to keep_period()."""
     engine = engine or BuildEngine()
     now = now or datetime.now()
+    keep = keep if keep is not None else keep_period()
     result = SyncResult(dry_run=dry_run, created=engine.ensure(dry_run=dry_run))
-    builds = existing_builds(product_names(products_dir))
+    names = product_names(products_dir)
+    builds = existing_builds(names)
+    drafts = open_drafts(names)
     for database in engine.pruned():
         schemas = engine.schemas(database)
         drops, others = stale_build_schemas(
-            schemas, builds=builds, now=now, grace=grace
+            schemas,
+            builds=builds,
+            open_drafts=drafts,
+            now=now,
+            grace=grace,
+            keep=keep,
         )
         drops += branch_drops(others, engine.branches)
         for drop in drops:
@@ -407,8 +510,18 @@ app = typer.Typer(add_completion=False)
 def _cli_sync(
     dry_run: bool = typer.Option(False, "--dry-run", help="Only log what would change"),
     grace_days: int = typer.Option(DEFAULT_GRACE.days, "--grace-days"),
+    keep_days: int | None = typer.Option(
+        None,
+        "--keep-days",
+        help=f"Drop a build's schema this many days after its build started, unless it "
+        f"backs an open draft. Default: {KEEP_DAYS_ENV}, or {DEFAULT_KEEP.days}.",
+    ),
 ):
     """Create missing build databases and drop stale schemas."""
-    result = sync(dry_run=dry_run, grace=timedelta(days=grace_days))
+    result = sync(
+        dry_run=dry_run,
+        grace=timedelta(days=grace_days),
+        keep=timedelta(days=keep_days) if keep_days is not None else None,
+    )
     if result.failed:
         raise typer.Exit(1)

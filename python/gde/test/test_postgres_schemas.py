@@ -8,19 +8,24 @@ import pytest
 
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.gde import postgres_schemas
-from dcpy.gde.postgres_schemas import BuildEngine
+from dcpy.gde.postgres_schemas import BuildEngine, OpenDrafts
 from dcpy.lifecycle.builds.models import Recipe
 from dcpy.lifecycle.builds.run import PlannedBuild
 
 NOW = datetime(2026, 12, 9, 12, 0)
 OLD = "20260801T0900-24Q3"  # well past the grace period
 RECENT = "20261208T0900-24Q3"  # inside it
+# Past every build's age here, so only the builds store decides.
+FOREVER = timedelta(days=100 * 365)
 
 
-def _stale(schemas, builds=None, **kwargs) -> tuple[list[str], list[str]]:
+def _stale(
+    schemas, builds=None, open_drafts=None, **kwargs
+) -> tuple[list[str], list[str]]:
     drops, others = postgres_schemas.stale_build_schemas(
         schemas,
         builds={"template": []} if builds is None else builds,
+        open_drafts={"template": OpenDrafts()} if open_drafts is None else open_drafts,
         now=NOW,
         **kwargs,
     )
@@ -50,7 +55,7 @@ def test_keeps_a_live_patch_builds_schema():
     patch = "20260802T0900-26v3.1"
     schema = postgres_schemas.build_schema_name("template", patch)
     assert schema == "template_20260802t0900_26v3_1"
-    assert _stale([schema], builds={"template": [patch]}) == ([], [])
+    assert _stale([schema], builds={"template": [patch]}, keep=FOREVER) == ([], [])
     assert _stale([schema]) == ([schema], [])
 
 
@@ -59,7 +64,7 @@ def test_drops_build_schemas_whose_build_is_gone():
     stale = postgres_schemas.build_schema_name("template", OLD)
     kept = postgres_schemas.build_schema_name("template", live)
     schemas = [stale, stale + "__tests", kept, kept + "__tests"]
-    assert _stale(schemas, builds={"template": [live]}) == (
+    assert _stale(schemas, builds={"template": [live]}, keep=FOREVER) == (
         [stale, stale + "__tests"],
         [],
     )
@@ -75,6 +80,149 @@ def test_keeps_recent_build_schemas_without_a_build():
 def test_keeps_build_schemas_when_builds_cant_be_listed():
     schema = postgres_schemas.build_schema_name("template", OLD)
     assert _stale([schema], builds={"template": None}) == ([], [])
+
+
+### A build's schema outlives its build's start by `keep`, unless an open draft needs it
+YOUNG = "20261201T0900-26v3"  # 8 days old: past the grace, inside `keep`
+AGED = "20261120T0900-26v3"  # 19 days old: past `keep`, its build still in the store
+AGED_PATCH = "20261120T0900-26v3.1"
+
+
+def _ttl(schemas, builds, drafts, **kwargs) -> list[postgres_schemas.Drop]:
+    drops, _ = postgres_schemas.stale_build_schemas(
+        schemas,
+        builds={"template": builds},
+        open_drafts={"template": drafts},
+        now=NOW,
+        **kwargs,
+    )
+    return drops
+
+
+def test_keeps_a_young_builds_schema():
+    schema = postgres_schemas.build_schema_name("template", YOUNG)
+    assert _ttl([schema], [YOUNG], OpenDrafts()) == []
+
+
+def test_drops_an_old_builds_schema_without_an_open_draft():
+    schema = postgres_schemas.build_schema_name("template", AGED)
+    drops = _ttl([schema, schema + "__tests"], [AGED], OpenDrafts())
+    assert drops == [
+        postgres_schemas.Drop(schema, "older than 14 days, no open draft"),
+        postgres_schemas.Drop(schema + "__tests", "older than 14 days, no open draft"),
+    ]
+    # configurable
+    assert _ttl([schema], [AGED], OpenDrafts(), keep=timedelta(days=30)) == []
+    assert _ttl([schema], [AGED], OpenDrafts(), keep=timedelta(days=10))[0].reason == (
+        "older than 10 days, no open draft"
+    )
+
+
+def test_keeps_an_old_build_backing_an_open_draft():
+    schema = postgres_schemas.build_schema_name("template", AGED)
+    other = postgres_schemas.build_schema_name("template", "20261119T0900-26v3")
+    drafts = OpenDrafts(build_ids=frozenset({AGED}))
+    # only the draft's own build: another build of the version goes
+    assert [d.schema for d in _ttl([schema, other], [AGED], drafts)] == [other]
+
+
+def test_draft_without_a_build_id_protects_its_version():
+    schema = postgres_schemas.build_schema_name("template", AGED)
+    patch = postgres_schemas.build_schema_name("template", AGED_PATCH)
+    builds = [AGED, AGED_PATCH]
+    drafts = OpenDrafts(versions=frozenset({"26v3"}))
+    assert [d.schema for d in _ttl([schema, patch], builds, drafts)] == [patch]
+    drafts = OpenDrafts(versions=frozenset({"26v3.1"}))
+    assert [d.schema for d in _ttl([schema, patch], builds, drafts)] == [schema]
+
+
+def test_draft_of_a_published_version_doesnt_protect(monkeypatch):
+    """Gathering leaves out drafts of published versions, so their builds aren't protected."""
+    _fake_stores(
+        monkeypatch,
+        drafts=[("26v3", "1-first"), ("26v4", "1-next")],
+        published=["26v3"],
+        build_ids={"26v3.1-first": AGED, "26v4.1-next": YOUNG},
+    )
+    drafts = postgres_schemas.open_drafts(["template"])
+    assert drafts == {"template": OpenDrafts(build_ids=frozenset({YOUNG}))}
+    schema = postgres_schemas.build_schema_name("template", AGED)
+    assert [d.schema for d in _ttl([schema], [AGED], drafts["template"])] == [schema]
+
+
+def test_keeps_schemas_when_drafts_cant_be_listed(monkeypatch):
+    schema = postgres_schemas.build_schema_name("template", AGED)
+    assert _ttl([schema], [AGED], None) == []
+    # a product missing from open_drafts is kept too
+    assert _stale([schema], builds={"template": [AGED]}, open_drafts={}) == ([], [])
+    # the builds store's rule still applies
+    gone = postgres_schemas.build_schema_name("template", OLD)
+    assert [d.reason for d in _ttl([gone], [], None)] == [
+        "its build is gone from the builds store"
+    ]
+
+    def fail(product):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(postgres_schemas, "_open_drafts", fail)
+    assert postgres_schemas.open_drafts(["template"]) == {"template": None}
+
+
+def test_keep_period(monkeypatch):
+    monkeypatch.delenv(postgres_schemas.KEEP_DAYS_ENV, raising=False)
+    assert postgres_schemas.keep_period() == timedelta(days=14)
+    monkeypatch.setenv(postgres_schemas.KEEP_DAYS_ENV, "30")
+    assert postgres_schemas.keep_period() == timedelta(days=30)
+
+
+def test_patch_builds_open_draft():
+    schema = postgres_schemas.build_schema_name("template", AGED_PATCH)
+    assert schema == "template_20261120t0900_26v3_1"
+    assert _ttl([schema], [AGED_PATCH], OpenDrafts()) == [
+        postgres_schemas.Drop(schema, "older than 14 days, no open draft")
+    ]
+    drafts = OpenDrafts(build_ids=frozenset({AGED_PATCH}))
+    assert _ttl([schema], [AGED_PATCH], drafts) == []
+
+
+def test_open_drafts_unreadable_metadata_protects_the_version(monkeypatch):
+    _fake_stores(
+        monkeypatch,
+        drafts=[("26v3.1", "1-patch"), ("26v4", "1-old")],
+        published=[],
+        build_ids={"26v3.1.1-patch": AGED_PATCH, "26v4.1-old": None},
+    )
+    assert postgres_schemas.open_drafts(["template"]) == {
+        "template": OpenDrafts(
+            build_ids=frozenset({AGED_PATCH}), versions=frozenset({"26v4"})
+        )
+    }
+
+
+def _fake_stores(monkeypatch, *, drafts, published, build_ids):
+    """Drafts (version, revision) in the drafts store, published versions, and each draft's
+    build_metadata.json build id ("<version>.<revision>" -> id; None: unreadable)."""
+    from types import SimpleNamespace
+
+    from dcpy.lifecycle.builds import connector
+    from dcpy.lifecycle.builds.artifacts import drafts as draft_artifacts
+    from dcpy.lifecycle.builds.artifacts import listing
+    from dcpy.lifecycle.stores.models import LAYOUT
+
+    def get_metadata(product, full_version):
+        build_id = build_ids[full_version]
+        if build_id is None:
+            raise FileNotFoundError(full_version)
+        return SimpleNamespace(build_id=build_id)
+
+    monkeypatch.setattr(listing, "list_published", lambda product: published)
+    monkeypatch.setattr(
+        connector,
+        "get_drafts_default_connector",
+        lambda: SimpleNamespace(storage=None),
+    )
+    monkeypatch.setattr(LAYOUT, "list_drafts", lambda product, storage: drafts)
+    monkeypatch.setattr(draft_artifacts, "get_metadata", get_metadata)
 
 
 def test_product_names_with_dashes_and_underscores():
@@ -310,6 +458,9 @@ def products_dir(tmp_path, monkeypatch):
     (tmp_path / "template" / "recipe.yml").write_text("product: template\n")
     monkeypatch.setattr(
         postgres_schemas, "existing_builds", lambda ps: {p: [] for p in ps}
+    )
+    monkeypatch.setattr(
+        postgres_schemas, "open_drafts", lambda ps: {p: OpenDrafts() for p in ps}
     )
     return tmp_path
 
