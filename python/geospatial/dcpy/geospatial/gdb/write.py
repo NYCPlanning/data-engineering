@@ -32,6 +32,8 @@ class ParquetLayer:
     # e.g. the source GDB's xy grid (curves.read.gdb_xy_grid), so coordinates
     # round-trip exactly
     layer_options: dict[str, str] = field(default_factory=dict)
+    # The CRS to write when the file declares none (e.g. "EPSG:2263")
+    crs: str | None = None
 
 
 def _crs_wkt(crs) -> str | None:
@@ -80,7 +82,7 @@ def write_parquet_layer(
     if geo is not None:
         geom_col = geo["primary_column"]
         geometry_type = layer.geometry_type or _layer_type(geo)
-        crs = geo["columns"][geom_col].get("crs")
+        crs = geo["columns"][geom_col].get("crs") or layer.crs
         kwargs = {
             "geometry_name": geom_col,
             "geometry_type": geometry_type,

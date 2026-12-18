@@ -1,5 +1,5 @@
-"""Builds -> distribute, per apps/dagster/SPEC.md: template's `build` job uploads a build and
-reports it, `promote` makes it a draft and requests its review, an approval through the stack's approvals source makes
+"""Builds -> distribute, per apps/dagster/SPEC.md: template's `build` job uploads a build, its
+package stage's dataset folders among it, and reports it, `promote` makes it a draft and requests its review, an approval through the stack's approvals source makes
 the approvals sensor launch `publish`, `package_datasets` writes the dataset's package from the
 published version and reports it, and the auto_distribute sensor launches `distribute`, which
 pushes the package to the stack's blob storage and SFTP server (template's destinations without
@@ -77,6 +77,29 @@ BUILD_FILES = {
     "dataset_files/templatedb.zip",
     "dataset_files/templatedb.gpkg",
     "diagnostics/dbt.zip",
+    # exports.tables: the package stage's inputs
+    "parquet/templatedb.parquet",
+    "parquet/templatedb_points.parquet",
+    "parquet/templatedb_polygons.parquet",
+    "parquet/templatedb_boroughs.parquet",
+}
+
+# What the build's package stage uploads to builds/template/<build id>/package/: a folder per
+# dataset in the recipe's package section. template's files matched in its product metadata
+# go where it says (source_data_versions.csv is an attachment), and the dataset gets its OTI
+# data dictionary and packaged metadata; template_by_borough has no product metadata.
+PACKAGE_FILES = {
+    "template/attachments/data_dictionary.xlsx",
+    "template/attachments/source_data_versions.csv",
+    "template/dataset_files/templatedb.csv",
+    "template/dataset_files/templatedb.gdb.zip",
+    "template/dataset_files/templatedb.parquet",
+    "template/dataset_files/templatedb_boroughs.csv.zip",
+    "template/dataset_files/templatedb_points.shp.zip",
+    "template/packaged_metadata.yml",
+    "template_by_borough/attachments/readme.txt",
+    "template_by_borough/dataset_files/templatedb_boroughs.csv.zip",
+    "template_by_borough/dataset_files/templatedb_boroughs.dat",
 }
 
 # Pull a file back through the connector that pushed it, and print it. The act, not a check.
@@ -206,6 +229,15 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     assert {
         k.removeprefix(prefix) for k in stack.list_blob(BUILDS, prefix)
     } == BUILD_FILES
+    # the package stage: a folder per dataset, from the build's parquet
+    package_prefix = f"{PRODUCT}/{build_id}/package/"
+    assert {
+        k.removeprefix(package_prefix) for k in stack.list_blob(BUILDS, package_prefix)
+    } == PACKAGE_FILES
+    readme = stack.read_blob(
+        BUILDS, f"{package_prefix}template_by_borough/attachments/readme.txt"
+    )
+    assert readme.startswith("template_by_borough: places by borough")
     # the plan: the lock file, beside the build's stages
     plan = f"{PRODUCT}/{build_id}/plan/"
     assert {k.removeprefix(plan) for k in stack.list_blob(BUILDS, plan)} == {
