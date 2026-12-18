@@ -1,6 +1,7 @@
 import csv
 import os
 import shutil
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -69,6 +70,34 @@ def ensure_no_callouts():
         raise Exception("No internet allowed in the unit tests!")
 
     socket.socket = guard
+
+
+def _tracked_test_files() -> dict[Path, bytes | None]:
+    """Contents of the git-tracked files under this test dir; empty outside a git checkout."""
+    test_dir = Path(__file__).parent
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(test_dir), "ls-files", "-z"],
+            capture_output=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    paths = [test_dir / p for p in listed.decode().split("\0") if p]
+    return {p: p.read_bytes() if p.exists() else None for p in paths}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def leaves_tracked_files_alone():
+    """Fail the run if a test deleted or rewrote a tracked file under test/. Write to tmp_path."""
+    before = _tracked_test_files()
+    yield
+    changed = sorted(
+        str(p)
+        for p, content in before.items()
+        if (p.read_bytes() if p.exists() else None) != content
+    )
+    assert not changed, f"Tests changed tracked files: {changed}"
 
 
 @pytest.fixture(autouse=True)
