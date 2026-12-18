@@ -26,6 +26,8 @@ sources:
       - name: dcp_pluto
       - name: dcp_colp
         description: The last published COLP, used for version-to-version QAQC.
+      - name: dcp_mappluto_wi
+        description: MapPLUTO lot polygons. Used only to find the lot a DCAS x/y point falls in (int__geo_fallback).
       - name: dof_air_rights_lots
       - name: dcp_boroboundaries_wi
 
