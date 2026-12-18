@@ -230,8 +230,8 @@ services:
       DO_RECIPES_BUCKET: digitalocean-recipes
       DO_S3_ACCESS_KEY_ID: local
       DO_S3_SECRET_ACCESS_KEY: local-secret
-      # Keep run scratch out of the mounted repo. Each run's own dir, deleted once it's over, and
-      # the input cache shared by runs, as on Azure (apps/docker/README.md).
+      # Run scratch: the runner entrypoint's defaults, with a smaller input cache. Here too, so
+      # jobs the tests run with `docker compose exec ... dagster` use them.
       DCPY_LIFECYCLE_DATA_DIR: /tmp/dcpy-lifecycle
       DCPY_LIFECYCLE_RUNS_DIR: /tmp/dcpy-lifecycle/runs
       DCPY_LIFECYCLE_CACHE_DIR: /tmp/dcpy-lifecycle/cache

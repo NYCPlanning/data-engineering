@@ -9,9 +9,9 @@
   code server, on the runner, where the dirs are. It sweeps every dir each tick, so a dir left by
   a run that failed, was canceled or died with the container goes on the next tick, as do dirs
   of runs whose run went missing (deleted, or never recorded) once they're an hour old. A dir
-  whose last run failed is kept for DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS (default 0): set it to
-  re-execute a failed build from the failed op, which reads the earlier ops' files. Otherwise
-  launch the build again.
+  whose last run failed is kept for DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS (default 0; the runner's
+  entrypoint sets 6 hours), so a failed build can be re-executed from the failed op, which reads
+  the earlier ops' files. After that, launch the build again.
 
 The input cache is shared by every run, outside the run dirs, and pruned by dcpy before each load
 (dcpy.lifecycle.input_cache).

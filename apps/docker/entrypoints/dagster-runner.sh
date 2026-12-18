@@ -8,6 +8,16 @@ set -e
 entrypoints="$(dirname "$(realpath "$0")")"
 source "${entrypoints}/dagster-common.sh"
 
+# Lifecycle scratch on the runner (dcpy.lifecycle.run_dirs, input_cache): each run's own dir,
+# deleted once it's over (a failed run's after 6 hours, so it can be re-executed from the failed
+# op), and an input cache shared by runs, capped at 3 GiB. Defaults here, not in the deployment:
+# they go when runs move to scaled jobs. The environment can still override each.
+export DCPY_LIFECYCLE_DATA_DIR="${DCPY_LIFECYCLE_DATA_DIR:-/tmp/dcpy-lifecycle}"
+export DCPY_LIFECYCLE_RUNS_DIR="${DCPY_LIFECYCLE_RUNS_DIR:-/tmp/dcpy-lifecycle/runs}"
+export DCPY_LIFECYCLE_CACHE_DIR="${DCPY_LIFECYCLE_CACHE_DIR:-/tmp/dcpy-lifecycle/cache}"
+export DCPY_LIFECYCLE_CACHE_MAX_GIB="${DCPY_LIFECYCLE_CACHE_MAX_GIB:-3}"
+export DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS="${DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS:-21600}"
+
 # The proxy on port 4000 spawns the API server that loads our code. That server shuts down after
 # --heartbeat-ttl seconds without a heartbeat from the proxy (default 30, missed under load), and
 # the proxy doesn't spawn another. A longer ttl makes that rarer; when it happens anyway, the
