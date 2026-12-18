@@ -426,5 +426,8 @@ docker compose -f apps/stack/docker-compose.yml down -v    # drops Postgres, Azu
 - `AZ_COPY_SAS_VERSION: "2025-11-05"`: Azurite lags the SAS version the gateway's SDK signs with.
 - Azurite runs with `--skipApiVersionCheck --loose`.
 - Runner scratch goes to `/tmp/dcpy-lifecycle` (`DCPY_LIFECYCLE_DATA_DIR`), not into the mounted
-  repo. On Azure it's left unset and lands inside the image. Each ingest run deletes its own staging dir when it
-  ends; set `DCPY_KEEP_STAGING: "true"` on the runner to keep them.
+  repo: each run's in `runs/<run id>` (`DCPY_LIFECYCLE_RUNS_DIR`, deleted by the
+  `lifecycle_run_dirs` sensor once the run is over), pulled inputs in `cache/`
+  (`DCPY_LIFECYCLE_CACHE_DIR`, pruned to `DCPY_LIFECYCLE_CACHE_MAX_GIB`), as on Azure. Each
+  ingest run deletes its own staging dir when it ends; set `DCPY_KEEP_STAGING: "true"` on the
+  runner to keep them.

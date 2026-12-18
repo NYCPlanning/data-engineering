@@ -23,6 +23,7 @@ from migration import (  # noqa: E402
     migration_plan_job,
     migration_plan_nightly,
 )
+from run_data import lifecycle_run_dirs  # noqa: E402
 
 from catalog import (  # noqa: E402
     destination_versions,
@@ -48,7 +49,11 @@ defs = Definitions.merge(
             destination_versions_nightly,
             migration_plan_nightly,
         ],
-        sensors=[app_db_schemas_pending, migration_copies_after_plan],
+        sensors=[
+            app_db_schemas_pending,
+            migration_copies_after_plan,
+            lifecycle_run_dirs,
+        ],
         # downgrade_app_schema is manual only: no schedule or sensor targets it.
         jobs=[app_db_schemas_job, downgrade_app_schema, migration_plan_job],
     ),
