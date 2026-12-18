@@ -30,6 +30,9 @@ exports:
     - name: ipis_unmapped
       format: csv
       group: qaqc
+    - name: geo_fallback
+      format: csv
+      group: qaqc
     - name: ipis_colp_geoerrors
       format: csv
       group: qaqc
