@@ -49,7 +49,7 @@ class PlannedBuild(BaseModel, extra="forbid"):
     @property
     def schema_name(self) -> str:
         """The build's own schema in the build engine."""
-        return metadata.schema_name(f"{self.product}_{self.build_id}")
+        return metadata.build_schema_name(self.product, self.build_id)
 
     def recipe(self) -> Recipe:
         return build_plan.recipe_from_yaml(Path(self.lock_path))

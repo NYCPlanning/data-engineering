@@ -154,7 +154,7 @@ def check_recipe_env(recipe: Recipe, database: str | None) -> None:
 ### Which schemas are stale
 def build_schema_name(product: str, build_id: str) -> str:
     """A build's schema, as run.PlannedBuild.schema_name names it."""
-    return metadata.schema_name(f"{product}_{build_id}")
+    return metadata.build_schema_name(product, build_id)
 
 
 def _build_schema(schema: str, prefixes: Iterable[str]) -> tuple[str, datetime] | None:
