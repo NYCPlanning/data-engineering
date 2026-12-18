@@ -46,6 +46,14 @@ def test_build_schema_name_matches_planned_build():
     )
 
 
+def test_keeps_a_live_patch_builds_schema():
+    patch = "20260802T0900-26v3.1"
+    schema = postgres_schemas.build_schema_name("template", patch)
+    assert schema == "template_20260802t0900_26v3_1"
+    assert _stale([schema], builds={"template": [patch]}) == ([], [])
+    assert _stale([schema]) == ([schema], [])
+
+
 def test_drops_build_schemas_whose_build_is_gone():
     live = "20260802T0900-24Q3"
     stale = postgres_schemas.build_schema_name("template", OLD)

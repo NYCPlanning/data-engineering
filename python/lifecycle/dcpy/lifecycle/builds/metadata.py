@@ -20,6 +20,13 @@ def schema_name(name: str) -> str:
     return name.lower().replace("-", "_")
 
 
+def build_schema_name(product: str, build_id: str) -> str:
+    """A build's own schema, `<product>_<build id>`. Dots are replaced too: a patch version's
+    build id (`20261218t1200-26v3.1`) has one. Branch schemas keep `schema_name`'s rule, which
+    pruning matches against branch names."""
+    return schema_name(f"{product}_{build_id}").replace(".", "_")
+
+
 def tests_schema_name(build_schema: str) -> str:
     return build_schema + "__tests"
 
