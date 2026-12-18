@@ -25,8 +25,8 @@ date in `python/__init__.py`.
 
 | Source | From | How it arrives |
 |---|---|---|
-| DOB permits and jobs | [Housing Database](../developments) (`dcp_housing`) | recipe, pinned |
-| DCP Applications | ZAP (`dcp_projects` and friends) | recipe, pinned by `ZAP_VERSION` |
+| DOB permits and jobs | [Housing Database](../developments) (`dcp_housing`) | recipe, latest |
+| DCP Applications | ZAP (`dcp_projects` and friends) | recipe, latest |
 | HPD RFPs | HPD | agency file |
 | EDC projected projects | EDC | agency file |
 | Empire State Development | ESD | agency file |
@@ -76,7 +76,8 @@ deduplicated against other sources.
 development, stored as an array in `project_record_ids` with a `project_id`. A
 record that didn't match anything becomes a project by itself. Corrections work
 at this level, either moving a record from one project to another or merging two
-projects.
+projects. [Project types](project_types.md) lists the kinds of projects the build
+makes, with examples.
 
 **Deduplication.** Within a project, units only get counted once. Sources are
 ranked, and each record's units are reduced by whatever the higher-ranked
@@ -104,12 +105,15 @@ gives you its units without double counting.
    make `kpdb`.
 3. **Aggregate** (`03_aggregate.sh`). Assign projects to geographies and add
    them up, using dbt.
-4. **Export and upload** (`04_export.sh`). Write CSV, shapefile and FGDB outputs
-   and push them to `edm-publishing`.
+4. **Export and upload.** The `exports` section of `recipe.yml` lists every
+   output file. `dcpy lifecycle builds export export` writes them, and the
+   workflow pushes them to `edm-publishing`.
 
 Corrections get applied at a few points from reviewed CSVs. How to write,
 review, and ingest them is in the
 [wiki](https://github.com/NYCPlanning/data-engineering/wiki/Product:-KPDB).
+`corrections_reference` has one row per correction, from every
+corrections file, with whether it took effect in kpdb and why not.
 
 ### Assigning projects to geographies
 
@@ -132,11 +136,15 @@ Units get put in three buckets, as a share of each project's net units: within 5
 years, 5 to 10 years, and after 10 years. Some sources give us the shares. For
 the rest we assume them from project status.
 
+A fourth share, uncertain timing, holds units with no expected timing yet. They
+count in `future_units_without_phasing`, but not in any year bucket or in
+`future_phased_units_total`. Only future neighborhood studies use it so far.
+
 Source | Project type | Shares | Bucket
 -- | -- | -- | --
 DOB | Complete | assumed | counted as complete
 DOB | Permit issued, application filed, in progress | assumed | within 5 years
-DOB | Inactive (not withdrawn) | assumed | 5-10 years
+DOB | Inactive (not withdrawn) | none | without phasing
 DOB | Withdrawn | assumed | left out
 DCP Application | all statuses except Record Closed | assumed | 5-10 years
 DCP Application | Record Closed | assumed | left out
@@ -147,27 +155,33 @@ Neighborhood study commitments | Downtown Far Rockaway, Inwood | given | EDC est
 Neighborhood study commitments | Jerome, Bay Street | given | planner estimates
 Neighborhood study commitments | ENY, East Harlem | assumed | within 5 years of the rezoning effective date
 Neighborhood study projected sites | | assumed | spread evenly over the buildout
-Future neighborhood studies | | assumed | spread evenly over the buildout
+Future neighborhood studies | with an adoption date | given | spread over the buildout
+Future neighborhood studies | without an adoption date | given | uncertain timing
 
 **These buckets are relative, not calendar dates.** DOB phasing follows job
 status, so it moves every build. Shares that come from a source were written on
 whatever date that file was made. So "within 5 years" counts from roughly
 whenever the build ran, not from a fixed year.
 
-EDC is the one source that reads a year, and it compares its build year against
-`current_date` rather than anything the recipe pins, so a pinned rebuild in a
-later calendar year moves it. See issue #2629.
+EDC is the one source that reads a year. Its buckets count from the latest
+complete year in `dcp_housing` (the newest year with a Q4 completion), not from
+the build date. With 26Q4 data that year is 2026, so within 5 years means a build
+year of 2031 or earlier. These are the same years the CPP outputs use.
 
 ## Outputs
 
-| Output | What's in it |
-|---|---|
-| `kpdb` | one row per project record, the main product |
-| `aggregation.zip` | project-level and summary tables by census tract, NTA, CDTA, and community district |
-| `sca_aggregation.zip` | the same by school district, elementary school zone, and school subdistrict |
-| `cpp_housing_growth/` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
-| `review.zip` | tables for reviewing matches and corrections by hand |
-| `summary_record_phasing` | phasing summary |
+Files are in five folders under `dataset_files/`, with `source_data_versions.csv` in
+`attachments/`. Only the shapefiles and the file geodatabase are zipped.
+
+| Folder | Files | What's in it |
+|---|---|---|
+| `kpdb/` | `kpdb` (`.csv`, `.shp.zip`, `.gdb.zip`) | one row per project record, the main product |
+| `review/` | `review_*`, `combined` | tables for reviewing project records and groupings |
+| `corrections/` | `corrections_main.csv`, `corrections_project.csv`, `corrections_dob.csv`, `zap_record_ids.csv`, `corrections_reference.csv`, `zap_record_ids_reference.csv` | the Housing team's corrections files exactly as the build read them, to edit and send back, and two reports: what each correction did, and what the build did with each ZAP project, with candidates to add to `zap_record_ids` |
+| `aggregation/` | `longform_*_output.csv`, `future_units_by_*.csv`, `summary_record_phasing.csv` | project-level and summary tables by census tract, NTA, CDTA, community district, school district, elementary school zone, and school subdistrict, and a phasing summary |
+| `cpp/` | `cpp_housing_growth_*.csv` | housing growth by NTA, community district, and borough, plus the map legend, for the Capital Projects Portal |
+
+The four input files in `corrections/` are copied by the build workflow, not written by the recipe's exports. The build reads only those four by name, so the two reports can be sent back with them.
 
 ### Capital Projects Portal outputs
 
@@ -262,7 +276,7 @@ cd products/knownprojects
 ./bash/01_dataloading.sh   # agency files from edm-private
 ./bash/02_build.sh         # combine, match, deduplicate
 ./bash/03_aggregate.sh     # assign to geographies (dbt)
-./bash/04_export.sh        # write output files
+python3 -m dcpy lifecycle builds export export --recipe-path recipe.lock.yml  # write output files
 ```
 
 ## Updating source data
@@ -277,6 +291,6 @@ Agency files are requested from partners, uploaded to `edm-private` under
 - Empire State Development, `esd_projects`
 - EDC projections and shapefile, `edc_projects` and `edc_dcp_inputs`
 - Neighborhood study commitments, `dcp_n_study`
-- Future and past neighborhood studies, `dcp_n_study_future` and `dcp_n_study_projected`
+- Past and future neighborhood studies, one file split by its `status` column, `dcp_neighborhood_studies`
 - HPD RFPs, `hpd_rfp`
 - DCP planner-added projects, `dcp_planneradded`

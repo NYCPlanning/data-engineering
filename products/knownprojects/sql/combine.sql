@@ -16,9 +16,8 @@ INPUTS:
     edc_projects
     edc_dcp_inputs
     dcp_planner_added
-    dcp_n_study_future
+    dcp_neighborhood_studies
     dcp_rezoning
-    dcp_n_study_projected
     dcp_n_study
     esd_projects
     hpd_pc
@@ -122,19 +121,19 @@ _edc_projects AS (
         b.geom,
         array_append(ARRAY[]::text[], a.uid) AS record_id_input,
         (CASE
-            WHEN build_year::numeric <= date_part('year', current_date) + 5
+            WHEN build_year::numeric <= (SELECT latest_complete_year()) + 5
                 THEN 1
             ELSE 0
         END) AS prop_within_5_years,
         (CASE
             WHEN
-                build_year::numeric > date_part('year', current_date) + 5
-                AND build_year::numeric <= date_part('year', current_date) + 10
+                build_year::numeric > (SELECT latest_complete_year()) + 5
+                AND build_year::numeric <= (SELECT latest_complete_year()) + 10
                 THEN 1
             ELSE 0
         END) AS prop_5_to_10_years,
         (CASE
-            WHEN build_year::numeric > date_part('year', current_date) + 10
+            WHEN build_year::numeric > (SELECT latest_complete_year()) + 10
                 THEN 1
             ELSE 0
         END) AS prop_after_10_years,
@@ -167,7 +166,6 @@ _dcp_planneradded AS (
         flag_senior_housing(a::text) AS senior_housing
     FROM dcp_planneradded AS a
 ),
-/* There are no future neighborhood studies at the moment
 _dcp_n_study_future AS (
     SELECT
         'Future Neighborhood Studies' AS source,
@@ -176,20 +174,21 @@ _dcp_n_study_future AS (
         'Future Rezoning' AS type,
         total_unit::numeric AS units_gross,
         adoption AS date,
-        'Effective Date' AS date_type,
+        (CASE WHEN adoption IS NOT NULL THEN 'Effective Date' END) AS date_type,
         within5::numeric AS prop_within_5_years,
-        "5to10"::numeric AS prop_5_to_10_years,
+        f5to10::numeric AS prop_5_to_10_years,
         after10::numeric AS prop_after_10_years,
+        yr_unclear::numeric AS prop_uncertain_timing,
         0 AS phasing_known,
         geometry AS geom,
         NULL::integer AS nycha,
         NULL::integer AS classb,
         NULL::integer AS senior_housing,
         array_append(ARRAY[]::text[], uid) AS record_id_input,
-        record_nam || ' ' || 'Future Rezoning Development' AS record_name
-    FROM dcp_n_study_future
+        study || ' ' || 'Future Rezoning Development' AS record_name
+    FROM dcp_neighborhood_studies
+    WHERE status = 'future'
 ),
-*/
 
 _dcp_n_study_projected AS (
     SELECT
@@ -200,18 +199,19 @@ _dcp_n_study_projected AS (
         total_unit::numeric AS units_gross,
         adoption AS date,
         'Effective Date' AS date_type,
-        -- TO_CHAR(TO_DATE(effective_date, 'MM/DD/YYYY'), 'YYYY/MM/DD') as date,
         within5::numeric AS prop_within_5_years,
-        "5to10"::numeric AS prop_5_to_10_years,
+        f5to10::numeric AS prop_5_to_10_years,
         after10::numeric AS prop_after_10_years,
+        yr_unclear::numeric AS prop_uncertain_timing,
         1 AS phasing_known,
         geometry AS geom,
         NULL::integer AS nycha,
         NULL::integer AS classb,
         NULL::integer AS senior_housing,
-        array_append(ARRAY[]::text[], a.uid) AS record_id_input,
-        replace(study, ' Projected Development Sites', '') AS record_name
-    FROM dcp_n_study_projected AS a
+        array_append(ARRAY[]::text[], uid) AS record_id_input,
+        study AS record_name
+    FROM dcp_neighborhood_studies
+    WHERE status = 'adopted'
 ),
 
 _dcp_n_study AS (
@@ -349,6 +349,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -369,6 +370,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -389,6 +391,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -409,6 +412,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -416,7 +420,6 @@ FROM (
             record_id_input,
             st_makevalid(geom) AS geom
         FROM _dcp_n_study
-        /* There are no future neighborhood studies at the moment
         UNION
         SELECT
             source,
@@ -430,6 +433,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -437,7 +441,6 @@ FROM (
             record_id_input,
             st_makevalid(geom) AS geom
         FROM _dcp_n_study_future
-        */
         UNION
         SELECT
             source,
@@ -451,6 +454,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -471,6 +475,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -491,6 +496,7 @@ FROM (
             prop_within_5_years,
             prop_5_to_10_years,
             prop_after_10_years,
+            0 AS prop_uncertain_timing,
             phasing_known,
             nycha,
             classb,
@@ -512,6 +518,7 @@ FROM (
         prop_within_5_years,
         prop_5_to_10_years,
         prop_after_10_years,
+        0 AS prop_uncertain_timing,
         phasing_known,
         nycha,
         classb,

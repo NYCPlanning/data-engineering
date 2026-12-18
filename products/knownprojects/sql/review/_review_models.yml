@@ -1,33 +1,114 @@
 version: 2
 
 models:
-  - name: review_zap_projects
+  - name: corrections_reference
     description: >
-      All ZAP projects (dcp_projects) with an application filed, noticed,
-      certified/referred, approval, completed, or current milestone date on or
-      after January 1 three years before the build year (e.g. 2023-01-01 for a
-      2026 build), flagged by whether they're in zap_record_ids and in KPDB.
+      One row per correction, from every corrections file, saying whether it
+      took effect in kpdb. For corrections_main that means apply_correction
+      applied it. For the other files it means the record ended up where the
+      correction says: in the match record's project, on its own, or in kpdb.
     columns:
-      - name: project_id
+      - name: correction_file
+        description: "Which corrections file the row came from"
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['corrections_main', 'corrections_project', 'corrections_dob', 'zap_record_ids']
+      - name: record_id
+        description: >
+          The record the correction changes. For corrections_dob that's the DOB
+          record. A corrections_project row listing several records becomes one
+          row per record.
+        tests: [not_null]
+      - name: correction
+        description: "What the correction asks for, in words"
+      - name: field
+        description: "corrections_main's field column. Null for the other files."
+      - name: old_value
+        description: "corrections_main's old_value column. Null for the other files."
+      - name: new_value
+        description: "corrections_main's new_value column. Null for the other files."
+      - name: applied
+        description: "Whether the correction is in effect in kpdb"
+        tests: [not_null]
+      - name: reason
+        description: "Why the correction isn't in effect. Null when it is."
+        tests:
+          - accepted_values:
+              values:
+                - 'record not in kpdb'
+                - 'still in kpdb'
+                - 'old_value does not match'
+                - 'field not correctable'
+                - 'match record not in kpdb'
+                - 'not in match project'
+                - 'still in match project'
+                - 'project has other records'
+                - 'split from other listed records'
+                - 'no match record'
+                - 'unknown action'
+                - 'not in ZAP'
+                - 'removed by correction'
+                - 'no geometry'
+                - 'other'
+              config:
+                severity: warn
+      - name: value_before
+        description: "corrections_main only: the record's value when the correction was checked"
+      - name: in_kpdb
+        description: "Whether record_id is in kpdb"
+        tests: [not_null]
+      - name: editor
+        description: "corrections_main only"
+      - name: date
+        description: "corrections_main only"
+      - name: notes
+        description: "corrections_main only"
+    tests:
+      - dbt_utils.expression_is_true:
+          name: corrections_reference_reason_iff_not_applied
+          expression: "applied = (reason IS NULL)"
+
+  - name: zap_record_ids_reference
+    description: >
+      Every ZAP project (dcp_projects) in zap_record_ids, plus every other ZAP
+      project with an application filed, noticed, certified/referred,
+      approval, completed, or current milestone date on or after January 1
+      three years before the build year (e.g. 2023-01-01 for a 2026 build).
+      Flagged by whether it's in zap_record_ids, whether it's in KPDB, and
+      whether it's a candidate to add to zap_record_ids.
+    columns:
+      - name: record_id
         tests:
           - not_null
           - unique:
               config:
                 severity: warn
       - name: latest_date
-        description: "Latest of the six dates above, the one the cutoff filters on"
-        tests: [not_null]
+        description: "Latest of the six dates above, the one the cutoff filters on. Can be null for a project in zap_record_ids."
       - name: latest_date_source
-        description: "Which date columns equal latest_date, comma-separated when several tie"
-        tests: [not_null]
+        description: "Which date columns equal latest_date, comma-separated when several tie. Empty when latest_date is null."
       - name: filed_in_last_three_years
         description: "Whether app_filed_date is on or after the same cutoff. False when there's no filed date."
         tests: [not_null]
       - name: in_zap_record_ids
-        description: "Whether project_id is listed in the zap_record_ids corrections file"
+        description: "Whether record_id is listed in the zap_record_ids corrections file"
+        tests: [not_null]
+      - name: has_residential
+        description: >
+          Whether any of the ZAP residential fields the build checks is above
+          zero: dcp_residentialsqft, dcp_totalnoofdusinprojecd,
+          dcp_mihdushighernumber, dcp_mihduslowernumber,
+          dcp_numberofnewdwellingunits, dcp_noofvoluntaryaffordabledus
+        tests: [not_null]
+      - name: excluded_status
+        description: "Whether the ZAP status is record closed, terminated or withdrawn, which the build excludes"
+        tests: [not_null]
+      - name: whitelist_candidate
+        description: "Not in zap_record_ids, has_residential, and not excluded_status"
         tests: [not_null]
       - name: in_kpdb
-        description: "Whether project_id is a DCP Application record in kpdb"
+        description: "Whether record_id is a DCP Application record in kpdb"
         tests: [not_null]
       - name: not_in_kpdb_reason
         description: >
@@ -39,3 +120,116 @@ models:
               values: ['removed by correction', 'no geometry']
               config:
                 severity: warn
+
+  - name: review_project_records
+    description: >
+      One row per non-DOB record in a kpdb project, with how its geometry
+      connects it to the project's other non-DOB records. Two records connect
+      when their geometries intersect. DOB records aren't here: they join a
+      project by matching one of these records. For finding records that link
+      developments that shouldn't be one project, or that sit in a project
+      without touching anything in it.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [project_id, record_id]
+    columns:
+      - name: project_id
+        tests: [not_null]
+      - name: record_id
+        tests: [not_null]
+      - name: has_units
+        description: "Whether units_gross is above 0"
+        tests: [not_null]
+      - name: is_area
+        description: >
+          Whether the record describes an area rather than one development: a
+          neighborhood study record, or a ZAP application DCP filed
+        tests: [not_null]
+      - name: project_records
+        description: "Non-DOB records in the project, this one included"
+        tests: [not_null]
+      - name: overlapping_records
+        description: "Other non-DOB records in the project whose geometry intersects this one's"
+        tests: [not_null]
+      - name: component
+        description: >
+          The lowest record_id among the records this one connects to, directly
+          or through others. Records in a project with different values don't
+          connect by geometry at all, so something else put them together: a
+          project correction, or a match outside these records.
+        tests: [not_null]
+      - name: unit_component
+        description: >
+          Like component, but connecting only through records with units. Null
+          for a record without units.
+      - name: holds_project_together
+        description: >
+          Whether leaving this record out splits the rest of its project into
+          more groups by geometry than the project has with it
+        tests: [not_null]
+      - name: in_project_correction
+        description: "Whether corrections_project names the record, as a record to move or as a match"
+        tests: [not_null]
+      - name: farthest_part_gap_ft
+        description: >
+          For a record whose geometry has several parts: the largest distance,
+          in feet, from one part to its nearest other part. Null for a
+          single-part geometry. A large value means one piece of the record
+          sits far from the rest of it.
+
+  - name: review_project_links
+    description: >
+      One row per kpdb project: its anchor, and a summary of
+      review_project_records for its non-DOB records. project_types.md
+      explains the anchors.
+    columns:
+      - name: project_id
+        tests: [not_null, unique]
+      - name: anchor
+        description: >
+          'area' when a record describes an area, else 'site' when every pair
+          of non-DOB records intersects, else 'linked'
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['area', 'site', 'linked']
+      - name: records
+        description: "Non-DOB records in the project"
+        tests: [not_null]
+      - name: record_ids
+        description: "The non-DOB records, joined with ' + '"
+      - name: units_gross
+        description: "Sum of the non-DOB records' units_gross"
+      - name: units_net
+        description: "Sum of the non-DOB records' units_net"
+      - name: dob_records
+        tests: [not_null]
+      - name: dob_units_net
+        tests: [not_null]
+      - name: zero_unit_records
+        description: "Non-DOB records without units"
+      - name: geometry_groups
+        description: >
+          Groups the non-DOB records form when connected by intersecting
+          geometry. More than 1 means geometry alone doesn't hold the project
+          together.
+        tests: [not_null]
+      - name: isolated_records
+        description: "Non-DOB records that intersect no other non-DOB record in a project of several"
+      - name: records_holding_project_together
+        description: "Non-DOB records whose removal would split the rest into more geometry groups"
+      - name: zero_unit_records_join_units
+        description: >
+          Whether some records with units connect only through records without
+          units
+        tests: [not_null]
+      - name: has_project_correction
+        description: "Whether corrections_project names any of the project's records"
+      - name: linked_through
+        description: >
+          For a project in several geometry groups: records in other projects
+          that intersect records in two or more of the groups. Clustering can
+          chain records through one of these, then drop it from the cluster and
+          keep the rest together.
+      - name: farthest_part_gap_ft
+        description: "The largest farthest_part_gap_ft among the project's records"

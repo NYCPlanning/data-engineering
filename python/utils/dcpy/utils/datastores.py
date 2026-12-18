@@ -64,19 +64,29 @@ def _normalize_to_single_geom_type(gdf, label: str):
         if types_set == {"Point", "MultiPoint"}:
             gdf = gdf.copy()
             gdf.geometry = gdf.geometry.apply(
-                lambda g: MultiPoint([g]) if g.geom_type == "Point" else g
+                lambda g: (
+                    MultiPoint([g]) if g is not None and g.geom_type == "Point" else g
+                )
             )
     elif types_set <= set(POLYGON_TYPES):
         if types_set == {"Polygon", "MultiPolygon"}:
             gdf = gdf.copy()
             gdf.geometry = gdf.geometry.apply(
-                lambda g: MultiPolygon([g]) if g.geom_type == "Polygon" else g
+                lambda g: (
+                    MultiPolygon([g])
+                    if g is not None and g.geom_type == "Polygon"
+                    else g
+                )
             )
     elif types_set <= set(LINE_TYPES):
         if types_set == {"LineString", "MultiLineString"}:
             gdf = gdf.copy()
             gdf["geometry"] = gdf["geometry"].apply(
-                lambda g: MultiLineString([g]) if g.geom_type == "LineString" else g
+                lambda g: (
+                    MultiLineString([g])
+                    if g is not None and g.geom_type == "LineString"
+                    else g
+                )
             )
     else:
         raise ValueError(
@@ -163,7 +173,8 @@ def write_gdb_zip(
     """Write one or more named layers to a zipped FGDB. See `_write_layers`."""
     import shutil
 
-    gdb_name = file_path.stem
+    # out.gdb.zip holds out.gdb, not out.gdb.gdb
+    gdb_name = file_path.stem.removesuffix(".gdb")
     _write_layers(layers, tmp_dir / f"{gdb_name}.gdb", "OpenFileGDB", allow_empty)
     shutil.make_archive(
         str(file_path.with_suffix("")), "zip", tmp_dir, f"{gdb_name}.gdb"

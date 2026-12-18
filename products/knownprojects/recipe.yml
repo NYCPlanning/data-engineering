@@ -1,26 +1,19 @@
 name: Known Projects Database
 product: db-kpdb
 version_strategy: first_of_month
-vars:
-  ZAP_VERSION: "20250303"
 inputs:
   missing_versions_strategy: find_latest
   datasets:
   - name: dcp_projects
-    version_env_var: ZAP_VERSION
   - name: dcp_projectactions
-    version_env_var: ZAP_VERSION
   - name: dcp_projectbbls
-    version_env_var: ZAP_VERSION
   - name: dcp_dcpprojectteams
-    version_env_var: ZAP_VERSION
   - name: dcp_mappluto_wi
     version: 25v1.1
     file_type: pg_dump
   - name: dcp_boroboundaries
     version: 25a
   - name: dcp_housing
-    version: 24Q4
     file_type: parquet
   - name: dcp_zoningmapamendments
     version: "20250331"
@@ -40,3 +33,73 @@ inputs:
     version: 25a
   - name: dcp_censusdata
     version: "2020"
+
+exports:
+  output_folder: output
+  datasets:
+  # the product
+  - name: kpdb
+    filename: kpdb/kpdb.csv
+    format: csv
+    custom: { exclude_columns: [geometry] }
+  - name: kpdb
+    filename: kpdb/kpdb.shp.zip
+    format: shp
+    custom: { geom_column: geometry }
+  - name: kpdb
+    filename: kpdb/kpdb.gdb.zip
+    format: gdb
+    custom: { geom_column: geometry }
+
+  # what the Housing team reviews each round
+  - { name: corrections_reference, filename: corrections/corrections_reference.csv, format: csv }
+  - { name: zap_record_ids_reference, filename: corrections/zap_record_ids_reference.csv, format: csv }
+  - { name: review_project_links, filename: review/review_project_links.csv, format: csv }
+  - { name: review_project_records, filename: review/review_project_records.csv, format: csv }
+  - name: review_project
+    filename: review/review_project.csv
+    format: csv
+    custom: { exclude_columns: [geom] }
+  - name: review_project
+    filename: review/review_project.shp.zip
+    format: shp
+  - name: review_dob
+    filename: review/review_dob.csv
+    format: csv
+    custom: { exclude_columns: [geometry] }
+  - name: review_dob
+    filename: review/review_dob.shp.zip
+    format: shp
+    custom: { geom_column: geometry }
+  - name: review_no_geometry
+    filename: review/review_no_geometry.csv
+    format: csv
+    custom: { exclude_columns: [geometry] }
+  - name: combined
+    filename: review/combined.csv
+    format: csv
+    custom: { exclude_columns: [geom] }
+  - name: combined
+    filename: review/combined.shp.zip
+    format: shp
+
+  # units allocated to boundaries
+  - { name: longform_ct_output, filename: aggregation/longform_ct_output.csv, format: csv }
+  - { name: future_units_by_ct, filename: aggregation/future_units_by_ct.csv, format: csv }
+  - { name: longform_nta_output, filename: aggregation/longform_nta_output.csv, format: csv }
+  - { name: future_units_by_nta, filename: aggregation/future_units_by_nta.csv, format: csv }
+  - { name: longform_cdta_output, filename: aggregation/longform_cdta_output.csv, format: csv }
+  - { name: future_units_by_cdta, filename: aggregation/future_units_by_cdta.csv, format: csv }
+  - { name: longform_cd_output, filename: aggregation/longform_cd_output.csv, format: csv }
+  - { name: future_units_by_cd, filename: aggregation/future_units_by_cd.csv, format: csv }
+
+  - { name: longform_csd_output, filename: aggregation/longform_csd_output.csv, format: csv }
+  - { name: longform_es_zone_output, filename: aggregation/longform_es_zone_output.csv, format: csv }
+  - { name: longform_subdist_output_cp_assumptions, filename: aggregation/longform_subdist_output_cp_assumptions.csv, format: csv }
+
+  - { name: summary_record_phasing, filename: aggregation/summary_record_phasing.csv, format: csv }
+
+  - { name: cpp_housing_growth_nta, filename: cpp/cpp_housing_growth_nta.csv, format: csv }
+  - { name: cpp_housing_growth_cd, filename: cpp/cpp_housing_growth_cd.csv, format: csv }
+  - { name: cpp_housing_growth_boro, filename: cpp/cpp_housing_growth_boro.csv, format: csv }
+  - { name: cpp_housing_growth_layers, filename: cpp/cpp_housing_growth_layers.csv, format: csv }

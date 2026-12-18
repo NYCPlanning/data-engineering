@@ -34,6 +34,18 @@ def test_normalize_to_single_geom_type_promotes_mixed_polygon_family():
     assert set(result.geom_type) == {"MultiPolygon"}
 
 
+def test_normalize_to_single_geom_type_keeps_null_geometries():
+    square = Polygon([(0, 0), (0, 1), (1, 1), (1, 0)])
+    gdf = gpd.GeoDataFrame(
+        {"id": [1, 2, 3]},
+        geometry=[square, MultiPolygon([square]), None],
+        crs="EPSG:4326",
+    )
+    result = datastores._normalize_to_single_geom_type(gdf, "layer")
+    assert result.geom_type.iloc[:2].tolist() == ["MultiPolygon", "MultiPolygon"]
+    assert result.geometry.iloc[2] is None
+
+
 def test_normalize_to_single_geom_type_leaves_already_uniform_data_alone():
     gdf = _point_gdf([Point(0, 0), Point(1, 1)])
     result = datastores._normalize_to_single_geom_type(gdf, "layer")
@@ -80,6 +92,19 @@ def test_write_gdb_zip_writes_multiple_layers(tmp_path):
     read_table = gpd.read_file(out_path, layer="plain_table")
     assert len(read_table) == 2
     assert list(read_table["note"]) == ["a", "b"]
+
+
+@pytest.mark.parametrize("filename", ["out.gdb.zip", "out.zip"])
+def test_write_gdb_zip_names_the_gdb_folder_once(tmp_path, filename):
+    import zipfile
+
+    out_path = tmp_path / filename
+    datastores.write_gdb_zip(
+        [("points_layer", _point_gdf([Point(0, 0)]))], out_path, tmp_path
+    )
+
+    folders = {name.split("/")[0] for name in zipfile.ZipFile(out_path).namelist()}
+    assert folders == {"out.gdb"}
 
 
 def test_write_gdb_zip_raises_on_empty_layer_by_default(tmp_path):
