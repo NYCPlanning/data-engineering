@@ -1479,3 +1479,118 @@ def test_report_size_never_raises(tmp_path):
     from dcpy.lifecycle.builds.build import report_size
 
     report_size(tmp_path / "missing.lock.yml", "after build")
+
+
+def _nullable_int_gdf() -> gpd.GeoDataFrame:
+    # what read_table_gdf returns for a smallint column with a NULL: float64
+    return gpd.GeoDataFrame(
+        {"cd": [101.0, None], "name": ["a", "b"]},
+        geometry=[Point(0, 0), Point(1, 1)],
+        crs="EPSG:2263",
+    )
+
+
+def _field_types(path: str, layer: str | None = None) -> dict:
+    import pyogrio
+
+    info = pyogrio.read_info(path, layer=layer)
+    return dict(zip(info["fields"], info["dtypes"]))
+
+
+def test_shapefile_export_keeps_integer_types(tmp_path):
+    client = _make_pg_client(_nullable_int_gdf())
+    client.get_integer_column_dtypes.return_value = {"cd": "Int16"}
+    out = tmp_path / "out.zip"
+    export_geodataset_from_postgres(
+        table_name="mytable",
+        file_path=out,
+        format=ExportFormat.shapefile,
+        pg_client=client,
+        geom_column="geometry",
+        keep_integer_types=True,
+    )
+    assert _field_types(f"/vsizip/{out}")["cd"] == "int32"
+
+
+def test_shapefile_export_without_option_is_unchanged(tmp_path):
+    client = _make_pg_client(_nullable_int_gdf())
+    out = tmp_path / "out.zip"
+    export_geodataset_from_postgres(
+        table_name="mytable",
+        file_path=out,
+        format=ExportFormat.shapefile,
+        pg_client=client,
+        geom_column="geometry",
+    )
+    assert _field_types(f"/vsizip/{out}")["cd"] == "float64"
+    client.get_integer_column_dtypes.assert_not_called()
+
+
+def test_gdb_export_keeps_integer_types_and_geometry_name(tmp_path):
+    import pyogrio
+
+    client = _make_pg_client(_nullable_int_gdf())
+    client.get_integer_column_dtypes.return_value = {"cd": "Int16"}
+    out = tmp_path / "out.zip"
+    export_geodataset_from_postgres(
+        table_name="mytable",
+        file_path=out,
+        format=ExportFormat.gdb,
+        pg_client=client,
+        geom_column="geometry",
+        keep_integer_types=True,
+        geometry_name="Shape",
+    )
+    gdb = f"/vsizip/{out}/out.gdb"
+    assert _field_types(gdb, "mytable")["cd"] == "int16"
+    assert pyogrio.read_info(gdb, layer="mytable")["geometry_name"] == "Shape"
+
+
+def test_export_passes_keep_integer_types_and_geometry_name_for_gdb(tmp_path):
+    recipe_path = tmp_path / "recipe.lock.yml"
+    recipe_path.write_text(
+        """\
+name: Test Product
+product: test
+version: 24Q1
+inputs:
+  datasets: []
+exports:
+  output_folder: {output_folder}
+  datasets:
+  - name: mytable
+    format: gdb
+    custom:
+      keep_integer_types: true
+      geometry_name: Shape
+""".format(output_folder=str(tmp_path / "output"))
+    )
+    with patch("dcpy.utils.datastores.write_gdb_zip") as mock_write:
+        with patch("dcpy.lifecycle.builds.export._read_filtered_gdf") as mock_read:
+            mock_read.return_value = _nullable_int_gdf()
+            export(recipe_path, pg_client=MagicMock())
+    assert mock_read.call_args.kwargs["keep_integer_types"] is True
+    assert mock_write.call_args.kwargs["layer_options"] == {
+        "mytable": {"GEOMETRY_NAME": "Shape"}
+    }
+
+
+def test_duckdb_geo_export_keeps_integer_types_and_geometry_name(tmp_path):
+    import pyogrio
+
+    client = MagicMock()
+    client.read_table_gdf.return_value = _nullable_int_gdf()
+    client.get_integer_column_dtypes.return_value = {"cd": "Int16"}
+    out = tmp_path / "out.zip"
+    duckdb_utils.export_geodataset_from_duckdb(
+        table_name="mytable",
+        file_path=out,
+        format="gdb",
+        duckdb_client=client,
+        geom_column="geometry",
+        keep_integer_types=True,
+        geometry_name="Shape",
+    )
+    gdb = f"/vsizip/{out}/out.gdb"
+    assert _field_types(gdb, "mytable")["cd"] == "int16"
+    assert pyogrio.read_info(gdb, layer="mytable")["geometry_name"] == "Shape"
