@@ -113,7 +113,3 @@ stage_config:
         run: python3 -m build_scripts.export
         command_type: shell
     destination: edm.publishing.builds
-    connector_args:
-      - name: build_note
-        value_from:
-          env: BUILD_NAME

@@ -71,7 +71,3 @@ stage_config:
         run: ./bash/05_export.sh
         command_type: shell
     destination: edm.publishing.builds
-    connector_args:
-      - name: build_note
-        value_from:
-          env: BUILD_NAME

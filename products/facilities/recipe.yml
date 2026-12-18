@@ -299,7 +299,3 @@ stage_config:
         run: python -m facdb.cli export
         command_type: shell
     destination: edm.publishing.builds
-    connector_args:
-      - name: build_note
-        value_from:
-          env: BUILD_NAME

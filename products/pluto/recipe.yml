@@ -116,7 +116,3 @@ stage_config:
         run: bash pluto_build/07_custom_qaqc.sh
         command_type: shell
     destination: edm.publishing.builds
-    connector_args:
-      - name: build_note
-        value_from:
-          env: BUILD_NAME

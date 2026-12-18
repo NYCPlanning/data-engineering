@@ -32,10 +32,6 @@ stage_config:
         run: psql $BUILD_ENGINE --set ON_ERROR_STOP=1 --single-transaction --quiet --file sql/export.sql
         command_type: shell
     destination: edm.publishing.builds
-    connector_args:
-      - name: build_note
-        value_from:
-          env: BUILD_NAME
 
 exports:
   datasets:
