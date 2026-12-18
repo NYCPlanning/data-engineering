@@ -7,8 +7,9 @@ What's planned:
 - products: `<product>/publish/<version>/` for every product in migrate_root_set.PRODUCTS. Not
   drafts, builds, plans, or anything outside the layout.
 - recipes, by dataset id: the root set's versions in datasets/ (migrate_root_set: what builds
-  used, and each dataset's latest), the raw/
-  folders they were ingested from, every version in edm-private's datasets/ (to
+  used, and each dataset's latest), the raw/ folders they were ingested from, the raw/ folders
+  builds read straight from the raw store (the root set's `raw`: those build records name, and
+  those current product recipes pin, e.g. CSCL's), every version in edm-private's datasets/ (to
   recipes/inbox/<id>/<version>/, area `private`: handed-over files with no config.json,
   complete when every source key is at the destination with its size), and the inbox files a template reads (in
   edm-private or edm-recipes/inbox/, to recipes/inbox/).
@@ -129,6 +130,17 @@ def _raw_for_root(
     return [o for o in objects if (o.dataset_id, o.version) in keep]
 
 
+def _raw_inputs(objects, root: migrate_root_set.RootSet) -> list[engine.SourceObject]:
+    """raw/ objects in the folders builds read straight from the raw store (root.raw). Those
+    not on DigitalOcean go to root.raw_unresolved."""
+    wanted = root.raw_pairs
+    found = [o for o in objects if (o.dataset_id, o.version) in wanted]
+    listed = {(o.dataset_id, o.version) for o in found}
+    for pair in wanted - listed:
+        root.raw_unresolved[pair] = root.raw[pair]
+    return found
+
+
 def check_inbox_collisions(
     source, areas: dict[engine.AreaName, engine.Area], private: list[Row]
 ) -> None:
@@ -176,17 +188,20 @@ def plan(
     templates_dir: Path = engine.DEFAULT_TEMPLATES_DIR,
     products: Iterable[str] = migrate_root_set.PRODUCTS,
     input_prefixes: Iterable[str] = migrate_root_set.INPUT_PREFIXES,
+    products_dir: Path | None = None,
     workers: int = 16,
     record: bool = True,
 ) -> Planned:
     """Everything to copy, as manifest rows (reads DigitalOcean only), upserted into the
-    manifest unless `record` is off."""
+    manifest unless `record` is off. `products_dir`: the recipes whose raw pins count
+    (configuration.PRODUCTS_DIR unless given)."""
     products = list(products)
     root, archived = migrate_root_set.gather(
         source,
         recipes_bucket=buckets.source_recipes,
         publishing_bucket=buckets.source_publishing,
         prefixes=input_prefixes,
+        products_dir=products_dir,
     )
     areas = engine.mapping(buckets, recipes_root_folder)
     sources = engine.inbox_sources(templates_dir)
@@ -207,9 +222,14 @@ def plan(
         listed(S(areas=("datasets",), folders=root.pairs), "datasets"),
     )
     raw = listed(S(areas=("raw",)), "raw")
-    rows += rows_from_objects(
-        areas["raw"], _raw_for_root(source, areas["raw"], raw, root, workers)
-    )
+    raw_wanted = {
+        o.key: o
+        for o in [
+            *_raw_for_root(source, areas["raw"], raw, root, workers),
+            *_raw_inputs(raw, root),
+        ]
+    }
+    rows += rows_from_objects(areas["raw"], raw_wanted.values())
     private = rows_from_objects(
         areas["private"], listed(S(areas=("private",)), "private")
     )
