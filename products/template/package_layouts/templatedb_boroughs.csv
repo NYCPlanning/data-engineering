@@ -1,0 +1,6 @@
+field_name,field_length,justify_and_fill,blank_if_none
+borough,13,LJSF,TRUE
+places_count,6,RJZF,FALSE
+library_count,6,RJZF,FALSE
+green_space_count,6,RJZF,FALSE
+historic_landmark_count,6,RJZF,FALSE
