@@ -359,6 +359,13 @@ class PostgresClient:
             constraint=AsIs(f"{table}_pk"),
         )
 
+    def truncate_table(self, table: str):
+        self.execute_query(
+            'TRUNCATE ":schema".":table";',
+            schema=AsIs(self.schema),
+            table=AsIs(table),
+        )
+
     def drop_table(self, table):
         self.execute_query(
             'DROP TABLE IF EXISTS ":schema".":table" CASCADE;',
@@ -457,6 +464,16 @@ class PostgresClient:
                         table_name=AsIs(table_name),
                         conn=conn,
                     )
+                if (
+                    if_exists == "append"
+                    and isinstance(df, gpd.GeoDataFrame)
+                    and len(df)
+                    and df.geometry.isna().all()
+                ):
+                    # to_postgis raises on a frame with no geometries ("No valid
+                    # geometries in the data"); appended as a plain frame, the
+                    # geometry column lands as NULLs
+                    df = pd.DataFrame(df).assign(**{df.geometry.name: None})
                 if isinstance(df, gpd.GeoDataFrame):
                     df.to_postgis(
                         name=table_name,
