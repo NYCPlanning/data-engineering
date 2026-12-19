@@ -2,6 +2,8 @@
 # local build can't pick up .env files, venvs, or build outputs.
 *
 !pyproject.toml
+# Product scripts source bash/utils.sh (set_error_traps, run_sql_file, ...)
+!bash
 !uv.lock
 !python
 !apps
