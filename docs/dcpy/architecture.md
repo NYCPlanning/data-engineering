@@ -21,7 +21,7 @@ top-to-bottom as "depends on what's below":
 
 ```mermaid
 flowchart TD
-    gde["dcpy-gde — house package: DCP config + connectors"]
+    gde["dcpy-gde — house package: setup(), DCP CLI, connectors"]
     services["dcpy-services — catalog"]
     lifecycle["dcpy-lifecycle — ingest · builds · package · distribute · validate · stores · scripts · cli"]
     connectors["dcpy-connectors"]
@@ -31,6 +31,7 @@ flowchart TD
     geosupport["dcpy-geosupport"]
     utils["dcpy-utils (cross-cutting, importable anywhere)"]
 
+    gde --> services
     gde --> lifecycle
     services --> lifecycle
     lifecycle --> connectors --> product_metadata
@@ -54,9 +55,9 @@ declares a dependency on any other dcpy package.
 
 | Package | Role |
 |---|---|
-| **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. DCP's connector files for `DCPY_CONFIG` and the factories they name (`dcpy.gde.config`: `gde.yml`, `gde_az.yml`, `factories.py`), DCP's own connectors (`dcpy.gde.connectors`: `bytes`, `gis`, `open_data_nyc`, `checkbook_nyc`, `usfws_wetlands`, `web_scrapers`), and the capital budget version scheme (`dcpy.gde.versions`, listed under `version_schemes:` in `gde.yml`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it, it's reached through `DCPY_CONFIG`'s import paths. |
-| **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`), and events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group. |
-| **`dcpy-lifecycle`** | The lifecycle stages (`ingest`, `builds`, `package`, `distribute`, `validate`), their shared base (`config`, `data_loader`, `product_metadata`, `connector_registry`, and `stores`: lifecycle's own layout in the recipes and publishing buckets — product keys, the builds/drafts/published/plan connectors, `publishing`, `recipes`; and `versions`: version schemes and parsing, with the generic `MajorMinor` and `Date` schemes, more registered through `DCPY_CONFIG`), cross-stage `scripts`, and the CLI entrypoints (`dcpy.__main__`, `lifecycle._cli`, `lifecycle._connectors_cli`). May depend on every package except `dcpy-services` and `dcpy-gde`. |
+| **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. `dcpy.gde.setup()`, which registers DCP's connectors, version schemes and ingest groups in Python (`dcpy.gde.registrations`, with `factories.py` for the composite connectors), DCP's CLI (`python -m dcpy.gde`, the `dcpy` console script: setup, then lifecycle's, connectors', utils' and services' commands), DCP's own connectors (`dcpy.gde.connectors`: `bytes`, `gis`, `open_data_nyc`, `checkbook_nyc`, `usfws_wetlands`, `web_scrapers`), and the capital budget and Geosupport version schemes (`dcpy.gde.versions`). Depends on `dcpy-services`, `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it. Entry points (the CLI, Dagster definitions, de-tools) call its `setup()`. |
+| **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`, `launch.runs.RunBackend`), events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group, and listings and feeds (`dcpy.lifecycle.version_listings`, `dcpy.lifecycle.archive_feeds`). |
+| **`dcpy-lifecycle`** | The lifecycle stages (`ingest`, `builds`, `package`, `distribute`, `validate`), their shared base (`config`, `data_loader`, `product_metadata`, `connector_registry`, and `stores`: lifecycle's own layout in the recipes and publishing buckets — product keys, the builds/drafts/published/plan connectors, `publishing`, `recipes`; and `versions`: version schemes and parsing, with the generic `MajorMinor`, `Date` and `SchoolYear` schemes, more registered by a setup function; and `setup`: which setups ran, and the `DCPY_SETUP_EXTRA` hook), cross-stage `scripts`, and the CLI entrypoints (`dcpy.__main__`, `lifecycle._cli`, `lifecycle._connectors_cli`). May depend on every package except `dcpy-services` and `dcpy-gde`. |
 | **`dcpy-connectors`** | Atomic get/push to external systems (`registry`, `s3`, `web`, `socrata`, `esri`, `sftp`, `filesystem`, `hybrid_pathed_storage`, `ingest_datastore`, …). Nothing DCP-specific in its layout: lifecycle's stores are in `dcpy.lifecycle.stores`, DCP's own connectors in `dcpy-gde`. `socrata.publish` still reads DCP's product-metadata shape. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
 | **`dcpy-geospatial`** | Geospatial format conversion/comparison helpers. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
 | **`dcpy-data`** | Dataset comparison and data helpers (e.g. `dcpy.data.compare`). Depends on `dcpy-utils`. |
@@ -99,11 +100,44 @@ rewrites every layer. That drops field aliases, and it refuses gdbs with curved 
 GDAL can't always read back correctly (see
 [Holes read as parts](../../products/cscl/docs/architecture.md#curved-geometry-load-to-package)).
 
+### Launching runs
+
+`dcpy.lifecycle.launch` launches a job's request, whatever runs the jobs: it validates the request,
+tags the run (`request_hash`, `product` or `template`, `config=custom`), and returns the queued or
+running run of an identical request instead of starting another. The runs themselves go through a
+`RunBackend` (`dcpy.lifecycle.launch.runs`): a protocol lifecycle owns, with a backend-neutral
+`Run` (status `queued`/`running`/`succeeded`/`failed`/`canceled`, and the step a running run is on).
+A house package registers the backend in its setup with `register_backend`, a factory so setup
+makes no calls; launchers get it with `get_backend`, which says so when none is registered. DCP's
+is the Dagster GraphQL client in `dcpy.gde.dagster` (`DAGSTER_URL`, `DAGSTER_PUBLIC_URL`),
+registered by `dcpy.gde.setup()`. Lifecycle never names the orchestrator:
+`python/lifecycle/test/test_package_boundary.py` checks.
+
+### Build config
+
+A recipe's `config:` section declares flags a build can override: per key a `type` (`bool`,
+`int`, `float`, `str`, or `choice` with `options`), a `default`, and a one-line `description`. A
+float's default is written as a float (`1.0`, not `1`); an override may be an int (`2` becomes
+`2.0`). A `base_recipe`'s keys merge in, the child's winning. Planning resolves defaults plus
+overrides (an unknown key or a wrong type raises) into the lock file's `resolved_config`, which
+`build_metadata.json` carries too. The build's commands get it as JSON in `DBT_VARS`; pass it on
+with `dbt run --vars "$DBT_VARS"`.
+
+A launch's overrides are `BuildRequest.config`. Launchers check them against the recipe when
+it's there to read, and tag a run with non-default values `config=custom`. The request hash
+drops values equal to their default when the recipe is there, so `{}` and a spelled-out default
+dedupe. On the command line: `--config key=value` (repeatable) on `builds plan recipe` and
+`launch run build`.
+
+dbt_project.yml keeps its `vars:` defaults so a plain `dbt run` works. Planning fails if a
+declared key's default differs from its dbt var, in type or value. dbt vars the recipe doesn't
+declare are ignored. See `dcpy.lifecycle.builds.recipe_config`.
+
 ### Archiving through ingest: what to check
 
 Library's archives are still in `edm-recipes`, and plenty of consumers read them at pinned versions.
-Moving a dataset's `latest` from a library archive to an ingest one changes what consumers load, so
-compare the two before archiving. These came up repeatedly in the library migration:
+Archiving an ingest version that becomes a dataset's freshest, over a library archive, changes
+what consumers load, so compare the two before archiving. These came up repeatedly in the library migration:
 
 - **Geometry column names.** Library's parquet named the column `geometry` and its pg_dump
   `wkb_geometry`. Ingest emits `geom` for most sources, but a parquet or GeoJSON source can keep its
@@ -118,8 +152,10 @@ compare the two before archiving. These came up repeatedly in the library migrat
   default, which nulls real values like `'N/A'`: set `keep_default_na: false` and `na_values: [""]`.
   It dedupes a repeated header as `name.1` where ogr2ogr wrote `name2`. Library also read numbers as
   floats, so a column with blanks came out as `25.0`. Read with `dtype: str` and cast in the product.
-- **Re-archiving a version.** Re-ingesting a version that's already archived skips if the data
-  matches and raises `FileExistsError` if it doesn't, or if the existing archive is library's.
+- **Re-archiving a version.** Re-ingesting a version that's already archived exits before
+  downloading when the version is known up front (given, or reported by the source). Otherwise
+  it skips if the data matches and raises `FileExistsError` if it doesn't, or if the existing
+  archive is library's.
   `--overwrite --version <version>` replaces it, moving a library archive to `<version>_library/`
   first. Builds pick a file type from the version's folder, and `RECIPE_FILE_TYPE_PREFERENCE` puts
   pg_dump ahead of parquet, so a library `.sql` left beside a new parquet would win.

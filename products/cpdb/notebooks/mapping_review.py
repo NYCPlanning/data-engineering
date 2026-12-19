@@ -15,7 +15,7 @@ with app.setup:
 
     from dcpy.lifecycle.stores import publishing
 
-    PRODUCT = "db-cpdb"
+    PRODUCT = "cpdb"
     GPKG = "cpdb_mapping_review.gpkg"
     SHARED_GPKG = "cpdb_projects_boundaries.gpkg"
 
@@ -69,7 +69,7 @@ def _(stage):
     versions = {
         "build": publishing.get_builds(PRODUCT),
         "draft": publishing.get_draft_versions(PRODUCT),
-        "publish": publishing.get_published_versions(PRODUCT, exclude_latest=False),
+        "publish": publishing.get_published_versions(PRODUCT),
     }[stage.value]
     version = mo.ui.dropdown(
         versions,

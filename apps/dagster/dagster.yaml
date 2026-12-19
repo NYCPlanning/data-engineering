@@ -13,3 +13,26 @@ storage:
 concurrency:
   runs:
     max_concurrent_runs: 2
+    # Runs for the same product, or the same ingest template, never run at the same time: they
+    # share a build directory and schema. Launchers tag runs with `product` or `template`. Runs of
+    # a child ingest template that the automation sensor launches aren't tagged: its pool limits
+    # them instead (below).
+    tag_concurrency_limits:
+      - key: product
+        value:
+          applyLimitPerUniqueValue: true
+        limit: 1
+      - key: template
+        value:
+          applyLimitPerUniqueValue: true
+        limit: 1
+  # Concurrency pools (an asset's `pool`), enforced per run: the queue starts a run only when its
+  # pools have a free slot, however the run was launched (backfills and automation included).
+  # Every pool gets default_limit, one run at a time:
+  # - `migration`, the DigitalOcean -> Azure copy (migration.py), so a backfill queues instead of
+  #   filling the runner's memory, and leaves the other run slot free.
+  # - `ingest:<template>`, one per child ingest template (ingest/assets.py).
+  # A pool with a different limit needs `dagster instance concurrency set <pool> <limit>`.
+  pools:
+    granularity: run
+    default_limit: 1

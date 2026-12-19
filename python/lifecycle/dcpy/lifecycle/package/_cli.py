@@ -207,7 +207,7 @@ def assemble(
     ),
 ):
     product, *rest = dataset_key.split(".")
-    dataset = rest[0] if rest else product  # e.g. lion.lion
+    dataset = rest[0] if rest else product  # e.g. cscl.lion
     result = assemble_dataset_package(
         product=product,
         dataset=dataset,
@@ -223,3 +223,52 @@ def assemble(
         raise Exception(error_msg)
     else:
         typer.echo(result.package_path)
+
+
+@app.command("datasets")
+def _package_datasets(
+    product: str,
+    source: str = typer.Argument(
+        help="The destination in product metadata to pull files from, e.g. bytes"
+    ),
+    version: str = typer.Option(
+        None,
+        "--version",
+        help="Version to package. Blank: each dataset's current_version.",
+    ),
+    datasets: list[str] = typer.Option(
+        [], "-d", "--datasets", help="Datasets. Blank: every one with the source."
+    ),
+    validate_dataset_files: bool = typer.Option(
+        False, "-v", "--validate", help="Validate assembled dataset files?"
+    ),
+):
+    """Package a product version's datasets into the published store."""
+    from dcpy.lifecycle.launch import PackageRequest
+    from dcpy.lifecycle.package import dataset_packages
+
+    request = PackageRequest(
+        product=product,
+        source=source,
+        version=version,
+        datasets=datasets,
+        validate_dataset_files=validate_dataset_files,
+    )
+    results = dataset_packages.run_request(request)
+    typer.echo(
+        tabulate(
+            [
+                [
+                    f"{r.product}.{r.dataset}:{r.version}",
+                    "✅" if r.success else "❌",
+                    r.key or "",
+                    f"{r.result_summary} - {r.result_details or ''}",
+                ]
+                for r in results
+            ],
+            headers=["dataset", "success?", "package", "result"],
+            tablefmt="presto",
+        )
+    )
+    if not all(r.success for r in results):
+        raise typer.Exit(1)

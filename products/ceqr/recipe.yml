@@ -1,9 +1,9 @@
 name: CEQR
-product: db-ceqr
+product: ceqr
 version_strategy: today
 
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
 
   dataset_defaults:
     file_type: parquet
@@ -92,3 +92,24 @@ inputs:
     - name: nysdec_title_v_facility_permits
     - name: dcp_air_quality_vent_towers
     - name: dcm_arterial_highways
+
+
+stage_config:
+  builds.build:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dbt_seeds
+        run: dbt build --select config.materialized:seed --indirect-selection=cautious --full-refresh
+        command_type: shell
+      - name: dbt_build
+        run: dbt build
+        command_type: shell
+      - name: build_markdown
+        run: python3 -m build_scripts.build_markdown
+        command_type: shell
+      - name: export
+        run: python3 -m build_scripts.export
+        command_type: shell
+    destination: edm.publishing.builds

@@ -7,7 +7,7 @@ import pandas as pd
 import typer
 import yaml
 
-from dcpy.lifecycle import data_loader
+from dcpy.lifecycle import config, data_loader, input_cache
 from dcpy.lifecycle.builds import config as build_config
 from dcpy.lifecycle.builds import metadata, plan, utils
 from dcpy.lifecycle.builds.models import (
@@ -48,7 +48,7 @@ def import_dataset(
     duckdb_client: duckdb_utils.DuckDBClient | None = None,
 ) -> ImportedDataset:
     """Load a downloaded dataset into its resolved destination."""
-    assert ds.version and not ds.version == "latest", ERROR_UNRESOLVED_DATASET_VERSION
+    assert ds.is_resolved, ERROR_UNRESOLVED_DATASET_VERSION
     assert ds.file_type, ERROR_UNRESOLVED_FILE_TYPE
 
     if pg_client and (not ds.destination):
@@ -79,6 +79,20 @@ def import_dataset(
             return ImportedDataset.from_input(ds, file_path)
         case _ as d:
             raise Exception(f"Unsupported dataset import destination: {d}")
+
+
+def _cache_entries(datasets: list[InputDataset], cache_dir: Path) -> set[Path]:
+    """The input cache entries a recipe's datasets are pulled to. One whose connector can't be
+    looked up is left out: its pull fails with the reason, if it's pulled at all."""
+    found = set()
+    for ds in datasets:
+        if not (ds.is_resolved and ds.source):
+            continue
+        try:
+            found.add(input_cache.entry(cache_dir, data_loader.pull_dir(ds, cache_dir)))
+        except Exception as e:
+            logger.debug(f"No input cache entry for {ds.id}: {e}")
+    return found
 
 
 def load_source_data_from_resolved_recipe(
@@ -159,6 +173,10 @@ def load_source_data_from_resolved_recipe(
                 f"Could not fetch source data versions from cache schema {cache_schema}"
             )
 
+    # Inputs are pulled into the shared input cache, which is pruned first.
+    cache_dir = config.input_cache_dir()
+    input_cache.prepare(cache_dir, _cache_entries(recipe.inputs.datasets, cache_dir))
+
     imported_datasets: dict[str, dict[str, ImportedDataset]] = defaultdict(dict)
     for ds in recipe.inputs.datasets:
         # source_data_versions is keyed by dataset id, so a multi-layer source (one
@@ -175,7 +193,9 @@ def load_source_data_from_resolved_recipe(
             and pg_client.table_or_view_exists(table_name, schema=cache_schema)
         )
         if not use_cached:  # business as usual. Pull data and load it.
-            file_path = data_loader.pull_dataset(ds, stage=LIFECYCLE_STAGE)
+            file_path = data_loader.pull_dataset(
+                ds, stage=LIFECYCLE_STAGE, root=cache_dir
+            )
             imported_datasets[ds.id][str(ds.version)] = import_dataset(
                 ds, file_path, pg_client, duckdb_client
             )

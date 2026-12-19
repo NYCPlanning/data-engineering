@@ -1,0 +1,333 @@
+"""Builds -> distribute, per apps/dagster/SPEC.md: template's `build` job uploads a build and
+reports it, `promote` makes it a draft and requests its review, an approval through the stack's approvals source makes
+the approvals sensor launch `publish`, `package_datasets` writes the dataset's package from the
+published version and reports it, and the auto_distribute sensor launches `distribute`, which
+pushes the package to the stack's blob storage and SFTP server (template's destinations without
+`auto: false`), leaving a receipt per push. A package the mirror reports isn't distributed.
+
+template's inputs are in the seed (see apps/stack/README.md). Its recipe pins version 24Q3. Its
+build database, `template`, comes from dcpy/gde/postgres_schemas.yml, not its recipe. The build
+run's lifecycle data dir is gone once the run is over, and its inputs stay in the input cache."""
+
+import json
+import time
+
+import pytest
+from conftest import RUNNER, Stack
+
+PRODUCT = "template"
+BUILD_DATABASE = "template"
+DATASET = "template"
+VERSION = "24Q3"
+REVISION = "1"
+PUBLISHING = "products"
+BUILDS = "builds"
+DESTINATION = "stack-destination"
+APPROVER = "stack-test"
+# Seconds to wait for the approvals sensor to launch publish and the run to finish.
+PUBLISH_TIMEOUT = 300
+MIRROR_SENSOR = "builds_mirror"
+AUTO_DISTRIBUTE_SENSOR = "auto_distribute"
+# Seconds to wait for auto_distribute to launch distribute and the run to finish, and for the
+# mirror to come round to template.
+DISTRIBUTE_TIMEOUT = 300
+MIRROR_TIMEOUT = 180
+# A version only the mirror reports a package for.
+MIRRORED_VERSION = "24Q4"
+# The runner's lifecycle dirs (docker-compose.yml): each run's own, and the input cache.
+RUN_DIRS_SENSOR = "lifecycle_run_dirs"
+RUN_DIRS = "/tmp/dcpy-lifecycle/runs"
+INPUT_CACHE = "/tmp/dcpy-lifecycle/cache"
+# template's inputs (its recipe.yml)
+INPUTS = {
+    "nypl_libraries",
+    "bpl_libraries",
+    "qpl_libraries",
+    "dpr_parksproperties",
+    "dpr_greenthumb",
+    "lpc_landmarks",
+    "dcp_boroboundaries_wi",
+}
+
+ASSETS = {
+    "builds": [PRODUCT, "builds"],
+    "drafts": [PRODUCT, "drafts"],
+    "published": [PRODUCT, "published"],
+    "package": [PRODUCT, f"{DATASET}.package"],
+    "stack_blob": [PRODUCT, f"{DATASET}.stack_blob"],
+    "stack_sftp": [PRODUCT, f"{DATASET}.stack_sftp"],
+}
+
+# What the build uploads to builds/template/<build id>/build/ (the builds bucket), hardcoded so
+# a change shows.
+BUILD_FILES = {
+    "build_metadata.json",
+    "recipe.lock.yml",
+    "source_data_versions.csv",
+    "output.zip",
+    "attachments/source_data_versions.csv",
+    "attachments/data_dictionary.yml",
+    "attachments/data_dictionary.pdf",
+    "attachments/data_dictionary.xlsx",
+    "attachments/data_dictionary.html",
+    "dataset_files/templatedb.csv",
+    "dataset_files/templatedb.parquet",
+    "dataset_files/templatedb_points.shp.zip",
+    "dataset_files/templatedb_polygons.zip",
+    "dataset_files/templatedb.zip",
+    "dataset_files/templatedb.gpkg",
+    "diagnostics/dbt.zip",
+}
+
+# Pull a file back through the connector that pushed it, and print it. The act, not a check.
+_PULL = """
+import contextlib, sys, tempfile
+from pathlib import Path
+import dcpy.gde
+from dcpy.lifecycle.connector_registry import connectors
+dcpy.gde.setup()
+name, key = sys.argv[1:3]
+path = Path(tempfile.mkdtemp()) / Path(key).name
+with contextlib.redirect_stdout(sys.stderr):  # progress bars
+    connectors[name].pull(key, destination_path=path)
+sys.stdout.write(path.read_text())
+"""
+
+
+def _execute(stack: Stack, job: str, op: str, request: dict) -> str:
+    """Returns the run id."""
+    config = {"ops": {op: {"config": {"request": request}}}}
+    return stack.execute_job(job, config, tags={"product": PRODUCT})
+
+
+def _materialized(stack: Stack, asset: str) -> list[str]:
+    rows = stack.sql(
+        "dagster",
+        "select distinct partition from event_logs "
+        "where dagster_event_type = 'ASSET_MATERIALIZATION' "
+        f"and asset_key = '{json.dumps(ASSETS[asset])}' order by 1",
+    )
+    return [r[0] for r in rows]
+
+
+def _reported_by(stack: Stack, asset: str, run_id: str) -> list[list[str]]:
+    """(partition, event) of the asset's materializations a run reported."""
+    return stack.sql(
+        "dagster",
+        "select partition, event from event_logs "
+        "where dagster_event_type = 'ASSET_MATERIALIZATION' "
+        f"and asset_key = '{json.dumps(ASSETS[asset])}' and run_id = '{run_id}'",
+    )
+
+
+def _distribute_runs(stack: Stack, version: str = "%") -> list[list[str]]:
+    """(run id, status) of the distribute runs auto_distribute launched for template."""
+    return stack.sql(
+        "dagster",
+        "select r.run_id, r.status from runs r join run_tags t on t.run_id = r.run_id "
+        "where t.key = 'dagster/run_key' "
+        f"and t.value like 'distribute:{PRODUCT}/{version}/%' order by r.id",
+    )
+
+
+def _publish_runs(stack: Stack) -> list[list[str]]:
+    """Statuses of the publish runs the approvals sensor launched for the draft."""
+    return stack.sql(
+        "dagster",
+        "select r.status from runs r join run_tags t on t.run_id = r.run_id "
+        "where t.key = 'dagster/run_key' "
+        f"and t.value = 'publish:{PRODUCT}/{VERSION}/{REVISION}'",
+    )
+
+
+def _runner_ls(stack: Stack, path: str) -> set[str]:
+    """What's in a folder on the runner; nothing if it isn't there."""
+    out = stack.exec(RUNNER, "sh", "-c", f"ls -1 {path} 2>/dev/null || true")
+    return set(out.stdout.split())
+
+
+def _metadata(stack: Stack, bucket: str, prefix: str) -> dict:
+    return json.loads(stack.read_blob(bucket, f"{prefix}/build/build_metadata.json"))
+
+
+@pytest.fixture
+def cleared(stack: Stack) -> Stack:
+    """Nothing built, drafted, published, approved, distributed or reported for template."""
+    stack.clear_blob(BUILDS, f"{PRODUCT}/")
+    stack.clear_blob(PUBLISHING, f"{PRODUCT}/")
+    # from before builds had a bucket of their own
+    stack.clear_blob(PUBLISHING, f"builds/{PRODUCT}/")
+    stack.clear_blob(DESTINATION, f"{PRODUCT}/")
+    stack.clear_blob(DESTINATION, f"approvals/{PRODUCT}/")
+    stack.clear_blob(DESTINATION, f"reviews/{PRODUCT}/")
+    stack.exec("sftp-server", "rm", "-rf", f"/home/dedev/upload/{PRODUCT}")
+    # A mirror tick that listed the store before it was cleared would report what was there
+    # after the wipe below: wait for one that started after.
+    stack.wait_for_ticks(MIRROR_SENSOR)
+    stack.wipe(*("/".join(k) for k in ASSETS.values()))
+    stack.sql(
+        "dagster",
+        f"delete from dynamic_partitions where partitions_def_name like '{PRODUCT}\\_\\_%'",
+    )
+    # Runs left in flight by an earlier, interrupted test hold template's slot (one run per
+    # product at a time, dagster.yaml), so a queued publish would never start.
+    stack.sql(
+        "dagster",
+        "delete from runs where status in ('QUEUED', 'STARTING', 'STARTED') and run_id in "
+        f"(select run_id from run_tags where key = 'product' and value = '{PRODUCT}')",
+    )
+    # The approvals and auto_distribute sensors launch once per run key; forget earlier ones.
+    for job in ("publish", "distribute"):
+        stack.sql(
+            "dagster",
+            "delete from runs where run_id in (select run_id from run_tags "
+            f"where key = 'dagster/run_key' and value like '{job}:{PRODUCT}/%')",
+        )
+    return stack
+
+
+def test_build_promote_approve_publish_distribute(cleared: Stack):
+    stack = cleared
+
+    # build: every stage, uploaded to the builds bucket (at its root, nothing in products) and
+    # reported as a partition of template/builds
+    build_run = _execute(stack, "build", "plan", {"product": PRODUCT})
+    builds = {k.split("/")[1] for k in stack.list_blob(BUILDS, f"{PRODUCT}/")}
+    assert not stack.list_blob(PUBLISHING, f"builds/{PRODUCT}/")
+    assert len(builds) == 1, builds
+    build_id = builds.pop()
+    assert build_id.endswith(f"-{VERSION}")
+    # loaded and transformed in template's build database, named by postgres_schemas.yml
+    schema = f"{PRODUCT}_{build_id}".lower().replace("-", "_")
+    assert stack.sql(
+        BUILD_DATABASE, f"select count(*) from pg_tables where schemaname = '{schema}'"
+    ) != [["0"]]
+    prefix = f"{PRODUCT}/{build_id}/build/"
+    assert {
+        k.removeprefix(prefix) for k in stack.list_blob(BUILDS, prefix)
+    } == BUILD_FILES
+    # the plan: the lock file, beside the build's stages
+    plan = f"{PRODUCT}/{build_id}/plan/"
+    assert {k.removeprefix(plan) for k in stack.list_blob(BUILDS, plan)} == {
+        "recipe.lock.yml"
+    }
+    # `in`, not ==: a mirror tick that listed before the fixture cleared the store can still
+    # report an earlier build after the wipe
+    assert build_id in _materialized(stack, "builds")
+    # dbt's per-node results are in the build metadata
+    nodes = _metadata(stack, BUILDS, f"{PRODUCT}/{build_id}")["dbt_nodes"]
+    assert any(n["unique_id"].startswith("model.") for n in nodes)
+    assert all(n["status"] in {"success", "pass"} for n in nodes), nodes
+    # the run's lifecycle data dir is deleted once it's over; its inputs stay in the cache
+    stack.wait_for_ticks(RUN_DIRS_SENSOR)
+    assert build_run not in _runner_ls(stack, RUN_DIRS)
+    assert _runner_ls(stack, INPUT_CACHE) >= INPUTS
+
+    # promote: the whole build, as draft revision 1
+    _execute(
+        stack, "promote", "promote_build", {"product": PRODUCT, "build_id": build_id}
+    )
+    draft = f"{PRODUCT}/{VERSION}/draft/{REVISION}"
+    assert f"{draft}/build/dataset_files/templatedb.csv" in stack.list_blob(
+        PUBLISHING, f"{draft}/"
+    )
+    assert f"{VERSION}/{REVISION}" in _materialized(stack, "drafts")
+    # and its review requested from the stack's approvals source (GitHub's QA issue at DCP)
+    review = json.loads(
+        stack.read_blob(DESTINATION, f"reviews/{PRODUCT}/{VERSION}/{REVISION}.json")
+    )
+    assert review["location"] == f"{PUBLISHING}/{draft}/"
+    assert review["build_id"] == build_id
+
+    # approve: the approvals sensor launches publish, which records the approval
+    stack.dcpy(
+        "lifecycle", "approvals", "approve", PRODUCT, VERSION, REVISION,
+        "--approver", APPROVER,
+    )  # fmt: skip
+    published = f"{PRODUCT}/{VERSION}/published"
+    deadline = time.time() + PUBLISH_TIMEOUT
+    while time.time() < deadline and _publish_runs(stack) != [["SUCCESS"]]:
+        time.sleep(1)
+    assert _publish_runs(stack) == [["SUCCESS"]]
+    assert VERSION in _materialized(stack, "published")
+    approval = _metadata(stack, PUBLISHING, published)["approval"]
+    assert approval["approver"] == APPROVER
+    assert (approval["product"], approval["version"], approval["revision"]) == (
+        PRODUCT,
+        VERSION,
+        REVISION,
+    )
+
+    # package: the dataset's files, from the published version (the `published` destination
+    # in template's metadata), into the version's packages folder, reported by the run
+    package_run = _execute(
+        stack,
+        "package_datasets",
+        "package_version",
+        {"product": PRODUCT, "source": "published", "version": VERSION},
+    )
+    package = f"{PRODUCT}/{VERSION}/packages/{DATASET}/"
+    assert {k.removeprefix(package) for k in stack.list_blob(PUBLISHING, package)} >= {
+        "dataset_files/templatedb.csv",
+        "attachments/source_data_versions.csv",
+        "packaged_metadata.yml",
+    }
+    assert [r[0] for r in _reported_by(stack, "package", package_run)] == [VERSION]
+
+    # distribute: auto_distribute launches it once, to the stack's blob storage and SFTP
+    # server, the destinations without `auto: false`
+    deadline = time.time() + DISTRIBUTE_TIMEOUT
+    while time.time() < deadline and [
+        status for _, status in _distribute_runs(stack)
+    ] != ["SUCCESS"]:
+        time.sleep(1)
+    [[distribute_run, status]] = _distribute_runs(stack)
+    assert status == "SUCCESS"
+    assert _distribute_runs(stack, VERSION) == [[distribute_run, status]]
+    # a receipt per push, each reported by the run as its destination's asset
+    for destination in ["stack_blob", "stack_sftp"]:
+        receipts = stack.list_blob(
+            PUBLISHING, f"{PRODUCT}/{VERSION}/receipts/{DATASET}.{destination}/"
+        )
+        assert len(receipts) == 1, receipts
+        receipt = json.loads(stack.read_blob(PUBLISHING, receipts[0]))
+        assert receipt["destination_id"] == destination
+        assert receipt["package"] == package.rstrip("/")
+        [[partition, event]] = _reported_by(stack, destination, distribute_run)
+        assert partition == VERSION
+        assert receipts[0] in event
+    assert _materialized(stack, "stack_blob") == [VERSION]
+    assert _materialized(stack, "stack_sftp") == [VERSION]
+    blob_prefix = f"{PRODUCT}/{VERSION}/{DATASET}/"
+    assert stack.list_blob(DESTINATION, blob_prefix) == [
+        f"{blob_prefix}source_data_versions.csv",
+        f"{blob_prefix}templatedb.csv",
+    ]
+    assert stack.list_sftp(f"upload/{PRODUCT}") == [
+        f"upload/{PRODUCT}/{VERSION}/templatedb.csv"
+    ]
+
+    # each destination's file pulls back through its connector, as published
+    csv = stack.read_blob(PUBLISHING, f"{published}/build/dataset_files/templatedb.csv")
+    assert csv.count("\n") > 1
+    for connector, key in [
+        ("stack.blob", f"{blob_prefix}templatedb.csv"),
+        ("stack.sftp", f"upload/{PRODUCT}/{VERSION}/templatedb.csv"),
+    ]:
+        pulled = stack.python(_PULL, connector, key)
+        assert pulled == csv, connector
+
+    # A package written outside the package job: the mirror reports it, auto_distribute
+    # launches nothing for it.
+    mirrored = f"{PRODUCT}/{MIRRORED_VERSION}/packages/{DATASET}"
+    stack.put_blob(PUBLISHING, f"{mirrored}/packaged_metadata.yml", "id: template\n")
+    deadline = time.time() + MIRROR_TIMEOUT
+    while time.time() < deadline and MIRRORED_VERSION not in _materialized(
+        stack, "package"
+    ):
+        time.sleep(1)
+    assert _materialized(stack, "package") == [VERSION, MIRRORED_VERSION]
+    stack.wait_for_ticks(AUTO_DISTRIBUTE_SENSOR, n=2)
+    assert _distribute_runs(stack, MIRRORED_VERSION) == []
+    # and still one distribute run for the package the job wrote
+    assert len(_distribute_runs(stack)) == 1

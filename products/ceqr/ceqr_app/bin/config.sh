@@ -50,7 +50,7 @@ function CSV_export {
 
 # upload_folder clears the prefix first, so files from an earlier run do not linger
 function _upload_output {
-  python3 -c "from pathlib import Path; from dcpy.utils import s3; s3.upload_folder('${PUBLISHING_BUCKET:-edm-publishing}', Path('output'), Path('$1'), acl='private', contents_only=True)"
+  python3 -c "from pathlib import Path; from dcpy.utils import s3; s3.upload_folder('${PUBLISHING_BUCKET:-edm-publishing}', Path('output'), Path('$1'), contents_only=True)"
 }
 
 function Upload {

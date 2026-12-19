@@ -1,30 +1,25 @@
-"""The catalog's Postgres table: connect, migrate, write and query rows.
+"""The catalog's Postgres table: connect, write and query rows.
 
 One table, `catalog.versions`, keyed by (domain, store, key, version). `domain` says what kind of
-asset a row is (`ingest` for processed ingest datasets; builds, drafts and published later),
+asset a row is (`ingest` for processed ingest datasets, `destination` for what's live on a
+product's destinations, `published` for published product versions),
 `store` is the registry name of the connector it lives behind, so rows for two stores holding the
-same datasets (DigitalOcean and Azure) sit side by side.
+same datasets sit side by side.
 
-Migrations are the numbered SQL files in ./migrations, applied in order by `migrate`.
+Its schema is the `catalog` migration set (./migrations, run by dcpy.services.migrations).
 """
 
 import os
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Iterable, Iterator, Mapping
 
 import psycopg2
 from psycopg2.extras import Json, execute_values
 
-from dcpy.utils.logging import logger
-
 CATALOG_PG_URL_ENV_VAR = "DCPY_CATALOG_PG_URL"
 SCHEMA = "catalog"
-MIGRATIONS_DIR = Path(__file__).parent / "migrations"
-# pg_advisory_lock key held while migrating, so concurrent migrate() calls apply each file once.
-_MIGRATION_LOCK_ID = 4_172_635_001
 # Readers fall back to the store, so a catalog that doesn't answer shouldn't hold them up.
 CONNECT_TIMEOUT_SECONDS = 10
 
@@ -98,67 +93,6 @@ def _values(row: VersionRow) -> tuple:
         row.is_latest,
         Json(row.details),
     )
-
-
-## Migrations
-
-
-def migration_files() -> list[Path]:
-    return sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-
-
-def migrate(conn_url: str | None = None) -> list[str]:
-    """Apply pending migrations in order, each in its own transaction. Returns the files applied.
-
-    Idempotent, and safe to run from several processes at once: they queue on an advisory lock.
-    Everything, schema_migrations included, lives in the `catalog` schema, never `public`. Needs
-    no superuser: creates the schema if it's missing (the database owner can), or uses one made
-    for the role (CREATE SCHEMA catalog AUTHORIZATION <role>).
-    """
-    applied_now: list[str] = []
-    with connect(conn_url) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT pg_advisory_lock(%s)", (_MIGRATION_LOCK_ID,))
-            conn.commit()
-            try:
-                # Only when it's missing: CREATE SCHEMA IF NOT EXISTS still needs CREATE on
-                # the database, which a role given a ready-made schema may not have.
-                cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", (SCHEMA,))
-                if cur.fetchone() is None:
-                    cur.execute(f"CREATE SCHEMA {SCHEMA}")
-                cur.execute(
-                    f"""CREATE TABLE IF NOT EXISTS {SCHEMA}.schema_migrations (
-                        version text PRIMARY KEY,
-                        name text NOT NULL,
-                        applied_at timestamptz NOT NULL DEFAULT now()
-                    )"""
-                )
-                conn.commit()
-                cur.execute(f"SELECT version FROM {SCHEMA}.schema_migrations")
-                done = {r[0] for r in cur.fetchall()}
-                conn.commit()
-                for path in migration_files():
-                    version = path.name.split("_", 1)[0]
-                    if version in done:
-                        continue
-                    logger.info(f"Catalog: applying migration {path.name}")
-                    try:
-                        cur.execute(path.read_text())
-                        cur.execute(
-                            f"INSERT INTO {SCHEMA}.schema_migrations (version, name) "
-                            "VALUES (%s, %s)",
-                            (version, path.name),
-                        )
-                        conn.commit()
-                    except Exception:
-                        conn.rollback()
-                        raise
-                    applied_now.append(path.name)
-            finally:
-                conn.rollback()
-                cur.execute("SELECT pg_advisory_unlock(%s)", (_MIGRATION_LOCK_ID,))
-                conn.commit()
-    return applied_now
 
 
 ## Writes
@@ -240,6 +174,36 @@ def set_latest(
             return cur.fetchone() is not None
 
 
+def record_listings(
+    rows: Iterable[VersionRow],
+    latest: Mapping[tuple[str, str, str], str | None],
+    *,
+    conn_url: str | None = None,
+) -> WriteCounts:
+    """Upsert rows, and make each listed (domain, store, key)'s is_latest the version `latest`
+    names, and no other, in one transaction. None clears it: no version of the key is latest.
+    Rows for versions no longer listed are kept, as history."""
+    rows = list(rows)
+    with connect(conn_url) as conn:
+        with conn, conn.cursor() as cur:
+            counts = _upsert(cur, rows)
+            if latest:
+                execute_values(
+                    cur,
+                    f"""UPDATE {SCHEMA}.versions v
+                    SET is_latest = (v.version IS NOT DISTINCT FROM l.latest),
+                        refreshed_at = now()
+                    FROM (VALUES %s) AS l(domain, store, key, latest)
+                    WHERE v.domain = l.domain AND v.store = l.store AND v.key = l.key
+                        AND v.is_latest IS DISTINCT FROM
+                            (v.version IS NOT DISTINCT FROM l.latest)""",
+                    [(d, st, k, v) for (d, st, k), v in latest.items()],
+                    template="(%s, %s, %s, %s::text)",
+                    page_size=1000,
+                )
+            return counts
+
+
 def sync_store(
     domain: str,
     store: str,
@@ -302,16 +266,24 @@ def sync_store(
 
 
 def query(
-    domain: str,
+    domain: str | Iterable[str],
     *,
     store: str | None = None,
     keys: Iterable[str] | None = None,
     latest_only: bool = False,
+    first_seen_after: datetime | None = None,
+    products: Iterable[str] | None = None,
     conn_url: str | None = None,
 ) -> list[VersionRow]:
-    """Rows for `domain`, optionally narrowed to one store, some keys, or latest versions."""
-    where = ["domain = %s"]
-    params: list = [domain]
+    """Rows for `domain` (or any of several), optionally narrowed to one store, some keys,
+    latest versions, rows first seen after a time, or rows whose details name one of
+    `products`."""
+    if isinstance(domain, str):
+        where = ["domain = %s"]
+        params: list = [domain]
+    else:
+        where = ["domain = ANY(%s)"]
+        params = [list(domain)]
     if store is not None:
         where.append("store = %s")
         params.append(store)
@@ -320,6 +292,12 @@ def query(
         params.append(list(keys))
     if latest_only:
         where.append("is_latest")
+    if first_seen_after is not None:
+        where.append("first_seen_at > %s")
+        params.append(first_seen_after)
+    if products is not None:
+        where.append("details ->> 'product' = ANY(%s)")
+        params.append(list(products))
     with connect(conn_url) as conn:
         with conn, conn.cursor() as cur:
             cur.execute(

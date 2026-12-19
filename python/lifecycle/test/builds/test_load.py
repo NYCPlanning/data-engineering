@@ -69,7 +69,7 @@ class TestImportDatasets(TestCase):
             load.import_dataset(ds, Path("./"), None)
 
     def test_unresolved_version_fails(self):
-        ds = InputDataset(id="test", version="latest")
+        ds = InputDataset(id="test", version="freshest")
         with pytest.raises(Exception, match=load.ERROR_UNRESOLVED_DATASET_VERSION):
             load.import_dataset(ds, Path("./"), None)
 
@@ -392,3 +392,41 @@ class TestPostgresSetup:
         with caplog.at_level("INFO", logger="dcpy"):
             self._load(recipe, tmp_path)
         assert "Clearing Postgres schema build_schema" in caplog.text
+
+
+def test_load_pulls_into_the_input_cache_after_preparing_it(tmp_path, monkeypatch):
+    """Inputs go to the input cache (DCPY_LIFECYCLE_CACHE_DIR), which is pruned first, keeping
+    every version the recipe needs. One whose connector isn't registered is left out."""
+    from dcpy.lifecycle import config
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(config.CACHE_DIR_ENV, str(cache))
+    recipe = MagicMock()
+    recipe.name = "Tester"
+    recipe.inputs.datasets = [
+        InputDataset(
+            id=name,
+            version="v1",
+            source=source,
+            file_type=recipes.DatasetType.csv,
+            destination=InputDatasetDestination.file,
+        )
+        for name, source in [("a", "registered"), ("b", "unregistered")]
+    ]
+
+    def pull_dir(ds, root):
+        if ds.source == "unregistered":
+            raise KeyError(ds.source)
+        return root / ds.id / ds.version
+
+    with (
+        patch.object(load.data_loader, "pull_dir", side_effect=pull_dir),
+        patch.object(load.input_cache, "prepare") as prepare,
+        patch.object(load.data_loader, "pull_dataset", return_value=CSV) as pull,
+    ):
+        load.load_source_data_from_resolved_recipe(
+            recipe, target_schema="build_schema", _write_metadata_file=False
+        )
+
+    prepare.assert_called_once_with(cache, {cache / "a" / "v1"})
+    assert [c.kwargs["root"] for c in pull.call_args_list] == [cache, cache]

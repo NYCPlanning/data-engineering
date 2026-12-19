@@ -1,6 +1,6 @@
 import streamlit as st
 
-from dcpy.configuration import PUBLISHING_BUCKET
+from dcpy.lifecycle.stores.models import bucket_for
 from dcpy.utils import s3
 from shared.components import sidebar
 from shared.components.build_outputs import (
@@ -21,13 +21,13 @@ CSV_FILE_CANDIDATES = [
 
 
 def _find_csv_files(product_key) -> list[str]:
-    assert PUBLISHING_BUCKET, "PUBLISHING_BUCKET must be defined"
+    bucket = bucket_for(product_key)
     found = []
     for candidates in CSV_FILE_CANDIDATES:
         existing = [
             path
             for path in candidates
-            if s3.object_exists(PUBLISHING_BUCKET, f"{product_key.path}/{path}")
+            if s3.object_exists(bucket, f"{product_key.path}/{path}")
         ]
         # If none exist, keep the newest path so loading fails with a clear error
         found.append(existing[0] if existing else candidates[0])
@@ -36,7 +36,7 @@ def _find_csv_files(product_key) -> list[str]:
 
 def template():
     st.title("QA of Template DB")
-    product_key = sidebar.data_selection("db-template")
+    product_key = sidebar.data_selection("template")
 
     st.markdown(
         body="""

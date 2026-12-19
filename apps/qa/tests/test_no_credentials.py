@@ -39,7 +39,7 @@ def test_page_imports_without_credentials(page: str) -> None:
         if k not in _CRED_VARS and not k.startswith("AWS_")
     }
     # not a secret; the edde page asserts it at import, and deploy config always sets it
-    env["PUBLISHING_BUCKET"] = "edm-publishing"
+    env["PUBLISHING_BUCKET"] = "products"
     env["PYTHONPATH"] = str(_SRC)
     result = subprocess.run(
         [sys.executable, "-c", f"import pages.{page}.{page} as m; m.{page}"],

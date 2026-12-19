@@ -1,8 +1,9 @@
 name: CPDB
-product: db-cpdb
+product: cpdb
 version: 26exec
+
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     - name: dcp_boroboundaries_wi
     - name: dcp_stateassemblydistricts
@@ -40,3 +41,33 @@ inputs:
     - name: edc_capitalprojects
     - name: ddc_capitalprojects_infrastructure
     - name: ddc_capitalprojects_publicbuildings
+
+
+stage_config:
+  builds.build:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dbt_seeds
+        run: dbt build --select config.materialized:seed --indirect-selection=cautious --full-refresh
+        command_type: shell
+      - name: dbt_staging
+        run: dbt build --select staging
+        command_type: shell
+      - name: preprocessing
+        run: ./bash/01_preprocessing.sh
+        command_type: shell
+      - name: build
+        run: ./bash/02_build.sh
+        command_type: shell
+      - name: dbt_models
+        run: dbt build --select intermediate core product
+        command_type: shell
+      - name: analysis
+        run: ./bash/04_analysis.sh
+        command_type: shell
+      - name: export
+        run: ./bash/05_export.sh
+        command_type: shell
+    destination: edm.publishing.builds

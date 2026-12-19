@@ -2,7 +2,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
+import geopandas as gpd
 import pandas as pd
+from shapely import MultiPoint, Point
 
 from dcpy.lifecycle import data_loader
 from dcpy.lifecycle.builds.models import InputDataset
@@ -14,8 +16,16 @@ def _write_parquet(dir: str, n_rows: int) -> Path:
     return filepath
 
 
-def test_load_parquet_chunked_replaces_then_appends(monkeypatch):
-    # 5 rows at batch size 2 -> 3 batches: replace, append, append
+def _if_exists_seq(pg_client) -> list[str]:
+    return [
+        call.kwargs.get("if_exists", call.args[2] if len(call.args) > 2 else "replace")
+        for call in pg_client.insert_dataframe.call_args_list
+    ]
+
+
+def test_load_parquet_chunked_creates_from_sample_then_appends(monkeypatch):
+    # 5 rows at batch size 2 -> the sample creates the table, which is emptied,
+    # then 3 batches append
     monkeypatch.setattr(data_loader, "PARQUET_LOAD_BATCH_SIZE", 2)
     pg_client = MagicMock()
 
@@ -23,16 +33,38 @@ def test_load_parquet_chunked_replaces_then_appends(monkeypatch):
         filepath = _write_parquet(dir, 5)
         data_loader._load_parquet_chunked(filepath, "my_table", pg_client)
 
-    if_exists_seq = [
-        call.kwargs.get("if_exists", call.args[2] if len(call.args) > 2 else None)
-        for call in pg_client.insert_dataframe.call_args_list
-    ]
-    assert if_exists_seq == ["replace", "append", "append"]
+    assert _if_exists_seq(pg_client) == ["replace", "append", "append", "append"]
+    pg_client.truncate_table.assert_called_once_with("my_table")
+    appended = [c.args[0] for c in pg_client.insert_dataframe.call_args_list[1:]]
+    assert sum(len(df) for df in appended) == 5
 
     # columns are sanitized before insert, and the pk is added once at the end
     first_df = pg_client.insert_dataframe.call_args_list[0].args[0]
     assert list(first_df.columns) == ["my_col"]
     pg_client.add_pk.assert_called_once_with("my_table", "ogc_fid")
+
+
+def test_load_dataset_into_pg_streams_geoparquet(monkeypatch, tmp_path):
+    monkeypatch.setattr(data_loader, "PARQUET_LOAD_BATCH_SIZE", 2)
+    filepath = tmp_path / "geo.parquet"
+    gpd.GeoDataFrame(
+        {"my col": [1, 2, None], "ogc_fid": [7, 8, 9]},
+        geometry=[Point(0, 0), None, MultiPoint([(0, 0), (1, 1)])],
+        crs="EPSG:2263",
+    ).to_parquet(filepath)
+    pg_client = MagicMock()
+    pg_client.schema = "test_schema"
+    dataset = InputDataset(id="geo", version="v1", source="x", file_type="parquet")
+
+    data_loader.load_dataset_into_pg(dataset, pg_client, filepath)
+
+    assert _if_exists_seq(pg_client) == ["replace", "append", "append"]
+    frames = [c.args[0] for c in pg_client.insert_dataframe.call_args_list]
+    assert all(isinstance(df, gpd.GeoDataFrame) for df in frames)
+    # the table is created with the file's mix of geometry types
+    assert set(frames[0].geom_type.dropna()) == {"Point", "MultiPoint"}
+    assert all(list(df.columns) == ["my_col", "geometry"] for df in frames)
+    assert all(df["my_col"].dtype == "float64" for df in frames)
 
 
 def test_load_parquet_chunked_skips_pk_when_not_requested(monkeypatch):

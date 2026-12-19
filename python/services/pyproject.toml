@@ -17,6 +17,12 @@ dependencies = [
     "typer",
 ]
 
+[project.optional-dependencies]
+# Running app schema migrations (dcpy.services.migrations), SQLAlchemy only as Alembic's
+# connection. Only what runs migrations (apps/dagster) installs it; importing the catalog, or
+# declaring a migration set, doesn't need it.
+migrations = ["alembic", "sqlalchemy"]
+
 [tool.uv.sources]
 dcpy-utils = { workspace = true }
 dcpy-connectors = { workspace = true }
@@ -28,6 +34,22 @@ dcpy-services = "dcpy.services._cli:app"
 # dcpy.lifecycle.events finds handlers here; lifecycle never imports dcpy.services.
 [project.entry-points."dcpy.lifecycle.event_handlers"]
 catalog = "dcpy.services.catalog.lifecycle_events:handle"
+
+# dcpy.lifecycle.scripts.version_health lists a store's versions from here when it can.
+[project.entry-points."dcpy.lifecycle.version_listings"]
+catalog = "dcpy.services.catalog.version_index:archived_versions"
+
+# dcpy.lifecycle.dataset_versions.archived_since reads newly archived versions from here when it can.
+[project.entry-points."dcpy.lifecycle.archive_feeds"]
+catalog = "dcpy.services.catalog.version_index:archived_since"
+
+# dcpy.lifecycle.destination_versions reads destination and published versions from here when it can.
+[project.entry-points."dcpy.lifecycle.destination_version_indexes"]
+catalog = "dcpy.services.catalog.destination_versions:index"
+
+# App database schemas, one per set, migrated by dcpy.services.migrations. Name = the set's name.
+[project.entry-points."dcpy.services.migration_sets"]
+catalog = "dcpy.services.catalog.migrations:MIGRATION_SET"
 
 [dependency-groups]
 dev = [
@@ -41,4 +63,4 @@ include = ["dcpy*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-dcpy = ["services/catalog/migrations/*.sql"]
+dcpy = ["services/migrations/_alembic/script.py.mako"]

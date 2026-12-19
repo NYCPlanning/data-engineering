@@ -9,11 +9,10 @@ import pandas as pd
 import pyogrio
 import streamlit as st
 
-from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.lifecycle.stores.models import BuildKey
+from dcpy.lifecycle.builds import builds
 from dcpy.utils import s3
 
-from .helpers import PRODUCT
+from .helpers import PRODUCT, build_bucket
 
 DISTRICT_REVIEW_FILE = "validation_output/district_review.gdb.zip"
 GDB_NAME = "district_review.gdb"
@@ -22,17 +21,17 @@ DEFAULT_CLASSES = ["major", "minor", "new_only", "prior_only"]
 
 
 def _key(build: str) -> str:
-    return f"{BuildKey(PRODUCT, build).path}/{DISTRICT_REVIEW_FILE}"
+    return builds.build_path(PRODUCT, build, DISTRICT_REVIEW_FILE)
 
 
 def get_download_url(build: str) -> str:
-    return s3.get_presigned_get_url(PUBLISHING_BUCKET, _key(build))
+    return s3.get_presigned_get_url(build_bucket(), _key(build))
 
 
 @st.cache_data(show_spinner=False, ttl=600)
 def get_district_review(build: str) -> dict[str, pd.DataFrame] | None:
     """The FGDB's summary tables, or None for builds without district_review.gdb.zip."""
-    if not s3.object_exists(PUBLISHING_BUCKET, _key(build)):
+    if not s3.object_exists(build_bucket(), _key(build)):
         return None
     # presigned GET urls refuse HEAD requests
     pyogrio.set_gdal_config_options({"CPL_VSIL_CURL_USE_HEAD": "NO"})

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import string
 import unicodedata
-from typing import Any, List
+from typing import Any, ClassVar, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from tabulate import tabulate  # type: ignore
 
 from dcpy.utils.collections import deep_merge_dict as merge
@@ -248,10 +249,73 @@ class Destination(CustomizableBase):
     type: str
     tags: list[str] = []
     current_version: str = ""
+    # Whether a newly packaged version is distributed here automatically. Unset, it falls back
+    # to the org's `destination_type_defaults` for this type, then to True.
+    auto: bool | None = None
+
+    @property
+    def is_auto(self) -> bool:
+        return self.auto is not False
+
+
+class DestinationTypeDefaults(SortedSerializedBase, extra="forbid"):
+    """Org-level defaults for every destination of one type."""
+
+    auto: bool | None = None
 
 
 class DestinationWithFiles(Destination):
     files: List[DestinationFile] = []
+
+
+STORAGE_DESTINATION_TYPE = "storage"
+
+
+class StorageDestination(BaseModel, extra="forbid"):
+    """The `custom` block of a `type: storage` destination: write the package's files through
+    the registered storage connector named `connector`, under `path`.
+
+    `path` may use {product}, {dataset}, {version} and {destination_id}."""
+
+    PATH_FIELDS: ClassVar[set[str]] = {
+        "product",
+        "dataset",
+        "version",
+        "destination_id",
+    }
+
+    connector: str
+    path: str = "{product}/{version}/{dataset}"
+
+    @field_validator("path")
+    @classmethod
+    def _known_fields(cls, path: str) -> str:
+        try:
+            fields = {
+                f for _, f, _, _ in string.Formatter().parse(path) if f is not None
+            }
+        except ValueError as e:
+            raise ValueError(f"can't parse path {path!r}: {e}") from e
+        unknown = fields - cls.PATH_FIELDS
+        if unknown:
+            raise ValueError(
+                f"path {path!r} uses {sorted(unknown)}; allowed: {sorted(cls.PATH_FIELDS)}"
+            )
+        if not path.strip("/"):
+            raise ValueError("path can't be empty")
+        return path
+
+    @classmethod
+    def from_destination(cls, destination: Destination) -> StorageDestination:
+        if destination.type != STORAGE_DESTINATION_TYPE:
+            raise ValueError(
+                f"destination {destination.id} is type {destination.type!r}, not {STORAGE_DESTINATION_TYPE!r}"
+            )
+        return cls.model_validate(destination.custom)
+
+    def render_path(self, **fields: str) -> str:
+        """The target folder, without a trailing slash."""
+        return self.path.format(**fields).rstrip("/")
 
 
 class FileAndOverrides(SortedSerializedBase):
@@ -311,7 +375,7 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
             raise Exception(f"There should exist one package with id: {id}")
         return packages[0]
 
-    def query_destinations(self, *, ids=None, types=None, tags=None):
+    def query_destinations(self, *, ids=None, types=None, tags=None, auto=None):
         return [
             d.id
             for d in self.destinations
@@ -319,7 +383,17 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
             and (not types or d.type in types)
             # if there's any overlap in the tags
             and (not tags or set(d.tags) & tags)
+            and (auto is None or d.is_auto == auto)
         ]
+
+    def apply_destination_type_defaults(
+        self, defaults: dict[str, DestinationTypeDefaults]
+    ) -> None:
+        """Fill each destination's unset `auto` from its type's defaults, else True."""
+        for d in self.destinations:
+            if d.auto is None:
+                type_auto = defaults[d.type].auto if d.type in defaults else None
+                d.auto = True if type_auto is None else type_auto
 
     def get_destination(self, id: str) -> DestinationWithFiles:
         dests = [d for d in self.destinations if d.id == id]
@@ -460,6 +534,18 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
                         errors.append(
                             f"{ERROR_MISSING_COLUMN}: destination {d.id} references undefined column {c.id}"
                         )
+
+            if d.type == STORAGE_DESTINATION_TYPE:
+                try:
+                    StorageDestination.from_destination(d)
+                except ValidationError as e:
+                    problems = "; ".join(
+                        f"{'.'.join(map(str, err['loc'])) or 'custom'}: {err['msg']}"
+                        for err in e.errors()
+                    )
+                    errors.append(
+                        f"INVALID STORAGE DESTINATION: destination {d.id}: {problems}"
+                    )
 
         # assemblies
         for a in self.assembly:

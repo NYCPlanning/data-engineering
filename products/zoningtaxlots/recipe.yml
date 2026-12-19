@@ -1,9 +1,8 @@
 name: Zoning Tax Lots
-product: db-zoningtaxlots
-acl: public-read
+product: zoningtaxlots
 version_strategy: first_of_month
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     - name: dcp_commercialoverlay
     - name: dcp_limitedheight

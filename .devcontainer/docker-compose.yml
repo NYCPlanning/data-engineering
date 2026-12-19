@@ -11,8 +11,8 @@ services:
     env_file:
       - ../.env
     environment:
-      # DCP's connectors (docs/dcpy/README.md)
-      DCPY_CONFIG: /home/vscode/workspace/python/gde/dcpy/gde/config/gde.yml
+      # DCP's connectors, version schemes and ingest groups (docs/dcpy/README.md)
+      DCPY_SETUP: dcpy.gde:setup
     working_dir: /home/vscode/workspace
     volumes:
       - ..:/home/vscode/workspace:cached

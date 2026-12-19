@@ -2,11 +2,17 @@ import importlib
 
 import streamlit as st
 
-from shared.constants import PAGES
+import dcpy.gde
+
+# DCP's connectors, version schemes and ingest groups. Idempotent: streamlit reruns this script.
+dcpy.gde.setup()
+
+from pages.launch import routes  # noqa: E402
+from shared.constants import PAGES  # noqa: E402
 
 
-def run():
-    st.set_page_config(page_title="Data Engineering QA", page_icon="📊", layout="wide")
+def qa_app():
+    """The QA app: its pages, picked from the sidebar, with ?page=<name> deep links."""
     st.sidebar.markdown(
         """
         <div style="margin-left: auto; margin-right: auto;">
@@ -33,6 +39,27 @@ def run():
         dataset_module = importlib.import_module(f"pages.{PAGES[name]}.{PAGES[name]}")
         dataset_page = getattr(dataset_module, PAGES[name])
         dataset_page()
+
+
+def run():
+    st.set_page_config(page_title="Data Engineering QA", page_icon="📊", layout="wide")
+    # The QA app at /, the lifecycle pages at /lifecycle and /lifecycle-<job>.
+    qa = st.Page(
+        qa_app, title="Data Engineering QA", icon=":material/fact_check:", default=True
+    )
+    lifecycle = [
+        st.Page(r.file, title=r.title, icon=r.icon, url_path=r.url_path)
+        for r in [routes.INDEX, *routes.JOBS.values()]
+    ]
+    pages = {routes.MENU_SECTION: lifecycle, "QA": [qa]}
+    # Streamlit picks the page in st.navigation, so ask once to learn which page this is, then
+    # again with the menu where that page wants it: Streamlit's sidebar menu on the lifecycle
+    # pages, hidden on the QA app (its own page picker). The last call is the one that counts.
+    page = st.navigation(pages, position="hidden")
+    position = routes.nav_position(page.url_path)
+    if position != "hidden":
+        page = st.navigation(pages, position=position)
+    page.run()
 
 
 if __name__ == "__main__":

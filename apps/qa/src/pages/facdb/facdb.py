@@ -47,7 +47,7 @@ def facdb():
     product_key = sidebar.data_selection(PRODUCT)
 
     if st.sidebar.button(
-        label="Refresh data", help="Download newest files from Digital Ocean"
+        label="Refresh data", help="Download newest files from the publishing bucket"
     ):
         st.cache_data.clear()
 

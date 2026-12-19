@@ -5,13 +5,14 @@ from typing import ClassVar, Literal
 
 import pandas as pd
 import yaml
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, model_validator
 
 from dcpy.product_metadata.models.metadata.artifacts import Artifact, Artifacts
 from dcpy.product_metadata.models.metadata.data_dictionary import DataDictionary
 from dcpy.product_metadata.models.metadata.product import (
     DatasetColumn,
     DatasetOrgProductAttributesOverride,
+    DestinationTypeDefaults,
 )
 from dcpy.product_metadata.models.metadata.product import (
     Metadata as DatasetMetadata,
@@ -50,10 +51,82 @@ class ProductAttributes(SortedSerializedBase, extra="forbid"):
     description: str | None = None
 
 
+MONTHS_PER_YEAR = 12
+MAX_AHEAD = 24
+
+
+class Cadence(SortedSerializedBase, extra="forbid"):
+    """How often a product releases: `per_year` releases a year (majors, for a major_minor
+    scheme), each followed by `minors` minor releases, evenly spaced over the year.
+
+    PLUTO: `{per_year: 4, minors: 2}`: 26v1, 26v1.1, 26v1.2, 26v2, ... one a month. `monthly`
+    and `quarterly` are shorthand for `{per_year: 12}` and `{per_year: 4}`. The releases have
+    to tile the year in whole months.
+
+    `ahead`: how many versions past today's the product's grid runs (default 1)."""
+
+    SHORTHANDS: ClassVar[dict[str, dict[str, int]]] = {
+        "monthly": {"per_year": 12},
+        "quarterly": {"per_year": 4},
+    }
+
+    per_year: int = Field(ge=1)
+    minors: int = Field(default=0, ge=0)
+    ahead: int = Field(default=1, ge=0, le=MAX_AHEAD)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _shorthand(cls, value):
+        if isinstance(value, str):
+            if value not in cls.SHORTHANDS:
+                raise ValueError(
+                    f"cadence {value!r} isn't one of {', '.join(cls.SHORTHANDS)}, "
+                    "or {per_year: N, minors: M}"
+                )
+            return cls.SHORTHANDS[value]
+        return value
+
+    @model_validator(mode="after")
+    def _tiles_the_year(self):
+        if MONTHS_PER_YEAR % self.releases_per_year:
+            raise ValueError(
+                f"cadence {self.label}: {self.releases_per_year} releases a year don't "
+                "split the year into whole months"
+            )
+        return self
+
+    @property
+    def releases_per_year(self) -> int:
+        return self.per_year * (self.minors + 1)
+
+    @property
+    def months_per_release(self) -> int:
+        return MONTHS_PER_YEAR // self.releases_per_year
+
+    @property
+    def label(self) -> str:
+        ahead = f", {self.ahead} ahead" if self.ahead != 1 else ""
+        for name, shorthand in self.SHORTHANDS.items():
+            if {"per_year": self.per_year, "minors": self.minors} == {
+                "minors": 0,
+                **shorthand,
+            }:
+                return name + ahead
+        return (
+            f"{self.per_year} a year"
+            + (f", {self.minors} minors each" if self.minors else "")
+            + ahead
+        )
+
+
 class ProductMetadataFile(
     SortedSerializedBase, YamlWriter, TemplatedYamlReader, extra="forbid"
 ):
     id: str
+    # The scheme the product's versions are in (a registered version scheme's name, e.g.
+    # major_minor), and how often it releases. Both optional; see dcpy.lifecycle.product_versions.
+    version_scheme: str | None = None
+    cadence: Cadence | None = None
     attributes: ProductAttributes = Field(default_factory=ProductAttributes)
     dataset_defaults: DatasetOrgProductAttributesOverride = Field(
         default_factory=DatasetOrgProductAttributesOverride
@@ -69,6 +142,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
     template_vars: dict = {}
     column_defaults: dict[tuple[str, str], DatasetColumn] = {}
     org_attributes: DatasetOrgProductAttributesOverride
+    destination_type_defaults: dict[str, DestinationTypeDefaults] = {}
 
     @classmethod
     def from_path(
@@ -77,6 +151,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
         template_vars: dict = {},
         column_defaults: dict[tuple[str, str], DatasetColumn] = {},
         org_attributes: DatasetOrgProductAttributesOverride = DatasetOrgProductAttributesOverride(),
+        destination_type_defaults: dict[str, DestinationTypeDefaults] = {},
     ) -> ProductMetadata:
         return ProductMetadata(
             root_path=root_path,
@@ -86,6 +161,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
             template_vars=template_vars,
             column_defaults=column_defaults,
             org_attributes=org_attributes,
+            destination_type_defaults=destination_type_defaults,
         )
 
     def _dataset_folders(self):
@@ -112,6 +188,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
         ).apply_defaults(self.org_attributes)
 
         ds_md.columns = ds_md.apply_column_defaults(self.column_defaults)
+        ds_md.apply_destination_type_defaults(self.destination_type_defaults)
 
         return ds_md
 
@@ -130,6 +207,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
                         "dataset_id": ds.id,
                         "destination_id": dest.id,
                         "destination_type": dest.type,
+                        "auto": dest.is_auto,
                         # "remote_id": (dest.custom or {}).get("four_four"),
                         "tags": set(dest.tags or []),
                         "custom": dest.custom,
@@ -156,7 +234,7 @@ class ProductMetadata(SortedSerializedBase, extra="forbid"):
         destination_filter: dict | None = None,
     ) -> list[str]:
         """Retrieve a list of destination paths for given filters.
-        .e.g. [lion.atomic_polygons.socrata, ...]
+        .e.g. [cscl.atomic_polygons.socrata, ...]
         """
         dataset_ids = (
             dataset_ids & set(self.metadata.datasets)
@@ -198,6 +276,8 @@ class ProductDatasetDestinationKey(BaseModel):
 class OrgMetadataFile(TemplatedYamlReader, SortedSerializedBase, extra="forbid"):
     products: list[str]
     attributes: DatasetOrgProductAttributesOverride
+    # Defaults per destination type, e.g. `bytes: {auto: false}`. A destination's own value wins.
+    destination_type_defaults: dict[str, DestinationTypeDefaults] = {}
 
 
 class OrgMetadata(SortedSerializedBase, extra="forbid"):
@@ -267,6 +347,7 @@ class OrgMetadata(SortedSerializedBase, extra="forbid"):
             template_vars=self.template_vars,
             column_defaults=self.column_defaults,
             org_attributes=self.metadata.attributes,
+            destination_type_defaults=self.metadata.destination_type_defaults,
         )
 
     def validate_metadata(self) -> dict[str, dict[str, list[str]]]:
@@ -312,6 +393,20 @@ class OrgMetadata(SortedSerializedBase, extra="forbid"):
                 dataset_ids=dataset_ids, destination_filter=destination_filter or {}
             )
         return sorted(all_dests)
+
+    def query_auto_destinations(
+        self,
+        *,
+        product_ids: set[str] | None = None,
+        dataset_ids: set[str] | None = None,
+    ) -> list[str]:
+        """Destination paths (product.dataset.destination_id) a newly packaged version is
+        distributed to automatically: those without `auto: false`."""
+        return self.query_product_dataset_destinations(
+            product_ids=product_ids,
+            dataset_ids=dataset_ids,
+            destination_filter={"auto": True},
+        )
 
     def get_product_dataset_destinations(self, destination_path: str):
         prod, ds, dest_id = destination_path.split(".")

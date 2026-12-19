@@ -1,10 +1,11 @@
 import os
+from collections.abc import Collection
 from contextlib import contextmanager
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, Literal, cast, get_args
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlparse
 
 import boto3
@@ -30,15 +31,6 @@ if TYPE_CHECKING:
 else:
     S3Client = object
 
-ACL = Literal[
-    "authenticated-read",
-    "aws-exec-read",
-    "bucket-owner-full-control",
-    "bucket-owner-read",
-    "private",
-    "public-read",
-    "public-read-write",
-]
 MAX_FILE_COUNT = 150
 
 
@@ -61,12 +53,6 @@ def generate_metadata() -> dict[str, str]:
 
 def _with_standard_metadata(metadata: dict[str, Any] | None) -> dict[str, str]:
     return {**s3_metadata.for_write(metadata), **generate_metadata()}
-
-
-def string_as_acl(s: str) -> ACL:
-    if s not in get_args(ACL):
-        raise ValueError(f"String '{s}' is not a valid literal 'ACL'")
-    return cast(ACL, s)
 
 
 def _folderize(s: str):
@@ -116,21 +102,26 @@ def _denylisted(host: str) -> str | None:
     return None
 
 
-def resolve_endpoint(endpoint: str | None = None) -> str:
+def resolve_endpoint(
+    endpoint: str | None = None, *, denylist_exempt: bool = False
+) -> str:
     """The one place an S3 endpoint is decided, for every client (boto3, cloudpathlib, DuckDB,
     pyarrow): `endpoint` if given, else AWS_S3_ENDPOINT, read at call time.
 
     There's no default: a process without an endpoint fails here rather than quietly reaching
-    production. Either way, a host on DCPY_S3_ENDPOINT_DENYLIST (comma-separated hostnames,
-    subdomains included) is refused.
+    production. A host on DCPY_S3_ENDPOINT_DENYLIST (comma-separated hostnames, subdomains
+    included) is refused, unless `denylist_exempt`: a connector whose config sets
+    `s3_denylist_exempt: true` (only an explicit endpoint can be exempt, never AWS_S3_ENDPOINT).
     """
     resolved = endpoint or os.environ.get(ENDPOINT_ENV_VAR)
     if not resolved:
         raise S3ConfigError(
             f"{ENDPOINT_ENV_VAR} is not set. Set it to the S3 endpoint URL, "
-            "e.g. https://nyc3.digitaloceanspaces.com."
+            "e.g. http://de-blob-gateway:7070."
         )
     host = endpoint_host(resolved)
+    if denylist_exempt and endpoint:
+        return resolved
     if entry := _denylisted(host):
         raise S3ConfigError(
             f"S3 endpoint {resolved} is denied by {ENDPOINT_DENYLIST_ENV_VAR} ({entry})."
@@ -156,14 +147,16 @@ def client(
     access_key_id: str | None = None,
     secret_access_key: str | None = None,
     verify: bool | str | None = None,
+    denylist_exempt: bool = False,
 ) -> S3Client:
     """Returns a client for S3. Arguments left out come from the AWS_* environment.
 
     `verify` is boto3's: a CA bundle path for an endpoint whose certificate isn't from a
-    public CA, or None for the default trust store (or AWS_CA_BUNDLE)."""
-    endpoint_url = resolve_endpoint(endpoint)
+    public CA, or None for the default trust store (or AWS_CA_BUNDLE). `denylist_exempt`: as
+    resolve_endpoint's, for an explicit `endpoint` only."""
+    endpoint_url = resolve_endpoint(endpoint, denylist_exempt=denylist_exempt)
     key_id, secret = resolve_credentials(access_key_id, secret_access_key)
-    # Path-style addressing for custom endpoints (DigitalOcean Spaces, the Versity gateway): a
+    # Path-style addressing for custom endpoints (the Versity gateway): a
     # virtual-host request (bucket.endpoint) needs per-bucket DNS and TLS that Versity lacks.
     # boto3 already does this for custom endpoints; pinning it keeps it from changing under us.
     config = Config(read_timeout=120, s3={"addressing_style": "path"})
@@ -182,28 +175,13 @@ def list_buckets() -> list[str]:
     return [b["Name"] for b in client().list_buckets()["Buckets"]]
 
 
-def _is_digital_ocean(endpoint: str) -> bool:
-    host = endpoint_host(endpoint)
-    return host == "digitaloceanspaces.com" or host.endswith(".digitaloceanspaces.com")
-
-
 def get_bucket_region(bucket: str) -> str:
     """
     Gets region of specific bucket, used to decide whether a server-side copy between two
-    buckets is possible.
-
-    On DigitalOcean Spaces, the region with its subregion suffix is parsed
-    from the request id.
-    DISCLAIMER - that might only work for Digital Ocean Spaces.
-        Documentation on format of these responses is not the clearest,
-        nor is there evident documentation on format of these id strings
-    Other S3 services (e.g. the Versity gateway) report it in the x-amz-bucket-region header;
-    without it, every bucket is taken to be in the client's region.
+    buckets is possible: from the x-amz-bucket-region header, or the client's region without it.
     """
     s3_client = client()
     metadata = s3_client.head_bucket(Bucket=bucket)["ResponseMetadata"]
-    if _is_digital_ocean(resolve_endpoint()):
-        return metadata["RequestId"].split("-")[-1]
     return (
         metadata.get("HTTPHeaders", {}).get("x-amz-bucket-region")
         or s3_client.meta.region_name
@@ -331,7 +309,6 @@ def upload_file(
     bucket: str,
     path: Path,
     key: str,
-    acl: ACL,
     *,
     metadata: dict[str, Any] | None = None,
 ) -> None:
@@ -344,7 +321,6 @@ def upload_file(
             f"[green]Uploading [bold]{path.name}[/bold]", total=size
         )
         extra_args: dict[Any, Any] = {
-            "ACL": acl,
             "Metadata": _with_standard_metadata(metadata),
         }
         client().upload_file(
@@ -360,7 +336,6 @@ def upload_file_obj(
     file_obj: BytesIO,
     bucket: str,
     key: str,
-    acl: ACL,
     *,
     metadata: dict[str, Any] | None = None,
 ) -> None:
@@ -369,7 +344,6 @@ def upload_file_obj(
         size = file_obj.getbuffer().nbytes
         task = progress.add_task(f"[green]Uploading [bold]{key}[/bold]", total=size)
         extra_args: dict[Any, Any] = {
-            "ACL": acl,
             "Metadata": _with_standard_metadata(metadata),
         }
         client().upload_fileobj(
@@ -385,7 +359,6 @@ def copy_file(
     bucket: str,
     source_key: str,
     target_key: str,
-    acl: ACL,
     *,
     target_bucket: str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -403,7 +376,6 @@ def copy_file(
         CopySource={"Bucket": bucket, "Key": source_key},
         Bucket=target_bucket,
         Key=target_key,
-        ACL=acl,
         Metadata=new_metadata,
         MetadataDirective="REPLACE",
     )
@@ -440,7 +412,6 @@ def upload_folder(
     bucket: str,
     local_folder_path: Path,
     upload_path: Path,
-    acl: ACL,
     *,
     max_files: int = MAX_FILE_COUNT,
     contents_only: bool = False,
@@ -470,7 +441,7 @@ def upload_folder(
             if contents_only
             else upload_path / local_folder_path.name / relative_filepath
         )
-        upload_file(bucket, file, str(key), acl=acl, metadata=metadata)
+        upload_file(bucket, file, str(key), metadata=metadata)
 
 
 def copy_folder_via_download(
@@ -478,7 +449,6 @@ def copy_folder_via_download(
     target_bucket: str,
     source_path: str,
     target_path: str,
-    acl: ACL,
     *,
     keep_existing: bool = False,
 ) -> None:
@@ -492,7 +462,6 @@ def copy_folder_via_download(
             target_bucket,
             dir / source_path,
             Path(target_path),
-            acl,
             contents_only=True,
             keep_existing=keep_existing,
         )
@@ -502,14 +471,15 @@ def copy_folder(
     bucket: str,
     source_path: str,
     target_path: str,
-    acl: ACL,
     *,
     max_files: int = MAX_FILE_COUNT,
     metadata: dict[str, Any] | None = None,
     target_bucket: str | None = None,
     keep_existing: bool = False,
+    exclude: Collection[str] = (),
 ) -> None:
-    """Given bucket, prefix filter, and export path, download contents of folder from s3 recursively"""
+    """Given bucket, prefix filter, and export path, download contents of folder from s3 recursively.
+    `exclude`: keys, relative to `source_path`, not to copy."""
     source_path = _folderize(source_path)
     target_path = _folderize(target_path)
 
@@ -526,13 +496,13 @@ def copy_folder(
         delete(target_bucket_, target_path)
 
     if target_bucket and get_bucket_region(bucket) != get_bucket_region(target_bucket):
+        assert not exclude, "exclude isn't supported copying across regions"
         if get_bucket_region(bucket) != get_bucket_region(target_bucket):
             copy_folder_via_download(
                 bucket,
                 target_bucket,
                 source_path,
                 target_path,
-                acl,
                 keep_existing=keep_existing,
             )
             return
@@ -544,12 +514,11 @@ def copy_folder(
             key = obj["Key"].replace(source_path, "")
             print(key)
             print(target_path)
-            if key and (key[-1] != "/"):
+            if key and (key[-1] != "/") and key not in exclude:
                 copy_file(
                     bucket,
                     obj["Key"],
                     f"{target_path}{key}",
-                    acl,
                     metadata=metadata,
                     target_bucket=target_bucket,
                 )
@@ -674,7 +643,6 @@ def _cli_wrapper_upload_folder(
         None, "--folder-path", help="Path to local output folder"
     ),
     s3_path: Path = typer.Option(None, "--s3-path", help="Path to s3 output folder"),
-    acl: str = typer.Option(None, "-a", "--acl", help="Access level of file in s3"),
     max_files: int = typer.Option(
         20, "--max-files", help="Maximum number of files to upload"
     ),
@@ -693,7 +661,6 @@ def _cli_wrapper_upload_folder(
         bucket,
         local_path,
         s3_path,
-        acl=string_as_acl(acl),
         max_files=max_files,
         contents_only=contents_only,
         keep_existing=keep_existing,

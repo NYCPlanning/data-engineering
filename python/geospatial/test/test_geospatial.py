@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 
 import geopandas as gpd
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 import shapely
 from shapely import (
@@ -167,6 +168,108 @@ class TestParquet:
         assert len(batches) == 1
         assert len(batches[0]) == 0
         assert list(batches[0].columns) == ["a", "b"]
+
+    def test_iter_batches_df_geoparquet(self, mixed_geoparquet):
+        batches = list(parquet.iter_batches_df(mixed_geoparquet, 2))
+
+        assert len(batches) == 3
+        assert all(isinstance(b, gpd.GeoDataFrame) for b in batches)
+        whole = parquet.read_df(mixed_geoparquet)
+        pd.testing.assert_frame_equal(
+            pd.concat(batches, ignore_index=True), whole, check_dtype=False
+        )
+        assert all(b.crs == whole.crs for b in batches)
+        assert all(b.geometry.name == "the_geom" for b in batches)
+
+    def test_read_sample_df_has_the_whole_files_dtypes(self, mixed_geoparquet):
+        whole = parquet.read_df(mixed_geoparquet)
+
+        sample = parquet.read_sample_df(mixed_geoparquet, 2)
+
+        assert isinstance(sample, gpd.GeoDataFrame)
+        assert len(sample) < len(whole)
+        assert sample.dtypes.to_dict() == whole.dtypes.to_dict()
+        assert sample.crs == whole.crs
+        # every geometry type, 3D, and a missing geometry - what decides the table's
+        # geometry column type
+        assert set(sample.geom_type) == set(whole.geom_type)
+        assert sample.has_z.any()
+        # one of each, plus padding with a value already in the column
+        assert sample["late_date"].notna().any() and sample["late_date"].isna().any()
+        assert sample["all_null"].isna().all()
+
+    def test_iter_batches_df_casts_to_the_whole_files_dtypes(self, mixed_geoparquet):
+        sample = parquet.read_sample_df(mixed_geoparquet, 2)
+
+        uncast = list(parquet.iter_batches_df(mixed_geoparquet, 2))
+        batches = list(parquet.iter_batches_df(mixed_geoparquet, 2, sample.dtypes))
+
+        # the first batch has no nulls in "count" or "flag": read alone, they'd
+        # come out int64 and bool, not the whole file's float64 and object
+        assert uncast[0]["count"].dtype == "int64"
+        assert uncast[0]["flag"].dtype == bool
+        assert all(b.dtypes.to_dict() == sample.dtypes.to_dict() for b in batches)
+        pd.testing.assert_frame_equal(
+            pd.concat(batches, ignore_index=True), parquet.read_df(mixed_geoparquet)
+        )
+
+    def test_read_sample_df_plain_parquet(self):
+        sample = parquet.read_sample_df(RESOURCES_DIR / "simple.parquet", 2)
+        whole = parquet.read_df(RESOURCES_DIR / "simple.parquet")
+        assert not isinstance(sample, gpd.GeoDataFrame)
+        assert sample.dtypes.to_dict() == whole.dtypes.to_dict()
+
+    def test_read_sample_df_empty(self):
+        with TemporaryDirectory() as dir:
+            filepath = Path(dir) / "empty.parquet"
+            gpd.GeoDataFrame(
+                {"a": pd.Series([], dtype=str)},
+                geometry=gpd.GeoSeries([], crs="EPSG:2263"),
+            ).to_parquet(filepath)
+
+            sample = parquet.read_sample_df(filepath, 100)
+
+        assert len(sample) == 0
+        assert list(sample.columns) == ["a", "geometry"]
+
+
+@pytest.fixture()
+def mixed_geoparquet(tmp_path) -> Path:
+    """Six rows, read two at a time: nulls, a date and a 3D multipoint only in later
+    batches, and a column with no values at all."""
+    filepath = tmp_path / "mixed.parquet"
+    gpd.GeoDataFrame(
+        {
+            "count": [1, 2, None, 4, 5, 6],
+            "flag": [True, False, None, True, False, True],
+            "name": ["a", "b", "c", None, "e", "f"],
+            "late_date": [
+                None,
+                None,
+                None,
+                None,
+                pd.Timestamp("2026-01-01").date(),
+                None,
+            ],
+            "all_null": [None] * 6,
+            "the_geom": [
+                Point(0, 0),
+                Point(1, 1),
+                None,
+                Point(2, 2),
+                MultiPoint([(0, 0), (1, 1)]),
+                Point(1, 2, 3),
+            ],
+        },
+        geometry="the_geom",
+        crs="EPSG:2263",
+    ).astype({"count": "Int64"}).to_parquet(filepath)
+    # written from pandas' Int64, which the pandas metadata would restore: drop it,
+    # as files from other writers don't carry it
+    table = pq.read_table(filepath)
+    meta = {k: v for k, v in table.schema.metadata.items() if k != b"pandas"}
+    pq.write_table(table.replace_schema_metadata(meta), filepath)
+    return filepath
 
 
 @pytest.mark.parametrize(

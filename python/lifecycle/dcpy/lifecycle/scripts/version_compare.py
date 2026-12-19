@@ -1,118 +1,25 @@
-import re
-from datetime import datetime
+"""Bytes vs Open Data: is each Open Data destination on the version Bytes has?
+
+Versions come from dcpy.lifecycle.destination_versions: the version catalog where it has them,
+else listed live from Bytes and Open Data."""
+
 from typing import NamedTuple
 
 import pandas as pd
-from dateutil.parser import parse as dateutil_parse
 
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.destination_versions import (
+    Comparison,
+    FuzzyVersion,
+    VersionRef,
+    latest_versions,
+)
 
+__all__ = ["FuzzyVersion", "run"]
 
-class FuzzyVersion:
-    """A version string that supports fuzzy comparison including with various date formats."""
-
-    def __init__(self, version_string):
-        self.original = version_string
-        self.normalized = self._normalize() if version_string else version_string
-
-    def probably_equals(self, other: "str | FuzzyVersion"):
-        fuzzy_other = FuzzyVersion(other) if isinstance(other, str) else other
-
-        if not (self.normalized and fuzzy_other.normalized):
-            return False
-
-        return self.normalized == fuzzy_other.normalized
-
-    def _normalize(self):
-        """
-        Convert various date formats to a standardized form (YYYYMM).
-
-        Returns:
-            str: Normalized version string in YYYYMM format, or original if no pattern matches
-        """
-        if not self.original:
-            return self.original
-
-        version = self.original.lower().strip()
-
-        # Handle quarter notation (e.g., "25q1", "24Q2")
-        quarter_match = re.match(r"^(\d{2})q([1-4])$", version)
-        if quarter_match:
-            year_suffix = quarter_match.group(1)
-            quarter = int(quarter_match.group(2))
-            # Convert 2-digit year to 4-digit (assuming 20XX)
-            year = 2000 + int(year_suffix)
-            # Quarter to month mapping: Q1=March, Q2=June, Q3=September, Q4=December
-            month = quarter * 3
-            return f"{year:04d}{month:02d}"
-
-        # Handle YYYYMMDD format
-        if re.match(r"^\d{8}$", version):
-            return version[:6]  # Take first 6 digits (YYYYMM)
-
-        # Handle YYYYMM format (already in target format)
-        if re.match(r"^\d{6}$", version):
-            return version
-
-        # Handle month name + year using dateutil, but be selective
-        # Only try to parse if it contains month names or reasonable date patterns
-        if any(
-            month in version
-            for month in [
-                "january",
-                "february",
-                "march",
-                "april",
-                "may",
-                "june",
-                "july",
-                "august",
-                "september",
-                "october",
-                "november",
-                "december",
-                "jan",
-                "feb",
-                "mar",
-                "apr",
-                "may",
-                "jun",
-                "jul",
-                "aug",
-                "sep",
-                "oct",
-                "nov",
-                "dec",
-            ]
-        ):
-            try:
-                parsed_date = dateutil_parse(
-                    version, fuzzy=True, default=datetime(2000, 1, 1)
-                )
-                # Only return if the parsed date seems reasonable (not the default year)
-                if parsed_date.year >= 2000:
-                    return f"{parsed_date.year:04d}{parsed_date.month:02d}"
-            except (ValueError, TypeError):
-                pass
-
-        # Return original if no pattern matches
-        return version
-
-    def __str__(self):
-        return self.original or ""
-
-    def __repr__(self):
-        return f"FuzzyVersion({self.original!r})"
-
-    def __eq__(self, other):
-        """Strict equality - delegates to probably_equals for fuzzy comparison."""
-        if isinstance(other, FuzzyVersion):
-            return self.original == other.original
-        return False
-
-    def __hash__(self):
-        return hash(self.original)
+OPEN_DATA = "open_data"
+BYTES = "bytes"
 
 
 def open_data_page_url(four_four: str) -> str:
@@ -217,27 +124,18 @@ def get_metadata_snapshot() -> MetadataSnapshot:
 
 
 def get_open_data_versions(all_keys):
-    open_data_con = connectors["open_data"]
-    versions = {}
-    for k in all_keys:
-        try:
-            versions[k] = open_data_con.get_latest_version(k)
-        except Exception as e:
-            versions[k] = e
-    return versions
+    """{product.dataset.destination_id: version, or the exception listing it raised}."""
+    refs = {k: VersionRef(*k.split(".")) for k in all_keys}
+    found = latest_versions(OPEN_DATA, list(refs.values()))
+    return {k: found[ref] for k, ref in refs.items()}
 
 
 def get_bytes_versions(all_keys):
+    """{product.dataset: version, or the exception listing it raised}."""
     bytes_keys = {k.rsplit(".", 1)[0] for k in all_keys}
-
-    bytes_con = connectors["bytes"]
-    versions_by_key = {}
-    for k in bytes_keys:
-        try:
-            versions_by_key[k] = bytes_con.get_latest_version(k)
-        except Exception as e:
-            versions_by_key[k] = e
-    return versions_by_key
+    refs = {k: VersionRef(*k.split(".")) for k in bytes_keys}
+    found = latest_versions(BYTES, list(refs.values()))
+    return {k: found[ref] for k, ref in refs.items()}
 
 
 def get_metadata_versions(metadata) -> dict[str, str]:
@@ -273,7 +171,7 @@ def make_comparison_dataframe(metadata_snapshot, bytes_versions, open_data_versi
         product, dataset, destination_id = key.split(".")
         four_four = metadata_snapshot.four_fours.get(key)
         open_data_url = open_data_page_url(four_four) if four_four else None
-        bytes_url = connectors["bytes"].get_page_url(f"{product}.{dataset}")
+        bytes_url = connectors[BYTES].get_page_url(f"{product}.{dataset}")
         raw_bytes_version = bytes_versions.get(f"{product}.{dataset}")
         raw_open_data_vers = open_data_versions.get(key)
         bytes_version = render_version(raw_bytes_version)
@@ -286,15 +184,16 @@ def make_comparison_dataframe(metadata_snapshot, bytes_versions, open_data_versi
         bytes_ok = not isinstance(raw_bytes_version, Exception)
         open_data_ok = not isinstance(raw_open_data_vers, Exception)
 
-        # Determine if versions are up to date using fuzzy comparison
-        up_to_date = False
-        if bytes_ok and open_data_ok:
-            try:
-                up_to_date = FuzzyVersion(bytes_version).probably_equals(
-                    FuzzyVersion(open_data_vers)
-                )
-            except Exception:
-                pass
+        up_to_date = Comparison(
+            source_store=BYTES,
+            source_version=raw_bytes_version
+            if isinstance(raw_bytes_version, Exception)
+            else bytes_version,
+            dest_store=OPEN_DATA,
+            dest_version=raw_open_data_vers
+            if isinstance(raw_open_data_vers, Exception)
+            else open_data_vers,
+        ).same
 
         # Distributing can only close the gap when product-metadata already declares the
         # version that's on Bytes; otherwise the run republishes under the stale version.

@@ -1,0 +1,378 @@
+{
+  "ingest": {
+    "additionalProperties": false,
+    "description": "Ingest one template: extract its source, archive raw and processed datasets.",
+    "properties": {
+      "template": {
+        "description": "Ingest template id (file stem in TEMPLATE_DIR)",
+        "title": "Template",
+        "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to archive under, in the template's version_scheme when it declares one. Required by templates with a {{ version }} placeholder; otherwise derived from the source when blank.",
+        "title": "Version"
+      },
+      "source_version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The version as the source names it, filling the template's {{ version }} placeholder when it differs from the archive version (e.g. 2026d for 26d). Blank: the archive version. Requires a version.",
+        "title": "Source Version"
+      },
+      "overwrite": {
+        "default": false,
+        "description": "Replace the archived version if it exists. Requires a version.",
+        "title": "Overwrite",
+        "type": "boolean"
+      },
+      "mode": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Preprocessing mode, if the template has one",
+        "title": "Mode"
+      },
+      "push": {
+        "default": false,
+        "description": "Archive to the recipes store (off: local only)",
+        "title": "Push",
+        "type": "boolean"
+      },
+      "output_csv": {
+        "default": false,
+        "description": "Write a csv locally as well as parquet",
+        "title": "Output Csv",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "template"
+    ],
+    "title": "IngestRequest",
+    "type": "object"
+  },
+  "build": {
+    "additionalProperties": false,
+    "description": "Build one product: plan, load, transform, export.",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to build. Blank: the version the recipe resolves.",
+        "title": "Version"
+      },
+      "recipe_file": {
+        "default": "recipe",
+        "description": "Recipe file in the product directory, without .yml",
+        "title": "Recipe File",
+        "type": "string"
+      },
+      "config": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "description": "Overrides of the recipe's build config (its `config:` section), by key. Empty: every key's default.",
+        "title": "Config",
+        "type": "object"
+      },
+      "git_ref": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Branch or SHA to build from. Not supported yet.",
+        "readOnly": true,
+        "title": "Git Ref"
+      }
+    },
+    "required": [
+      "product"
+    ],
+    "title": "BuildRequest",
+    "type": "object"
+  },
+  "promote": {
+    "additionalProperties": false,
+    "description": "Promote one uploaded build to a new draft revision of its version.",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "build_id": {
+        "description": "Build id, `{timestamp}-{version}` (e.g. 20261205T1432-26v1)",
+        "title": "Build Id",
+        "type": "string"
+      },
+      "summary": {
+        "default": "",
+        "description": "Draft revision summary: part of the revision's name, e.g. 2-fixes",
+        "maxLength": 50,
+        "title": "Summary",
+        "type": "string"
+      },
+      "request_review": {
+        "default": true,
+        "description": "Ask the approvals source for a review of the new draft, where it's approved (e.g. a QA issue)",
+        "title": "Request Review",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "product",
+      "build_id"
+    ],
+    "title": "PromoteRequest",
+    "type": "object"
+  },
+  "publish": {
+    "additionalProperties": false,
+    "description": "Publish one draft: copy it to the published folder.",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "version": {
+        "description": "Draft version to publish",
+        "title": "Version",
+        "type": "string"
+      },
+      "draft_revision_num": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Draft revision to publish. Blank: the latest.",
+        "title": "Draft Revision Num"
+      },
+      "is_patch": {
+        "default": false,
+        "description": "Publish as a patch version if the version exists",
+        "title": "Is Patch",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "product",
+      "version"
+    ],
+    "title": "PublishRequest",
+    "type": "object"
+  },
+  "package_datasets": {
+    "additionalProperties": false,
+    "description": "Package a product version's datasets: write each one's package to the published store,\nassembled from a source in product metadata.",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "source": {
+        "description": "The destination in each dataset's product metadata to pull the package's files from, e.g. bytes",
+        "title": "Source",
+        "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to package. Blank: each dataset's current_version in product metadata.",
+        "title": "Version"
+      },
+      "datasets": {
+        "description": "Dataset ids. Empty: every dataset with the source among its destinations.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Datasets",
+        "type": "array"
+      },
+      "validate_dataset_files": {
+        "default": false,
+        "description": "Validate the assembled dataset files",
+        "title": "Validate Dataset Files",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "product",
+      "source"
+    ],
+    "title": "PackageRequest",
+    "type": "object"
+  },
+  "distribute": {
+    "additionalProperties": false,
+    "description": "Push a product version's dataset packages to their destinations.",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. pluto",
+        "title": "Product",
+        "type": "string"
+      },
+      "version": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Version to distribute. Blank: each dataset's current_version in product metadata.",
+        "title": "Version"
+      },
+      "destination_ids": {
+        "description": "Destination ids. Empty: no filter.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Destination Ids",
+        "type": "array"
+      },
+      "datasets": {
+        "description": "Dataset ids. Empty: every dataset.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Datasets",
+        "type": "array"
+      },
+      "destination_tags": {
+        "description": "Destination tags to filter for",
+        "items": {
+          "type": "string"
+        },
+        "title": "Destination Tags",
+        "type": "array"
+      },
+      "destination_types": {
+        "description": "Destination types to filter for, e.g. open_data",
+        "items": {
+          "type": "string"
+        },
+        "title": "Destination Types",
+        "type": "array"
+      },
+      "publish": {
+        "default": false,
+        "description": "Publish the Socrata revision, or leave it open",
+        "title": "Publish",
+        "type": "boolean"
+      },
+      "metadata_only": {
+        "default": false,
+        "description": "Only push metadata (including attachments)",
+        "title": "Metadata Only",
+        "type": "boolean"
+      },
+      "dry_run": {
+        "default": false,
+        "description": "Only list the destinations",
+        "title": "Dry Run",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "product"
+    ],
+    "title": "DistributeRequest",
+    "type": "object"
+  },
+  "collect": {
+    "additionalProperties": false,
+    "description": "Collect one version of a product we don't build (its recipe says `collect: true`) into\na build, and publish it, with no draft (dcpy.lifecycle.builds.collect).",
+    "properties": {
+      "product": {
+        "description": "Product, e.g. mandatory_inclusionary_housing",
+        "title": "Product",
+        "type": "string"
+      },
+      "version": {
+        "description": "Version to collect and publish",
+        "title": "Version",
+        "type": "string"
+      },
+      "source": {
+        "default": "inbox",
+        "description": "Where to collect from: `inbox` (the upload, published/<product>/<version>/ in the inbox), or a destination id in product metadata to pull each dataset's files from, e.g. bytes",
+        "title": "Source",
+        "type": "string"
+      }
+    },
+    "required": [
+      "product",
+      "version"
+    ],
+    "title": "CollectRequest",
+    "type": "object"
+  }
+}

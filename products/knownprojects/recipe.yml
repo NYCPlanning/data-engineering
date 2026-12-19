@@ -1,10 +1,11 @@
 name: Known Projects Database
-product: db-kpdb
+product: knownprojects
 version_strategy: first_of_month
 vars:
   ZAP_VERSION: "20250303"
+
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: dcp_projects
     version_env_var: ZAP_VERSION
@@ -40,3 +41,26 @@ inputs:
     version: 25a
   - name: dcp_censusdata
     version: "2020"
+
+stage_config:
+  builds.build:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dataloading
+        run: ./bash/01_dataloading.sh
+        command_type: shell
+      - name: build
+        run: ./bash/02_build.sh
+        command_type: shell
+      - name: dbt_test
+        run: dbt test --select kpdb
+        command_type: shell
+      - name: aggregate
+        run: ./bash/03_aggregate.sh
+        command_type: shell
+      - name: export
+        run: ./bash/04_export.sh
+        command_type: shell
+    destination: edm.publishing.builds

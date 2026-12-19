@@ -1,11 +1,10 @@
 name: Facilities
 version_strategy: bump_latest_release
-product: db-facilities
-acl: public-read
+product: facilities
 inputs:
   dataset_defaults:
     file_type: parquet
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: acs_facilities
     preprocessor:
@@ -271,3 +270,32 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
+
+stage_config:
+  builds.build:
+    commands:
+      - name: init
+        run: python -m facdb.cli init
+        command_type: shell
+      - name: run_pipelines
+        run: python -m facdb.cli run_pipelines
+        command_type: shell
+      - name: build
+        run: python -m facdb.cli build
+        command_type: shell
+      - name: qaqc
+        run: python -m facdb.cli qaqc
+        command_type: shell
+      - name: reformat
+        run: python -m facdb.cli reformat_facdb
+        command_type: shell
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dbt_test
+        run: dbt test
+        command_type: shell
+      - name: export
+        run: python -m facdb.cli export
+        command_type: shell
+    destination: edm.publishing.builds

@@ -1,17 +1,31 @@
 import os
 
 import pytest
+from hypothesis import settings
 
 # Must be set before dcpy.configuration is imported anywhere in this test run: it
 # otherwise defaults BUILD_ENGINE_SCHEMA to the sanitized git branch name.
 os.environ["RECIPES_BUCKET"] = "test-recipes"
 os.environ["PUBLISHING_BUCKET"] = "test-publishing"
 os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
+# Extra hosts moto answers for (test_do_recipes_input: Azure and DigitalOcean side by side).
+# Must be set before moto is imported.
+os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = "https://az.test,https://do.test"
 
-from dcpy.gde import config  # noqa: E402
+# DCP's registrations only, whatever the shell has: tests look connectors up by name.
+os.environ.pop("DCPY_SETUP", None)
+os.environ.pop("DCPY_SETUP_EXTRA", None)
 
-# DCP's connectors, whatever the shell has: tests look them up by name.
-os.environ["DCPY_CONFIG"] = str(config.CONNECTORS)
+# Generated (hypothesis) tests: modest example counts so the suite stays fast, and no deadline,
+# so a slow first example (imports, a cold cache) isn't a failure. HYPOTHESIS_PROFILE=thorough
+# searches harder.
+settings.register_profile("dcpy", max_examples=50, deadline=None)
+settings.register_profile("thorough", max_examples=2000, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dcpy"))
+
+import dcpy.gde  # noqa: E402
+
+dcpy.gde.setup()
 
 
 @pytest.fixture(scope="session", autouse=True)

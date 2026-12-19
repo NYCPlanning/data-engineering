@@ -2,7 +2,9 @@ import csv
 import os
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import typer
@@ -16,15 +18,17 @@ from jinja2 import (
     meta,
 )
 
-from dcpy.configuration import BUILD_NAME
+from dcpy.configuration import PRODUCTS_DIR
+from dcpy.connectors import ingest_datastore
 from dcpy.connectors.ingest_datastore import DatasetType
-from dcpy.lifecycle import versions
-from dcpy.lifecycle.builds import config, utils
+from dcpy.lifecycle import dataset_versions, product_versions, products, versions
+from dcpy.lifecycle.builds import config, recipe_config, utils
 from dcpy.lifecycle.builds.connector import (
     get_published_default_connector,
     get_recipes_default_connector,
 )
 from dcpy.lifecycle.builds.models import (
+    ConfigDeclaration,
     InputDataset,
     InputDatasetDefaults,
     Recipe,
@@ -36,13 +40,12 @@ from dcpy.lifecycle.builds.version_index import (
     VersionIndex,
 )
 from dcpy.lifecycle.connector_registry import connectors
-from dcpy.lifecycle.stores import recipes
-from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey
+from dcpy.lifecycle.launch import BuildRequest
+from dcpy.lifecycle.stores.models import BuildKey, DraftKey, PublishKey, make_build_id
 from dcpy.utils.logging import logger
 
 DEFAULT_RECIPE = "recipe.yml"
-# The source whose inputs get file type, name, archive date and url resolved at plan time.
-RECIPES_DATASETS_SOURCE = "edm.recipes.datasets"
+# File types an ingest input resolves to at plan time, most preferred first.
 RECIPE_FILE_TYPE_PREFERENCE = [
     DatasetType.pg_dump,
     DatasetType.parquet,
@@ -95,6 +98,13 @@ class PreserveUndefined(Undefined):
         return f"'{{{{ {self._undefined_name} }}}}'"
 
 
+def freshest_version(connector, key: str, *, source: str = "") -> str:
+    """The highest eligible archived version of `key` by version order, from the connector's
+    listing (dataset_versions.freshest: unparseable versions and those in another scheme are
+    skipped)."""
+    return dataset_versions.freshest(connector, key, source=source)
+
+
 def resolve_version(recipe: Recipe) -> str:
     match recipe.version_strategy:
         case None:
@@ -104,19 +114,17 @@ def resolve_version(recipe: Recipe) -> str:
         case versions.SimpleVersionStrategy.first_of_month:
             return versions.generate_first_of_month().label
         case versions.SimpleVersionStrategy.bump_latest_release:
-            previous_version = get_published_default_connector().get_latest_version(
-                recipe.product
+            previous_version = freshest_version(
+                get_published_default_connector(), recipe.product
             )
-            assert previous_version is not None
             return versions.bump(
                 previous_version=previous_version,
                 bump_type=recipe.version_type,
             ).label
         case versions.BumpLatestRelease() as bump:
-            previous_version = get_published_default_connector().get_latest_version(
-                recipe.product
+            previous_version = freshest_version(
+                get_published_default_connector(), recipe.product
             )
-            assert previous_version is not None
             return versions.bump(
                 previous_version=previous_version,
                 bump_type=recipe.version_type,
@@ -134,15 +142,15 @@ def resolve_version(recipe: Recipe) -> str:
                 input.version_env_var
                 or (
                     recipe.inputs.missing_versions_strategy
-                    != RecipeInputsVersionStrategy.find_latest
+                    == RecipeInputsVersionStrategy.copy_freshest_release
                 )
             ):
                 raise ValueError(
-                    "To use 'pin to source dataset' version strategy, source input dataset must either be latest or explicit version"
+                    "To use 'pin to source dataset' version strategy, source input dataset must either be freshest or explicit version"
                 )
-            return input.version or get_recipes_default_connector().get_latest_version(
-                dataset
-            )
+            if input.version and input.version != versions.FRESHEST:
+                return input.version
+            return freshest_version(get_recipes_default_connector(), dataset)
 
 
 def _merge_base_recipe_inputs(
@@ -183,43 +191,88 @@ def _merge_base_recipe_inputs(
             )
     # stage_config: per stage, the child's entry (if any) replaces the base's
     recipe.stage_config = {**base_recipe.stage_config, **recipe.stage_config}
+    # config: per key, the child's declaration replaces the base's
+    if "config" in base_recipe.model_fields_set:
+        recipe.config = {**base_recipe.config, **recipe.config}
+
+
+def _resolve_config(
+    recipe: Recipe, recipe_path: Path, overrides: Mapping[str, Any] | None
+) -> None:
+    """Resolve the build config into `recipe.resolved_config`. Only a recipe with a
+    `config:` section (its own or its base's) gets one, and gets its dbt vars checked."""
+    if "config" not in recipe.model_fields_set:
+        if overrides:
+            recipe_config.validate_overrides({}, overrides)
+        return
+    dbt_vars = recipe_config.dbt_vars(recipe_path.parent)
+    if dbt_vars is not None:
+        recipe_config.check_dbt_vars(recipe.config, dbt_vars)
+    recipe.resolved_config = recipe_config.resolve(recipe.config, overrides)
+    changed = recipe_config.non_defaults(recipe.config, recipe.resolved_config)
+    logger.info(f"Build config: {len(recipe.config)} key(s), non-default: {changed}")
 
 
 def _resolve_from_index(
     version_index: VersionIndex | None, datasets: list[InputDataset]
 ) -> dict[int, ResolvedInput]:
-    """Recipes inputs the index can answer for, keyed by id() of the input. Empty without an
-    index, or when it fails: then everything is read from the bucket."""
+    """Inputs from ingest datastores that the index can answer for, keyed by id() of the input.
+    The index is asked once per source (the connector's registry name); a source it has nothing
+    for, or fails on, is read from the bucket. Empty without an index."""
     if version_index is None:
         return {}
-    inputs = [
-        ds for ds in datasets if ds.source == RECIPES_DATASETS_SOURCE and ds.version
-    ]
-    if not inputs:
-        return {}
-    started = time.monotonic()
-    try:
-        results = version_index.resolve(
-            RECIPES_DATASETS_SOURCE,
-            [
-                InputRequest(key=ds.id, version=ds.version)
-                for ds in inputs
-                if ds.version
-            ],
-            RECIPE_FILE_TYPE_PREFERENCE,
+    by_source: dict[str, list[InputDataset]] = {}
+    for ds in datasets:
+        if ds.source and ds.version and _is_ingest_datastore(ds.source):
+            by_source.setdefault(ds.source, []).append(ds)
+    resolved: dict[int, ResolvedInput] = {}
+    for source, inputs in by_source.items():
+        started = time.monotonic()
+        try:
+            results = version_index.resolve(
+                source,
+                [
+                    InputRequest(key=ds.id, version=ds.version)
+                    for ds in inputs
+                    if ds.version
+                ],
+                RECIPE_FILE_TYPE_PREFERENCE,
+            )
+        except Exception as e:
+            logger.warning(
+                f"Version index unavailable for {source}, resolving its inputs from the "
+                f"bucket: {e}"
+            )
+            continue
+        assert len(results) == len(inputs), "The version index must answer every input"
+        found = {id(ds): r for ds, r in zip(inputs, results, strict=True) if r}
+        resolved.update(found)
+        logger.info(
+            f"Resolved {len(found)} of {len(inputs)} {source} input(s) from the version "
+            f"index in {time.monotonic() - started:.2f}s, the rest from the bucket"
         )
-    except Exception as e:
-        logger.warning(
-            f"Version index unavailable, resolving inputs from the bucket: {e}"
-        )
-        return {}
-    assert len(results) == len(inputs), "The version index must answer every input"
-    resolved = {id(ds): r for ds, r in zip(inputs, results, strict=True) if r}
-    logger.info(
-        f"Resolved {len(resolved)} of {len(inputs)} input(s) from the version index in "
-        f"{time.monotonic() - started:.2f}s, the rest from the bucket"
-    )
     return resolved
+
+
+def _is_ingest_datastore(source: str) -> bool:
+    """Only ingest archives have what the index answers (file type, name, archive date, url).
+    An unknown source is left to the bucket path, which raises the usual error."""
+    try:
+        return isinstance(connectors[source], ingest_datastore.Connector)
+    except Exception:
+        return False
+
+
+def _reject_acl(recipe_path: Path) -> None:
+    """A product's recipe can't set `acl`: nothing written anywhere is public now.
+
+    Recipe itself ignores the key, so lock files and build metadata archived with it
+    still load. A recipe being planned is ours to fix, so it's an error here.
+    """
+    if re.search(r"^acl\s*:", recipe_path.read_text(encoding="utf-8"), re.MULTILINE):
+        raise ValueError(
+            f"{recipe_path} sets `acl`, which is no longer supported: remove it."
+        )
 
 
 def plan_recipe(
@@ -230,6 +283,7 @@ def plan_recipe(
     branch: str | None = None,
     env_vars: dict[str, str] | None = None,
     version_index: VersionIndex | None = None,
+    config_overrides: Mapping[str, Any] | None = None,
 ) -> Recipe:
     """Plan recipe versions and file types for a product.
 
@@ -244,15 +298,18 @@ def plan_recipe(
         vars: Optional dict of template variables to use instead of BUILD_ENV_* environment
               variables. All vars or none approach - if provided, environment variables are
               not used for templating.
-        build_name: Optional build name/identifier (e.g., branch name, partition key).
-                   If not provided, falls back to BUILD_NAME environment variable.
+        build_name: Optional build id (`{timestamp}-{version}`). If not provided, one is
+                   made from the planned version and the current time.
         branch: Optional branch name (e.g., "main", "fix-bug").
                If provided, sets recipe.branch.
         env_vars: Optional dict of environment variables to add to recipe.env
                  (e.g., BUILD_ENGINE_SCHEMA, BUILD_ENGINE_DB).
         version_index: Optional index of archived versions to resolve recipes inputs from
                  before reading the bucket (see dcpy.lifecycle.builds.version_index).
+        config_overrides: Optional overrides of the recipe's declared build config
+                 (dcpy.lifecycle.builds.recipe_config). Unknown keys and wrong types raise.
     """
+    _reject_acl(recipe_path)
     recipe: Recipe = recipe_from_yaml(recipe_path, vars=vars, version=version)
 
     # Determine the recipe version
@@ -260,6 +317,9 @@ def plan_recipe(
         recipe.version = version
     elif recipe.version is None:
         recipe.version = resolve_version(recipe)
+    # The version has to be in the product's declared scheme (its product metadata's
+    # version_scheme), whether a strategy produced it or it was given.
+    product_versions.validate_version(recipe.product, recipe.version)
 
     # Add computed environment variables
     recipe.env["VERSION"] = recipe.version
@@ -272,17 +332,10 @@ def plan_recipe(
         recipe.branch = branch
         logger.info(f"Set branch from parameter: {branch}")
 
-    # Set build_name from parameter, or BUILD_NAME environment variable, or recipe
-    if build_name:
-        recipe.build_name = build_name
-        logger.info(f"Set build_name from parameter: {build_name}")
-    elif recipe.build_name is None:
-        recipe.build_name = BUILD_NAME
-        logger.info(
-            f"Set build_name from BUILD_NAME environment variable: {BUILD_NAME}"
-        )
-    else:
-        logger.info(f"Using build_name from recipe: {recipe.build_name}")
+    # The build id: `{timestamp}-{version}`, assigned here. Upload and the build directory
+    # read it from the lock file.
+    recipe.build_name = build_name or make_build_id(recipe.version)
+    logger.info(f"Build id: {recipe.build_name}")
 
     # Determine previous version
     if "VERSION_PREV" not in recipe.env:
@@ -311,18 +364,22 @@ def plan_recipe(
     os.environ.update(recipe.env)
 
     _merge_base_recipe_inputs(recipe, recipe_path, vars)
+    _resolve_config(recipe, recipe_path, config_overrides)
 
     # Fill in omitted versions
     previous_versions = {}
     if (
         recipe.inputs.missing_versions_strategy
-        == RecipeInputsVersionStrategy.copy_latest_release
+        == RecipeInputsVersionStrategy.copy_freshest_release
     ):
         previous_versions = utils.get_source_data_versions(
-            PublishKey(recipe.product, "latest")
+            PublishKey(
+                recipe.product,
+                freshest_version(get_published_default_connector(), recipe.product),
+            )
         ).to_dict()["version"]
 
-    # The version each input asks for: pinned, from a var, the last release's, or latest.
+    # The version each input asks for: pinned, from a var, the last release's, or freshest.
     for ds in recipe.inputs.datasets:
         assert ds.source, f"Cannot import a dataset without a resolved source: {ds}"
         if ds.version is None:
@@ -343,11 +400,11 @@ def plan_recipe(
                 ds.version = version
             elif (
                 recipe.inputs.missing_versions_strategy
-                == RecipeInputsVersionStrategy.copy_latest_release
+                == RecipeInputsVersionStrategy.copy_freshest_release
             ):
                 ds.version = previous_versions[ds.id]
             else:
-                ds.version = "latest"
+                ds.version = versions.FRESHEST
 
     indexed = _resolve_from_index(version_index, recipe.inputs.datasets)
 
@@ -363,26 +420,22 @@ def plan_recipe(
             ds.url = resolved.url
             continue
 
-        if ds.version == "latest":
+        if ds.version == versions.FRESHEST:
             logger.info(f"Querying versions for {connector.conn_type}")
-            ds.version = connector.get_latest_version(ds.id)
+            ds.version = freshest_version(connector, ds.id, source=ds.source)
         assert ds.version, f"No version resolved for {ds.id}"
 
-        # Determine edm recipes dataset details
-        if ds.source == RECIPES_DATASETS_SOURCE:
-            # Determine the file type
+        # Ingest archive details, from whichever archive the source names
+        # (e.g. edm.recipes.datasets, or do.edm.recipes.datasets for DigitalOcean's).
+        if isinstance(connector, ingest_datastore.Connector):
             # Hack for now, to accomodate existing file types
-            ds.file_type = ds.file_type or recipes.get_preferred_file_type(
-                ds.dataset, RECIPE_FILE_TYPE_PREFERENCE
+            ds.file_type = ds.file_type or connector.get_preferred_file_type(
+                ds.id, ds.version, RECIPE_FILE_TYPE_PREFERENCE
             )
-            # Determine the dataset name
-            assert hasattr(connector, "get_name"), (
-                f"Cannot get dataset name from connector type '{connector.conn_type}'"
-            )
-            ds.name = connector.get_name(ds.id, ds.version)  # type: ignore
-            archive_dt = recipes.get_archive_date(ds.dataset)
+            ds.name = connector.get_name(ds.id, ds.version)
+            archive_dt = connector.get_archive_date(ds.id, ds.version)
             ds.archive_date = archive_dt.date() if archive_dt else None
-            ds.url = recipes.get_url(ds.dataset)
+            ds.url = connector.get_url(ds.id, ds.version)
 
     # Resolve any unresolved conf values (e.g. from the environment or provided vars)
     for conf in recipe.get_unresolved_stage_config_values():
@@ -614,6 +667,7 @@ def plan(
     env_vars: dict[str, str] | None = None,
     output_path: Path | None = None,
     version_index: VersionIndex | None = None,
+    config_overrides: Mapping[str, Any] | None = None,
 ) -> Path:
     logger.info(f"Planning recipe from {recipe_file}")
     recipe = plan_recipe(
@@ -623,9 +677,94 @@ def plan(
         branch=branch,
         env_vars=env_vars,
         version_index=version_index,
+        config_overrides=config_overrides,
     )
     lock_file = generate_lock_file(recipe_file, recipe, output_path=output_path)
     return lock_file
+
+
+def request_recipe_path(
+    request: BuildRequest, products_dir: Path = PRODUCTS_DIR
+) -> Path:
+    """The recipe file a build request names."""
+    return products_dir / request.product / f"{request.recipe_file}.yml"
+
+
+def plan_request(
+    request: BuildRequest,
+    *,
+    products_dir: Path = PRODUCTS_DIR,
+    output_path: Path | None = None,
+    version_index: VersionIndex | None = None,
+) -> Path:
+    """Plan the build a launch request names."""
+    return plan(
+        request_recipe_path(request, products_dir),
+        request.version,
+        output_path=output_path,
+        version_index=version_index,
+        config_overrides=request.config,
+    )
+
+
+def declared_config(recipe_path: Path) -> dict[str, ConfigDeclaration] | None:
+    """The recipe's build config declarations, its base recipe's merged in (the child's
+    winning). None when neither has a `config:` section.
+
+    Read without planning, e.g. by a launcher: template variables render empty, and only
+    `base_recipe` and `config` are read."""
+    # Jinja's default Undefined renders as "", so no variables are needed.
+    rendered = Environment().from_string(recipe_path.read_text(encoding="utf-8"))
+    data = yaml.safe_load(rendered.render()) or {}
+    declared = None
+    if data.get("base_recipe"):
+        declared = declared_config(recipe_path.parent / data["base_recipe"])
+    if "config" in data:
+        own = {
+            key: ConfigDeclaration.model_validate(value)
+            for key, value in (data["config"] or {}).items()
+        }
+        declared = {**(declared or {}), **own}
+    return declared
+
+
+def check_request_config(
+    request: BuildRequest, products_dir: Path | None = None
+) -> dict[str, ConfigDeclaration] | None:
+    """Validate a build request's config against its recipe (recipe_config.ConfigError on an
+    unknown key or a wrong type). Returns the recipe's declarations, or None when the recipe
+    file isn't here to check against: then planning is the first to validate it."""
+    recipe_path = request_recipe_path(request, products_dir or PRODUCTS_DIR)
+    if not recipe_path.exists():
+        return None
+    declared = declared_config(recipe_path) or {}
+    recipe_config.validate_overrides(declared, request.config)
+    return declared
+
+
+def normalize_request_config(
+    request: BuildRequest, products_dir: Path | None = None
+) -> BuildRequest:
+    """The request with its config as the recipe declares it: each value as its declared type,
+    and values equal to their default dropped, so `{}` and a spelled-out default are the same
+    request. As given when the recipe isn't here to read."""
+    if not request.config:
+        return request
+    declared = check_request_config(request, products_dir)
+    if declared is None:
+        return request
+    config = recipe_config.non_defaults(
+        declared, recipe_config.coerce(declared, request.config)
+    )
+    return request.model_copy(update={"config": config})
+
+
+def request_config_is_custom(
+    request: BuildRequest, products_dir: Path | None = None
+) -> bool:
+    """Whether the request sets any config key to other than its default. Without the
+    recipe to compare against, any config counts."""
+    return bool(normalize_request_config(request, products_dir).config)
 
 
 def write_source_data_versions(recipe_file: Path):
@@ -634,7 +773,7 @@ def write_source_data_versions(recipe_file: Path):
     recipe = recipe_from_yaml(recipe_file)
     datasets = recipe.inputs.datasets
 
-    unresolved_versions = [x for x in datasets if x.version == "latest"]
+    unresolved_versions = [x for x in datasets if not x.is_resolved]
     if unresolved_versions:
         exception = (
             "Recipe has unresolved versions! Can't write source "
@@ -714,8 +853,8 @@ def repeat_build(
                 "Recipe file for template must be supplied in if repeating an older build without build_metadata.json"
             )
 
-        if hasattr(product_key, "version"):
-            version = product_key.version
+        if key_version_attr := getattr(product_key, "version", None):
+            version = key_version_attr
         elif manual_version:
             version = manual_version
         else:
@@ -765,8 +904,30 @@ def _cli_wrapper_plan_recipe(
         "-o",
         help="Path to write recipe.lock.yml (default: auto-determined based on build_name)",
     ),
+    config_pairs: list[str] = typer.Option(
+        [],
+        "--config",
+        "-c",
+        help="Override a key of the recipe's build config, as key=value. Repeatable.",
+    ),
 ):
-    plan(recipe_path, version, output_path=output_path)
+    # The recipe's directory is the product, wherever the recipe lives.
+    request = BuildRequest(
+        product=recipe_path.resolve().parent.name,
+        version=version,
+        recipe_file=recipe_path.name.removesuffix(".yml"),
+        config=recipe_config.parse_overrides(
+            declared_config(recipe_path) or {}, config_pairs
+        )
+        if config_pairs
+        else {},
+    )
+    plan(
+        recipe_path,
+        request.version,
+        output_path=output_path,
+        config_overrides=request.config,
+    )
 
 
 @app.command("repeat")
@@ -804,9 +965,7 @@ def _cli_wrapper_repeat_recipe(
     from dcpy.lifecycle.stores.publishing import get_draft_revision_label
 
     product_key: BuildKey | DraftKey | PublishKey
-    product_label = (
-        "db-green-fast-track" if product == "green_fast_track" else f"db-{product}"
-    )
+    product_label = products.publishing_name(product)
     match product_type:
         case "build":
             product_key = BuildKey(product=product_label, build=version_or_build)
