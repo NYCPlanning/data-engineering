@@ -156,6 +156,16 @@ models:
           - accepted_values:
               arguments:
                 values: [New Building, Alteration, Demolition]
+      - name: bbl
+        description: >
+          Tax lot of the job, as the Housing Database has it (10 digits, as text). Condominium jobs can carry a
+          billing lot (lot numbers 7501 to 7599), which 11,507 completed jobs do.
+        data_tests: [not_null]
+      - name: bin
+        description: >
+          DOB building identification number of the job, as text. 6 completed jobs have a placeholder BIN, the
+          borough digit followed by 000000.
+        data_tests: [not_null]
       - name: borocd
         description: Community district the job is in.
         data_tests:

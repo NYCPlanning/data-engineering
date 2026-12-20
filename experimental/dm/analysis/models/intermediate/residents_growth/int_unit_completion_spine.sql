@@ -2,6 +2,8 @@
 SELECT
     job_number,
     job_type,
+    bbl,
+    bin,
     borocd,
     nta2020,
     boroct2020,

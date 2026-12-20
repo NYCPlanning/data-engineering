@@ -1,6 +1,8 @@
 SELECT
     job_number,
     job_type,
+    bbl,
+    bin,
     comunitydist::integer AS borocd,
     nta2020,
     bct2020 AS boroct2020,
