@@ -11,6 +11,7 @@ It reads published PFF and KPDB files and has its own venv.
 |---|---|---|
 | PFF decennial | 2010, 2020 | population and housing units by community district, NTA, and census tract |
 | PFF ACS | 2020-2024 | household income, family income, and poverty by census tract, NTA, CDTA, and citywide |
+| [ACS table B19131](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) (Census Bureau summary file) | 2020-2024 | family income by family type and whether the family has children, by census tract. Not in PFF |
 | KPDB `cpp_housing_growth_cd`, `cpp_housing_growth_nta` | 2026-10-01 | projected net units 2025-2034 |
 | KPDB `longform_cd_output`, `longform_nta_output` | 2026-10-01 | per-record units by community district and NTA |
 | `dcp_housing` (edm-recipes) | 26Q2 | units built, and housing units by year from the 2020 census through 2025. Newer than the 24Q4 version KPDB 2026-10-01 used, and checked against FHGS homes added 2021-2025 instead |
@@ -26,7 +27,9 @@ It reads published PFF and KPDB files and has its own venv.
 | `dcp_housing_ahft` (edm-private) | 20261002 | AHFT rank. AHFT district means the bottom 12 of 59, the same cutoff as LIFT |
 | [HPD Housing and Vacancy Survey](https://www.nyc.gov/site/hpd/about/research.page) public use files | 2021, 2023 | household size in buildings built before and after 2010, by borough. Downloaded from nyc.gov |
 | [Fair Housing Growth Strategy](https://wherewelive.cityofnewyork.us/wp-content/uploads/2026/10/Fair-Housing-Growth-Strategy-Final-Report.pdf) final report | October 2026 | growth cohorts, 2016-2025 growth rates, homes in 2025, homes added 2021-2025, and 2030 targets, from the 2030 targets tables, Appendix B, and Figure 3.2. Extracted to `seeds/` |
-| [NYC True Cost of Living report](https://www.nyc.gov/assets/equity/downloads/pdf/2026-NYC-TCOL-Report.pdf) | 2026 (2022 data) | TCOL thresholds by family type, and the share of residents not meeting them by group and borough. Extracted to `seeds/` by `scripts/extract_tcol.py` |
+| [NYC True Cost of Living report](https://www.nyc.gov/assets/equity/downloads/pdf/2026-NYC-TCOL-Report.pdf) | 2026 (2022 data) | TCOL thresholds by family type, and the share of residents not meeting them by group and borough, cost components by family type, and costs for families with children by borough. Extracted to `seeds/` by `scripts/extract_tcol.py` |
+| [Taskforce on Racial Inclusion & Equity 2020 recap report](https://www.nyc.gov/assets/trie/downloads/pdf/TRIE-Report-Final-2020-Recap.pdf) | 2020, with the January 2021 list | the 33 TRIE neighborhoods and their ZIP codes (modZCTAs). Extracted to `seeds/` by `scripts/extract_trie.py`. Which community district each is named for is typed by hand |
+| Health Department modified ZCTAs ([coronavirus-data](https://github.com/nychealth/coronavirus-data/tree/master/Geography-resources) on GitHub) | commit of December 2020 | modZCTA boundaries, to put 2020 blocks in TRIE neighborhoods |
 | AHFT schools workbook (`AHFT Schools Analysis.xlsx`, not public) | No Action, taken to be 2036 | primary and intermediate school enrollment, seats, and utilization for the 30 subdistricts related to AHFT districts, from its AHFT_ONLY sheet. Extracted to `seeds/` by `scripts/extract_ahft_schools.py` |
 | SCA school capacity projects CSV (with the AHFT schools workbook, not public, copied into `data/sources/sca_capacity_projects.csv` by hand) | June 2026 | planned school capacity projects with seats, start dates, and subdistricts |
 | MTA on data.ny.gov via edm-recipes: `mta_subway_stations`, `mta_subway_service_lines`, `mta_subway_entrances`, `mta_rail_stations` | 20261107, 20251208, 20251205, 20261107 | subway and SIR stations with routes and ADA status, service lines, entrances, and LIRR and Metro-North stations |
@@ -73,6 +76,8 @@ Core models are grouped by domain in `models/core/`, with intermediate models in
 | `dim_census_tract` | 2020 census tract (boroct2020), with geometry |
 | `dim_borough` | borough, with TCOL rates |
 | `dim_nta_neighbor` | nta2020 x neighbor_nta2020, every pair of NTAs that touch or are across less than a quarter mile of water |
+| `dim_trie_neighborhood` | TRIE neighborhood (33), with its modZCTAs, 2020 population, and the community district it's named for |
+| `dim_census_tract_trie_neighborhood` | boroct2020 x trie_neighborhood_id, the 2020 population of each tract in each TRIE neighborhood |
 
 ### Residents and growth (`residents_growth/`)
 

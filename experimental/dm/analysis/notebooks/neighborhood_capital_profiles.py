@@ -672,8 +672,11 @@ def _(
 @app.cell
 def _(con, mo, selected_district):
     tcol_borough = con.execute(
-        "SELECT boro_name, tcol_pct_not_meeting FROM dim_borough WHERE boro_code = ?",
+        "SELECT boro_name, tcol_pct_families_with_children_not_meeting, tcol_families_with_children_median_cost FROM dim_borough WHERE boro_code = ?",
         [selected_district // 100],
+    ).fetchall()[0]
+    tcol_borough_lowest, tcol_borough_highest = con.execute(
+        "SELECT min(tcol_families_with_children_median_cost), max(tcol_families_with_children_median_cost) FROM dim_borough"
     ).fetchall()[0]
     tcol_lowest, tcol_highest = con.execute(
         "SELECT min(median_cost), max(median_cost) FROM dim_tcol_family_type"
@@ -695,16 +698,15 @@ def _(con, mo, selected_district):
     - Age and density: 2020 census. Income and poverty: 2020-2024 ACS.
     - Housing units, 2026: the end of 2025, from the 2020 census plus Housing Database (26Q2) completions since.
     - Poverty rate uses the federal poverty line, the same everywhere in the country.
-    - Families under the TCOL threshold: families whose ACS income is under $159,197, NYC's True Cost of Living
-      threshold for families with children and adults under 65 (2022 dollars). It isn't the TCOL rate:
-        - TCOL gives each family its own threshold, from ${tcol_lowest:,} to ${tcol_highest:,} by family type. This uses one for all.
+    - Families with children under the TCOL threshold: families with the householder's own children under 18 whose ACS income is under ${tcol_borough[2]:,},
+      the {tcol_borough[0]} True Cost of Living threshold for families with children and no adults 65 and older (2022 dollars). Boroughs range from ${tcol_borough_lowest:,} to ${tcol_borough_highest:,}. It isn't the TCOL rate:
+        - TCOL gives each family its own threshold, from ${tcol_lowest:,} to ${tcol_highest:,} citywide by family type. This uses one per borough, the median for families with children.
         - The threshold counts taxes as a cost, so comparing it with before-tax ACS income is fair.
         - TCOL also counts benefits and tax credits that ACS income leaves out, such as SNAP and public housing, so
           some families counted here meet their threshold once those are added.
-        - The TCOL rate counts people. This counts families, leaving out people living alone or with non-relatives.
-          Map it against Residents in families (Bivariate) to see how many of a tract's residents it speaks for.
+        - The TCOL rate counts people in families with children. This counts the families.
         - ACS income is in 2024 dollars, so this share runs a little low.
-        - The report stops at boroughs: {tcol_borough[1]:.1f}% of {tcol_borough[0]} residents fall short of their threshold.
+        - The report stops at boroughs: {tcol_borough[1]:.1f}% of {tcol_borough[0]} people in families with children fall short of their threshold.
     - Tracts and NTAs are the ones in the district's CDTA, which can differ a little from the district.
     - Non-residential NTAs (parks, cemeteries, airports, and special areas like Fort Hamilton) are left out of the map and charts unless switched on. NYC figures include them.
     - Percentages swing where few people live.
@@ -732,7 +734,7 @@ def _(age_groups, income_groups, mo):
         "Housing units per acre, 2026": "housing_units_per_acre_2026",
         "Median household income": "median_household_income_acs",
         "Poverty rate (% of people)": "people_below_poverty_acs",
-        "Families under $159,197 TCOL threshold (%)": "families_income_under_tcol_acs",
+        "Families with children under borough TCOL threshold (%)": "families_with_children_under_tcol_acs",
         "Residents in families (%)": "people_in_families_acs",
         **{
             f"Age {label} (% of residents)": column
@@ -759,7 +761,7 @@ def _(age_groups, income_groups, mo):
         **{column: "population_2020_census" for column in age_groups},
         **{column: "households_acs" for column in income_groups},
         "people_below_poverty_acs": "people_poverty_status_determined_acs",
-        "families_income_under_tcol_acs": "families_acs",
+        "families_with_children_under_tcol_acs": "families_with_children_acs",
         "people_in_families_acs": "population_acs",
     }
     map_measure = mo.ui.dropdown(
@@ -1453,7 +1455,7 @@ def _(
     is_census_measure = not all(
         column.endswith("_acs") or column in income_groups for column in shown_columns
     )
-    is_tcol_measure = "families_income_under_tcol_acs" in shown_columns
+    is_tcol_measure = "families_with_children_under_tcol_acs" in shown_columns
     # folium's own output is sized by aspect ratio and cuts off the legend, so fix the height
     mo.vstack(
         [

@@ -16,6 +16,9 @@ models:
     columns:
       - name: boroct2020
         data_tests: [unique, not_null]
+      - name: tcol_families_with_children_threshold
+        description: Null would mean the borough's name didn't match the TCOL seed, or the tract has no B19131 rows.
+        data_tests: [not_null]
 
   - name: int_census_tract_density_metrics
     columns:
@@ -52,6 +55,9 @@ models:
     columns:
       - name: nta2020
         data_tests: [unique, not_null]
+      - name: tcol_families_with_children_threshold
+        description: Null would mean the borough's name didn't match the TCOL seed, or none of its tracts has B19131 rows.
+        data_tests: [not_null]
 
   - name: int_nta_density_metrics
     columns:

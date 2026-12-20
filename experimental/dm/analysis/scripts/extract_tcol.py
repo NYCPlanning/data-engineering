@@ -4,15 +4,21 @@ Reads the report's text layer with pdftotext (poppler). scripts/download.py down
 
     python scripts/extract_tcol.py data/sources/tcol_report_2026.pdf
 
-Writes seven seeds, each a table or two from the report, as printed:
+Writes ten seeds, each a table or two from the report, as printed:
 - tcol_family_types.csv: median costs and resources (Table 2), and rates and gaps (Table 6), by family type
-- tcol_budget_components.csv: cost and resource components for three broad family types (Tables 3 and 13)
+- tcol_budget_components.csv: cost and resource components for three broad family types (Tables 3 and 13, and
+  Appendix A's Table 3 for market resources plus Social Security and Medicare)
 - tcol_disability_costs.csv: median costs by age group and disability (Table 4)
+- tcol_special_family_components.csv: cost and resource components for four special family types (Appendix A,
+  Table 4)
 - tcol_group_rates.csv: rates and gaps by age, broad family type, race and ethnicity, and special family type
   (Tables 5, 7, and 8)
 - tcol_borough_rates.csv: rates and gaps by borough (Table 9)
 - tcol_borough_race_rates.csv: rates by borough and race and ethnicity (Table 10)
 - tcol_resource_distribution.csv: people by resources relative to their threshold (Table 11)
+- tcol_borough_family_costs.csv: median costs and resources by borough for families with children and no adults 65
+  and older (Figure 7)
+- tcol_borough_non_market_rates.csv: rates by borough with and without non-market resources (Figure 10)
 
 Percentages are written on a 0-100 scale, and suppressed or n.a. values as empty.
 """
@@ -47,6 +53,35 @@ BOROUGH_RACE_RATES = {
     "Staten Island": {"Hispanic": 63.9, "Black": 62.8, "Asian/PI": 55.2, "White": 39.6},
     "NYC Overall": {"Hispanic": 77.6, "Black": 65.6, "Asian/PI": 63.3, "White": 43.7},
 }
+# Figures 7 and 10 are charts, so their values were typed from them, rounded as labeled. Each is checked against
+# the report's text below.
+# Figure 7: median total cost and resources, families with children and no adults 65 and older
+BOROUGH_FAMILY_COSTS = {
+    "Bronx": (142600, 99200),
+    "Brooklyn": (157400, 122000),
+    "Manhattan": (201400, 175100),
+    "Queens": (159200, 129200),
+    "Staten Island": (169400, 157600),
+}
+# Figure 10: percent not meeting TCOL with all resources, and with market resources only. The chart has no legend;
+# the text says citywide the rate is 62 with non-market resources and 67 without.
+BOROUGH_NON_MARKET_RATES = {
+    "NYC Overall": (62, 67),
+    "Bronx": (75, 80),
+    "Brooklyn": (61, 67),
+    "Manhattan": (56, 58),
+    "Queens": (61, 67),
+    "Staten Island": (48, 56),
+}
+# Table 8's and Appendix A Table 4's special family types, left to right. Their headers span two lines.
+SPECIAL_FAMILY_TYPES = [
+    "Three-generation families",
+    "Families with children and student debt",
+    "Any disability, adults under 65",
+    "Any disability, adults 65 and older",
+    "Self-care disability, adults under 65",
+    "Self-care disability, adults 65 and older",
+]
 # Table 7's names for the same groups
 TABLE_7_RACES = {
     "Hispanic": "Hispanic People",
@@ -188,6 +223,57 @@ def budget_components(text: str) -> list[dict]:
                 "median_amount": non_market,
             }
         )
+    # Appendix A's Table 3 repeats Table 3 with one more row
+    for label, values in table_rows(
+        text,
+        "Table 3. Median Costs and Resources by Select Costs and Resources and",
+    ):
+        for family, v in zip(BROAD_FAMILY_TYPES, values):
+            if label == "Market + SS/Medicare":
+                rows.append(
+                    {
+                        "broad_family_type": family,
+                        "component": label,
+                        "component_kind": "resource",
+                        "median_amount": number(v),
+                    }
+                )
+            else:
+                assert by_key[(family, label)] == number(v), (family, label)
+    assert len(rows) == 3 * 15, len(rows)
+    return rows
+
+
+def special_family_components(text: str) -> list[dict]:
+    rows = []
+    for label, values in table_rows(
+        text, "Table 4. Median Costs and Resources for Four Special Family Types in NYC"
+    ):
+        assert len(values) == 6, (label, values)
+        kind = "resource" if "Resources" in label or "Market" in label else "cost"
+        rows += [
+            {
+                "special_family_type": family,
+                "component": label,
+                "component_kind": kind,
+                "median_amount": number(v),
+            }
+            for family, v in zip(SPECIAL_FAMILY_TYPES, values)
+        ]
+    assert len(rows) == 6 * 14, len(rows)
+    # the disability columns' totals are Table 4's
+    totals = {
+        (r["special_family_type"], r["component"]): r["median_amount"] for r in rows
+    }
+    for row in disability_costs(text):
+        if row["disability"] != "No disability":
+            age = (
+                "under 65"
+                if row["adult_age_group"] == "Adults under 65"
+                else "65 and older"
+            )
+            family = f"{row['disability']}, adults {age}"
+            assert totals[(family, "Total Cost")] == row["median_cost"], family
     return rows
 
 
@@ -242,17 +328,9 @@ def group_rates(text: str) -> list[dict]:
             text, "Table 8. TCOL Resource Gap Rates for Four Special Family Types"
         )
     )
-    # Table 8's column headers span two lines, so they're listed here, left to right
-    columns = [
-        "Three-generation families",
-        "Families with children and student debt",
-        "Any disability, adults under 65",
-        "Any disability, adults 65 and older",
-        "Self-care disability, adults under 65",
-        "Self-care disability, adults 65 and older",
-    ]
+    # Table 8's column headers span two lines, so they're listed in SPECIAL_FAMILY_TYPES
     for group, rate, gap in zip(
-        columns, special["% Not Meeting TCOL"], special["Avg Resource Gap"]
+        SPECIAL_FAMILY_TYPES, special["% Not Meeting TCOL"], special["Avg Resource Gap"]
     ):
         rows.append(
             {
@@ -315,6 +393,33 @@ def resource_distribution(text: str) -> list[dict]:
     return rows
 
 
+def borough_family_costs(text: str) -> list[dict]:
+    # the text gives Bronx's and Manhattan's costs to the dollar
+    for borough, cost in [("Bronx", "$142,560"), ("Manhattan", "$201,442")]:
+        assert f"({cost})" in text, borough
+        assert round(number(cost), -2) == BOROUGH_FAMILY_COSTS[borough][0], borough
+    return [
+        {"borough": borough, "median_cost": cost, "median_resources": resources}
+        for borough, (cost, resources) in BOROUGH_FAMILY_COSTS.items()
+    ]
+
+
+def borough_non_market_rates(text: str) -> list[dict]:
+    assert "from 67\npercent to 62 percent" in text
+    # the rates with every resource are Table 9's, rounded
+    table_9 = {r["borough"]: r["pct_not_meeting"] for r in borough_rates(text)}
+    for borough, (rate, _) in BOROUGH_NON_MARKET_RATES.items():
+        assert abs(table_9[borough] - rate) <= 0.5, borough
+    return [
+        {
+            "borough": borough,
+            "pct_not_meeting": rate,
+            "pct_not_meeting_market_resources_only": market_only,
+        }
+        for borough, (rate, market_only) in BOROUGH_NON_MARKET_RATES.items()
+    ]
+
+
 def main(pdf: Path) -> None:
     text = subprocess.run(
         ["pdftotext", "-layout", str(pdf), "-"],
@@ -326,10 +431,13 @@ def main(pdf: Path) -> None:
         "tcol_family_types.csv": family_types(text),
         "tcol_budget_components.csv": budget_components(text),
         "tcol_disability_costs.csv": disability_costs(text),
+        "tcol_special_family_components.csv": special_family_components(text),
         "tcol_group_rates.csv": group_rates(text),
         "tcol_borough_rates.csv": borough_rates(text),
         "tcol_borough_race_rates.csv": borough_race_rates(text),
         "tcol_resource_distribution.csv": resource_distribution(text),
+        "tcol_borough_family_costs.csv": borough_family_costs(text),
+        "tcol_borough_non_market_rates.csv": borough_non_market_rates(text),
     }
     for filename, rows in seeds.items():
         with open(SEEDS_DIR / filename, "w", newline="") as f:

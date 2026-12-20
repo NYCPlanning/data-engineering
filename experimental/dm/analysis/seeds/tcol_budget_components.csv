@@ -41,3 +41,6 @@ Adults 65 and older,Market Resources,resource,66539
 "Adults under 65, no children",Non-Market Resources,resource,6974
 "Adults under 65, with children",Non-Market Resources,resource,28730
 Adults 65 and older,Non-Market Resources,resource,38961
+"Adults under 65, no children",Market + SS/Medicare,resource,91167
+"Adults under 65, with children",Market + SS/Medicare,resource,96377
+Adults 65 and older,Market + SS/Medicare,resource,88543

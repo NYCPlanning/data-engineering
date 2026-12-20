@@ -162,7 +162,8 @@ seeds:
   - name: tcol_budget_components
     description: >
       Tables 3 and 13: median costs by component and median resources by kind, for three broad family types.
-      Component medians are computed separately, so they don't add up to the total.
+      Component medians are computed separately, so they don't add up to the total. Market + SS/Medicare, market
+      resources plus Social Security and Medicare, is from Appendix A's Table 3.
     config:
       column_types:
         broad_family_type: varchar
@@ -181,6 +182,22 @@ seeds:
         adult_age_group: varchar
         disability: varchar
         median_cost: integer
+
+  - name: tcol_special_family_components
+    description: >
+      Appendix A, Table 4: median costs by component and median resources by kind, for the four special family types
+      of Table 8, the two disability types split by adult age group. Like tcol_budget_components, without
+      Non-Market Resources, which this table doesn't give. Its disability totals match tcol_disability_costs.
+    config:
+      column_types:
+        special_family_type: varchar
+        component: varchar
+        component_kind: varchar
+        median_amount: integer
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "special_family_type || '-' || component"
 
   - name: tcol_group_rates
     description: >
@@ -230,6 +247,102 @@ seeds:
         avg_resource_gap: integer
         median_cost: integer
         median_resources: integer
+
+  - name: tcol_borough_family_costs
+    description: >
+      Figure 7, median total cost and median total resources by borough for families with children and no adults 65
+      and older, the family type whose citywide threshold is $159,197 in tcol_budget_components. The figure is a
+      chart, so these were typed from its labels, which are rounded to $100. The report's text gives the Bronx's
+      cost as $142,560 and Manhattan's as $201,442.
+    config:
+      column_types:
+        borough: varchar
+        median_cost: integer
+        median_resources: integer
+    columns:
+      - name: borough
+        data_tests: [unique, not_null]
+
+  - name: tcol_borough_non_market_rates
+    description: >
+      Figure 10, percent of people in families not meeting TCOL by borough and citywide, counting all resources and
+      counting market resources only. Typed from the chart's labels, which are whole percents. The chart has no
+      legend; the text gives the citywide rates as 62 percent with non-market resources and 67 without. The all
+      resources rates match tcol_borough_rates, rounded.
+    config:
+      column_types:
+        borough: varchar
+        pct_not_meeting: double
+        pct_not_meeting_market_resources_only: double
+    columns:
+      - name: borough
+        data_tests: [unique, not_null]
+
+  - name: trie_neighborhoods
+    description: >
+      The 33 neighborhoods the Taskforce on Racial Inclusion & Equity (TRIE) chose in 2020 and January 2021, from the
+      table in its 2020 recap report, numbered in the report's order. The Taskforce picked them by health status,
+      living conditions, social inequities, occupation, and COVID-19 Wave 1 impact. Each is a list of modZCTAs in
+      trie_neighborhood_modzctas. Extracted by scripts/extract_trie.py.
+    config:
+      column_types:
+        trie_neighborhood_id: integer
+        borough: varchar
+        neighborhood: varchar
+    columns:
+      - name: trie_neighborhood_id
+        data_tests: [unique, not_null]
+      - name: neighborhood
+        description: As printed, including "Williambridge" for Williamsbridge.
+
+  - name: trie_neighborhood_modzctas
+    description: >
+      Each TRIE neighborhood's ZIP codes, which the report says are modZCTAs, one row per pair. 15 modZCTAs are in
+      two neighborhoods.
+    config:
+      column_types:
+        trie_neighborhood_id: integer
+        modzcta: varchar
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "trie_neighborhood_id || '-' || modzcta"
+    columns:
+      - name: trie_neighborhood_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('trie_neighborhoods')
+                field: trie_neighborhood_id
+      - name: modzcta
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_dohmh__modzcta')
+                field: modzcta
+
+  - name: trie_neighborhood_community_districts
+    description: >
+      The community district each TRIE neighborhood is named for, typed by hand. Not from the report, which lists
+      only ZIP codes. The names follow the Health Department's community district names, such as Mott Haven and
+      Melrose for BX 1. Kingsbridge could be BX 7 (Kingsbridge Heights) or BX 8; it's BX 8, which has more of its
+      ZIP codes' people. Queensbridge and Astoria is QN 1 and Briarwood, Flushing South is QN 8, though most of their
+      ZIP codes' people live in QN 2 and QN 12. Each neighborhood has a different district.
+    config:
+      column_types:
+        trie_neighborhood_id: integer
+        borocd: integer
+    columns:
+      - name: trie_neighborhood_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('trie_neighborhoods')
+                field: trie_neighborhood_id
+      - name: borocd
+        data_tests: [unique, not_null]
 
   - name: ahft_school_subdistricts
     description: >

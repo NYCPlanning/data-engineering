@@ -894,23 +894,40 @@ models:
       - name: people_in_families_acs
         description: >
           People in family households, 2020-2024 ACS (PFF popinfms, the base PFF divides by families for average
-          family size). The residents families_income_under_tcol_acs speaks for. Leaves out people living alone,
-          with only nonrelatives, or in group quarters.
+          family size). Leaves out people living alone, with only nonrelatives, or in group quarters.
         config:
           meta:
             display_name: "People in families (ACS)"
-      - name: families_income_under_tcol_acs
+      - name: families_with_children_acs
         description: >
-          Families with income under NYC's True Cost of Living (TCOL) threshold for families with children and adults
-          under 65 ($159,197 in 2022 dollars, from stg_tcol__budget_components), from PFF's family income brackets,
-          counting the share of the $150,000-$199,999 bracket under it as if incomes were spread evenly. Not a TCOL
-          rate. TCOL uses each family's own threshold, which counts taxes as a cost, so before-tax ACS income is the
-          right side to compare. But TCOL resources also include benefits and tax credits that ACS income leaves
-          out, such as SNAP and public housing, and the TCOL rate counts people, not families. ACS income is in
-          2024 dollars. Noisy for a single tract.
+          Families with the householder's own children under 18, 2020-2024 ACS (table B19131).
+          The base for families_with_children_under_tcol_acs.
         config:
           meta:
-            display_name: "Families under TCOL threshold (ACS)"
+            display_name: "Families with children (ACS)"
+      - name: families_with_children_under_tcol_acs
+        description: >
+          Families with the householder's own children under 18 whose income is under their borough's True Cost of
+          Living (TCOL) threshold for families with children and no adults 65 and older
+          (tcol_families_with_children_threshold), from ACS table B19131. B19131 counts
+          families in 16 income ranges. The range the threshold falls in counts for the share of it under the
+          threshold, as if incomes were spread evenly across it. Manhattan's threshold is just over $200,000, where
+          the top range has no upper bound, so none of that range is counted.
+          Not a TCOL rate. TCOL uses each family's own threshold, which counts taxes as a cost, so before-tax ACS
+          income is the right side to compare. But TCOL resources also include benefits and tax credits that ACS
+          income leaves out, such as SNAP and public housing, and the TCOL rate counts people, not families. ACS
+          income is in 2024 dollars. Noisy for a single tract.
+        config:
+          meta:
+            display_name: "Families with children under TCOL threshold (ACS)"
+      - name: tcol_families_with_children_threshold
+        description: >
+          The borough's TCOL threshold used for families_with_children_under_tcol_acs: median total cost for families with
+          children and no adults 65 and older, in 2022 dollars, from the TCOL report's Figure 7
+          (stg_tcol__borough_family_costs), rounded to $100. Citywide it's $159,197.
+        config:
+          meta:
+            display_name: "TCOL threshold, families with children"
       - name: land_acres
         description: Tract area in acres, from dcp_ct2020's shape_area in square feet (EPSG:2263). Tracts are clipped to the shoreline, so this is land only.
         data_tests: [not_null]
@@ -1156,23 +1173,42 @@ models:
       - name: people_in_families_acs
         description: >
           People in family households, 2020-2024 ACS (PFF popinfms, the base PFF divides by families for average
-          family size). The residents families_income_under_tcol_acs speaks for. Leaves out people living alone,
-          with only nonrelatives, or in group quarters.
+          family size). Leaves out people living alone, with only nonrelatives, or in group quarters.
         config:
           meta:
             display_name: "People in families (ACS)"
-      - name: families_income_under_tcol_acs
+      - name: families_with_children_acs
         description: >
-          Families with income under NYC's True Cost of Living (TCOL) threshold for families with children and adults
-          under 65 ($159,197 in 2022 dollars, from stg_tcol__budget_components), from PFF's family income brackets,
-          counting the share of the $150,000-$199,999 bracket under it as if incomes were spread evenly. Not a TCOL
-          rate. TCOL uses each family's own threshold, which counts taxes as a cost, so before-tax ACS income is the
-          right side to compare. But TCOL resources also include benefits and tax credits that ACS income leaves
-          out, such as SNAP and public housing, and the TCOL rate counts people, not families. ACS income is in
-          2024 dollars.
+          Families with the householder's own children under 18, 2020-2024 ACS (table B19131), summed from tracts.
+          The base for families_with_children_under_tcol_acs.
         config:
           meta:
-            display_name: "Families under TCOL threshold (ACS)"
+            display_name: "Families with children (ACS)"
+      - name: families_with_children_under_tcol_acs
+        description: >
+          Families with the householder's own children under 18 whose income is under their borough's True Cost of
+          Living (TCOL) threshold for families with children and no adults 65 and older
+          (tcol_families_with_children_threshold), from ACS table B19131, summed from tracts. B19131 counts
+          families in 16 income ranges. The range the threshold falls in counts for the share of it under the
+          threshold, as if incomes were spread evenly across it. Manhattan's threshold is just over $200,000, where
+          the top range has no upper bound, so none of that range is counted.
+          Not a TCOL rate. TCOL uses each family's own threshold, which counts taxes as a cost, so before-tax ACS
+          income is the right side to compare. But TCOL resources also include benefits and tax credits that ACS
+          income leaves out, such as SNAP and public housing, and the TCOL rate counts people, not families. ACS
+          income is in 2024 dollars.
+        config:
+          meta:
+            display_name: "Families with children under TCOL threshold (ACS)"
+      - name: tcol_families_with_children_threshold
+        description: >
+          The borough's TCOL threshold used for families_with_children_under_tcol_acs: median total cost for families with
+          children and no adults 65 and older, in 2022 dollars, from the TCOL report's Figure 7
+          (stg_tcol__borough_family_costs), rounded to $100. Citywide it's $159,197.
+          Marble Hill's Manhattan tract (1030900) is in a Bronx NTA, Kingsbridge-Marble Hill (BX0802). The count uses that tract's Manhattan threshold,
+          but this column shows the Bronx one.
+        config:
+          meta:
+            display_name: "TCOL threshold, families with children"
       - name: land_acres
         description: NTA area in acres, from dcp_nta2020's shape_area in square feet (EPSG:2263). NTAs are clipped to the shoreline, so this is land only. Matches the sum of its tracts' land_acres.
         data_tests: [not_null]
@@ -1266,6 +1302,70 @@ models:
         description: Shortest distance between the two across water, in feet, up to a quarter mile. 0 when touching.
         data_tests: [not_null]
 
+  - name: dim_trie_neighborhood
+    description: >
+      The 33 Taskforce on Racial Inclusion & Equity (TRIE) neighborhoods. Each is officially a list of modZCTAs, and
+      15 modZCTAs are in two neighborhoods, so neighborhoods overlap. Together they had 4.3 million people in 2020.
+      Each also has the community district it's named for (named_borocd), a shortcut for district-level data. That
+      district holds 36 to 100 percent of the neighborhood's people.
+    columns:
+      - name: trie_neighborhood_id
+        description: The neighborhood's number in the TRIE recap report's table.
+        data_tests: [unique, not_null]
+      - name: boro_name
+        data_tests: [not_null]
+      - name: trie_neighborhood_name
+        description: As printed, including "Williambridge" for Williamsbridge.
+        data_tests: [not_null]
+      - name: modzctas
+        description: The neighborhood's modZCTAs, comma-separated.
+      - name: named_borocd
+        description: >
+          The community district the neighborhood is named for, from trie_neighborhood_community_districts. Typed by
+          hand, not part of TRIE's definition.
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_community_district')
+                field: borocd
+      - name: population_2020
+        description: 2020 census population of the blocks in the neighborhood's modZCTAs.
+        data_tests: [not_null]
+      - name: pct_population_in_named_district
+        description: Percent of population_2020 that lives in named_borocd.
+
+  - name: dim_census_tract_trie_neighborhood
+    description: >
+      One row per 2020 census tract and TRIE neighborhood it has blocks in, from the modZCTA each block is in. A tract
+      can be in several neighborhoods, and its percents can add up to more than 100 where neighborhoods overlap. To
+      get how much of a tract is in any TRIE neighborhood, count each block once.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "boroct2020 || '-' || trie_neighborhood_id"
+    columns:
+      - name: boroct2020
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_census_tract')
+                field: boroct2020
+      - name: trie_neighborhood_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_trie_neighborhood')
+                field: trie_neighborhood_id
+      - name: population_2020
+        description: 2020 census population of the tract's blocks in the neighborhood.
+        data_tests: [not_null]
+      - name: pct_of_tract_population
+        description: population_2020 as a percent of the tract's 2020 population. Null for tracts with no people.
+
   - name: dim_borough
     description: >
       One row per borough, with rates from NYC's 2026 True Cost of Living (TCOL) report (2022 data): the share of
@@ -1303,3 +1403,13 @@ models:
         description: Percent of Asian and Pacific Islander residents not meeting their threshold (Table 10).
       - name: tcol_pct_not_meeting_white
         description: Percent of white residents not meeting their threshold (Table 10).
+      - name: tcol_pct_not_meeting_market_resources_only
+        description: >
+          Percent of people in families not meeting their threshold if only market resources counted, leaving out
+          benefits and tax credits (Figure 10, typed from the chart, whole percents).
+      - name: tcol_families_with_children_median_cost
+        description: >
+          Median TCOL threshold for families with children and no adults 65 and older, in 2022 dollars (Figure 7,
+          typed from the chart, rounded to $100). The threshold families_with_children_under_tcol_acs uses.
+      - name: tcol_families_with_children_median_resources
+        description: Median resources of the same families, in 2022 dollars (Figure 7).

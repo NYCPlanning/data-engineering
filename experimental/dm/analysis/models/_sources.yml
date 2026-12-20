@@ -143,6 +143,24 @@ sources:
         config:
           external_location: "read_parquet('./data/sources/dep_stormwater_flooding_2050.parquet')"
 
+      # The Health Department's coronavirus-data repository on GitHub, at a pinned commit, as GeoJSON in EPSG:4326.
+      - name: dohmh_modzcta_2010
+        description: >
+          The Health Department's 178 modified ZIP Code Tabulation Areas (modZCTAs), built from 2010 ZCTAs, with small
+          ZCTAs combined into a neighbor. label lists the ZCTAs in each. TRIE neighborhoods are lists of these.
+        config:
+          external_location: "ST_Read('./data/sources/dohmh_modzcta_2010.geojson')"
+
+      # The Census Bureau's ACS table-based summary file, pipe-delimited, one row per geography.
+      - name: acs_b19131_2024
+        description: >
+          ACS 2020-2024 table B19131, family type by presence of own children under 18 by family income, for every
+          US geography. GEO_ID is the Census geography id (1400000US plus the 11-digit tract FIPS for tracts).
+          B19131_Ennn is an estimate and B19131_Mnnn its 90% margin of error, numbered as in the Census Bureau's
+          table shell.
+        config:
+          external_location: "read_csv('./data/sources/acs_b19131_2024.dat', delim = '|', header = true)"
+
       # Sea Level Rise Maps (2080s 100-year Floodplain) on NYC Open Data (ek8y-fsqz), as GeoJSON in EPSG:4326.
       - name: npcc_floodplain_2080_100yr
         description: >

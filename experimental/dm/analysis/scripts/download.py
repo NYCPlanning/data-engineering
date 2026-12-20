@@ -197,6 +197,16 @@ URL_SOURCES = (
         "npcc_floodplain_2080_100yr.geojson": "https://data.cityofnewyork.us/api/geospatial/ek8y-fsqz?method=export&format=GeoJSON",
         # read by scripts/extract_tcol.py into seeds/, not by dbt
         "tcol_report_2026.pdf": "https://www.nyc.gov/assets/equity/downloads/pdf/2026-NYC-TCOL-Report.pdf",
+        # read by scripts/extract_trie.py into seeds/, not by dbt
+        "trie_recap_2020.pdf": "https://www.nyc.gov/assets/trie/downloads/pdf/TRIE-Report-Final-2020-Recap.pdf",
+        # the Health Department's modified ZCTAs, which TRIE neighborhoods are listed by, at the last commit to touch
+        # the file (December 2020)
+        "dohmh_modzcta_2010.geojson": "https://raw.githubusercontent.com/nychealth/coronavirus-data/"
+        "e3bbdaa1130efc9a931a2e7083aa8fa17a94407c/Geography-resources/MODZCTA_2010_WGS1984.geo.json",
+        # ACS 2020-2024 table B19131 for every US geography, from the Census Bureau's table-based summary file.
+        # The Census API now needs a key, and PFF doesn't have family income by family type.
+        "acs_b19131_2024.dat": "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/"
+        "data/5YRData/acsdt5y2024-b19131.dat",
     }
     | {
         # DOT's Vision Zero View layers on NYC Open Data, as GeoJSON in EPSG:4326
