@@ -207,6 +207,42 @@ URL_SOURCES = (
         # The Census API now needs a key, and PFF doesn't have family income by family type.
         "acs_b19131_2024.dat": "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/"
         "data/5YRData/acsdt5y2024-b19131.dat",
+        # The Census Bureau's Vintage 2025 county population estimates and components of change, July 1, 2020 to
+        # July 1, 2025. Boroughs are the smallest NYC areas it estimates.
+        "census_pep_co_est2025.csv": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/counties/"
+        "totals/co-est2025-alldata.csv",
+        # The Census Bureau's intercensal county estimates, which replace the yearly vintages for decades with a census
+        # at both ends. 2010-2020 county totals are published only in the age and sex file.
+        "census_pep_co_est00int.csv": "https://www2.census.gov/programs-surveys/popest/datasets/2000-2010/intercensal/"
+        "county/co-est00int-tot.csv",
+        "census_pep_cc_est2020int_36.csv": "https://www2.census.gov/programs-surveys/popest/datasets/2010-2020/"
+        "intercensal/county/asrh/cc-est2020int-agesex-36.csv",
+        # The last yearly vintage of each decade before its intercensal revision, to measure how far the estimates
+        # had drifted by the time the next census came out.
+        "census_pep_co_est2009.csv": "https://www2.census.gov/programs-surveys/popest/datasets/2000-2009/counties/"
+        "totals/co-est2009-alldata.csv",
+        "census_pep_co_est2020.csv": "https://www2.census.gov/programs-surveys/popest/datasets/2010-2020/counties/"
+        "totals/co-est2020-alldata.csv",
+        # names of the ACS 1-year summary file's geographies, for PUMA names
+        "acs_geos_1y_2024.txt": "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/"
+        "documentation/Geos20241YR.txt",
+    }
+    | {
+        # ACS 1-year tables for every US geography, read together as one source. 2022 is the first 1-year release on
+        # the 2020 PUMAs.
+        f"acs_1y/acsdt1y{year}-{table}.dat": f"https://www2.census.gov/programs-surveys/acs/summary_file/{year}/"
+        f"table-based-SF/data/1YRData/acsdt1y{year}-{table}.dat"
+        for year in [2022, 2023, 2024]
+        for table in [
+            "b01003",
+            "b11001",
+            "b19013",
+            "b19113",
+            "b25002",
+            "b25003",
+            "b25064",
+            "b25070",
+        ]
     }
     | {
         # DOT's Vision Zero View layers on NYC Open Data, as GeoJSON in EPSG:4326
@@ -422,6 +458,7 @@ def main(force: bool) -> None:
         if path.exists() and not force:
             print(f"exists  {filename}")
             continue
+        path.parent.mkdir(exist_ok=True)
         fetch(url, path)
     download_ms4(force)
     download_wastewater_performance(force)

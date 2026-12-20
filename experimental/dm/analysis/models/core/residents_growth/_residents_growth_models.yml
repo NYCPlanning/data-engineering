@@ -328,6 +328,56 @@ models:
           1990 only: the count adjusted for undercount, 7,567,152, which CHO Figure 1-1 uses. The adjustment was
           never adopted, so population is the official count. Null for other years.
 
+  - name: fact_area_census_year
+    description: >
+      Decennial census counts for areas smaller than the city (geography x geoid x census_year). 2010 and 2020 come
+      from Population FactFinder for boroughs, CDTAs, community districts, NTAs, and census tracts, all on 2020
+      boundaries. 2000 is boroughs only, population only, from the Census Bureau. The city's counts are in
+      fact_city_census_year. All counts are semi-additive: don't sum across years. Tracts sum to boroughs.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "geography || '-' || geoid || '-' || census_year"
+    columns:
+      - name: geography
+        description: The kind of area.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [borough, cdta, community_district, nta, census_tract]
+      - name: geoid
+        description: >
+          The area's code, as text: boro_code for boroughs, cdta2020 for CDTAs, borocd for community districts,
+          nta2020 for NTAs, and boroct2020 for tracts.
+        data_tests: [not_null]
+      - name: census_year
+        description: Year of the decennial census, counted on April 1.
+        data_tests: [not_null]
+      - name: population
+        description: Total population.
+        data_tests: [not_null]
+      - name: population_in_households
+        description: People living in housing units. Null for 2000.
+      - name: housing_units
+        description: Housing units, occupied or vacant. Null for 2000.
+      - name: occupied_housing_units
+        description: Occupied housing units, which equal households. Null for 2000.
+      - name: vacant_housing_units
+        description: Vacant housing units. Null for 2000.
+      - name: group_quarters_population
+        description: People not in households, such as in dorms, nursing homes, prisons, and shelters. Null for 2000.
+      - name: population_age_under_18
+        description: People under 18. Null for 2000.
+      - name: population_age_18_24
+        description: People 18 to 24. Null for 2000.
+      - name: population_age_25_44
+        description: People 25 to 44. Null for 2000.
+      - name: population_age_45_64
+        description: People 45 to 64. Null for 2000.
+      - name: population_age_65_plus
+        description: People 65 and over. Null for 2000.
+
   - name: fact_city_decade
     description: >
       New York City's population change and housing completions in each decade, 1921-1930 to 2011-2020 (decade).
@@ -359,3 +409,278 @@ models:
           within 0.1% of fact_unit_completion's net units from new buildings (192,500). With alterations and
           demolitions, that total is 198,427.
         data_tests: [not_null]
+
+  - name: fact_borough_population_estimate
+    description: >
+      The Census Bureau's population estimates by borough (boro_code x estimate_year), July 1, 2000 to July 1, 2025.
+      Each year comes from the newest series that covers it: the 2000-2010 and 2010-2020 intercensal estimates, then
+      Vintage 2025 (released March 2026) from 2020. Intercensal estimates are revised to agree with the censuses at
+      both ends of their decade. Vintage 2025 has no census after it yet, and each new vintage revises every year
+      since 2020. Boroughs are the smallest NYC areas the Census Bureau estimates. Components of change exist only
+      from 2020. Each year's components run from July 1 of the year before to June 30, except 2020, which runs from
+      April 1, 2020. population_change equals natural_change plus net_migration plus residual. Intercensal years also
+      have the estimate as it was published before the revision.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "boro_code || '-' || estimate_year"
+    columns:
+      - name: boro_code
+        config:
+          meta:
+            display_name: "Borough code"
+        description: Borough code, 1 Manhattan, 2 Bronx, 3 Brooklyn, 4 Queens, 5 Staten Island.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_borough')
+                field: boro_code
+      - name: estimate_year
+        config:
+          meta:
+            display_name: "Estimate year"
+        description: Year of the July 1 estimate.
+        data_tests: [not_null]
+      - name: population_estimate
+        config:
+          meta:
+            display_name: "Population estimate"
+        description: Resident population on July 1. Semi-additive, sums across boroughs but not years. SSOT.
+        data_tests: [not_null]
+      - name: estimate_series
+        config:
+          meta:
+            display_name: "Estimate series"
+        description: >
+          The series the year's estimate comes from: Intercensal 2000-2010, Intercensal 2010-2020, or Vintage 2025.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Intercensal 2000-2010', 'Intercensal 2010-2020', 'Vintage 2025']
+      - name: postcensal_estimate
+        config:
+          meta:
+            display_name: "Postcensal estimate"
+        description: >
+          For intercensal years, the estimate as published in the last yearly vintage before the revision: Vintage 2009
+          for 2000-2009 and Vintage 2020 for 2010-2019. Null from 2020. population_estimate minus postcensal_estimate is
+          how far the published estimate had drifted by the next census. Semi-additive, sums across boroughs but not
+          years.
+      - name: postcensal_vintage
+        config:
+          meta:
+            display_name: "Postcensal vintage"
+        description: The vintage postcensal_estimate comes from, Vintage 2009 or Vintage 2020. Null from 2020.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Vintage 2009', 'Vintage 2020']
+      - name: population_change
+        config:
+          meta:
+            display_name: "Population change"
+        description: Change in population over the year. Additive.
+      - name: births
+        config:
+          meta:
+            display_name: "Births"
+        description: Births over the year. Additive.
+      - name: deaths
+        config:
+          meta:
+            display_name: "Deaths"
+        description: Deaths over the year. Additive.
+      - name: natural_change
+        config:
+          meta:
+            display_name: "Natural change"
+        description: Births minus deaths. Additive.
+      - name: net_international_migration
+        config:
+          meta:
+            display_name: "Net international migration"
+        description: People moving in from abroad minus people moving abroad. Additive.
+      - name: net_domestic_migration
+        config:
+          meta:
+            display_name: "Net domestic migration"
+        description: >
+          People moving in from elsewhere in the US minus people moving out to it. A move between boroughs counts
+          for both, and cancels out when boroughs are summed. Additive.
+      - name: net_migration
+        config:
+          meta:
+            display_name: "Net migration"
+        description: Net international plus net domestic migration.
+      - name: residual
+        config:
+          meta:
+            display_name: "Residual"
+        description: Change the Census Bureau's components don't account for.
+
+  - name: fact_puma_acs_1y
+    description: >
+      ACS 1-year estimates by PUMA (puma x acs_year), 2022 to 2024: population, households, housing units, tenure,
+      median incomes and rent, and rent burden. Survey estimates for a single year, with 90% margins of error, so
+      they show recent direction sooner than the 5-year ACS, less precisely. PUMAs are the smallest areas with 1-year
+      estimates. A borough's PUMAs sum to its ACS 1-year total, which differs from fact_borough_population_estimate for
+      the same year (the Bronx in 2024: 1,384,724 vs. 1,406,052). Counts sum across PUMAs but not years. Each _moe
+      column is its measure's 90% margin of error. For counts summed from several ACS lines it's the square root of
+      the summed squared margins, the Census Bureau's approximation.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "puma || '-' || acs_year"
+    columns:
+      - name: acs_year
+        config:
+          meta:
+            display_name: "ACS year"
+        description: Year of the ACS 1-year release.
+        data_tests: [not_null]
+      - name: puma
+        config:
+          meta:
+            display_name: "PUMA"
+        description: 2020 PUMA code.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_puma')
+                field: puma
+      - name: population
+        config:
+          meta:
+            display_name: "Population"
+        description: Total population (B01003). Semi-additive, sums across PUMAs but not years. SSOT for 1-year population.
+        data_tests: [not_null]
+      - name: population_moe
+        config:
+          meta:
+            display_name: "Population MOE"
+        description: 90% margin of error of population.
+      - name: households
+        config:
+          meta:
+            display_name: "Households"
+        description: Households (B11001).
+        data_tests: [not_null]
+      - name: households_moe
+        config:
+          meta:
+            display_name: "Households MOE"
+        description: 90% margin of error of households.
+      - name: family_households
+        config:
+          meta:
+            display_name: "Family households"
+        description: Family households (B11001).
+      - name: family_households_moe
+        config:
+          meta:
+            display_name: "Family households MOE"
+        description: 90% margin of error of family_households.
+      - name: housing_units
+        config:
+          meta:
+            display_name: "Housing units"
+        description: Housing units (B25002).
+        data_tests: [not_null]
+      - name: housing_units_moe
+        config:
+          meta:
+            display_name: "Housing units MOE"
+        description: 90% margin of error of housing_units.
+      - name: vacant_units
+        config:
+          meta:
+            display_name: "Vacant units"
+        description: Vacant housing units (B25002).
+      - name: vacant_units_moe
+        config:
+          meta:
+            display_name: "Vacant units MOE"
+        description: 90% margin of error of vacant_units.
+      - name: owner_households
+        config:
+          meta:
+            display_name: "Owner households"
+        description: Owner-occupied housing units (B25003).
+      - name: owner_households_moe
+        config:
+          meta:
+            display_name: "Owner households MOE"
+        description: 90% margin of error of owner_households.
+      - name: renter_households
+        config:
+          meta:
+            display_name: "Renter households"
+        description: Renter-occupied housing units (B25003).
+      - name: renter_households_moe
+        config:
+          meta:
+            display_name: "Renter households MOE"
+        description: 90% margin of error of renter_households.
+      - name: median_household_income
+        config:
+          meta:
+            display_name: "Median household income"
+        description: Median household income (B19013), in the ACS year's dollars. Non-additive.
+      - name: median_household_income_moe
+        config:
+          meta:
+            display_name: "Median household income MOE"
+        description: 90% margin of error of median_household_income.
+      - name: median_family_income
+        config:
+          meta:
+            display_name: "Median family income"
+        description: Median family income (B19113), in the ACS year's dollars. 250,001 means $250,000 or more, with a null margin of error. Non-additive.
+      - name: median_family_income_moe
+        config:
+          meta:
+            display_name: "Median family income MOE"
+        description: 90% margin of error of median_family_income.
+      - name: median_gross_rent
+        config:
+          meta:
+            display_name: "Median gross rent"
+        description: Median monthly gross rent of renters paying cash rent (B25064), in the ACS year's dollars. 3,501 means $3,500 or more, with a null margin of error. Non-additive.
+      - name: median_gross_rent_moe
+        config:
+          meta:
+            display_name: "Median gross rent MOE"
+        description: 90% margin of error of median_gross_rent.
+      - name: renter_households_rent_share_computed
+        config:
+          meta:
+            display_name: "Renter households, rent share computed"
+        description: Renter households whose rent as a share of income could be computed (B25070), the denominator for the two rent burden counts.
+      - name: renter_households_rent_share_computed_moe
+        config:
+          meta:
+            display_name: "Renter households, rent share computed MOE"
+        description: 90% margin of error of renter_households_rent_share_computed.
+      - name: renter_households_rent_burdened
+        config:
+          meta:
+            display_name: "Rent burdened renter households"
+        description: Renter households paying 30% or more of income in gross rent (B25070).
+      - name: renter_households_rent_burdened_moe
+        config:
+          meta:
+            display_name: "Rent burdened renter households MOE"
+        description: 90% margin of error of renter_households_rent_burdened.
+      - name: renter_households_severely_rent_burdened
+        config:
+          meta:
+            display_name: "Severely rent burdened renter households"
+        description: Renter households paying 50% or more of income in gross rent (B25070).
+      - name: renter_households_severely_rent_burdened_moe
+        config:
+          meta:
+            display_name: "Severely rent burdened renter households MOE"
+        description: 90% margin of error of renter_households_severely_rent_burdened.

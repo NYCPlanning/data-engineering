@@ -7,6 +7,7 @@ SELECT
     spine.cdta2020,
     spine.cdta_name,
     spine.cdta_boundary_match,
+    puma.puma,
     spine.is_joint_interest_area,
     ahft.ahft_rank,
     ahft.is_ahft_district,
@@ -118,7 +119,8 @@ SELECT
 FROM {{ ref('int_cd_spine') }} AS spine
 LEFT JOIN {{ ref('int_cd_ahft_features') }} AS ahft ON spine.borocd = ahft.borocd
 LEFT JOIN {{ ref('int_cd_fhgs_features') }} AS fhgs ON spine.borocd = fhgs.borocd
-LEFT JOIN {{ ref('int_cd_census_metrics') }} AS census ON spine.borocd = census.borocd
+LEFT JOIN {{ ref('int_cd_puma_features') }} AS puma ON spine.borocd = puma.borocd
+LEFT JOIN {{ ref('int_census_metrics') }} AS census ON census.geography = 'community_district' AND census.geoid = spine.borocd::varchar
 LEFT JOIN {{ ref('int_cd_density_metrics') }} AS density ON spine.borocd = density.borocd
 LEFT JOIN {{ ref('int_cd_acs_metrics') }} AS acs ON spine.borocd = acs.borocd
 LEFT JOIN {{ ref('int_cd_housing_metrics') }} AS housing ON spine.borocd = housing.borocd

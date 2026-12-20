@@ -16,7 +16,7 @@ WITH counts AS (
         housing.housing_units_2024_end,
         kpdb.projected_net_units_2025_2034
     FROM {{ ref('int_cd_spine') }} AS spine
-    LEFT JOIN {{ ref('int_cd_census_metrics') }} AS census ON spine.borocd = census.borocd
+    LEFT JOIN {{ ref('int_census_metrics') }} AS census ON census.geography = 'community_district' AND census.geoid = spine.borocd::varchar
     LEFT JOIN {{ ref('int_cd_unit_completion_metrics') }} AS built ON spine.borocd = built.borocd
     LEFT JOIN {{ ref('int_cd_housing_metrics') }} AS housing ON spine.borocd = housing.borocd
     LEFT JOIN {{ ref('int_cd_kpdb_projection_metrics') }} AS kpdb ON spine.borocd = kpdb.borocd

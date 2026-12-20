@@ -161,6 +161,66 @@ sources:
         config:
           external_location: "read_csv('./data/sources/acs_b19131_2024.dat', delim = '|', header = true)"
 
+      - name: acs_1y
+        description: >
+          ACS 1-year tables from the Census Bureau's table-based summary file, every file in data/sources/acs_1y/,
+          for every US geography with 65,000 or more people. One row per file and geography, with the columns of
+          that file's table. Columns ending in _Ennn are estimates and _Mnnn their 90% margins of error, numbered
+          as in the table shells. Negative values are codes, such as -555555555 for a margin of error that doesn't
+          apply to a controlled estimate. filename gives the year and table.
+        config:
+          external_location: "read_csv('./data/sources/acs_1y/*.dat', delim = '|', header = true, union_by_name = true, filename = true, all_varchar = true)"
+
+      - name: acs_geos_1y_2024
+        description: >
+          The ACS 2024 1-year summary file's geographies, one row per GEO_ID, with NAME. 2020 PUMA names list the
+          community districts each PUMA covers.
+        config:
+          external_location: "read_csv('./data/sources/acs_geos_1y_2024.txt', delim = '|', header = true, all_varchar = true)"
+
+      # The Census Bureau's Vintage 2025 county population estimates (CO-EST2025-ALLDATA), released March 2026.
+      - name: census_pep_co_est2025
+        description: >
+          Resident population estimates for every US county, July 1, 2020 to July 1, 2025, with the components of
+          change (births, deaths, and net international and domestic migration) for each year to June 30. Each
+          vintage revises the whole series, so 2020-2024 here differ from earlier vintages. The 2020 components
+          cover only April 1 to June 30, 2020.
+        config:
+          external_location: "read_csv('./data/sources/census_pep_co_est2025.csv', header = true, all_varchar = true, encoding = 'latin-1')"
+
+      # The Census Bureau's 2000-2010 intercensal county population estimates (CO-EST00INT-TOT).
+      - name: census_pep_co_est00int
+        description: >
+          Resident population estimates for every US county, July 1, 2000 to July 1, 2010, revised to agree with the
+          2000 and 2010 censuses. Replaces the 2001-2009 vintages. STATE and COUNTY aren't zero-padded.
+        config:
+          external_location: "read_csv('./data/sources/census_pep_co_est00int.csv', header = true, all_varchar = true, encoding = 'latin-1')"
+
+      # The Census Bureau's 2010-2020 intercensal county estimates by age and sex for New York State
+      # (CC-EST2020INT-AGESEX-36), released September 2025.
+      - name: census_pep_cc_est2020int_36
+        description: >
+          Resident population estimates for New York counties, April 1, 2010 to April 1, 2020, revised to agree with
+          the 2010 and 2020 censuses. Replaces the 2011-2019 vintages. One row per county and YEAR code: 1 is the
+          April 1, 2010 estimates base, 2-11 are July 1, 2010-2019, and 12 is the April 1, 2020 census.
+        config:
+          external_location: "read_csv('./data/sources/census_pep_cc_est2020int_36.csv', header = true, all_varchar = true, encoding = 'latin-1')"
+
+      # The Census Bureau's Vintage 2009 and Vintage 2020 county population estimates, the last yearly vintages before
+      # the 2010 and 2020 censuses. Intercensal estimates have since replaced them.
+      - name: census_pep_co_est2009
+        description: >
+          Resident population estimates for every US county, July 1, 2000 to July 1, 2009, as published before the 2010
+          census.
+        config:
+          external_location: "read_csv('./data/sources/census_pep_co_est2009.csv', header = true, all_varchar = true, encoding = 'latin-1')"
+      - name: census_pep_co_est2020
+        description: >
+          Resident population estimates for every US county, July 1, 2010 to July 1, 2020, as published before the 2020
+          census results were used.
+        config:
+          external_location: "read_csv('./data/sources/census_pep_co_est2020.csv', header = true, all_varchar = true, encoding = 'latin-1')"
+
       # Sea Level Rise Maps (2080s 100-year Floodplain) on NYC Open Data (ek8y-fsqz), as GeoJSON in EPSG:4326.
       - name: npcc_floodplain_2080_100yr
         description: >

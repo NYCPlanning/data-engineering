@@ -3,7 +3,7 @@ Housing units at each year end from 2010 to 2025, counted from the 2020 census, 
 units built after a date before the census are subtracted, units built up to a date after it are
 added. Same filters as int_cd_unit_completion_metrics.
 -#}
-{% macro housing_units_by_date(spine, census_metrics, key) -%}
+{% macro housing_units_by_date(spine, key, geography) -%}
 WITH dates AS (
     SELECT DATE '2010-04-01' AS as_of_date
     UNION ALL
@@ -28,7 +28,8 @@ SELECT
     )::bigint AS housing_units_from_2020_census
 FROM {{ ref(spine) }} AS spine
 CROSS JOIN dates
-INNER JOIN {{ ref(census_metrics) }} AS census ON spine.{{ key }} = census.{{ key }}
+INNER JOIN {{ ref('int_census_metrics') }} AS census
+    ON census.geography = '{{ geography }}' AND census.geoid = spine.{{ key }}::varchar
 LEFT JOIN {{ ref('int_unit_completion_spine') }} AS completion
     ON
         spine.{{ key }} = completion.{{ key }}

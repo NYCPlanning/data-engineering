@@ -10,7 +10,8 @@
 -- versions are in percentage points of 2010 population and add up to the change (%).
 WITH rates AS (
     SELECT
-        census.*,
+        census.geoid::integer AS borocd,
+        census.* EXCLUDE (geography, geoid),
         coalesce(hdb.units_built_2010_2020, 0) AS units_built,
         census.occupied_housing_units_2010_census / nullif(census.housing_units_2010_census, 0)
             AS occupancy_rate_2010,
@@ -20,8 +21,9 @@ WITH rates AS (
         / nullif(census.occupied_housing_units_2010_census, 0) AS household_size_2010,
         census.population_in_households_2020_census
         / nullif(census.occupied_housing_units_2020_census, 0) AS household_size_2020
-    FROM {{ ref('int_cd_census_metrics') }} AS census
-    LEFT JOIN {{ ref('int_cd_unit_completion_metrics') }} AS hdb ON census.borocd = hdb.borocd
+    FROM {{ ref('int_census_metrics') }} AS census
+    LEFT JOIN {{ ref('int_cd_unit_completion_metrics') }} AS hdb ON census.geoid::integer = hdb.borocd
+    WHERE census.geography = 'community_district'
 ),
 
 weights AS (

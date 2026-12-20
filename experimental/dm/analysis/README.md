@@ -52,6 +52,10 @@ It reads published PFF and KPDB files and has its own venv.
 | DEP Bluebelt properties shapefile (internal to DCP, copied into `data/sources/dcp_bluebelt_properties.zip` by hand) | about 2014 | DEP-owned Bluebelt parcels on Staten Island |
 | Access to land area (no decay) shapefile (from CEQR work, not public, copied into `data/sources/transit_land_access.zip` by hand) | November 2026 | acres reachable by transit in 60 minutes, its percentile, and 20 percentile bands, by 2020 census block |
 | CHO Figure 1-1 data, typed by hand into `seeds/` from DCP's [1790-2000 population table](https://www.nyc.gov/assets/planning/download/pdf/data-maps/nyc-population/historical-population/1790-2000_nyc_total_foreign_birth.pdf), the Census Bureau's [1990 undercount table](https://www2.census.gov/programs-surveys/decennial/tables/1990/undercount/under-ny.pdf), DCP's [2020 Census Results booklet](https://www.nyc.gov/assets/planning/download/pdf/planning-level/nyc-population/census2020/dcp_2020-census-briefing-booklet-1.pdf), and DCP Housing team completions | 1920-2020 censuses, 1921-2020 completions | citywide population by census and housing completions by decade |
+| Census Bureau [population estimates](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/counties/totals/), CO-EST2025-ALLDATA | Vintage 2025 (July 1, 2020 to July 1, 2025) | population and components of change by borough, the Census Bureau's most recent official figures |
+| Census Bureau [intercensal estimates](https://www2.census.gov/programs-surveys/popest/datasets/), CO-EST00INT-TOT and CC-EST2020INT-AGESEX-36 | July 1, 2000 to July 1, 2019 | population by borough, revised to agree with the censuses at both ends of each decade |
+| Census Bureau [population estimates](https://www2.census.gov/programs-surveys/popest/datasets/), CO-EST2009-ALLDATA and CO-EST2020-ALLDATA | Vintages 2009 and 2020 | population by borough as published before each intercensal revision, to measure how far estimates drifted |
+| ACS 1-year tables B01003, B11001, B19013, B19113, B25002, B25003, B25064, and B25070 (Census Bureau table-based summary file) | 2022, 2023, 2024 | population, households, housing units, tenure, median incomes and rent, and rent burden by 2020 PUMA, the smallest areas with 1-year estimates |
 | NYPD Complaint Data Historic ([qgea-i56i](https://data.cityofnewyork.us/d/qgea-i56i)) via edm-recipes: `nypd_complaints_historic` | 2025 | complaints of the seven major felonies that occurred in 2025, the CD Profiles crime count |
 
 Housing units through 2025 come from `dcp_housing` 26Q2. KPDB 2026-10-01 was built on 24Q4, so only its projection is used, added to the end of 2024 from 26Q2.
@@ -75,7 +79,8 @@ Core models are grouped by domain in `models/core/`, with intermediate models in
 | `dim_community_district` | borocd (59 districts and 12 joint interest areas), with geometry |
 | `dim_nta` | 2020 neighborhood tabulation area (nta2020), with geometry |
 | `dim_census_tract` | 2020 census tract (boroct2020), with geometry |
-| `dim_borough` | borough, with TCOL rates |
+| `dim_borough` | borough, with TCOL rates and census counts (population for 2000, 2010, and 2020) |
+| `dim_puma` | 2020 PUMA (55), with the community districts it covers |
 | `dim_nta_neighbor` | nta2020 x neighbor_nta2020, every pair of NTAs that touch or are across less than a quarter mile of water |
 | `dim_trie_neighborhood` | TRIE neighborhood (33), with its modZCTAs, 2020 population, and the community district it's named for |
 | `dim_census_tract_trie_neighborhood` | boroct2020 x trie_neighborhood_id, the 2020 population of each tract in each TRIE neighborhood |
@@ -91,7 +96,10 @@ Core models are grouped by domain in `models/core/`, with intermediate models in
 | `fact_housing_survey_household` | HVS survey year x household (control) |
 | `mart_borough_survey_year` | borough x HVS survey year |
 | `fact_city_census_year` | census year, 1920-2020, citywide |
+| `fact_area_census_year` | area x census year: boroughs (2000-2020), CDTAs, community districts, NTAs, and tracts (2010-2020) |
 | `fact_city_decade` | decade, 1921-1930 to 2011-2020, citywide |
+| `fact_borough_population_estimate` | borough x July 1 estimate year, 2000-2025 |
+| `fact_puma_acs_1y` | PUMA x ACS 1-year release, 2022-2024 |
 | `dim_tcol_family_type` | TCOL family type, with its median threshold and rates |
 
 ### Transportation (`transportation/`)

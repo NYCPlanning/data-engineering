@@ -67,6 +67,19 @@ models:
           - accepted_values:
               arguments:
                 values: [Equivalent, Approximation]
+      - name: puma
+        config:
+          meta:
+            display_name: "PUMA"
+        description: >
+          The 2020 Public Use Microdata Area (PUMA) the district is in, from the district numbers in Census PUMA
+          names. Four PUMAs cover two districts each. Null for joint interest areas. PUMAs are built from census
+          tracts, so their boundaries approximate districts'.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_puma')
+                field: puma
       - name: is_joint_interest_area
         config:
           meta:
@@ -1394,11 +1407,42 @@ models:
       - name: pct_of_tract_population
         description: population_2020 as a percent of the tract's 2020 population. Null for tracts with no people.
 
+  - name: dim_puma
+    description: >
+      One row per 2020 Public Use Microdata Area (PUMA) in NYC (55). PUMAs are the smallest areas with ACS 1-year
+      estimates. Each covers one community district, or two for four of them. dim_community_district.puma maps
+      districts to PUMAs.
+    columns:
+      - name: puma
+        config:
+          meta:
+            display_name: "PUMA"
+        description: Five-digit PUMA code within New York State, e.g. 04121.
+        data_tests: [unique, not_null]
+      - name: puma_name
+        config:
+          meta:
+            display_name: "PUMA name"
+        description: Census name, e.g. "NYC-Manhattan Community Districts 1 & 2--Financial District & Greenwich Village PUMA".
+        data_tests: [not_null]
+      - name: boro_code
+        config:
+          meta:
+            display_name: "Borough code"
+        description: Borough code, 1 Manhattan, 2 Bronx, 3 Brooklyn, 4 Queens, 5 Staten Island.
+        data_tests: [not_null]
+      - name: community_district_numbers
+        config:
+          meta:
+            display_name: "Community districts"
+        description: The district numbers in the PUMA's name, e.g. "1 & 2".
+        data_tests: [not_null]
+
   - name: dim_borough
     description: >
       One row per borough, with rates from NYC's 2026 True Cost of Living (TCOL) report (2022 data): the share of
       residents whose resources, including benefits, don't meet their family's TCOL threshold. The report's geography
-      stops at boroughs.
+      stops at boroughs. Also has each borough's 2000, 2010, and 2020 census population.
     columns:
       - name: boro_code
         description: Borough code, 1 Manhattan, 2 Bronx, 3 Brooklyn, 4 Queens, 5 Staten Island.
@@ -1411,6 +1455,24 @@ models:
         config:
           meta:
             display_name: "Borough"
+      - name: population_2000_census
+        config:
+          meta:
+            display_name: "Population (2000 census)"
+        description: Resident population counted in the 2000 census, April 1, 2000. Additive across boroughs.
+        data_tests: [not_null]
+      - name: population_2010_census
+        config:
+          meta:
+            display_name: "Population (2010 census)"
+        description: Resident population counted in the 2010 census, April 1, 2010. Additive across boroughs.
+        data_tests: [not_null]
+      - name: population_2020_census
+        config:
+          meta:
+            display_name: "Population (2020 census)"
+        description: Resident population counted in the 2020 census, April 1, 2020. Additive across boroughs.
+        data_tests: [not_null]
       - name: median_family_income_acs
         description: >
           Median family income, 2020-2024 ACS (PFF's borough mdfaminc), in 2024 dollars. Covers all families, with or

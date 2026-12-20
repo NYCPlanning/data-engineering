@@ -2,7 +2,7 @@
 -- way as the district and NTA series. Floored at zero: in a few tracts DOB's recorded units in demolished buildings
 -- exceed what the 2020 census counted there, which would leave a negative count.
 WITH series AS (
-    {{ housing_units_by_date('int_census_tract_spine', 'int_census_tract_census_metrics', 'boroct2020') | indent(4) }}
+    {{ housing_units_by_date('int_census_tract_spine', 'boroct2020', 'census_tract') | indent(4) }}
 )
 
 SELECT
