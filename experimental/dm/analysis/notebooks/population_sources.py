@@ -54,11 +54,18 @@ def _(duckdb, mo):
             WHERE census_year >= 2000
             ORDER BY census_year
         """).fetchall()
+        # how far past estimates were off, by years since the census, keyed by boro_code (0 for the city)
+        _drift = _con.sql("""
+            SELECT geoid::integer, years_since_census, drift_share
+            FROM int_area_population_estimate_drift
+            ORDER BY years_since_census
+        """).fetchall()
 
     # each area: its census counts as (year, population) and its estimates as (year, population, postcensal)
     areas = {
         "New York City": {
             "censuses": _city_censuses,
+            "drift": [(_t, _share) for _code, _t, _share in _drift if _code == 0],
             "estimates": [
                 (
                     _year,
@@ -76,6 +83,7 @@ def _(duckdb, mo):
     for _code, _name, _c2000, _c2010, _c2020 in _boroughs:
         areas[_name] = {
             "censuses": [(2000, _c2000), (2010, _c2010), (2020, _c2020)],
+            "drift": [(_t, _share) for _geo, _t, _share in _drift if _geo == _code],
             "estimates": [
                 (_row[1], _row[2], _row[3]) for _row in _estimates if _row[0] == _code
             ],
@@ -91,24 +99,14 @@ def _(dt, np):
         _census = dt.date(date.year // 10 * 10, 4, 1)
         return (date - _census).days / 365.25
 
-    def drift_share_for(estimates):
+    def drift_share_for(drift):
         """How far published estimates were off, as a share, at a given time since the census.
 
-        Drift is the gap between each estimate as published before the next census and its revised value. At each
-        time since the census, take the larger of the 2000s and 2010s gaps, starting from zero at the census.
+        drift is (years since census, share) from int_area_population_estimate_drift, interpolated from zero at the
+        census.
         """
-        _drift = [
-            (
-                round(years_since_census(dt.date(_year, 7, 1)), 2),
-                abs(_population - _postcensal) / _population,
-            )
-            for _year, _population, _postcensal in estimates
-            if _postcensal is not None
-        ]
-        _times = sorted({_t for _t, _ in _drift})
-        _shares = [
-            max(_share for _t, _share in _drift if _t == _time) for _time in _times
-        ]
+        _times = [_t for _t, _ in drift]
+        _shares = [_share for _, _share in drift]
 
         def drift_share(date):
             return float(
@@ -131,7 +129,7 @@ def _(FuncFormatter, drift_share_for, dt, plt, range_end, textwrap):
         labels always show counts.
         """
         _censuses, _estimates = area["censuses"], area["estimates"]
-        drift_share = drift_share_for(_estimates)
+        drift_share = drift_share_for(area["drift"])
         _latest_year, _latest_population, _ = _estimates[-1]
 
         # the range starts at the 2020 count, follows each estimate since, then holds the latest estimate
@@ -215,7 +213,7 @@ def _(FuncFormatter, drift_share_for, dt, plt, range_end, textwrap):
         " uses the larger of the two. For example, the 2024 range comes from the 2004 and 2014 estimates.",
     ]
     sources = (
-        "U.S. Census Bureau: 2000, 2010, and 2020 censuses (2010 and 2020 via NYC Population FactFinder); county"
+        "U.S. Census Bureau: 2000, 2010, and 2020 censuses (2010 via NYC Population FactFinder); county"
         " population estimates, 2000-2010 and 2010-2020 intercensal, and Vintages 2009, 2020, and 2025."
     )
 
@@ -481,6 +479,158 @@ def _(
         bbox_inches="tight",
     )
     mo.image(export_dir / "borough_population_change_since_2000.png", width=650)
+    return
+
+
+@app.cell
+def _(FuncFormatter, add_title, dt, duckdb, export_dir, mo, plt, sns, textwrap):
+    # One NTA's change since its 2010 census count. NTAs have no counts before 2010 on 2020 boundaries, and no
+    # Census Bureau population estimates, so this shows the two censuses, DCP's housing-unit estimate since 2020, and
+    # the latest ACS 5-year estimate, the figure Population FactFinder publishes.
+    nta_code = "MN1203"
+    with duckdb.connect(
+        str(mo.notebook_dir().parent / "data" / "analysis_growth.duckdb"),
+        read_only=True,
+    ) as _con:
+        _nta_name = _con.sql(
+            f"SELECT nta_name FROM dim_nta WHERE nta2020 = '{nta_code}'"
+        ).fetchall()[0][0]
+        _censuses = _con.sql(
+            f"""
+            SELECT census_year, population FROM fact_area_census_year
+            WHERE geography = 'nta' AND geoid = '{nta_code}' ORDER BY census_year
+            """
+        ).fetchall()
+        _acs = _con.sql(
+            f"""
+            SELECT acs_middle_year, population, population_moe FROM fact_area_acs_year
+            WHERE geography = 'nta' AND geoid = '{nta_code}' ORDER BY acs_end_year DESC LIMIT 1
+            """
+        ).fetchall()
+        _modeled = _con.sql(
+            f"""
+            SELECT as_of_date, population_modeled, population_modeled_low, population_modeled_high,
+                is_controlled_to_borough_estimate OR years_since_census = 0 AS is_controlled
+            FROM fact_nta_population_modeled WHERE nta2020 = '{nta_code}' ORDER BY as_of_date
+            """
+        ).fetchall()
+    _baseline = _censuses[0][1]
+
+    sns.set_theme(style="whitegrid", context="paper", font_scale=1.05)
+    _fig, _ax = plt.subplots(figsize=(6.5, 3.8), facecolor="white")
+    _ax.axhline(0, color="#555555", linewidth=1, zorder=1)
+    _ax.fill_between(
+        [_row[0] for _row in _modeled],
+        [_row[2] - _baseline for _row in _modeled],
+        [_row[3] - _baseline for _row in _modeled],
+        color="#d95f02",
+        alpha=0.15,
+        linewidth=0,
+        zorder=1.5,
+    )
+    # solid through the dates controlled to the borough estimates, dashed where it's carried past the latest one
+    _controlled = [_row for _row in _modeled if _row[4]]
+    _carried = [_controlled[-1]] + [_row for _row in _modeled if not _row[4]]
+    for _rows, _style, _label in [
+        (_controlled, "-", "DCP estimate, with 90% range"),
+        (_carried, "--", "Carried past the latest Census Bureau estimate"),
+    ]:
+        _ax.plot(
+            [_row[0] for _row in _rows],
+            [_row[1] - _baseline for _row in _rows],
+            color="#d95f02",
+            linestyle=_style,
+            linewidth=1.6,
+            label=_label,
+            zorder=1.6,
+        )
+    _ax.errorbar(
+        [dt.date(_year, 7, 1) for _year, _, _ in _acs],
+        [_population - _baseline for _, _population, _ in _acs],
+        yerr=[_moe for _, _, _moe in _acs],
+        fmt="o",
+        color="#2166ac",
+        alpha=0.6,
+        markersize=5,
+        capsize=3,
+        label="ACS 5-year estimate, with 90% margin of error",
+        zorder=2,
+    )
+    _ax.scatter(
+        [dt.date(_year, 4, 1) for _year, _ in _censuses],
+        [_population - _baseline for _, _population in _censuses],
+        marker="D",
+        s=45,
+        color="#1a1a1a",
+        label="Census",
+        zorder=3,
+    )
+    for _year, _population in _censuses:
+        _ax.annotate(
+            f"{_population:,}",
+            (dt.date(_year, 4, 1), _population - _baseline),
+            textcoords="offset points",
+            xytext=(0, 8),
+            ha="center",
+            fontsize=8,
+        )
+    _ax.set_xlim(dt.date(2009, 1, 1), dt.date(2027, 1, 1))
+    _ax.set_ylim(-6000, 6000)
+    _ax.set_yticks(range(-6000, 6001, 2000))
+    _ax.yaxis.set_major_formatter(
+        FuncFormatter(
+            lambda _y, _: (
+                "0" if _y == 0 else f"{_y / 1000:+,.0f}k".replace("-", "\u2212")
+            )
+        )
+    )
+    _ax.xaxis.set_major_formatter(
+        FuncFormatter(lambda _x, _: plt.matplotlib.dates.num2date(_x).year)
+    )
+    for _spine in _ax.spines.values():
+        _spine.set_visible(False)
+    _ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.08),
+        ncol=2,
+        fontsize=8,
+        frameon=False,
+    )
+    _subtitle = _ax.set_title(
+        f"Change from the April 1, 2010 census count of {_baseline:,}",
+        loc="left",
+        fontsize=8,
+        color="#444444",
+        pad=6,
+    )
+    _notes = (
+        "Notes: Censuses count people on April 1. The DCP estimate splits the Census Bureau's July 1 borough "
+        "estimates among NTAs by housing units, at the 2020 census's people per unit. After July 1, 2025, it follows "
+        "housing alone. Its 90% range combines how far this split was off from 2010 to 2020 with how far past borough "
+        "estimates were off. The ACS estimate covers 2020 to 2024 and is drawn at 2022. ACS margins of error cover "
+        "sampling error only. For about 1 in 3 NTAs, ACS 2018-2022 differed from the 2020 census by more than its "
+        "margin of error."
+    )
+    _sources = (
+        "Sources: U.S. Census Bureau: 2010 census, via NYC Population FactFinder; 2020 census (redistricting data, "
+        "tables P1, H1, and P5); county population estimates, Vintage 2025; American Community Survey 2020-2024 "
+        "5-year estimates, table B01003, tract figures summed to the NTA. NYC Department of City Planning: Housing "
+        "Database (completed units)."
+    )
+    _fig.text(
+        0.01,
+        0.0,
+        textwrap.fill(_notes, 118) + "\n" + textwrap.fill(_sources, 118),
+        fontsize=7,
+        color="#555555",
+        va="top",
+        linespacing=1.4,
+    )
+    _fig.tight_layout()
+    add_title(_fig, f"Population change since the 2010 census, {_nta_name}", _subtitle)
+    _path = export_dir / f"nta_{nta_code.lower()}_population_change_since_2010.png"
+    _fig.savefig(_path, dpi=300, bbox_inches="tight")
+    mo.image(_path, width=650)
     return
 
 

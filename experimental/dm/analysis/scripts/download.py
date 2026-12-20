@@ -2,7 +2,8 @@
 
 Most come from S3, the HPD Housing and Vacancy Survey public use files from nyc.gov, and DEP's MS4 map and
 wastewater facility performance reports from NYC Open Data. Reads S3 credentials from the same env vars as dcpy (AWS_S3_ENDPOINT, AWS_ACCESS_KEY_ID,
-AWS_SECRET_ACCESS_KEY), which the repo's root .env provides through direnv.
+AWS_SECRET_ACCESS_KEY), which the repo's root .env provides through direnv. Census Bureau API calls need
+CENSUS_API_KEY, from the same .env.
 
     python scripts/download.py          # skip files already downloaded
     python scripts/download.py --force  # download everything again
@@ -10,6 +11,7 @@ AWS_SECRET_ACCESS_KEY), which the repo's root .env provides through direnv.
 
 import argparse
 import io
+import json
 import os
 import ssl
 import urllib.request
@@ -438,6 +440,55 @@ def download_ms4(force: bool) -> None:
         duckdb.sql("SELECT * FROM layer_df").write_parquet(str(path))
 
 
+# NYC's five counties, for Census Bureau API calls.
+NYC_COUNTIES = "005,047,061,081,085"
+# local filename -> (dataset, variables, geography). One CSV per call, with the API's own column names. Tracts are
+# the smallest areas that NTAs and CDTAs are built from, so they're all that's needed below the borough.
+CENSUS_API_SOURCES = {
+    "census_dec_2020_pl_tract.csv": (
+        "2020/dec/pl",
+        ["P1_001N", "H1_001N", "H1_002N", "H1_003N", "P5_001N"],
+        "tract",
+    ),
+    "census_dec_2020_dhc_p12_tract.csv": (
+        "2020/dec/dhc",
+        ["P12_001N"] + [f"P12_{n:03d}N" for n in [*range(3, 26), *range(27, 50)]],
+        "tract",
+    ),
+    # ACS 5-year vintages ending 2020 and later use 2020 tracts. Earlier ones use 2010 tracts.
+    **{
+        f"census_acs5_{year}_b01003_{geography}.csv": (
+            f"{year}/acs/acs5",
+            ["B01003_001E", "B01003_001M"],
+            geography,
+        )
+        for year in range(2020, 2025)
+        for geography in ["tract", "county"]
+    },
+}
+
+
+def download_census_api(force: bool) -> None:
+    key = os.environ["CENSUS_API_KEY"]
+    for filename, (dataset, variables, geography) in CENSUS_API_SOURCES.items():
+        path = SOURCES_DIR / filename
+        if path.exists() and not force:
+            print(f"exists  {filename}")
+            continue
+        where = f"for=county:{NYC_COUNTIES}&in=state:36"
+        if geography == "tract":
+            where = f"for=tract:*&in=state:36%20county:{NYC_COUNTIES}"
+        url = f"https://api.census.gov/data/{dataset}?get={','.join(variables)}&{where}"
+        # the key stays out of the printed URL
+        print(f"get     {url}")
+        with urllib.request.urlopen(
+            f"{url}&key={key}",
+            context=ssl.create_default_context(cafile=certifi.where()),
+        ) as response:
+            rows = json.load(response)
+        pd.DataFrame(rows[1:], columns=rows[0]).to_csv(path, index=False)
+
+
 def main(force: bool) -> None:
     client = boto3.client(
         "s3",
@@ -463,6 +514,7 @@ def main(force: bool) -> None:
     download_ms4(force)
     download_wastewater_performance(force)
     download_stormwater(force)
+    download_census_api(force)
 
 
 if __name__ == "__main__":

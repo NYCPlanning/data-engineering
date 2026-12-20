@@ -23,6 +23,70 @@ sources:
         config:
           external_location: "read_csv('./data/sources/pff_acs_2024.csv', types = {'labs_geoid': 'VARCHAR', 'census_geoid': 'VARCHAR', 'c': 'DOUBLE', 'e': 'DOUBLE', 'm': 'DOUBLE'})"
 
+      - name: census_dec_2020_pl_tract
+        description: >
+          2020 census redistricting data (P.L. 94-171) by tract, from the Census Bureau API: total population (P1),
+          housing units by occupancy (H1), and group quarters population (P5).
+        config:
+          external_location: "read_csv('./data/sources/census_dec_2020_pl_tract.csv', all_varchar = true)"
+
+      - name: census_dec_2020_dhc_p12_tract
+        description: >
+          2020 census Demographic and Housing Characteristics table P12 (sex by age) by tract, from the Census Bureau
+          API.
+        config:
+          external_location: "read_csv('./data/sources/census_dec_2020_dhc_p12_tract.csv', all_varchar = true)"
+
+      - name: census_acs5_2020_b01003_tract
+        description: ACS 2016-2020 5-year table B01003 (total population) by tract, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2020_b01003_tract.csv', all_varchar = true)"
+
+      - name: census_acs5_2020_b01003_county
+        description: ACS 2016-2020 5-year table B01003 (total population) by county, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2020_b01003_county.csv', all_varchar = true)"
+
+      - name: census_acs5_2021_b01003_tract
+        description: ACS 2017-2021 5-year table B01003 (total population) by tract, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2021_b01003_tract.csv', all_varchar = true)"
+
+      - name: census_acs5_2021_b01003_county
+        description: ACS 2017-2021 5-year table B01003 (total population) by county, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2021_b01003_county.csv', all_varchar = true)"
+
+      - name: census_acs5_2022_b01003_tract
+        description: ACS 2018-2022 5-year table B01003 (total population) by tract, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2022_b01003_tract.csv', all_varchar = true)"
+
+      - name: census_acs5_2022_b01003_county
+        description: ACS 2018-2022 5-year table B01003 (total population) by county, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2022_b01003_county.csv', all_varchar = true)"
+
+      - name: census_acs5_2023_b01003_tract
+        description: ACS 2019-2023 5-year table B01003 (total population) by tract, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2023_b01003_tract.csv', all_varchar = true)"
+
+      - name: census_acs5_2023_b01003_county
+        description: ACS 2019-2023 5-year table B01003 (total population) by county, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2023_b01003_county.csv', all_varchar = true)"
+
+      - name: census_acs5_2024_b01003_tract
+        description: ACS 2020-2024 5-year table B01003 (total population) by tract, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2024_b01003_tract.csv', all_varchar = true)"
+
+      - name: census_acs5_2024_b01003_county
+        description: ACS 2020-2024 5-year table B01003 (total population) by county, from the Census Bureau API.
+        config:
+          external_location: "read_csv('./data/sources/census_acs5_2024_b01003_county.csv', all_varchar = true)"
+
       - name: kpdb_cpp_housing_growth_cd
         description: >
           KPDB 2026-10-01 housing growth by community district, built for the Capital Projects Portal.

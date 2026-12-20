@@ -63,6 +63,34 @@ models:
           arguments:
             column_name: "nta2020 || '-' || as_of_date"
 
+  - name: int_area_population_estimate_drift
+    config:
+      tags: [modeled]
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "geography || '-' || geoid || '-' || years_since_census"
+
+  - name: int_nta_population_modeled_backtest
+    description: >
+      DCP estimate, backtested. The housing-unit method in int_nta_population_modeled, run from the 2010 census to
+      April 1, 2020 and compared with the 2020 census count, before and after scaling each borough's NTAs to its 2020
+      census count. The controlled error sets the split part of that model's 90% range.
+    config:
+      tags: [modeled]
+    data_tests:
+      - unique:
+          arguments:
+            column_name: nta2020
+
+  - name: int_nta_population_modeled
+    config:
+      tags: [modeled]
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "nta2020 || '-' || as_of_date"
+
   - name: int_census_metrics
     data_tests:
       - unique:

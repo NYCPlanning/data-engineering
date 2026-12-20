@@ -11,6 +11,7 @@ It reads published PFF and KPDB files and has its own venv.
 |---|---|---|
 | PFF decennial | 2010, 2020 | population and housing units by community district, NTA, and census tract |
 | PFF ACS | 2020-2024 | household income, family income, and poverty by census tract, NTA, CDTA, and citywide |
+| Census Bureau API: 2020 census (redistricting data P1, H1, P5, and DHC table P12) and ACS table B01003 | 2020; 5-year vintages ending 2020-2024 | population, housing units, group quarters, and age by tract, and ACS population by tract and county. Replaces PFF for 2020 counts and ACS population; PFF stays as a test |
 | [ACS table B19131](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) (Census Bureau summary file) | 2020-2024 | family income by family type and whether the family has children, by census tract. Not in PFF |
 | KPDB `cpp_housing_growth_cd`, `cpp_housing_growth_nta` | 2026-10-01 | projected net units 2025-2034 |
 | KPDB `longform_cd_output`, `longform_nta_output` | 2026-10-01 | per-record units by community district and NTA |
@@ -72,6 +73,8 @@ python scripts/extract_fhgs.py data/sources/fhgs.pdf
 
 Core models are grouped by domain in `models/core/`, with intermediate models in matching folders of `models/intermediate/`. Each folder has its models' column docs.
 
+Figures that apply DCP's own assumptions to published data, rather than reshaping or summing it, are DCP estimates. Models built around one are tagged `modeled` (`dbt ls --select tag:modeled`), and their descriptions start with "DCP estimate". New models and columns also say `modeled` in their names. A column derived from a DCP estimate on another table starts its description the same way.
+
 ### Geography (`geography/`)
 
 | Model | Grain |
@@ -97,6 +100,8 @@ Core models are grouped by domain in `models/core/`, with intermediate models in
 | `mart_borough_survey_year` | borough x HVS survey year |
 | `fact_city_census_year` | census year, 1920-2020, citywide |
 | `fact_area_census_year` | area x census year: boroughs (2000-2020), CDTAs, community districts, NTAs, and tracts (2010-2020) |
+| `fact_area_acs_year` | area x ACS 5-year vintage: boroughs, CDTAs, NTAs, and tracts, vintages ending 2020-2024 |
+| `fact_nta_population_modeled` | NTA x date, April 2020 to end of 2025: DCP's housing-unit estimate of population with a 90% range. Tagged `modeled`: our method, not an official figure |
 | `fact_city_decade` | decade, 1921-1930 to 2011-2020, citywide |
 | `fact_borough_population_estimate` | borough x July 1 estimate year, 2000-2025 |
 | `fact_puma_acs_1y` | PUMA x ACS 1-year release, 2022-2024 |

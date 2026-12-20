@@ -233,13 +233,13 @@ models:
           meta:
             display_name: "Housing units 2010 (2020 census minus units built)"
         description: >
-          Housing units as of April 1 2010, worked back from the 2020 census: housing_units_2020_census minus units_built_2010_2020. Unlike housing_units_2010_census, the change from it to 2020 is only units built, so it doesn't pick up differences in how the two censuses counted.
+          DCP estimate. Housing units as of April 1 2010, worked back from the 2020 census: housing_units_2020_census minus units_built_2010_2020. Unlike housing_units_2010_census, the change from it to 2020 is only units built, so it doesn't pick up differences in how the two censuses counted.
       - name: housing_units_2024_end
         config:
           meta:
             display_name: "Housing units end of 2024"
         description: >
-          housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as mart_community_district_date.housing_units_from_2020_census on 2024-12-31. SSOT is fact_unit_completion (dcp_housing 26Q2), not KPDB, whose own 2024 count uses an older Housing Database version.
+          DCP estimate. housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as mart_community_district_date.housing_units_from_2020_census on 2024-12-31. SSOT is fact_unit_completion (dcp_housing 26Q2), not KPDB, whose own 2024 count uses an older Housing Database version.
       - name: projected_net_units_2025_2034
         config:
           meta:
@@ -975,7 +975,7 @@ models:
             display_name: "Average household size 2020 (census)"
       - name: housing_units_2025_end
         description: >
-          Housing units at the end of 2025: the 2020 census count plus Housing Database (26Q2) net units completed
+          DCP estimate. Housing units at the end of 2025: the 2020 census count plus Housing Database (26Q2) net units completed
           since April 1, 2020 in the tract. Data users call this 2026. Floored at zero for two tracts where DOB's
           recorded units in demolished buildings exceed the census count (Governors Island, -116, and Fort Totten,
           -24), so tracts add up to 140 more than the district series.
@@ -1269,7 +1269,7 @@ models:
           meta:
             display_name: "Average household size 2020 (census)"
       - name: housing_units_2024_end
-        description: housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as mart_nta_date.housing_units_from_2020_census on that date.
+        description: DCP estimate. housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as mart_nta_date.housing_units_from_2020_census on that date.
         config:
           meta:
             display_name: "Housing units end of 2024"

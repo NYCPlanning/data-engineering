@@ -62,9 +62,12 @@ models:
 
   - name: mart_community_district_date
     description: >
-      One row per community district and date (borocd x as_of_date): April 1 2010, December 31 of
-      2010 through 2025, and April 1 2020. Housing units counted from the 2020 census, so the series
-      only changes by units built, from fact_unit_completion.
+      DCP estimate of housing units on each date: the 2020 census count plus or minus Housing Database
+      net completions, which assumes completions are the only change in the housing stock. One row per
+      community district and date (borocd x as_of_date): April 1 2010, December 31 of 2010 through
+      2025, and April 1 2020.
+    config:
+      tags: [modeled]
     data_tests:
       - unique:
           arguments:
@@ -89,7 +92,7 @@ models:
         data_tests: [not_null]
       - name: housing_units_from_2020_census
         description: >
-          Housing units as of as_of_date: housing_units_2020_census, minus net units completed after
+          DCP estimate. Housing units as of as_of_date: housing_units_2020_census, minus net units completed after
           as_of_date through April 1 2020, or plus net units completed after April 1 2020 through
           as_of_date (fact_unit_completion.classa_net, active jobs only). Semi-additive: sums across
           districts, not across dates. On April 1 2010 it equals
@@ -98,8 +101,11 @@ models:
 
   - name: mart_nta_date
     description: >
-      One row per NTA and date (nta2020 x as_of_date): April 1 2010, December 31 of 2010 through 2025, and April 1 2020.
-      The same series as mart_community_district_date, at the NTA grain. Past units only. KPDB's NTA projections are on dim_nta.
+      DCP estimate of housing units on each date, the same series as mart_community_district_date at the NTA grain. One
+      row per NTA and date (nta2020 x as_of_date): April 1 2010, December 31 of 2010 through 2025, and April 1 2020.
+      Past units only. KPDB's NTA projections are on dim_nta.
+    config:
+      tags: [modeled]
     data_tests:
       - unique:
           arguments:
@@ -127,7 +133,8 @@ models:
         data_tests: [not_null]
       - name: housing_units_from_2020_census
         description: >
-          Housing units as of as_of_date: dim_nta.housing_units_2020_census, minus net units completed after as_of_date
+          DCP estimate. Housing units as of as_of_date: dim_nta.housing_units_2020_census, minus net units completed
+          after as_of_date
           through April 1 2020, or plus net units completed after April 1 2020 through as_of_date
           (fact_unit_completion.classa_net, active jobs only). Semi-additive: sums across NTAs, not across dates.
         data_tests: [not_null]
@@ -330,10 +337,11 @@ models:
 
   - name: fact_area_census_year
     description: >
-      Decennial census counts for areas smaller than the city (geography x geoid x census_year). 2010 and 2020 come
-      from Population FactFinder for boroughs, CDTAs, community districts, NTAs, and census tracts, all on 2020
-      boundaries. 2000 is boroughs only, population only, from the Census Bureau. The city's counts are in
-      fact_city_census_year. All counts are semi-additive: don't sum across years. Tracts sum to boroughs.
+      Decennial census counts for areas smaller than the city (geography x geoid x census_year), on 2020 boundaries.
+      2020 comes from the Census Bureau's tract counts, summed to NTAs, CDTAs, and boroughs. Community districts aren't
+      built from tracts, so their 2020 counts, and every 2010 count, come from Population FactFinder. 2000 is boroughs
+      only, population only, from the Census Bureau. The city's counts are in fact_city_census_year. All counts are
+      semi-additive: don't sum across years. Tracts sum to boroughs.
     data_tests:
       - unique:
           arguments:
@@ -377,6 +385,96 @@ models:
         description: People 45 to 64. Null for 2000.
       - name: population_age_65_plus
         description: People 65 and over. Null for 2000.
+
+  - name: fact_nta_population_modeled
+    description: >
+      DCP estimate, not an official figure. Each NTA's population after the 2020 census (nta2020 x as_of_date): the
+      Census Bureau's borough estimates, split among each borough's NTAs by the housing-unit method. That method
+      multiplies housing units on each date by the 2020 census household population per housing unit, and adds the
+      2020 group quarters population. Housing units are the 2020 census count plus Housing Database net completions
+      since. Dates are April 1, 2020 (the census count), July 1 of 2020 through 2025, and December 31, 2025. The last
+      has no borough estimate yet, so it carries the July 1, 2025 figure forward by the housing-unit method's change.
+      The 90% range combines the error in splitting a borough among its NTAs, measured by running the method from 2010
+      to 2020 (int_nta_population_modeled_backtest), with how far the Census Bureau's borough estimates were off at the
+      same time since the census (int_area_population_estimate_drift).
+    config:
+      tags: [modeled]
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "nta2020 || '-' || as_of_date"
+    columns:
+      - name: nta2020
+        description: Same as dim_nta.nta2020.
+        data_tests: [not_null]
+      - name: as_of_date
+        description: Date the estimate is for.
+        data_tests: [not_null]
+      - name: years_since_census
+        description: Years from April 1, 2020 to as_of_date.
+      - name: is_controlled_to_borough_estimate
+        description: >
+          True where the NTAs add up to the Census Bureau's borough estimate for the date. False on April 1, 2020,
+          which is the census count, and on December 31, 2025, which is carried forward.
+      - name: housing_units_modeled
+        description: >
+          The 2020 census housing unit count plus Housing Database net completions from April 1, 2020 to as_of_date.
+      - name: population_modeled_before_control
+        description: The housing-unit method's estimate before scaling to the borough estimate.
+      - name: population_modeled
+        description: "The estimate. Semi-additive: don't sum across dates."
+        data_tests: [not_null]
+      - name: population_modeled_low
+        description: Low end of the 90% range.
+      - name: population_modeled_high
+        description: High end of the 90% range.
+      - name: split_range_pct
+        description: The error in splitting the borough among its NTAs, in percent of population_modeled.
+      - name: borough_range_pct
+        description: The borough estimate's past error at the same time since the census, in percent.
+      - name: population_modeled_range_pct
+        description: >
+          Half the width of the 90% range, in percent of population_modeled: the square root of the sum of the squares
+          of split_range_pct and borough_range_pct.
+
+  - name: fact_area_acs_year
+    description: >
+      American Community Survey 5-year population estimates for areas smaller than the city (geography x geoid x
+      acs_end_year), on 2020 boundaries. Tracts and boroughs come from the Census Bureau. NTAs and CDTAs are sums of
+      their tracts. Vintages ending 2020 to 2024, the ones on 2020 tracts. Each estimate covers five years, so draw it at
+      acs_middle_year. ACS totals are held to the Census Bureau's county estimates of their time, so they can differ
+      from the census counts in fact_area_census_year by more than their margins of error.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "geography || '-' || geoid || '-' || acs_end_year"
+    columns:
+      - name: geography
+        description: The kind of area.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [borough, cdta, nta, census_tract]
+      - name: geoid
+        description: >
+          The area's code, as text: boro_code for boroughs, cdta2020 for CDTAs, nta2020 for NTAs, and boroct2020 for
+          tracts.
+        data_tests: [not_null]
+      - name: acs_end_year
+        description: Last year of the five the estimate covers. Vintages are named by it.
+        data_tests: [not_null]
+      - name: acs_start_year
+        description: First year of the five the estimate covers.
+      - name: acs_middle_year
+        description: Middle year of the five, where a chart draws the estimate.
+      - name: population
+        description: "Total population. Semi-additive: don't sum across vintages."
+        data_tests: [not_null]
+      - name: population_moe
+        description: >
+          The estimate's 90% margin of error. For NTAs and CDTAs, the square root of the sum of their tracts' squared
+          margins of error. Zero for boroughs, whose totals are set to the Census Bureau's county estimates.
 
   - name: fact_city_decade
     description: >
