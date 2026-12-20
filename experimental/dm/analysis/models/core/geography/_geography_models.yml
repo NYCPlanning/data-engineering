@@ -239,7 +239,7 @@ models:
           meta:
             display_name: "Housing units end of 2024"
         description: >
-          DCP estimate. housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as mart_community_district_date.housing_units_from_2020_census on 2024-12-31. SSOT is fact_unit_completion (dcp_housing 26Q2), not KPDB, whose own 2024 count uses an older Housing Database version.
+          DCP estimate. housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as agg_community_district_date.housing_units_from_2020_census on 2024-12-31. SSOT is fact_unit_completion (dcp_housing 26Q2), not KPDB, whose own 2024 count uses an older Housing Database version.
       - name: projected_net_units_2025_2034
         config:
           meta:
@@ -1269,7 +1269,7 @@ models:
           meta:
             display_name: "Average household size 2020 (census)"
       - name: housing_units_2024_end
-        description: DCP estimate. housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as mart_nta_date.housing_units_from_2020_census on that date.
+        description: DCP estimate. housing_units_2020_census plus net units built from April 2 2020 through December 31 2024. Same as agg_nta_date.housing_units_from_2020_census on that date.
         config:
           meta:
             display_name: "Housing units end of 2024"

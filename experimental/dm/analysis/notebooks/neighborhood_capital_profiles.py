@@ -59,8 +59,8 @@ def _(duckdb, mo):
         "dim_community_district",
         "dim_nta",
         "dim_census_tract",
-        "mart_community_district_date",
-        "mart_nta_date",
+        "agg_community_district_date",
+        "agg_nta_date",
         "dim_transit_zone",
         "dim_nta_neighbor",
         "dim_community_district_transit_zone",
@@ -551,9 +551,9 @@ def _(
             units_2015.housing_units_from_2020_census AS housing_units_2015_end,
             units_2025.housing_units_from_2020_census AS housing_units_2025_end
         FROM dim_community_district AS district
-        INNER JOIN mart_community_district_date AS units_2015
+        INNER JOIN agg_community_district_date AS units_2015
             ON district.borocd = units_2015.borocd AND units_2015.as_of_date = DATE '2015-12-31'
-        INNER JOIN mart_community_district_date AS units_2025
+        INNER JOIN agg_community_district_date AS units_2025
             ON district.borocd = units_2025.borocd AND units_2025.as_of_date = DATE '2025-12-31'
         WHERE district.borocd = ?
         """,
@@ -1767,7 +1767,7 @@ def _(
         con.execute(
             """
         SELECT strftime(as_of_date, '%Y-%m-%d') AS date, housing_units_from_2020_census AS units
-        FROM mart_community_district_date
+        FROM agg_community_district_date
         WHERE borocd = ?
         ORDER BY as_of_date
         """,
@@ -1801,7 +1801,7 @@ def _(
         con.execute(
             """
         SELECT nta_name AS series, strftime(as_of_date, '%Y-%m-%d') AS date, housing_units_from_2020_census AS units
-        FROM mart_nta_date
+        FROM agg_nta_date
         WHERE nta2020 IN (SELECT unnest(?::varchar[]))
         ORDER BY nta_name, as_of_date
         """,

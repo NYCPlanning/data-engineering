@@ -60,7 +60,7 @@ models:
       - name: after_10_years_in_cd
         description: Units KPDB phases after 10 years, in this district. SSOT is KPDB longform_cd_output.
 
-  - name: mart_community_district_date
+  - name: agg_community_district_date
     description: >
       DCP estimate of housing units on each date: the 2020 census count plus or minus Housing Database
       net completions, which assumes completions are the only change in the housing stock. One row per
@@ -99,9 +99,9 @@ models:
           dim_community_district.housing_units_2010_backcast.
         data_tests: [not_null]
 
-  - name: mart_nta_date
+  - name: agg_nta_date
     description: >
-      DCP estimate of housing units on each date, the same series as mart_community_district_date at the NTA grain. One
+      DCP estimate of housing units on each date, the same series as agg_community_district_date at the NTA grain. One
       row per NTA and date (nta2020 x as_of_date): April 1 2010, December 31 of 2010 through 2025, and April 1 2020.
       Past units only. KPDB's NTA projections are on dim_nta.
     config:
@@ -232,7 +232,7 @@ models:
         description: Household survey weight (FW).
         data_tests: [not_null]
 
-  - name: mart_borough_survey_year
+  - name: fact_borough_housing_survey_year
     description: >
       One row per borough and HVS survey year (boro_code x survey_year): average household size in
       buildings built before 2010 and 2010 or later, from fact_housing_survey_household, each with a

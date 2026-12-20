@@ -41,7 +41,7 @@ SHEET_MODELS = {
     DISTRICTS_SHEET: "dim_community_district",
     GROWTH_SHEET: "population_vs_housing_growth",
     COMPONENTS_SHEET: "population_change_components",
-    LONG_SHEET: "mart_community_district_date",
+    LONG_SHEET: "agg_community_district_date",
 }
 
 
@@ -298,7 +298,7 @@ def main() -> None:
         )
         growth = con.sql("SELECT * FROM population_vs_housing_growth").df()
         components = con.sql("SELECT * FROM population_change_components").df()
-        housing_long = con.sql("SELECT * FROM mart_community_district_date").df()
+        housing_long = con.sql("SELECT * FROM agg_community_district_date").df()
     district_names = display_names(manifest, SHEET_MODELS[DISTRICTS_SHEET])
     growth_names = display_names(manifest, SHEET_MODELS[GROWTH_SHEET])
     components_names = display_names(manifest, SHEET_MODELS[COMPONENTS_SHEET])

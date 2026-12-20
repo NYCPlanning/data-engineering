@@ -26,8 +26,8 @@ def _(duckdb, mo):
     core_tables = [
         "dim_community_district",
         "dim_kpdb_record_community_district",
-        "mart_community_district_date",
-        "mart_borough_survey_year",
+        "agg_community_district_date",
+        "fact_borough_housing_survey_year",
     ]
     # copy the core tables into memory and detach, so the notebook doesn't hold a lock that
     # blocks `dbt build`. Rerun this cell to pick up a new build.
@@ -940,7 +940,7 @@ def _(alt, con, districts, selected_districts):
     housing_series = con.execute(
         """
         SELECT borocd, strftime(as_of_date, '%Y-%m-%d') AS date, housing_units_from_2020_census AS units
-        FROM mart_community_district_date
+        FROM agg_community_district_date
         WHERE borocd IN (SELECT unnest(?::integer[]))
         ORDER BY as_of_date
         """,
@@ -1256,7 +1256,7 @@ def _(con, mo):
             printf('%.2f ± %.2f', household_size_gap_built_2010_or_later_hvs, household_size_gap_built_2010_or_later_hvs_se)
                 AS "Difference",
             hvs_records_built_2010_or_later AS "Sampled households, built 2010 or later"
-        FROM mart_borough_survey_year
+        FROM fact_borough_housing_survey_year
         WHERE boro_name != 'Staten Island'
         ORDER BY boro_code, survey_year
     """).df()

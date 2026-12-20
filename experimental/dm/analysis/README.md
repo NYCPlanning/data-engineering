@@ -92,12 +92,12 @@ Figures that apply DCP's own assumptions to published data, rather than reshapin
 
 | Model | Grain |
 |---|---|
-| `mart_community_district_date` | borocd x date, 2010-2025 |
-| `mart_nta_date` | nta2020 x date, 2010-2025 |
+| `agg_community_district_date` | borocd x date, 2010-2025 |
+| `agg_nta_date` | nta2020 x date, 2010-2025 |
 | `fact_unit_completion` | completed DOB job (job_number) |
 | `dim_kpdb_record_community_district` | KPDB record x borocd |
 | `fact_housing_survey_household` | HVS survey year x household (control) |
-| `mart_borough_survey_year` | borough x HVS survey year |
+| `fact_borough_housing_survey_year` | borough x HVS survey year |
 | `fact_city_census_year` | census year, 1920-2020, citywide |
 | `fact_area_census_year` | area x census year: boroughs (2000-2020), CDTAs, community districts, NTAs, and tracts (2010-2020) |
 | `fact_area_acs_year` | area x ACS 5-year vintage: boroughs, CDTAs, NTAs, and tracts, vintages ending 2020-2024 |
