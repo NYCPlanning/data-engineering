@@ -51,6 +51,7 @@ It reads published PFF and KPDB files and has its own venv.
 | DEP separate sewers and direct drainage shapefile (internal to DCP, copied into `data/sources/dcp_separate_sewers_direct_drainage.zip` by hand) | revised 2001-2008 | separate sewer and direct drainage areas. No combined class |
 | DEP Bluebelt properties shapefile (internal to DCP, copied into `data/sources/dcp_bluebelt_properties.zip` by hand) | about 2014 | DEP-owned Bluebelt parcels on Staten Island |
 | Access to land area (no decay) shapefile (from CEQR work, not public, copied into `data/sources/transit_land_access.zip` by hand) | November 2026 | acres reachable by transit in 60 minutes, its percentile, and 20 percentile bands, by 2020 census block |
+| CHO Figure 1-1 data, typed by hand into `seeds/` from DCP's [1790-2000 population table](https://www.nyc.gov/assets/planning/download/pdf/data-maps/nyc-population/historical-population/1790-2000_nyc_total_foreign_birth.pdf), the Census Bureau's [1990 undercount table](https://www2.census.gov/programs-surveys/decennial/tables/1990/undercount/under-ny.pdf), DCP's [2020 Census Results booklet](https://www.nyc.gov/assets/planning/download/pdf/planning-level/nyc-population/census2020/dcp_2020-census-briefing-booklet-1.pdf), and DCP Housing team completions | 1920-2020 censuses, 1921-2020 completions | citywide population by census and housing completions by decade |
 | NYPD Complaint Data Historic ([qgea-i56i](https://data.cityofnewyork.us/d/qgea-i56i)) via edm-recipes: `nypd_complaints_historic` | 2025 | complaints of the seven major felonies that occurred in 2025, the CD Profiles crime count |
 
 Housing units through 2025 come from `dcp_housing` 26Q2. KPDB 2026-10-01 was built on 24Q4, so only its projection is used, added to the end of 2024 from 26Q2.
@@ -89,6 +90,8 @@ Core models are grouped by domain in `models/core/`, with intermediate models in
 | `dim_kpdb_record_community_district` | KPDB record x borocd |
 | `fact_housing_survey_household` | HVS survey year x household (control) |
 | `mart_borough_survey_year` | borough x HVS survey year |
+| `fact_city_census_year` | census year, 1920-2020, citywide |
+| `fact_city_decade` | decade, 1921-1930 to 2011-2020, citywide |
 | `dim_tcol_family_type` | TCOL family type, with its median threshold and rates |
 
 ### Transportation (`transportation/`)

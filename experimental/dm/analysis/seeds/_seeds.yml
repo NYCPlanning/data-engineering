@@ -377,3 +377,44 @@ seeds:
         description: Students over seats, as a fraction, as printed. Some are rounded to 0.001.
       - name: is_utilization
         description: Students over seats, as a fraction, as printed. Some are rounded to 0.001.
+
+  - name: nyc_census_population_1920_2020
+    description: >
+      New York City's population in each decennial census from 1920 to 2020, typed by hand in December 2026 for CHO
+      Figure 1-1, "Population Change vs. Housing Completions in NYC by Decade, 1921-2020". 1920-1980 and 2000 are
+      from DCP's Total and Foreign-born Population, New York City, 1790-2000 table, 1990 from the Census Bureau's
+      1990 undercount table for New York counties, and 2010 and 2020 from DCP's 2020 Census Results booklet.
+    config:
+      column_types:
+        census_year: integer
+        population: integer
+        population_adjusted_for_undercount: integer
+    columns:
+      - name: census_year
+        data_tests: [unique, not_null]
+      - name: population
+        description: >
+          The official census count. 1960 and 1970 differ from NYC Open Data's Population by Borough, 1950-2040
+          (7,781,984 and 7,894,862) by 1,330 and 64 people.
+        data_tests: [not_null]
+      - name: population_adjusted_for_undercount
+        description: >
+          1990 only, the sum of the five boroughs' "Adjusted" totals in the undercount table. Figure 1-1 uses it. The
+          Secretary of Commerce decided in July 1991 not to adjust the 1990 census, so the official count stands.
+
+  - name: nyc_housing_completions_by_decade_1921_2020
+    description: >
+      Housing units completed in New York City in each decade from 1921 to 2020, from DCP's Housing team, as in CHO
+      Figure 1-1. Typed by hand in December 2026.
+    config:
+      column_types:
+        decade: varchar
+        start_year: integer
+        end_year: integer
+        housing_completions: integer
+    columns:
+      - name: decade
+        description: Decade label, as in Figure 1-1.
+        data_tests: [unique, not_null]
+      - name: housing_completions
+        data_tests: [not_null]

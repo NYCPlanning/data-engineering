@@ -309,3 +309,53 @@ models:
         description: Percent of people in this family type not meeting their threshold.
       - name: avg_resource_gap
         description: The report's average family resource gap, threshold minus resources, in 2022 dollars.
+
+  - name: fact_city_census_year
+    description: >
+      New York City's population in each decennial census, 1920 to 2020 (census_year). Hand-typed from DCP and
+      Census Bureau tables. The 2010 and 2020 counts match PFF.
+    columns:
+      - name: census_year
+        description: Year of the decennial census.
+        data_tests: [unique, not_null]
+      - name: population
+        description: >
+          The official census count. Semi-additive: don't sum across years. SSOT for citywide population before
+          2010.
+        data_tests: [not_null]
+      - name: population_adjusted_for_undercount
+        description: >
+          1990 only: the count adjusted for undercount, 7,567,152, which CHO Figure 1-1 uses. The adjustment was
+          never adopted, so population is the official count. Null for other years.
+
+  - name: fact_city_decade
+    description: >
+      New York City's population change and housing completions in each decade, 1921-1930 to 2011-2020 (decade).
+      The data behind CHO Figure 1-1, "Population Change vs. Housing Completions in NYC by Decade, 1921-2020".
+      Population comes from fact_city_census_year.
+    columns:
+      - name: decade
+        description: Decade label, e.g. 1921-1930.
+        data_tests: [unique, not_null]
+      - name: start_year
+        description: First year of the decade.
+      - name: end_year
+        description: Last year of the decade, and the year of its closing census.
+      - name: population_start
+        description: Official population in the census the year before start_year (1920 for 1921-1930).
+      - name: population_end
+        description: Official population in the census in end_year.
+      - name: population_change
+        description: population_end minus population_start, from official counts. Additive across decades.
+        data_tests: [not_null]
+      - name: population_change_as_published
+        description: >
+          The change as Figure 1-1 shows it, with 1990 adjusted for undercount. It's 244,588 more than
+          population_change for 1981-1990 and 244,588 less for 1991-2000. The same as population_change for other
+          decades.
+      - name: housing_completions
+        description: >
+          Housing units completed in the decade, from DCP's Housing team. SSOT. Additive. For 2011-2020 it's
+          within 0.1% of fact_unit_completion's net units from new buildings (192,500). With alterations and
+          demolitions, that total is 198,427.
+        data_tests: [not_null]
