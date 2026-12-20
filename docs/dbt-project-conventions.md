@@ -13,7 +13,7 @@ Models are organized in four layers. New projects should use all four. Existing 
 |---|---|---|---|---|
 | 1 | `staging/` | `stg_`, `stg_base__`, ... | internal | engineers |
 | 2 | `intermediate/` | `int_` | internal | engineers |
-| 3 | `core/` | `dim_`, `fact_`, `scd_`, `mart_`, `ref_` | internal, stable | engineers, internal analysts, `product/` |
+| 3 | `core/` | `dim_`, `fact_`, `scd_`, `agg_`, `ref_` | internal, stable | engineers, internal analysts, `product/` |
 | 4 | `product/` | none | public: the export filenames | the public, tools, destinations |
 
 ### `staging/`
