@@ -53,15 +53,15 @@ Every `core` table has one of these shapes:
 
 | Prefix | One row per | Example |
 |---|---|---|
-| `dim_` | thing that persists | a lot, a building, a zoning application |
-| `fact_` | thing that happened | a filing, a status change, a permit issuance |
+| `dim_` | thing that persists, or a link between two things | a lot, a building, a zoning application, a place and an organization that owns it |
+| `fact_` | thing that happened, or a measurement of something for a period | a filing, a permit issuance, a district's population in a census year |
 | `scd_` | version of an entity's attributes, bounded by `valid_from` / `valid_to` | a lot's zoning over time |
-| `mart_` | combination of entities | community district × year |
+| `agg_` | combination of entities, derived from other `core` tables | community district × year |
 | `ref_` | code in a code list, with its label | a land use code |
 
 - **One `core` table per grain.** Everything about a grain is in one place.
 - **No logic in `core`.** A `core` table selects and joins intermediate models at its grain. Calculations, filters, aggregations, and spatial operations all happen upstream.
-- **Marts hold no original information.** Everything in a mart traces back to a `dim_`, `fact_`, or `scd_`. A mart is a convenience for a popular grain.
+- **Aggregates hold no original information.** Everything in an `agg_` table traces back to a `dim_`, `fact_`, or `scd_`. An aggregate is a convenience for a popular grain. A table where a measure first appears is a `fact_`, even at a combination of entities.
 - **`dim_` and `fact_` entities are defined in a glossary.** Add new ones to the [conceptual model](#conceptual-model) before building tables for them.
 
 ### Intermediate models
@@ -100,7 +100,7 @@ Comparing them is a feature or a test, not a silent pick.
 | semi-additive | sums across some dimensions but not others, usually not across time | open applications at a point in time, or any measure in a table with release in its grain |
 | non-additive | never sums | ratios, percentages, distinct counts, medians |
 
-Keep non-additive measures out of marts that also hold additive ones, so tools can't sum them by accident.
+Keep non-additive measures out of aggregates that also hold additive ones, so tools can't sum them by accident.
 For a ratio, also expose its numerator and denominator so it can be recomputed at any grain.
 
 ### Time and history
@@ -117,16 +117,12 @@ History can be modeled two ways:
 - If the source only gives release dates, an SCD built by diffing releases records when a change was published, not when it happened. Name the bounds for what they are (`first_release` / `last_release`).
 - One `scd_` table per group of attributes that change together. Mixing groups multiplies rows and hides which attribute changed.
 - Expose a current `dim_` next to any `scd_`, so nobody has to filter on `valid_to is null`.
-- When analysts want "every version", build `mart_<entity>_release` from the `scd_` tables, and test that it reproduces the raw releases.
+- When analysts want "every version", build `agg_<entity>_release` from the `scd_` tables, and test that it reproduces the raw releases.
 
 ### Geospatial
 
 - One `core` table owns an entity's canonical geometry. Other versions (clipped, simplified, reprojected) are features computed upstream, and their column names say how they differ.
 - An overlay result is a `dim_` whose entity is the piece of the intersection (e.g. `dim_lot_zoning_district`, one row per piece of a lot in a district). It's the SSOT for overlap area. Expose `overlap_area` and the parent area, not just the share.
-
-### Open questions
-
-- Whether `mart_` reads well to analysts, or a `by_` prefix (`by_community_district_year`) is clearer.
 
 ## Physical model
 
