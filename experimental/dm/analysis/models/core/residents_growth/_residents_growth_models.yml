@@ -253,6 +253,25 @@ models:
       - name: household_size_gap_built_2010_or_later_hvs_se
         description: Standard error of household_size_gap_built_2010_or_later_hvs, from the replicate estimates of the gap itself.
 
+  - name: dim_tcol_budget_component
+    description: >
+      Median costs by component and median resources by kind, for the TCOL report's three broad family types
+      (Tables 3 and 13, 2022 dollars). Citywide only. Each component's median is computed separately, so the
+      components don't add up to Total Cost or Total Resources.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "broad_family_type || '-' || component"
+    columns:
+      - name: broad_family_type
+        description: "Adults under 65, no children; Adults under 65, with children; or Adults 65 and older."
+      - name: component
+        description: The cost component or resource kind, e.g. Housing or Market Resources. Total Cost and Total Resources are their own rows.
+      - name: component_kind
+        description: cost or resource.
+      - name: median_amount
+        description: Median dollars a year across families of the type, 2022 dollars.
+
   - name: dim_tcol_family_type
     description: >
       One row per family type in NYC's 2026 True Cost of Living report (Tables 2 and 6, 2022 dollars): the TCOL

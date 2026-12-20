@@ -837,6 +837,20 @@ models:
         config:
           meta:
             display_name: "Median household income margin of error (ACS)"
+      - name: median_family_income_acs
+        description: >
+          Median family income, 2020-2024 ACS (PFF mdfaminc). Families are households of related people, so this
+          leaves out people living alone or with only nonrelatives. Null where the tract has too few families for an
+          estimate, top-coded at 250,001, and medians can't be summed to larger geographies. Read it with its margin
+          of error.
+        config:
+          meta:
+            display_name: "Median family income (ACS)"
+      - name: median_family_income_acs_moe
+        description: 90% margin of error of median_family_income_acs.
+        config:
+          meta:
+            display_name: "Median family income margin of error (ACS)"
       - name: households_acs
         description: Households, 2020-2024 ACS (PFF hh2).
         config:
@@ -901,28 +915,28 @@ models:
       - name: families_with_children_acs
         description: >
           Families with the householder's own children under 18, 2020-2024 ACS (table B19131).
-          The base for families_with_children_under_tcol_acs.
+          The base for families_with_children_below_tcol_median_cost_acs.
         config:
           meta:
             display_name: "Families with children (ACS)"
-      - name: families_with_children_under_tcol_acs
+      - name: families_with_children_below_tcol_median_cost_acs
         description: >
-          Families with the householder's own children under 18 whose income is under their borough's True Cost of
-          Living (TCOL) threshold for families with children and no adults 65 and older
+          Families with the householder's own children under 18 whose income is below the median True Cost of Living
+          (TCOL) cost in their borough for families with children and no adults 65 and older
           (tcol_families_with_children_threshold), from ACS table B19131. B19131 counts
           families in 16 income ranges. The range the threshold falls in counts for the share of it under the
           threshold, as if incomes were spread evenly across it. Manhattan's threshold is just over $200,000, where
           the top range has no upper bound, so none of that range is counted.
-          Not a TCOL rate. TCOL uses each family's own threshold, which counts taxes as a cost, so before-tax ACS
+          Not a TCOL rate, and not meant to match one. TCOL compares each family to its own threshold, which counts taxes as a cost, so before-tax ACS
           income is the right side to compare. But TCOL resources also include benefits and tax credits that ACS
           income leaves out, such as SNAP and public housing, and the TCOL rate counts people, not families. ACS
           income is in 2024 dollars. Noisy for a single tract.
         config:
           meta:
-            display_name: "Families with children under TCOL threshold (ACS)"
+            display_name: "Families with children below borough TCOL median cost (ACS)"
       - name: tcol_families_with_children_threshold
         description: >
-          The borough's TCOL threshold used for families_with_children_under_tcol_acs: median total cost for families with
+          The borough's TCOL threshold used for families_with_children_below_tcol_median_cost_acs: median total cost for families with
           children and no adults 65 and older, in 2022 dollars, from the TCOL report's Figure 7
           (stg_tcol__borough_family_costs), rounded to $100. Citywide it's $159,197.
         config:
@@ -1116,6 +1130,20 @@ models:
         config:
           meta:
             display_name: "Median household income margin of error (ACS)"
+      - name: median_family_income_acs
+        description: >
+          Median family income, 2020-2024 ACS (PFF's NTA mdfaminc). Families are households of related people, so
+          this leaves out people living alone or with only nonrelatives. Null for 54 NTAs, all non-residential. Top-coded
+          at 200,000, which 20 NTAs reach.
+          Comes from PFF at this grain because medians can't be summed from tracts. Read it with its margin of error.
+        config:
+          meta:
+            display_name: "Median family income (ACS)"
+      - name: median_family_income_acs_moe
+        description: 90% margin of error of median_family_income_acs.
+        config:
+          meta:
+            display_name: "Median family income margin of error (ACS)"
       - name: households_acs
         description: Households, 2020-2024 ACS (PFF hh2). Adds up from dim_census_tract, the SSOT.
         config:
@@ -1180,28 +1208,28 @@ models:
       - name: families_with_children_acs
         description: >
           Families with the householder's own children under 18, 2020-2024 ACS (table B19131), summed from tracts.
-          The base for families_with_children_under_tcol_acs.
+          The base for families_with_children_below_tcol_median_cost_acs.
         config:
           meta:
             display_name: "Families with children (ACS)"
-      - name: families_with_children_under_tcol_acs
+      - name: families_with_children_below_tcol_median_cost_acs
         description: >
-          Families with the householder's own children under 18 whose income is under their borough's True Cost of
-          Living (TCOL) threshold for families with children and no adults 65 and older
+          Families with the householder's own children under 18 whose income is below the median True Cost of Living
+          (TCOL) cost in their borough for families with children and no adults 65 and older
           (tcol_families_with_children_threshold), from ACS table B19131, summed from tracts. B19131 counts
           families in 16 income ranges. The range the threshold falls in counts for the share of it under the
           threshold, as if incomes were spread evenly across it. Manhattan's threshold is just over $200,000, where
           the top range has no upper bound, so none of that range is counted.
-          Not a TCOL rate. TCOL uses each family's own threshold, which counts taxes as a cost, so before-tax ACS
+          Not a TCOL rate, and not meant to match one. TCOL compares each family to its own threshold, which counts taxes as a cost, so before-tax ACS
           income is the right side to compare. But TCOL resources also include benefits and tax credits that ACS
           income leaves out, such as SNAP and public housing, and the TCOL rate counts people, not families. ACS
           income is in 2024 dollars.
         config:
           meta:
-            display_name: "Families with children under TCOL threshold (ACS)"
+            display_name: "Families with children below borough TCOL median cost (ACS)"
       - name: tcol_families_with_children_threshold
         description: >
-          The borough's TCOL threshold used for families_with_children_under_tcol_acs: median total cost for families with
+          The borough's TCOL threshold used for families_with_children_below_tcol_median_cost_acs: median total cost for families with
           children and no adults 65 and older, in 2022 dollars, from the TCOL report's Figure 7
           (stg_tcol__borough_family_costs), rounded to $100. Citywide it's $159,197.
           Marble Hill's Manhattan tract (1030900) is in a Bronx NTA, Kingsbridge-Marble Hill (BX0802). The count uses that tract's Manhattan threshold,
@@ -1383,6 +1411,36 @@ models:
         config:
           meta:
             display_name: "Borough"
+      - name: median_family_income_acs
+        description: >
+          Median family income, 2020-2024 ACS (PFF's borough mdfaminc), in 2024 dollars. Covers all families, with or
+          without children. Families are households of related people.
+        config:
+          meta:
+            display_name: "Median family income (ACS)"
+      - name: median_family_income_acs_moe
+        description: 90% margin of error of median_family_income_acs.
+        config:
+          meta:
+            display_name: "Median family income margin of error (ACS)"
+      - name: renter_households_rent_share_computed_acs
+        description: >
+          Renter households whose gross rent as a share of income the ACS could compute, 2020-2024 ACS (PFF grpi
+          ranges). Leaves out households with no income or no cash rent. The denominator for the two rent burden columns.
+      - name: renter_households_rent_burdened_acs
+        description: Renter households paying 30% or more of income in gross rent (PFF grpi30pl).
+        config:
+          meta:
+            display_name: "Rent-burdened renter households (ACS)"
+      - name: renter_households_severely_rent_burdened_acs
+        description: Renter households paying 50% or more of income in gross rent (PFF grpi50pl), a subset of the 30% count.
+      - name: people_insurance_status_acs
+        description: Civilian noninstitutionalized people, insured or not (PFF hins plus nhins). The denominator for people_uninsured_acs.
+      - name: people_uninsured_acs
+        description: People with no health insurance coverage (PFF nhins).
+        config:
+          meta:
+            display_name: "Uninsured people (ACS)"
       - name: tcol_pct_not_meeting
         description: Percent of residents not meeting their TCOL threshold (Table 9).
         data_tests: [not_null]
@@ -1410,6 +1468,95 @@ models:
       - name: tcol_families_with_children_median_cost
         description: >
           Median TCOL threshold for families with children and no adults 65 and older, in 2022 dollars (Figure 7,
-          typed from the chart, rounded to $100). The threshold families_with_children_under_tcol_acs uses.
+          typed from the chart, rounded to $100). The threshold families_with_children_below_tcol_median_cost_acs uses.
       - name: tcol_families_with_children_median_resources
         description: Median resources of the same families, in 2022 dollars (Figure 7).
+
+  - name: dim_city
+    description: >
+      One row for New York City, with the citywide versions of dim_borough's columns, so citywide statements don't
+      need the boroughs combined. Medians can't be combined from borough medians.
+    columns:
+      - name: city_name
+        data_tests: [unique, not_null]
+      - name: median_family_income_acs
+        description: Median family income, 2020-2024 ACS (PFF's citywide mdfaminc), in 2024 dollars. Covers all families.
+        data_tests: [not_null]
+      - name: median_family_income_acs_moe
+        description: 90% margin of error of median_family_income_acs.
+      - name: renter_households_rent_share_computed_acs
+        description: >
+          Renter households whose gross rent as a share of income the ACS could compute, 2020-2024 ACS (PFF grpi
+          ranges). Leaves out households with no income or no cash rent. The denominator for the two rent burden columns.
+      - name: renter_households_rent_burdened_acs
+        description: Renter households paying 30% or more of income in gross rent (PFF grpi30pl).
+        config:
+          meta:
+            display_name: "Rent-burdened renter households (ACS)"
+      - name: renter_households_severely_rent_burdened_acs
+        description: Renter households paying 50% or more of income in gross rent (PFF grpi50pl), a subset of the 30% count.
+      - name: people_insurance_status_acs
+        description: Civilian noninstitutionalized people, insured or not (PFF hins plus nhins). The denominator for people_uninsured_acs.
+      - name: people_uninsured_acs
+        description: People with no health insurance coverage (PFF nhins).
+        config:
+          meta:
+            display_name: "Uninsured people (ACS)"
+      - name: tcol_pct_not_meeting
+        description: Percent of residents not meeting their TCOL threshold, citywide (Table 9).
+        data_tests: [not_null]
+      - name: tcol_pct_adults_no_children_not_meeting
+        description: Percent of people in families of adults with no children not meeting their threshold (Table 9).
+      - name: tcol_pct_families_with_children_not_meeting
+        description: Percent of people in families with children not meeting their threshold (Table 9).
+      - name: tcol_avg_resource_gap
+        description: The report's average family resource gap, threshold minus resources, in 2022 dollars (Table 9).
+      - name: tcol_pct_not_meeting_hispanic
+        description: Percent of Hispanic residents not meeting their threshold (Table 10).
+      - name: tcol_pct_not_meeting_black
+        description: Percent of Black residents not meeting their threshold (Table 10).
+      - name: tcol_pct_not_meeting_asian_pi
+        description: Percent of Asian and Pacific Islander residents not meeting their threshold (Table 10).
+      - name: tcol_pct_not_meeting_white
+        description: Percent of white residents not meeting their threshold (Table 10).
+      - name: tcol_pct_not_meeting_market_resources_only
+        description: >
+          Percent of people in families not meeting their threshold if only market resources counted (Figure 10).
+      - name: tcol_families_with_children_median_cost
+        description: >
+          Median TCOL threshold for families with children and no adults 65 and older, in 2022 dollars. From Table 3,
+          so exact, where dim_borough's Figure 7 values are rounded to $100.
+        data_tests: [not_null]
+      - name: tcol_families_with_children_median_resources
+        description: Median resources of the same families, in 2022 dollars (Table 3).
+
+  - name: fact_census_tract_family_income
+    description: >
+      Families by tract, family type, whether the family has the householder's own children under 18, and income
+      range, 2020-2024 ACS table B19131, in 2024 dollars. Ranges are counts, so they add up to NTAs, CDTAs, and
+      boroughs through dim_census_tract. Noisy for a single tract: read families with families_moe.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "boroct2020 || '-' || family_type || '-' || has_own_children || '-' || income_low"
+    columns:
+      - name: boroct2020
+        description: Borough code and 6-digit census tract.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_census_tract')
+                field: boroct2020
+      - name: family_type
+        description: married_couple, male_householder (no spouse present), or female_householder (no spouse present).
+      - name: has_own_children
+        description: Whether the family has the householder's own children under 18.
+      - name: income_low
+        description: The range's lower bound in dollars.
+      - name: income_high
+        description: The range's upper bound in dollars, exclusive. Null for $200,000 or more.
+      - name: families
+        description: Families in the range.
+      - name: families_moe
+        description: 90% margin of error of families.

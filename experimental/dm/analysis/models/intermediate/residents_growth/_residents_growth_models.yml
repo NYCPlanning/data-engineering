@@ -20,6 +20,23 @@ models:
         description: Null would mean the borough's name didn't match the TCOL seed, or the tract has no B19131 rows.
         data_tests: [not_null]
 
+  - name: int_borough_acs_metrics
+    columns:
+      - name: boro_code
+        data_tests: [unique, not_null]
+      - name: median_family_income_acs
+        data_tests: [not_null]
+
+  - name: int_city_acs_metrics
+    columns:
+      - name: median_family_income_acs
+        data_tests: [not_null]
+
+  - name: int_city_tcol_features
+    columns:
+      - name: tcol_pct_not_meeting
+        data_tests: [not_null]
+
   - name: int_census_tract_density_metrics
     columns:
       - name: boroct2020

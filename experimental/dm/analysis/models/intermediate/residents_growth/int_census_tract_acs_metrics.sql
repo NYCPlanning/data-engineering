@@ -10,7 +10,7 @@ WITH families_with_children AS (
                 WHEN families.income_high IS NULL THEN 0
                 ELSE greatest(0, least(1, (tcol.median_cost - families.income_low) / (families.income_high - families.income_low)))
             END
-        ) AS families_with_children_under_tcol_acs,
+        ) AS families_with_children_below_tcol_median_cost_acs,
         any_value(tcol.median_cost) AS tcol_families_with_children_threshold
     FROM {{ ref('stg_acs__family_income_by_children') }} AS families
     -- a tract's first digit is its borough code

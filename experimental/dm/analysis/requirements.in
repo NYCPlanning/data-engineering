@@ -4,8 +4,12 @@ boto3
 certifi
 # 2.0.6 panics building contracted models with geometry columns on DuckDB.
 dbt-oss<2.0.6
+# publishing charts through the Datawrapper API
+datawrapper
 duckdb
 folium
+# static maps for PNG exports
+geopandas
 marimo
 marimo-lens
 numpy
@@ -14,3 +18,5 @@ pandas
 # reads DEP's MS4 geodatabase, whose measured (XYZM) geometries DuckDB can't parse
 pyogrio
 ruff
+# static charts for PNG exports
+seaborn

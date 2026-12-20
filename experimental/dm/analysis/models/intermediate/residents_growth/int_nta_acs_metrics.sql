@@ -3,7 +3,7 @@ WITH families_with_children AS (
     SELECT
         spine.nta2020,
         sum(tract.families_with_children_acs) AS families_with_children_acs,
-        sum(tract.families_with_children_under_tcol_acs) AS families_with_children_under_tcol_acs,
+        sum(tract.families_with_children_below_tcol_median_cost_acs) AS families_with_children_below_tcol_median_cost_acs,
         any_value(tract.tcol_families_with_children_threshold) AS tcol_families_with_children_threshold
     FROM {{ ref('int_census_tract_acs_metrics') }} AS tract
     INNER JOIN {{ ref('int_census_tract_spine') }} AS spine ON tract.boroct2020 = spine.boroct2020
