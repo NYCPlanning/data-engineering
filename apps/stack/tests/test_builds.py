@@ -47,6 +47,7 @@ INPUTS = {
     "dpr_greenthumb",
     "lpc_landmarks",
     "dcp_boroboundaries_wi",
+    "template_curves",
 }
 
 ASSETS = {
@@ -82,12 +83,19 @@ BUILD_FILES = {
     "parquet/templatedb_points.parquet",
     "parquet/templatedb_polygons.parquet",
     "parquet/templatedb_boroughs.parquet",
+    # curved tables, each with its arcs
+    "parquet/templatedb_curve_lines.parquet",
+    "parquet/templatedb_curve_lines.arcs.parquet",
+    "parquet/templatedb_curve_polygons.parquet",
+    "parquet/templatedb_curve_polygons.arcs.parquet",
 }
 
 # What the build's package stage uploads to builds/template/<build id>/package/: a folder per
 # dataset in the recipe's package section. template's files matched in its product metadata
 # go where it says (source_data_versions.csv is an attachment), and the dataset gets its OTI
-# data dictionary and packaged metadata; template_by_borough has no product metadata.
+# data dictionary and packaged metadata; template_by_borough has no product metadata. The
+# curves' two variants: template_curves (an FGDB re-curved from the arcs, and the lines as a
+# shapefile) and template_curves_linear (both as shapefiles).
 PACKAGE_FILES = {
     "template/attachments/data_dictionary.xlsx",
     "template/attachments/source_data_versions.csv",
@@ -100,7 +108,64 @@ PACKAGE_FILES = {
     "template_by_borough/attachments/readme.txt",
     "template_by_borough/dataset_files/templatedb_boroughs.csv.zip",
     "template_by_borough/dataset_files/templatedb_boroughs.dat",
+    "template_curves/attachments/data_dictionary.xlsx",
+    "template_curves/dataset_files/template_curves.gdb.zip",
+    "template_curves/dataset_files/templatedb_curve_lines.shp.zip",
+    "template_curves/packaged_metadata.yml",
+    "template_curves_linear/attachments/data_dictionary.xlsx",
+    "template_curves_linear/dataset_files/templatedb_curve_lines.shp.zip",
+    "template_curves_linear/dataset_files/templatedb_curve_polygons.shp.zip",
+    "template_curves_linear/packaged_metadata.yml",
 }
+
+# The curved input (products/template/tests/test_data/curves/): {layer: (features, curved,
+# arcs)}. Its packaged FGDB layers must have the same, read back through the curve library.
+CURVED_LAYERS = {"curve_lines": [4, 3, 4], "curve_polygons": [3, 2, 3]}
+
+# Download the curves' packages from the builds bucket and describe them: each FGDB layer's
+# (features, curved, arcs), geometry types and documentation title, and each shapefile's
+# geometry types and .shp.xml title. Runs in the runner, which has GDAL; prints JSON.
+_INSPECT_CURVES = """
+import json, sys, tempfile, zipfile
+from pathlib import Path
+import pyogrio
+from pyogrio.raw import read_arrow
+from dcpy.geospatial.curves.layer import layer_to_parquet
+from dcpy.geospatial.shapefile_metadata import Metadata
+from dcpy.utils import s3
+
+bucket, prefix = sys.argv[1:3]
+tmp = Path(tempfile.mkdtemp())
+client = s3.client()
+for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+    for o in page.get("Contents", []):
+        path = tmp / o["Key"].removeprefix(prefix)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        client.download_file(bucket, o["Key"], str(path))
+
+def types(path, layer=None):
+    meta, table = read_arrow(path, layer=layer)
+    geoms = table.column(meta.get("geometry_name") or "wkb_geometry").to_pylist()
+    return sorted({int.from_bytes(w[1:5], "little") for w in geoms})
+
+found = {"gdb": {}, "shapefiles": {}}
+gdb = f"/vsizip/{tmp}/template_curves/dataset_files/template_curves.gdb.zip/template_curves.gdb"
+found["gdb_layers"] = [name for name, _ in pyogrio.list_layers(gdb)]
+for layer in found["gdb_layers"]:
+    xml = pyogrio.read_dataframe(gdb, sql=f"GetLayerMetadata {layer}").iloc[0, 0]
+    entry = {"title": Metadata.from_xml(xml).data_id_info.id_citation.res_title}
+    if layer.startswith("curve_"):
+        n, stats = layer_to_parquet(gdb, layer, tmp / f"{layer}.parquet", tmp / f"{layer}.arcs.parquet")
+        entry |= {"counts": [n, stats.curved, stats.arcs], "types": types(gdb, layer)}
+    found["gdb"][layer] = entry
+for shp in sorted(tmp.glob("*/dataset_files/*.shp.zip")):
+    with zipfile.ZipFile(shp) as zf:
+        [xml] = [n for n in zf.namelist() if n.endswith(".shp.xml")]
+        title = Metadata.from_xml(zf.read(xml).decode()).data_id_info.id_citation.res_title
+    key = f"{shp.parent.parent.name}/{shp.name}"
+    found["shapefiles"][key] = {"title": title, "types": types(f"/vsizip/{shp}")}
+print(json.dumps(found))
+"""
 
 # Pull a file back through the connector that pushed it, and print it. The act, not a check.
 _PULL = """
@@ -238,6 +303,34 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         BUILDS, f"{package_prefix}template_by_borough/attachments/readme.txt"
     )
     assert readme.startswith("template_by_borough: places by borough")
+    # the curves: re-curved in the FGDB, every arc back, each layer documented; linear in the
+    # shapefiles, each with its .shp.xml
+    curves = json.loads(stack.python(_INSPECT_CURVES, BUILDS, package_prefix))
+    assert curves["gdb_layers"] == [
+        "curve_lines",
+        "curve_polygons",
+        "templatedb_points",
+    ]
+    for layer, counts in CURVED_LAYERS.items():
+        assert curves["gdb"][layer]["counts"] == counts, layer
+    # MultiCurve (11) / MultiSurface (12) beside the straight features' 5 / 6
+    assert curves["gdb"]["curve_lines"]["types"] == [5, 11]
+    assert curves["gdb"]["curve_polygons"]["types"] == [6, 12]
+    assert {layer: d["title"] for layer, d in curves["gdb"].items()} == {
+        "curve_lines": "Template DB Curved Lines",
+        "curve_polygons": "Template DB Curved Polygons",
+        "templatedb_points": "Template DB Places",
+    }
+    # (Multi)LineString 2/5 and (Multi)Polygon 3/6: GDAL reads a one-part shape as single
+    linear = {"lines": {2, 5}, "polygons": {3, 6}}
+    assert {k: d["title"] for k, d in curves["shapefiles"].items()} == {
+        "template_curves/templatedb_curve_lines.shp.zip": "Template DB Curved Lines (linear)",
+        "template_curves_linear/templatedb_curve_lines.shp.zip": "Template DB Curved Lines (linear)",
+        "template_curves_linear/templatedb_curve_polygons.shp.zip": "Template DB Curved Polygons (linear)",
+    }
+    for key, d in curves["shapefiles"].items():
+        family = "lines" if "curve_lines" in key else "polygons"
+        assert set(d["types"]) <= linear[family], (key, d["types"])
     # the plan: the lock file, beside the build's stages
     plan = f"{PRODUCT}/{build_id}/plan/"
     assert {k.removeprefix(plan) for k in stack.list_blob(BUILDS, plan)} == {

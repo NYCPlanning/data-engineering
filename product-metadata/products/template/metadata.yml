@@ -8,3 +8,6 @@ dataset_defaults:
 
 datasets:
 - template
+# curved geometry, and its linear variant
+- template_curves
+- template_curves_linear

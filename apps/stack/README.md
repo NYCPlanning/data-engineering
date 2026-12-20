@@ -245,8 +245,12 @@ template's inputs are in `recipes/ingest/datasets/<id>/<version>/`, at the versi
 version seeded). Each is one or two
 real rows of the archive on DigitalOcean with that archive's own `config.json`: nypl_libraries and
 bpl_libraries 20240105 are library-era pg_dumps (`.sql`), the rest ingest parquet, and
-dcp_boroboundaries_wi is one borough, simplified. The builds -> distribute test builds from these
-too.
+dcp_boroboundaries_wi is one borough, simplified. Its curved input, template_curves, is a raw
+archive, read as CSCL reads its GDB (`source: edm.recipes.raw_datasets`):
+`recipes/ingest/raw/template_curves/2026-12-18T00:00:00-05:00/template_curves.gdb.zip`, a copy of
+`products/template/tests/test_data/curves/template_curves.gdb.zip` (made by the script beside
+it; regenerate both together). The builds -> distribute test builds from these too, and checks
+the curves come out re-curved in the package's FGDB and linear in its shapefiles.
 
 To change it:
 

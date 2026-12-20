@@ -1,0 +1,61 @@
+id: template_curves_linear
+
+# template_curves' linear variant: shapefiles, which can't hold curves, so the build writes
+# them from its linear tables. Packaged by the build (products/template/recipe.yml, package),
+# not distributed: no destinations.
+attributes:
+  display_name: Template DB Curves (linear)
+  description: |
+    Lines and polygons with circular arcs, linearized: a mock dataset for testing how Data
+    Engineering packages curved geometry. Current version: {{ current_version_template }}
+  each_row_is_a: Linearized curved feature
+  publishing_frequency: As-Needed
+  tags:
+  - Department of City Planning
+  - DCP
+  - New York City
+  - NYC
+
+assembly: []
+
+custom: {}
+
+destinations: []
+
+files:
+- file:
+    id: curve_lines_shapefile
+    filename: templatedb_curve_lines.shp.zip
+    type: shapefile
+  dataset_overrides:
+    attributes:
+      display_name: Template DB Curved Lines (linear)
+- file:
+    id: curve_polygons_shapefile
+    filename: templatedb_curve_polygons.shp.zip
+    type: shapefile
+  dataset_overrides:
+    attributes:
+      display_name: Template DB Curved Polygons (linear)
+- file:
+    id: oti_data_dictionary
+    filename: data_dictionary.xlsx
+    is_metadata: true
+    type: oti_data_dictionary
+
+columns:
+- id: id
+  name: ID
+  data_type: integer
+  description: The curved feature's identifier
+  example: None
+- id: name
+  name: Name
+  data_type: text
+  description: The curved feature's name
+  example: None
+- id: wkb_geometry
+  name: Geometry
+  data_type: geometry
+  description: The feature's geometry, linearized
+  example: None

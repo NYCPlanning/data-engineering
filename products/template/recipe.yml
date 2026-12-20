@@ -19,6 +19,28 @@ inputs:
     - name: dcp_boroboundaries_wi
       version: 26c
       destination: file
+    # Curved geometry: a tiny file geodatabase of circular arcs, from the raw store as CSCL's
+    # ETL Working GDB is (made by tests/test_data/curves/make_template_curves_gdb.sh). Each
+    # layer loads through the curve library as a linear table plus its arcs (<table>_arcs);
+    # packaging re-curves the FGDB from them and writes the shapefiles linear.
+    - name: template_curves
+      version: "2026-12-18T00:00:00-05:00"
+      import_as: template_curve_lines
+      source: edm.recipes.raw_datasets
+      file_type: gdb
+      load_engine: curves
+      custom:
+        filename: template_curves.gdb.zip
+        layer_name: curve_lines
+    - name: template_curves
+      version: "2026-12-18T00:00:00-05:00"
+      import_as: template_curve_polygons
+      source: edm.recipes.raw_datasets
+      file_type: gdb
+      load_engine: curves
+      custom:
+        filename: template_curves.gdb.zip
+        layer_name: curve_polygons
   missing_versions_strategy: find_freshest
 
 stage_config:
@@ -45,6 +67,9 @@ exports:
   - {table: templatedb, as: templatedb_points, geometry_type: points}
   - {table: templatedb, as: templatedb_polygons, geometry_type: polygons}
   - {table: templatedb_boroughs, order_by: borough}
+  # curved: each also writes <name>.arcs.parquet, from its <table>_arcs model
+  - templatedb_curve_lines
+  - templatedb_curve_polygons
   datasets:
   - name: templatedb
     format: csv
@@ -120,6 +145,21 @@ package:
     layout: package_layouts/templatedb_boroughs.csv
   # what nothing declarative covers: a function in the product's package.py
   - {dataset: template_by_borough, module: package.py, input: templatedb_boroughs}
+  # Curves, in two variants of one dataset. template_curves: an FGDB of both curved tables,
+  # re-curved from their arcs, next to an existing layer, each layer stamped with its own
+  # documentation from product metadata
+  - dataset: template_curves
+    format: fgdb
+    filename: template_curves.gdb.zip
+    layers:
+    - {input: templatedb_curve_lines, name: curve_lines}
+    - {input: templatedb_curve_polygons, name: curve_polygons}
+    - templatedb_points
+  # template_curves_linear: shapefiles, which can't hold curves, so linear (the lines in both)
+  - dataset: [template_curves, template_curves_linear]
+    input: templatedb_curve_lines
+    format: shapefile
+  - {dataset: template_curves_linear, input: templatedb_curve_polygons, format: shapefile}
 
 distribution:
   destination_ids:
