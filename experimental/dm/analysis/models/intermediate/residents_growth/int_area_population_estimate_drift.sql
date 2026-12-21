@@ -1,4 +1,4 @@
--- DCP method on Census Bureau data: how far the Census Bureau's published estimates were off, by years since the
+-- How far the Census Bureau's published estimates were off, by years since the
 -- census, for the city and each borough. Drift is the gap between each estimate as published before the next census
 -- and its revised (intercensal) value, as a share of the revised value. At each time since the census, the larger of
 -- the 2000s and 2010s gaps is kept. Estimates are for July 1, so the times are 0.25, 1.25, ... 9.25 years.

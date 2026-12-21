@@ -73,7 +73,7 @@ python scripts/extract_fhgs.py data/sources/fhgs.pdf
 
 Core models are grouped by domain in `models/core/`, with intermediate models in matching folders of `models/intermediate/`. Each folder has its models' column docs.
 
-Figures that apply DCP's own assumptions to published data, rather than reshaping or summing it, are DCP estimates. Models built around one are tagged `modeled` (`dbt ls --select tag:modeled`), and their descriptions start with "DCP estimate". New models and columns also say `modeled` in their names. A column derived from a DCP estimate on another table starts its description the same way.
+Models whose numbers come from a method DCP made up and hasn't established are tagged `modeled` (`dbt ls --select tag:modeled`). Their descriptions start with "DCP estimate", and new ones say `modeled` in their names. A column derived from one on another table starts its description the same way.
 
 ### Geography (`geography/`)
 

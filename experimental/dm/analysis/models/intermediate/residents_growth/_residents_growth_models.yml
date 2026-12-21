@@ -64,8 +64,6 @@ models:
             column_name: "nta2020 || '-' || as_of_date"
 
   - name: int_area_population_estimate_drift
-    config:
-      tags: [modeled]
     data_tests:
       - unique:
           arguments:

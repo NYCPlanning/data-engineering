@@ -40,7 +40,7 @@ before_control AS (
         spine.boro_code,
         housing.as_of_date,
         date_diff('day', DATE '2020-04-01', housing.as_of_date) / 365.25 AS years_since_census,
-        housing.housing_units_from_2020_census AS housing_units_modeled,
+        housing.housing_units_from_2020_census,
         -- NTAs with no housing units in 2020 (parks, airports, cemeteries) get only their group quarters population
         coalesce(
             housing.housing_units_from_2020_census
@@ -149,7 +149,7 @@ SELECT
     as_of_date,
     years_since_census,
     is_controlled_to_borough_estimate,
-    housing_units_modeled,
+    housing_units_from_2020_census,
     round(population_modeled_before_control)::integer AS population_modeled_before_control,
     round(population_modeled)::integer AS population_modeled,
     round(population_modeled * (1 - population_modeled_range_pct / 100))::integer AS population_modeled_low,

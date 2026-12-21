@@ -62,12 +62,10 @@ models:
 
   - name: agg_community_district_date
     description: >
-      DCP estimate of housing units on each date: the 2020 census count plus or minus Housing Database
+      Housing units on each date: the 2020 census count plus or minus Housing Database
       net completions, which assumes completions are the only change in the housing stock. One row per
       community district and date (borocd x as_of_date): April 1 2010, December 31 of 2010 through
       2025, and April 1 2020.
-    config:
-      tags: [modeled]
     data_tests:
       - unique:
           arguments:
@@ -92,7 +90,7 @@ models:
         data_tests: [not_null]
       - name: housing_units_from_2020_census
         description: >
-          DCP estimate. Housing units as of as_of_date: housing_units_2020_census, minus net units completed after
+          Housing units as of as_of_date: housing_units_2020_census, minus net units completed after
           as_of_date through April 1 2020, or plus net units completed after April 1 2020 through
           as_of_date (fact_unit_completion.classa_net, active jobs only). Semi-additive: sums across
           districts, not across dates. On April 1 2010 it equals
@@ -101,11 +99,9 @@ models:
 
   - name: agg_nta_date
     description: >
-      DCP estimate of housing units on each date, the same series as agg_community_district_date at the NTA grain. One
+      Housing units on each date, the same series as agg_community_district_date at the NTA grain. One
       row per NTA and date (nta2020 x as_of_date): April 1 2010, December 31 of 2010 through 2025, and April 1 2020.
       Past units only. KPDB's NTA projections are on dim_nta.
-    config:
-      tags: [modeled]
     data_tests:
       - unique:
           arguments:
@@ -133,7 +129,7 @@ models:
         data_tests: [not_null]
       - name: housing_units_from_2020_census
         description: >
-          DCP estimate. Housing units as of as_of_date: dim_nta.housing_units_2020_census, minus net units completed
+          Housing units as of as_of_date: dim_nta.housing_units_2020_census, minus net units completed
           after as_of_date
           through April 1 2020, or plus net units completed after April 1 2020 through as_of_date
           (fact_unit_completion.classa_net, active jobs only). Semi-additive: sums across NTAs, not across dates.
@@ -426,9 +422,9 @@ models:
         description: >
           True where the NTAs add up to the Census Bureau's borough estimate for the date. False on April 1, 2020,
           which is the census count, and on December 31, 2025, which is carried forward.
-      - name: housing_units_modeled
+      - name: housing_units_from_2020_census
         description: >
-          The 2020 census housing unit count plus Housing Database net completions from April 1, 2020 to as_of_date.
+          The 2020 census housing unit count plus Housing Database net completions from April 1, 2020 to as_of_date. Same as agg_nta_date.housing_units_from_2020_census on dates both have.
       - name: population_modeled_before_control
         description: The housing-unit method's estimate before scaling to the borough estimate.
       - name: population_modeled
