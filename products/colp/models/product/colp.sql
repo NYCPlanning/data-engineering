@@ -1,7 +1,5 @@
 {{ config(tags=['after_geocode']) }}
--- The published COLP table: every record (except owner R), final column names and order.
--- Records with no location are kept with empty XCOORD/YCOORD and no geometry;
--- they are listed in the ipis_unmapped QAQC table.
+-- The published COLP table: records with a location, final column names and order.
 -- Replaces sql/export_colp.sql.
 
 SELECT
@@ -39,3 +37,4 @@ SELECT
     "DCPEDITED",
     "GEOM"
 FROM {{ ref('int__colp_with_uid') }}
+WHERE "XCOORD" IS NOT NULL
