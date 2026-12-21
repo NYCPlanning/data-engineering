@@ -1,7 +1,26 @@
-# Community district growth
+# Neighborhood analysis
 
-A small dbt project (DuckDB, dbt v2) with population and housing by community district for the past, present, and future, plus which districts are AHFT districts.
-It reads published PFF and KPDB files and has its own venv.
+A small dbt project (DuckDB, dbt v2) with population, housing, and infrastructure by community district, NTA, and census tract, for the past, present, and future, plus marimo notebooks built on it.
+It has its own venv.
+
+## Core models
+
+Core tables are grouped by domain in `models/core/`.
+Their shapes follow [data modeling](../../../docs/data-modeling.md#core-shapes): `dim_` for things and the links between them, `fact_` for events and measurements, and `agg_` for summaries of other core tables.
+
+| Group | Tables | Covers |
+|---|---|---|
+| `geography/` | 10 | community districts, NTAs, census tracts, boroughs, the city, PUMAs, and TRIE neighborhoods, with geometry, plus family income by tract |
+| `residents_growth/` | 15 | census counts, ACS and Census Bureau estimates, DCP's NTA population estimate, units built and housing units by date, KPDB projections, HVS household size, and the True Cost of Living report |
+| `transportation/` | 18 | transit zones, subway, rail, bus, ferry, the proposed IBX, Vision Zero streets, DOT street projects, MTA capital projects, and transit access |
+| `schools/` | 4 | school subdistricts and their utilization, schools, and SCA capacity projects |
+| `water/` | 15 | storm sewers, Bluebelt, wastewater facilities and sewersheds, sewer areas, flooding and floodplains, and DDC infrastructure projects |
+| `open_space/` | 5 | parks, Walk to a Park areas, walk times to open space, and Parks capital projects |
+| `capital/` | 2 | the Capital Projects Database |
+| `public_safety/` | 1 | major felony complaints |
+
+Product tables in `models/product/` shape core tables for the Excel export and the CD Profiles app.
+[Models](#models) lists every table with its grain.
 
 ## Sources
 
@@ -9,7 +28,7 @@ It reads published PFF and KPDB files and has its own venv.
 
 | Source | Version | Used for |
 |---|---|---|
-| PFF decennial | 2010, 2020 | population and housing units by community district, NTA, and census tract |
+| PFF decennial | 2010, 2020 | 2010 population and housing units by community district, NTA, and census tract, and 2020 by community district. 2020 also tests the Census Bureau's figures |
 | PFF ACS | 2020-2024 | household income, family income, and poverty by census tract, NTA, CDTA, and citywide |
 | Census Bureau API: 2020 census (redistricting data P1, H1, P5, and DHC table P12) and ACS table B01003 | 2020; 5-year vintages ending 2020-2024 | population, housing units, group quarters, and age by tract, and ACS population by tract and county. Replaces PFF for 2020 counts and ACS population; PFF stays as a test |
 | [ACS table B19131](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) (Census Bureau summary file) | 2020-2024 | family income by family type and whether the family has children, by census tract. Not in PFF |
@@ -71,7 +90,7 @@ python scripts/extract_fhgs.py data/sources/fhgs.pdf
 
 ## Models
 
-Core models are grouped by domain in `models/core/`, with intermediate models in matching folders of `models/intermediate/`. Each folder has its models' column docs.
+Intermediate models are in folders matching `models/core/`. Each folder has its models' column docs.
 
 Models whose numbers come from a method DCP made up and hasn't established are tagged `modeled` (`dbt ls --select tag:modeled`). Their descriptions start with "DCP estimate", and new ones say `modeled` in their names. A column derived from one on another table starts its description the same way.
 
@@ -83,10 +102,12 @@ Models whose numbers come from a method DCP made up and hasn't established are t
 | `dim_nta` | 2020 neighborhood tabulation area (nta2020), with geometry |
 | `dim_census_tract` | 2020 census tract (boroct2020), with geometry |
 | `dim_borough` | borough, with TCOL rates and census counts (population for 2000, 2010, and 2020) |
+| `dim_city` | New York City, one row, with the citywide versions of `dim_borough`'s columns |
 | `dim_puma` | 2020 PUMA (55), with the community districts it covers |
 | `dim_nta_neighbor` | nta2020 x neighbor_nta2020, every pair of NTAs that touch or are across less than a quarter mile of water |
 | `dim_trie_neighborhood` | TRIE neighborhood (33), with its modZCTAs, 2020 population, and the community district it's named for |
 | `dim_census_tract_trie_neighborhood` | boroct2020 x trie_neighborhood_id, the 2020 population of each tract in each TRIE neighborhood |
+| `fact_census_tract_family_income` | boroct2020 x family type x whether the family has own children x income range, ACS 2020-2024 |
 
 ### Residents and growth (`residents_growth/`)
 
@@ -106,6 +127,7 @@ Models whose numbers come from a method DCP made up and hasn't established are t
 | `fact_borough_population_estimate` | borough x July 1 estimate year, 2000-2025 |
 | `fact_puma_acs_1y` | PUMA x ACS 1-year release, 2022-2024 |
 | `dim_tcol_family_type` | TCOL family type, with its median threshold and rates |
+| `dim_tcol_budget_component` | TCOL broad family type x cost component or resource kind, citywide |
 
 ### Transportation (`transportation/`)
 
@@ -192,7 +214,7 @@ Models whose numbers come from a method DCP made up and hasn't established are t
 
 ## Running it
 
-From this folder, with direnv loading the repo's root `.env` for S3 credentials:
+From this folder, with direnv loading the repo's root `.env` for S3 credentials and `CENSUS_API_KEY`:
 
 ```bash
 uv venv --python 3.13
@@ -206,7 +228,9 @@ marimo edit notebooks/explore_growth.py
 `notebooks/explore_demographics.py` zooms into one community district's census tracts.
 A district's tracts are the tracts in its CDTA, since tracts don't nest in districts.
 
-`notebooks/neighborhood_capital_profiles.py` has one section each for a district's residents, growth, and infrastructure. Infrastructure is only a list of TODO subsections for now.
+`notebooks/neighborhood_capital_profiles.py` has one section each for a district's residents, growth, and infrastructure: transportation, schools, flooding, wastewater, and open space.
+
+`notebooks/population_sources.py` charts the city's and each borough's population from censuses and Census Bureau estimates, and one NTA's census counts, DCP estimate, and ACS estimate.
 
 To share the results, `python scripts/export_excel.py` writes a charts sheet, population vs housing growth, where population change went, the community district table, housing units by year (wide and long), and their column descriptions to `data/exports/Community District Growth YYYYMMDD.xlsx`, dated by the day it runs.
 
