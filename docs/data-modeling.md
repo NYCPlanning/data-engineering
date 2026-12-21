@@ -61,8 +61,8 @@ Every `core` table has one of these shapes:
 
 - **One `core` table per grain.** Everything about a grain is in one place.
 - **No logic in `core`.** A `core` table selects and joins intermediate models at its grain. Calculations, filters, aggregations, and spatial operations all happen upstream.
-- **Aggregates hold no original information.** Every value in an `agg_` table can be rebuilt by joining and grouping rows of `dim_`, `fact_`, and `scd_` tables. An aggregate is a convenience for a popular grain.
-- **A measure that first appears at a combination of entities is a `fact_`.** That includes an estimate made from a sample, like a borough's average household size from survey records. It describes more than the rows it came from.
+- **Aggregates hold no original information.** An `agg_` table summarizes rows of `dim_`, `fact_`, and `scd_` tables: sums, counts, ratios of them, or values on a date. Its values describe those rows and nothing beyond them. An aggregate is a convenience for a popular grain.
+- **An estimate for something larger than its rows is a `fact_`,** even when it's computed from another `core` table. An example is a borough's average household size, estimated from a sample of survey records.
 - **`dim_` and `fact_` entities are defined in a glossary.** Add new ones to the [conceptual model](#conceptual-model) before building tables for them.
 
 ### Intermediate models
