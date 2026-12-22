@@ -43,7 +43,9 @@ inputs:
     - name: hpd_historical_units_by_building
     - name: dob_now_applications
     - name: dob_now_permits
+    # frozen: DOB no longer needs to email new files, dob_now_cofos has COs from 2021-03 on
     - name: dob_cofos
+      version: 20260107
     - name: dob_now_cofos
     - name: doitt_buildingfootprints
     - name: doitt_buildingfootprints_historical

@@ -29,7 +29,7 @@ intermediate output, not yet confirmed directly).
 |---|---|---|---|---|
 | [DEVDB-DET-01](#devdb-det-01) | Determinism | Build output isn't reproducible from the same commit and inputs | Open | 26Q2.1 |
 | [DEVDB-DET-02](#devdb-det-02) | Determinism | BIS records tied on the latest `dobrundate` are picked arbitrarily | Open | 26Q2.1 |
-| [DEVDB-DET-03](#devdb-det-03) | Determinism | Tied certificates of occupancy are picked arbitrarily | Open | 26Q2.1 |
+| [DEVDB-DET-03](#devdb-det-03) | Determinism | Tied certificates of occupancy were picked arbitrarily | Watch | 26Q2.1 |
 | [DEVDB-DET-04](#devdb-det-04) | Determinism | `dcpeditfields` lists fields in arbitrary order | Open | 26Q2.1 |
 | [DEVDB-MID-01](#devdb-mid-01) | mid_devdb | Duplicate `job_number` rows, picked arbitrarily by `DISTINCT ON` | Open | 26Q2.1 |
 | [DEVDB-HNY-01](#devdb-hny-01) | HNY | Two divergent implementations of the same resolution | Open | 26Q2 |
@@ -42,6 +42,7 @@ intermediate output, not yet confirmed directly).
 | [DEVDB-HNY-08](#devdb-hny-08) | HNY | Many-to-many collapse is order-dependent | Open | 26Q2 |
 | [DEVDB-HNY-09](#devdb-hny-09) | HNY | Geocodes from different runs drop matches | Watch | 26Q2.1 |
 | [DEVDB-SRC-01](#devdb-src-01) | Source data | `20260812_internal` HNY archive is Open Data | Open | 26Q2 |
+| [DEVDB-SRC-02](#devdb-src-02) | Source data | A few COs DOB emailed aren't in Open Data | Open | 26Q2.1 |
 
 ---
 
@@ -138,24 +139,21 @@ dropped at ingest.
 
 ### DEVDB-DET-03
 
-**Tied certificates of occupancy are picked arbitrarily** · Open · Last verified 26Q2.1 ·
+**Tied certificates of occupancy were picked arbitrarily** · Watch · Last verified 26Q2.1 ·
 Evidence: measured
 
-`latest_co` in `_co.sql` uses
-`DISTINCT ON (jobnum) ORDER BY jobnum, effectivedate DESC NULLS LAST, certificatetype`.
-Certificates with the same date and type still tie. Two jobs changed `units_co` this way between
-draft `26Q2.1/1` and the `dm-devdb-26Q2` rebuild:
+`latest_co` in `_co.sql` picks one CO per job by latest date, then type. COs with the same date
+and type tied, and two jobs changed `units_co` between draft `26Q2.1/1` and the `dm-devdb-26Q2`
+rebuild. In both, the same CO came from the emailed file (`dob_cofos`) and from Open Data
+(`dob_now_cofos`) with different units:
 
-| Job | Tied certificates | Draft 1 | Rebuild |
-|---|---|---|---|
-| `X00676895` | Two final COs on 2024-05-01, with 20 and 18 units | 20 | 18 |
-| `103945803` | Two temporary COs on 2025-06-12, with 208 units and NULL | 208 | NULL |
+| Job | Date | Emailed | Open Data | Now |
+|---|---|---|---|---|
+| `X00676895` | 2024-05-01 | 20 | 18 | 18 |
+| `103945803` | 2025-06-12 | 208 | `..208`, which was read as NULL | 208 |
 
-Each of the four most recent temporary CO dates on `103945803` has one row with 208 units and
-one with NULL, so the pick can blank out the unit count.
-
-**What is still open:** a tie-breaker, and whether a CO with a NULL unit count should lose to
-one with a count.
+`_co.sql` now drops the leading dots, and Open Data wins a tie, then the higher unit count. These
+are the only two jobs whose latest CO had conflicting units in the 26Q2.1 inputs.
 
 ### DEVDB-DET-04
 
@@ -455,3 +453,31 @@ The run tagged `latest`, and the datasync geocode job used `latest`, so
 **What is still open:** whether to delete or relabel the mislabeled version. While the
 template carries a branch-local source, dispatch `ingest_single.yml` from the product branch,
 never from `main`.
+
+### DEVDB-SRC-02
+
+**A few COs DOB emailed aren't in Open Data** · Open · Last verified 26Q2.1 · Evidence: measured
+
+`dob_cofos` is frozen at `20260107`, so COs issued after 2025 come only from Open Data
+(`dob_now_cofos`). Compared by job and date against `dob_now_cofos/20260703`, each emailed
+delivery since 2022 had 0 to 13 rows that Open Data doesn't, out of 2,398 to 10,609.
+
+Freezing the emailed file earlier shows what that costs. Out of 117,420 DevDB jobs with a CO:
+
+| Emailed file frozen at | Jobs with no CO | Jobs with a different first CO date |
+|---|---|---|
+| `20251025` | 0 | 0 |
+| `20250829.2` | 0 | 1 |
+| `20250101` | 1 | 3 |
+| `20240801` | 2 | 4 |
+| `20240105` | 4 | 4 |
+
+Two new buildings whose only CO is in the emailed file:
+
+| Job | CO date | Units |
+|---|---|---|
+| `S00852426` | 2023-03-30 | 5 |
+| `M08035261` | 2022-11-05 | 4 |
+
+**What is still open:** whether Open Data leaves these out by mistake or because DOB voided them.
+That's a question for DOB.

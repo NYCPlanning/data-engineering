@@ -1,11 +1,12 @@
 /*
 DESCRIPTION:
     Create the certificate of occupancy table from two CO sources, unioned:
-      - dob_cofos:     DOB (BIS-era) COs, full history via the appended email file
+      - dob_cofos:     COs DOB sent by email, frozen at 20260107 (issued through 2025)
       - dob_now_cofos: DOB NOW COs, sourced from Socrata, covering 2021-03 onward only
-    dob_now_cofos alone lacks pre-2021 COs (that gap is why dob_cofos appends), so
-    both are unioned here and the earliest/latest CO per job is derived across the
-    combined set. Resolving the union at build time avoids replicating the append.
+    dob_now_cofos alone lacks pre-2021 COs, so both are unioned here and the
+    earliest/latest CO per job is derived across the combined set. The sources overlap
+    from 2021-03 through 2025. dob_cofos isn't cut off at 2021-03 because it has a few
+    later COs that dob_now_cofos doesn't (see DEVDB-SRC-02 in data_issues.md).
 
     dob_now_cofos notes:
       - Socrata display-name headers are lowercased on ingest and further
@@ -55,7 +56,8 @@ WITH all_co AS (
         jobnum,
         effectivedate::date AS effectivedate,
         numofdwellingunits::numeric AS numofdwellingunits,
-        certificatetype
+        certificatetype,
+        2 AS source_rank
     FROM dob_cofos
     UNION ALL
     SELECT
@@ -63,10 +65,10 @@ WITH all_co AS (
         to_timestamp(
             nullif(trim(c_of_o_issuance_date), ''), 'MM/DD/YY HH12:MI:SS AM'
         )::date AS effectivedate,
-        -- guard against non-integer junk (e.g. "..208") -> NULL rather than error
+        -- some counts have stray leading dots ("..208" is 208); other junk -> NULL
         CASE
-            WHEN trim(number_of_dwelling_units) ~ '^[0-9]+$'
-                THEN trim(number_of_dwelling_units)::numeric
+            WHEN ltrim(trim(number_of_dwelling_units), '.') ~ '^[0-9]+$'
+                THEN ltrim(trim(number_of_dwelling_units), '.')::numeric
         END AS numofdwellingunits,
         -- mirror the dob_cofos ingest mapping; unmapped filing types (incl. NULL) -> NULL
         CASE c_of_o_filing_type
@@ -74,7 +76,8 @@ WITH all_co AS (
             WHEN 'Initial' THEN 'T- TCO'
             WHEN 'Renewal With Change' THEN 'T- TCO'
             WHEN 'Renewal Without Change' THEN 'T- TCO'
-        END AS certificatetype
+        END AS certificatetype,
+        1 AS source_rank
     FROM dob_now_cofos
 ),
 latest_co AS (
@@ -85,8 +88,13 @@ latest_co AS (
         certificatetype
     FROM all_co
     WHERE jobnum IN (SELECT job_number FROM init_devdb)
+    -- the same CO can be in both sources with different units: dob_now_cofos wins
     ORDER BY
-        jobnum ASC, effectivedate DESC NULLS LAST, certificatetype ASC
+        jobnum ASC,
+        effectivedate DESC NULLS LAST,
+        certificatetype ASC,
+        source_rank ASC,
+        numofdwellingunits DESC NULLS LAST
 ),
 earliest_co AS (
     SELECT
