@@ -3,6 +3,8 @@ name: "lift"
 profile: "dcp-de-duckdb"
 
 model-paths: [ "models" ]
+# COLP's fixes for IPIS use type spellings, so both products categorize use types the same way
+seed-paths: [ "../colp/seeds" ]
 
 tests:
   +store_failures: true
