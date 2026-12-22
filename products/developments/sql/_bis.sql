@@ -67,19 +67,19 @@ OUTPUTS:
 
 DROP TABLE IF EXISTS _init_bis_devdb;
 
--- dob_bis_applications is now ingested raw (column names cleaned to snake_case),
+-- dob_bis_applications is ingested raw, with Socrata's API field names,
 -- so the filtering, gid de-duplication and field naming that the data-library
 -- template used to do is reproduced here.
 WITH applications_raw AS (
     SELECT
-        "job_#" AS jobnumber,
-        "doc_#" AS jobdocnumber,
+        job__ AS jobnumber,
+        doc__ AS jobdocnumber,
         job_type AS jobtype,
         job_description AS jobdescription,
         existing_occupancy AS existingoccupancy,
         proposed_occupancy AS proposedoccupancy,
-        "existingno._of_stories" AS existingnumstories,
-        "proposed_no._of_stories" AS proposednumstories,
+        existingno_of_stories AS existingnumstories,
+        proposed_no_of_stories AS proposednumstories,
         existing_zoning_sqft AS existingzoningsqft,
         proposed_zoning_sqft AS proposedzoningsqft,
         existing_dwelling_units AS existingdwellingunits,
@@ -119,21 +119,21 @@ WITH applications_raw AS (
         little_e AS littlee,
         curb_cut AS curbcut,
         cluster,
-        "house_#" AS housenumber,
+        house__ AS housenumber,
         street_name AS streetname,
-        "bin_#" AS bin,
+        bin__ AS bin,
         borough,
         block,
         lot,
         special_action_status AS specialactionstatus,
-        latitude,
-        longitude,
+        gis_latitude AS latitude,
+        gis_longitude AS longitude,
         building_class AS buildingclass,
         other_description AS otherdesc,
         dobrundate
     FROM dob_bis_applications
     WHERE
-        "doc_#" = '01'
+        doc__ = '01'
         AND (
             job_type LIKE '%A1%'
             OR job_type LIKE '%A2%'
@@ -147,10 +147,7 @@ applications AS (
         *,
         row_number() OVER (
             PARTITION BY jobnumber
-            ORDER BY
-                substr(dobrundate, 7, 4)
-                || substr(dobrundate, 1, 2)
-                || substr(dobrundate, 4, 2) DESC
+            ORDER BY dobrundate::date DESC
         ) AS gid
     FROM applications_raw
 ),

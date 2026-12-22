@@ -18,9 +18,8 @@ ingestion:
     org: nyc
     uid: hg8x-zxpr
     format: csv
+    # Socrata retired the export endpoint (rows.csv) for this portal
+    download_from: query
   file_format:
     type: csv
     dtype: str
-  processing_steps:
-    - name: clean_column_names
-      args: { "replace": { " ": "_" }, "strip": True, "lower": True }
