@@ -32,9 +32,13 @@ SELECT
     link.is_linked_by_address,
     link.is_linked_by_address_on_block,
     link.lot_group,
+    link_group.link_group_id,
+    link_group.link_group_name,
+    link_group.link_group_lots,
     mappluto.geom
 FROM {{ ref('int_lot_owners') }} AS owner
 INNER JOIN {{ ref('int_lot_hpd_features') }} AS hpd USING (bbl)
 INNER JOIN {{ ref('int_lot_deed_features') }} AS deed USING (bbl)
 INNER JOIN {{ ref('int_lot_link_features') }} AS link USING (bbl)
+INNER JOIN {{ ref('int_lot_link_groups') }} AS link_group USING (bbl)
 LEFT JOIN {{ ref('stg_mappluto') }} AS mappluto USING (bbl)

@@ -77,6 +77,14 @@ models:
         description: '{{ doc("lot_group") }}'
         data_tests:
           - not_null
+      - name: link_group_id
+        description: '{{ doc("link_group_id") }}'
+        data_tests:
+          - not_null
+      - name: link_group_name
+        description: '{{ doc("link_group_name") }}'
+      - name: link_group_lots
+        description: '{{ doc("link_group_lots") }}'
       - name: geom
         description: '{{ doc("geom") }}'
   - name: dim_lot_pair
@@ -84,6 +92,11 @@ models:
       One row per pair of lots that share at least one link, lower BBL first. Grain: bbl_a, bbl_b. Citywide.
       A pair can share several things. Uncounted links (busy or government addresses) aren't pairs.
     columns:
+      - name: link_id
+        description: '{{ doc("link_id") }}'
+        data_tests:
+          - unique
+          - not_null
       - name: bbl_a
         description: '{{ doc("bbl_a") }}'
         data_tests:
@@ -116,6 +129,8 @@ models:
         description: '{{ doc("shares_grantee_address") }}'
       - name: shares_process_address
         description: '{{ doc("shares_process_address") }}'
+      - name: link_kinds
+        description: '{{ doc("link_kinds") }}'
       - name: shared_dos_id
         description: '{{ doc("shared_dos_id") }}'
       - name: shared_grantee_address

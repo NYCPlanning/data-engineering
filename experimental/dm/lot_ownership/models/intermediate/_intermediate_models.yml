@@ -21,6 +21,10 @@ models:
     columns:
       - name: bbl
         data_tests: [unique, not_null]
+  - name: int_lot_link_groups
+    columns:
+      - name: bbl
+        data_tests: [unique, not_null]
   - name: int_grantee_addresses
     columns:
       - name: address_key

@@ -37,9 +37,21 @@ Otherwise people who lived in the same apartment building when they bought would
 **4. Give each lot a summary group.**
 Each lot gets one group, A to G: public, no owner name, linked on its tax block through an owner name, linked on its block only through an address, linked only off its block through a name, linked only off its block through an address, or not linked.
 
+**5. Chain lots into link groups.**
+Lots are chained through their links into groups, so if A is linked to B and B to C, all three share a `link_group_id`.
+Every lot has one, and a lot with no chained links is a group of one.
+Only some links chain, since one wrong link merges two whole groups:
+
+- a DOS ID or business name chains anywhere in the city
+- a person name or an address only chains on one tax block
+- public lots don't chain
+
+So one person's lots on different blocks end up in different groups.
+The ID is `group-` and the group's lowest BBL, so it changes when that lot leaves the group or a lower one joins.
+Key notes on BBLs, not group IDs.
+
 What it doesn't do:
 
-- **Group lots into owners.** Links are between pairs of lots. If lot A is linked to B, and B to C, A and C aren't linked unless they share a clue too.
 - **Match names loosely.** Names are compared after cleanup, not by how similar they are, so a typo only links through another clue.
 - **Tell people apart.** Person names are matched citywide, so two people with a common name are linked.
 
@@ -47,8 +59,9 @@ How well it works: on White Plains Road, a development site study grouped 63 lot
 All 43 pairs of lots it found had one owner are linked, and none of the 11 pairs judged by name to have different owners are.
 Those lots are all neighbors, so links between blocks haven't been checked yet.
 
-The outputs are `lot_owners`, one row per lot with its owner, business match, latest deed, and group, and `lot_links`, one row per pair of linked lots with what they share.
+The outputs are `lot_owners`, one row per lot with its owner, business match, latest deed, summary group, and link group, and `lot_links`, one row per pair of linked lots with what they share.
 To find the lots likely owned with one lot, look up its BBL in `bbl_a` or `bbl_b` of `lot_links`, and filter on `is_same_block` and the `shares_` columns for the clues you trust.
+To see a whole likely owner, filter `lot_owners` on its `link_group_id`.
 
 ## Sources
 
@@ -185,7 +198,7 @@ It also drops some real links, like `YONGCHANG REALTY LLC` and `LIN, YONG ZHEN`,
 9. Count each lot's linked lots, citywide and on its own tax block, using only links that count (see [Links](#links)).
    Only lot owners count toward the limit of 10 per address, so a building full of law offices that own no lots doesn't hide one owner's office in it.
 
-Linked lots aren't grouped into owners yet, so links aren't chained: A linked to B and B to C doesn't link A and C.
+10. Chain lots into link groups through pairs that share a DOS ID or business name, or a person name or address on the same tax block, leaving out public lots.
 HPD head officers are measured but not used as a link, since they include co-op board members and property managers.
 
 ## Results
@@ -230,6 +243,11 @@ Person names are linked citywide, so group E includes different people with comm
 The links between two entities still in it look mostly real, like `4202 ONEIDA AVENUE, LLC` and `809 CLARENCE AVENUE, LLC`, which share a grantee and a process address.
 The White Plains Road owner groups check links between neighbors (see [Labels](#labels)). How often a link across blocks means the same owner hasn't been measured.
 
+Link groups: 37,417 groups have more than one lot, and they hold 101,045 lots.
+The largest has 357 lots, the `TOWNHOUSE RENTAL` LLCs.
+Every White Plains Road owner group is in one link group.
+Some agencies, like NYC Transit and NYS DOT, aren't public in PLUTO's owner type, so they chain. A few private lots join them through a deed address on the same block.
+
 ## Models
 
 A small dbt project on DuckDB (dbt v2), like `experimental/dm/analysis`.
@@ -238,7 +256,7 @@ Normalized names and addresses end in `_key`, and the normalizing is in `macros/
 
 | Model | Grain |
 |---|---|
-| `dim_lot` | tax lot (`bbl`) in PLUTO, citywide, with its owner, NYS entity, latest deed, links, and summary group |
+| `dim_lot` | tax lot (`bbl`) in PLUTO, citywide, with its owner, NYS entity, latest deed, links, summary group, and link group |
 | `dim_lot_pair` | pair of lots that share at least one counted link (`bbl_a`, `bbl_b`), with what they share |
 | `lot_owners` | `dim_lot` for the boroughs in the `output_boroughs` var |
 | `lot_links` | `dim_lot_pair` for pairs with a lot in those boroughs |

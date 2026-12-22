@@ -32,6 +32,12 @@ Bronx, so the deed columns and grantee address links are null or missing elsewhe
 {% docs is_linked_by_owner_name_on_block %}The same, to a lot on this lot's tax block.{% enddocs %}
 {% docs is_linked_by_address %}Linked to another lot through a grantee or NYS process address, which PLUTO doesn't show.{% enddocs %}
 {% docs is_linked_by_address_on_block %}The same, to a lot on this lot's tax block.{% enddocs %}
+{% docs link_group_id %}The lot's link group, `group-` and the group's lowest BBL, like `group-3066870081`. A group is every lot chained to this one through pairs that share a DOS ID or entity name, or a person name or address on the same tax block. Public lots aren't chained. A lot with no such pairs is a group of one. The ID changes when the group's lowest BBL changes, so key notes on BBLs, not on this.{% enddocs %}
+
+{% docs link_group_name %}The most common PTS owner name in the lot's link group, with ties going to the lowest BBL. Null when no lot in the group has an owner name. A label, not a key.{% enddocs %}
+
+{% docs link_group_lots %}How many lots are in the lot's link group, including this one.{% enddocs %}
+
 {% docs lot_group %}One summary group per lot, A to G, checked in that order. Groups E and F are the least reliable.{% enddocs %}
 {% docs pair_geom %}A straight line between a point inside each lot, in EPSG:4326. Null when either lot has no MapPLUTO polygon.{% enddocs %}
 
@@ -39,6 +45,10 @@ Bronx, so the deed columns and grantee address links are null or missing elsewhe
 
 {% docs bbl_a %}The lower BBL of the pair.{% enddocs %}
 {% docs bbl_b %}The higher BBL of the pair.{% enddocs %}
+
+{% docs link_id %}The pair's ID, `bbl_a-bbl_b`, like `3066870081-5016730072`. The same pair gets the same ID in every build.{% enddocs %}
+
+{% docs link_kinds %}The kinds of link the pair shares, joined by `+` in a fixed order: `dos_id`, `entity_name`, `person_name`, `grantee_address`, `process_address`. Like `dos_id+grantee_address`. The same as the `shares_` columns, in one field.{% enddocs %}
 {% docs is_same_block %}Both lots are on one tax block. Common ownership can span blocks, and neighbors can share a name by chance.{% enddocs %}
 {% docs shares_dos_id %}Both owner names match the same NYS entity.{% enddocs %}
 {% docs shares_entity_name %}Both lots are owned by an entity or trust without a DOS ID, with the same name once normalized and without its suffix.{% enddocs %}

@@ -73,6 +73,12 @@ models:
         description: '{{ doc("is_linked_by_address_on_block") }}'
       - name: lot_group
         description: '{{ doc("lot_group") }}'
+      - name: link_group_id
+        description: '{{ doc("link_group_id") }}'
+      - name: link_group_name
+        description: '{{ doc("link_group_name") }}'
+      - name: link_group_lots
+        description: '{{ doc("link_group_lots") }}'
       - name: is_in_white_plains_road_study
         description: "True for the 63 lots in the White Plains Road development site study, the lots in the white_plains_road_owner_groups seed."
       - name: geom
@@ -82,6 +88,8 @@ models:
       One row per pair of lots that share at least one link, lower BBL first. Grain: bbl_a, bbl_b. Pairs with at least one lot in the output boroughs. Exported as a CSV, and as lines in the GeoPackage.
       A pair can share several things. Uncounted links (busy or government addresses) aren't pairs.
     columns:
+      - name: link_id
+        description: '{{ doc("link_id") }}'
       - name: bbl_a
         description: '{{ doc("bbl_a") }}'
       - name: bbl_b
@@ -110,6 +118,8 @@ models:
         description: '{{ doc("shares_grantee_address") }}'
       - name: shares_process_address
         description: '{{ doc("shares_process_address") }}'
+      - name: link_kinds
+        description: '{{ doc("link_kinds") }}'
       - name: shared_dos_id
         description: '{{ doc("shared_dos_id") }}'
       - name: shared_grantee_address

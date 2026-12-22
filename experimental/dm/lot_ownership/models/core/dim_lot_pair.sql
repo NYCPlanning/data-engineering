@@ -1,4 +1,5 @@
 SELECT
+    pair.bbl_a::varchar || '-' || pair.bbl_b::varchar AS link_id,
     pair.bbl_a,
     pair.bbl_b,
     lot_a.borough AS borough_a,
@@ -13,6 +14,14 @@ SELECT
     pair.shares_person_name,
     pair.shares_grantee_address,
     pair.shares_process_address,
+    concat_ws(
+        '+',
+        CASE WHEN pair.shares_dos_id THEN 'dos_id' END,
+        CASE WHEN pair.shares_entity_name THEN 'entity_name' END,
+        CASE WHEN pair.shares_person_name THEN 'person_name' END,
+        CASE WHEN pair.shares_grantee_address THEN 'grantee_address' END,
+        CASE WHEN pair.shares_process_address THEN 'process_address' END
+    ) AS link_kinds,
     pair.shared_dos_id,
     pair.shared_grantee_address,
     pair.shared_process_address,
