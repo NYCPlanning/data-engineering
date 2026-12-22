@@ -1,0 +1,420 @@
+seeds:
+  - name: fhgs_2030_target_inputs
+    description: >
+      Appendix B of the Fair Housing Growth Strategy final report (October 2026), "2030 Housing Production
+      Target Inputs", one row per community district (59, no joint interest areas). Extracted from the PDF by
+      scripts/extract_fhgs.py. Percentages are on a 0-100 scale. Empty adjustments are N/A in the report.
+    config:
+      column_types:
+        community_district: varchar
+        community_district_name: varchar
+        growth_cohort: varchar
+        baseline_target_growth_rate_pct: double
+        laa_adjustment_pct: double
+        transit_access_adjustment_pct: double
+        tidal_flooding_adjustment_pct: double
+        target_growth_rate_pct: double
+        total_homes_2025: integer
+    columns:
+      - name: community_district
+        description: The report's district code, e.g. BK 10.
+        data_tests: [unique, not_null]
+      - name: target_growth_rate_pct
+        data_tests: [not_null]
+      - name: total_homes_2025
+        data_tests: [not_null]
+
+  - name: fhgs_growth_rates_2016_2025
+    description: >
+      Figure 3.2 of the same report, "Recent housing growth rates: rate of new homes added 2016-2025", one row
+      per community district. The report computes it from the Housing Database as the change in total housing
+      between 2016 and 2025, converted to an annual rate. 0-100 scale.
+    config:
+      column_types:
+        community_district: varchar
+        annual_growth_rate_2016_2025_pct: double
+    columns:
+      - name: community_district
+        data_tests: [unique, not_null]
+
+  - name: fhgs_2030_targets
+    description: >
+      2030 targets by community district from the same report (pages 52-57), one row per community district.
+      The five-year target includes the affordable target, which includes the deeply affordable target, which
+      includes the target for households experiencing homelessness.
+    config:
+      column_types:
+        community_district: varchar
+        homes_added_2021_2025: integer
+        target_new_homes: integer
+        target_affordable_homes: integer
+        target_deeply_affordable_homes: integer
+        target_homes_for_homeless_households: integer
+    columns:
+      - name: community_district
+        data_tests: [unique, not_null]
+
+  - name: fhgs_2030_borough_totals
+    description: The borough total rows of the 2030 targets tables, kept to check the district rows against.
+    config:
+      column_types:
+        borough: varchar
+        target_new_homes: integer
+        target_affordable_homes: integer
+        target_deeply_affordable_homes: integer
+        target_homes_for_homeless_households: integer
+
+  - name: nta_types
+    description: NTA type codes and labels, from the NTAType values in product-metadata/products/lion/2020_neighborhood_tabulation_areas/metadata.yml.
+    config:
+      column_types:
+        nta_type: varchar
+        nta_type_name: varchar
+    columns:
+      - name: nta_type
+        data_tests: [unique, not_null]
+      - name: nta_type_name
+        data_tests: [not_null]
+
+  - name: dep_wastewater_facilities
+    description: >
+      The table of Wastewater Resource Recovery Facilities (WRRFs) on DEP's Map of the New York City Wastewater
+      System (2025), one row per facility. Extracted from the PDF by scripts/extract_dep_wastewater_map.py. The
+      map doesn't say what year population served is for.
+    config:
+      column_types:
+        wastewater_facility_id: varchar
+        map_code: varchar
+        wastewater_facility_name: varchar
+        year: integer
+        capacity_mgd: integer
+        wet_weather_flow_mgd: integer
+        borough: varchar
+        population_served: integer
+        drainage_area_acres: integer
+    columns:
+      - name: wastewater_facility_id
+        description: The facility name in lowercase with underscores, e.g. 26th_ward.
+        data_tests: [unique, not_null]
+      - name: map_code
+        description: The facility's code on the map, e.g. 26W.
+        data_tests: [unique, not_null]
+      - name: year
+        description: The table's Year column, which the map doesn't label further.
+      - name: drainage_area_acres
+        description: As printed. Wards Island's 2,056 acres is small for a facility serving about a million people.
+
+  - name: dep_wastewater_facility_functions
+    description: >
+      The functions table on the same map, one row per facility and function it has a dot for. Function names and
+      groups are the table's column headers.
+    config:
+      column_types:
+        wastewater_facility_id: varchar
+        function_group: varchar
+        function: varchar
+        is_emergency_only: boolean
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "wastewater_facility_id || '-' || function"
+    columns:
+      - name: wastewater_facility_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dep_wastewater_facilities')
+                field: wastewater_facility_id
+      - name: is_emergency_only
+        description: True for a hollow dot, Emergency Only in the map's legend.
+        data_tests: [not_null]
+
+  # NYC's 2026 True Cost of Living (TCOL) report, from the Mayor's Office of Equity & Racial Justice with the Urban
+  # Institute (ATTIS model on the 2018 ACS, projected to 2022). Extracted from the PDF by scripts/extract_tcol.py.
+  # Percentages are on a 0-100 scale, dollars are 2022 dollars, and values the report suppresses are empty.
+  - name: tcol_family_types
+    description: >
+      Tables 2 and 6: median costs (the TCOL threshold) and median resources, and the share of people not meeting
+      their threshold and the average resource gap, one row per family type. A family is related people in a
+      household plus cohabiters, so a single adult is a family.
+    config:
+      column_types:
+        tcol_family_type_id: varchar
+        adult_age_group: varchar
+        family_type: varchar
+        adults: varchar
+        children: varchar
+        is_rollup: boolean
+        median_cost: integer
+        median_resources: integer
+        pct_not_meeting: double
+        avg_resource_gap: integer
+    columns:
+      - name: tcol_family_type_id
+        data_tests: [unique, not_null]
+      - name: family_type
+        description: >
+          As Table 6 labels it. Table 2 calls the under-65 row without children Two Adults rather than Two+ Adults.
+      - name: is_rollup
+        description: True for the under-65 1+ children rows, which total the 1, 2, and 3+ children rows.
+
+  - name: tcol_budget_components
+    description: >
+      Tables 3 and 13: median costs by component and median resources by kind, for three broad family types.
+      Component medians are computed separately, so they don't add up to the total. Market + SS/Medicare, market
+      resources plus Social Security and Medicare, is from Appendix A's Table 3.
+    config:
+      column_types:
+        broad_family_type: varchar
+        component: varchar
+        component_kind: varchar
+        median_amount: integer
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "broad_family_type || '-' || component"
+
+  - name: tcol_disability_costs
+    description: Table 4, median costs by adult age group and disability.
+    config:
+      column_types:
+        adult_age_group: varchar
+        disability: varchar
+        median_cost: integer
+
+  - name: tcol_special_family_components
+    description: >
+      Appendix A, Table 4: median costs by component and median resources by kind, for the four special family types
+      of Table 8, the two disability types split by adult age group. Like tcol_budget_components, without
+      Non-Market Resources, which this table doesn't give. Its disability totals match tcol_disability_costs.
+    config:
+      column_types:
+        special_family_type: varchar
+        component: varchar
+        component_kind: varchar
+        median_amount: integer
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "special_family_type || '-' || component"
+
+  - name: tcol_group_rates
+    description: >
+      Tables 5, 7, and 8: share of people not meeting their threshold and average resource gap, by age, broad family
+      type, race and ethnicity, and four special family types.
+    config:
+      column_types:
+        dimension: varchar
+        group: varchar
+        pct_not_meeting: double
+        avg_resource_gap: integer
+
+  - name: tcol_borough_rates
+    description: Table 9, rates and average resource gap by borough, plus NYC Overall.
+    config:
+      column_types:
+        borough: varchar
+        pct_not_meeting: double
+        pct_adults_no_children_not_meeting: double
+        pct_families_with_children_not_meeting: double
+        avg_resource_gap: integer
+    columns:
+      - name: borough
+        data_tests: [unique, not_null]
+
+  - name: tcol_borough_race_rates
+    description: >
+      Table 10, rates by borough and race and ethnicity. The table is an image in the PDF, so these were typed from
+      it. Its NYC Overall row matches Table 7.
+    config:
+      column_types:
+        borough: varchar
+        race_ethnicity: varchar
+        pct_not_meeting: double
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "borough || '-' || race_ethnicity"
+
+  - name: tcol_resource_distribution
+    description: Table 11, people by their resources as a share of their threshold.
+    config:
+      column_types:
+        resource_band: varchar
+        pct_of_nyc: double
+        avg_resources_pct_of_threshold: double
+        avg_resource_gap: integer
+        median_cost: integer
+        median_resources: integer
+
+  - name: tcol_borough_family_costs
+    description: >
+      Figure 7, median total cost and median total resources by borough for families with children and no adults 65
+      and older, the family type whose citywide threshold is $159,197 in tcol_budget_components. The figure is a
+      chart, so these were typed from its labels, which are rounded to $100. The report's text gives the Bronx's
+      cost as $142,560 and Manhattan's as $201,442.
+    config:
+      column_types:
+        borough: varchar
+        median_cost: integer
+        median_resources: integer
+    columns:
+      - name: borough
+        data_tests: [unique, not_null]
+
+  - name: tcol_borough_non_market_rates
+    description: >
+      Figure 10, percent of people in families not meeting TCOL by borough and citywide, counting all resources and
+      counting market resources only. Typed from the chart's labels, which are whole percents. The chart has no
+      legend; the text gives the citywide rates as 62 percent with non-market resources and 67 without. The all
+      resources rates match tcol_borough_rates, rounded.
+    config:
+      column_types:
+        borough: varchar
+        pct_not_meeting: double
+        pct_not_meeting_market_resources_only: double
+    columns:
+      - name: borough
+        data_tests: [unique, not_null]
+
+  - name: trie_neighborhoods
+    description: >
+      The 33 neighborhoods the Taskforce on Racial Inclusion & Equity (TRIE) chose in 2020 and January 2021, from the
+      table in its 2020 recap report, numbered in the report's order. The Taskforce picked them by health status,
+      living conditions, social inequities, occupation, and COVID-19 Wave 1 impact. Each is a list of modZCTAs in
+      trie_neighborhood_modzctas. Extracted by scripts/extract_trie.py.
+    config:
+      column_types:
+        trie_neighborhood_id: integer
+        borough: varchar
+        neighborhood: varchar
+    columns:
+      - name: trie_neighborhood_id
+        data_tests: [unique, not_null]
+      - name: neighborhood
+        description: As printed, including "Williambridge" for Williamsbridge.
+
+  - name: trie_neighborhood_modzctas
+    description: >
+      Each TRIE neighborhood's ZIP codes, which the report says are modZCTAs, one row per pair. 15 modZCTAs are in
+      two neighborhoods.
+    config:
+      column_types:
+        trie_neighborhood_id: integer
+        modzcta: varchar
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "trie_neighborhood_id || '-' || modzcta"
+    columns:
+      - name: trie_neighborhood_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('trie_neighborhoods')
+                field: trie_neighborhood_id
+      - name: modzcta
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_dohmh__modzcta')
+                field: modzcta
+
+  - name: trie_neighborhood_community_districts
+    description: >
+      The community district each TRIE neighborhood is named for, typed by hand. Not from the report, which lists
+      only ZIP codes. The names follow the Health Department's community district names, such as Mott Haven and
+      Melrose for BX 1. Kingsbridge could be BX 7 (Kingsbridge Heights) or BX 8; it's BX 8, which has more of its
+      ZIP codes' people. Queensbridge and Astoria is QN 1 and Briarwood, Flushing South is QN 8, though most of their
+      ZIP codes' people live in QN 2 and QN 12. Each neighborhood has a different district.
+    config:
+      column_types:
+        trie_neighborhood_id: integer
+        borocd: integer
+    columns:
+      - name: trie_neighborhood_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('trie_neighborhoods')
+                field: trie_neighborhood_id
+      - name: borocd
+        data_tests: [unique, not_null]
+
+  - name: ahft_school_subdistricts
+    description: >
+      The AHFT_ONLY sheet of the AHFT schools workbook, extracted by scripts/extract_ahft_schools.py: the school
+      subdistricts related to AHFT districts, with No Action primary (PS) and intermediate (IS) school enrollment,
+      seats, and utilization, taken to be projections for 2036. The With Action columns are left out.
+    config:
+      column_types:
+        school_district: integer
+        subdistrict: integer
+        community_districts: varchar
+        ahft_priority: varchar
+        barely_intersects_cd: boolean
+        ps_students: double
+        ps_seats: double
+        ps_utilization: double
+        is_students: double
+        is_seats: double
+        is_utilization: double
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "school_district || '-' || subdistrict"
+    columns:
+      - name: community_districts
+        description: The sheet's CD column as printed, such as "QN 4 + 5".
+      - name: ahft_priority
+        description: The sheet's AHFT priority as printed (A, B, C, or A/C).
+      - name: barely_intersects_cd
+        description: Starred in the sheet, "Subdistrict barely intersects with CD".
+      - name: ps_utilization
+        description: Students over seats, as a fraction, as printed. Some are rounded to 0.001.
+      - name: is_utilization
+        description: Students over seats, as a fraction, as printed. Some are rounded to 0.001.
+
+  - name: nyc_census_population_1920_2020
+    description: >
+      New York City's population in each decennial census from 1920 to 2020, typed by hand in December 2026 for CHO
+      Figure 1-1, "Population Change vs. Housing Completions in NYC by Decade, 1921-2020". 1920-1980 and 2000 are
+      from DCP's Total and Foreign-born Population, New York City, 1790-2000 table, 1990 from the Census Bureau's
+      1990 undercount table for New York counties, and 2010 and 2020 from DCP's 2020 Census Results booklet.
+    config:
+      column_types:
+        census_year: integer
+        population: integer
+        population_adjusted_for_undercount: integer
+    columns:
+      - name: census_year
+        data_tests: [unique, not_null]
+      - name: population
+        description: >
+          The official census count. 1960 and 1970 differ from NYC Open Data's Population by Borough, 1950-2040
+          (7,781,984 and 7,894,862) by 1,330 and 64 people.
+        data_tests: [not_null]
+      - name: population_adjusted_for_undercount
+        description: >
+          1990 only, the sum of the five boroughs' "Adjusted" totals in the undercount table. Figure 1-1 uses it. The
+          Secretary of Commerce decided in July 1991 not to adjust the 1990 census, so the official count stands.
+
+  - name: nyc_housing_completions_by_decade_1921_2020
+    description: >
+      Housing units completed in New York City in each decade from 1921 to 2020, from DCP's Housing team, as in CHO
+      Figure 1-1. Typed by hand in December 2026.
+    config:
+      column_types:
+        decade: varchar
+        start_year: integer
+        end_year: integer
+        housing_completions: integer
+    columns:
+      - name: decade
+        description: Decade label, as in Figure 1-1.
+        data_tests: [unique, not_null]
+      - name: housing_completions
+        data_tests: [not_null]

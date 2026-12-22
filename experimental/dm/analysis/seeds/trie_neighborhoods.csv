@@ -1,0 +1,34 @@
+trie_neighborhood_id,borough,neighborhood
+1,Manhattan,Lower East Side and Chinatown
+2,Manhattan,Morningside Heights and Hamilton Heights
+3,Manhattan,Central Harlem
+4,Manhattan,East Harlem
+5,Manhattan,Washington Heights and Inwood
+6,Bronx,Mott Haven and Melrose
+7,Bronx,Hunts Point and Longwood
+8,Bronx,Morrisania and Crotona
+9,Bronx,Highbridge and Concourse
+10,Bronx,Fordham and University Heights
+11,Bronx,Belmont and East Tremont
+12,Bronx,Kingsbridge
+13,Bronx,Parkchester and Soundview
+14,Bronx,"Williambridge and Baychester, Edenwald"
+15,Brooklyn,Bedford Stuyvesant
+16,Brooklyn,Bushwick
+17,Brooklyn,East New York and Starrett City
+18,Brooklyn,Sunset Park
+19,Brooklyn,Coney Island
+20,Brooklyn,Flatbush and Midwood
+21,Brooklyn,Brownsville
+22,Brooklyn,East Flatbush
+23,Brooklyn,Flatlands and Canarsie
+24,Queens,Queensbridge and Astoria
+25,Queens,Jackson Heights
+26,Queens,Elmhurst and Corona
+27,Queens,"Briarwood, Flushing South"
+28,Queens,Kew Gardens and Woodhaven
+29,Queens,"Woodhaven, Richmond Hill, South Ozone Park"
+30,Queens,Jamaica and Hollis
+31,Queens,Queens Village
+32,Queens,Rockaway and Broad Channel
+33,Staten Island,"St. George, Stapleton, Port Richmond"

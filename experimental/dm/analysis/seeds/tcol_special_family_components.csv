@@ -1,0 +1,85 @@
+special_family_type,component,component_kind,median_amount
+Three-generation families,Total Cost,cost,191216
+Families with children and student debt,Total Cost,cost,177767
+"Any disability, adults under 65",Total Cost,cost,141419
+"Any disability, adults 65 and older",Total Cost,cost,137809
+"Self-care disability, adults under 65",Total Cost,cost,190677
+"Self-care disability, adults 65 and older",Total Cost,cost,178837
+Three-generation families,Housing,cost,28419
+Families with children and student debt,Housing,cost,26704
+"Any disability, adults under 65",Housing,cost,26685
+"Any disability, adults 65 and older",Housing,cost,26112
+"Self-care disability, adults under 65",Housing,cost,26704
+"Self-care disability, adults 65 and older",Housing,cost,26704
+Three-generation families,Health Care,cost,42302
+Families with children and student debt,Health Care,cost,27770
+"Any disability, adults under 65",Health Care,cost,26961
+"Any disability, adults 65 and older",Health Care,cost,27541
+"Self-care disability, adults under 65",Health Care,cost,26322
+"Self-care disability, adults 65 and older",Health Care,cost,28624
+Three-generation families,Food,cost,19552
+Families with children and student debt,Food,cost,15624
+"Any disability, adults under 65",Food,cost,12337
+"Any disability, adults 65 and older",Food,cost,10562
+"Self-care disability, adults under 65",Food,cost,11744
+"Self-care disability, adults 65 and older",Food,cost,10562
+Three-generation families,Transportation,cost,9754
+Families with children and student debt,Transportation,cost,9754
+"Any disability, adults under 65",Transportation,cost,9754
+"Any disability, adults 65 and older",Transportation,cost,9754
+"Self-care disability, adults under 65",Transportation,cost,9754
+"Self-care disability, adults 65 and older",Transportation,cost,9754
+Three-generation families,Child Care,cost,11093
+Families with children and student debt,Child Care,cost,13416
+"Any disability, adults under 65",Child Care,cost,0
+"Any disability, adults 65 and older",Child Care,cost,0
+"Self-care disability, adults under 65",Child Care,cost,0
+"Self-care disability, adults 65 and older",Child Care,cost,0
+Three-generation families,Student Debt,cost,0
+Families with children and student debt,Student Debt,cost,2046
+"Any disability, adults under 65",Student Debt,cost,0
+"Any disability, adults 65 and older",Student Debt,cost,0
+"Self-care disability, adults under 65",Student Debt,cost,0
+"Self-care disability, adults 65 and older",Student Debt,cost,0
+Three-generation families,Disability Costs,cost,0
+Families with children and student debt,Disability Costs,cost,0
+"Any disability, adults under 65",Disability Costs,cost,0
+"Any disability, adults 65 and older",Disability Costs,cost,0
+"Self-care disability, adults under 65",Disability Costs,cost,55425
+"Self-care disability, adults 65 and older",Disability Costs,cost,33259
+Three-generation families,Savings,cost,17371
+Families with children and student debt,Savings,cost,16161
+"Any disability, adults under 65",Savings,cost,12856
+"Any disability, adults 65 and older",Savings,cost,11580
+"Self-care disability, adults under 65",Savings,cost,17334
+"Self-care disability, adults 65 and older",Savings,cost,15942
+Three-generation families,Taxes,cost,19156
+Families with children and student debt,Taxes,cost,25716
+"Any disability, adults under 65",Taxes,cost,6689
+"Any disability, adults 65 and older",Taxes,cost,6726
+"Self-care disability, adults under 65",Taxes,cost,4330
+"Self-care disability, adults 65 and older",Taxes,cost,4648
+Three-generation families,Other Costs,cost,24883
+Families with children and student debt,Other Costs,cost,24493
+"Any disability, adults under 65",Other Costs,cost,20276
+"Any disability, adults 65 and older",Other Costs,cost,20276
+"Self-care disability, adults under 65",Other Costs,cost,20276
+"Self-care disability, adults 65 and older",Other Costs,cost,20276
+Three-generation families,Total Resources,resource,168578
+Families with children and student debt,Total Resources,resource,160984
+"Any disability, adults under 65",Total Resources,resource,94986
+"Any disability, adults 65 and older",Total Resources,resource,104214
+"Self-care disability, adults under 65",Total Resources,resource,101261
+"Self-care disability, adults 65 and older",Total Resources,resource,111822
+Three-generation families,Market Resources,resource,123138
+Families with children and student debt,Market Resources,resource,136412
+"Any disability, adults under 65",Market Resources,resource,52688
+"Any disability, adults 65 and older",Market Resources,resource,61319
+"Self-care disability, adults under 65",Market Resources,resource,53436
+"Self-care disability, adults 65 and older",Market Resources,resource,63001
+Three-generation families,Market + SS/Medicare,resource,140897
+Families with children and student debt,Market + SS/Medicare,resource,139831
+"Any disability, adults under 65",Market + SS/Medicare,resource,58311
+"Any disability, adults 65 and older",Market + SS/Medicare,resource,84018
+"Self-care disability, adults under 65",Market + SS/Medicare,resource,65321
+"Self-care disability, adults 65 and older",Market + SS/Medicare,resource,86241

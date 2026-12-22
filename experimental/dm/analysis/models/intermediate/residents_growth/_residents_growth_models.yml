@@ -1,0 +1,184 @@
+models:
+  - name: int_cd_acs_metrics
+    columns:
+      - name: borocd
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_cd_spine')
+                field: borocd
+      - name: citywide_median_household_income_acs
+        data_tests: [not_null]
+
+  - name: int_census_tract_acs_metrics
+    columns:
+      - name: boroct2020
+        data_tests: [unique, not_null]
+      - name: tcol_families_with_children_threshold
+        description: Null would mean the borough's name didn't match the TCOL seed, or the tract has no B19131 rows.
+        data_tests: [not_null]
+
+  - name: int_borough_acs_metrics
+    columns:
+      - name: boro_code
+        data_tests: [unique, not_null]
+      - name: median_family_income_acs
+        data_tests: [not_null]
+
+  - name: int_city_acs_metrics
+    columns:
+      - name: median_family_income_acs
+        data_tests: [not_null]
+
+  - name: int_city_tcol_features
+    columns:
+      - name: tcol_pct_not_meeting
+        data_tests: [not_null]
+
+  - name: int_census_tract_density_metrics
+    columns:
+      - name: boroct2020
+        data_tests: [unique, not_null]
+
+  - name: int_cd_density_metrics
+    columns:
+      - name: borocd
+        data_tests: [unique, not_null]
+
+  - name: int_nta_kpdb_projection_metrics
+    columns:
+      - name: nta2020
+        data_tests: [unique, not_null]
+
+  - name: int_nta_housing_metrics
+    columns:
+      - name: nta2020
+        data_tests: [unique, not_null]
+
+  - name: int_nta_date_housing_metrics
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "nta2020 || '-' || as_of_date"
+
+  - name: int_area_population_estimate_drift
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "geography || '-' || geoid || '-' || years_since_census"
+
+  - name: int_nta_population_modeled_backtest
+    description: >
+      DCP estimate, backtested. The housing-unit method in int_nta_population_modeled, run from the 2010 census to
+      April 1, 2020 and compared with the 2020 census count, before and after scaling each borough's NTAs to its 2020
+      census count. The controlled error sets the split part of that model's 90% range.
+    config:
+      tags: [modeled]
+    data_tests:
+      - unique:
+          arguments:
+            column_name: nta2020
+
+  - name: int_nta_population_modeled
+    config:
+      tags: [modeled]
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "nta2020 || '-' || as_of_date"
+
+  - name: int_census_metrics
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "geography || '-' || geoid"
+    columns:
+      - name: population_2010_census
+        data_tests: [not_null]
+      - name: population_2020_census
+        data_tests: [not_null]
+
+  - name: int_nta_acs_metrics
+    columns:
+      - name: nta2020
+        data_tests: [unique, not_null]
+      - name: tcol_families_with_children_threshold
+        description: Null would mean the borough's name didn't match the TCOL seed, or none of its tracts has B19131 rows.
+        data_tests: [not_null]
+
+  - name: int_nta_density_metrics
+    columns:
+      - name: nta2020
+        data_tests: [unique, not_null]
+
+  - name: int_cd_population_change_components
+    columns:
+      - name: borocd
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_cd_spine')
+                field: borocd
+
+  - name: int_cd_housing_metrics
+    columns:
+      - name: borocd
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_cd_spine')
+                field: borocd
+
+  - name: int_cd_ahft_features
+    columns:
+      - name: borocd
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_cd_spine')
+                field: borocd
+      - name: ahft_rank
+        data_tests: [unique, not_null]
+
+  - name: int_cd_growth_metrics
+    columns:
+      - name: borocd
+        data_tests: [unique, not_null]
+
+  - name: int_cd_unit_completion_metrics
+    columns:
+      - name: borocd
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_cd_spine')
+                field: borocd
+
+  - name: int_cd_fhgs_features
+    columns:
+      - name: borocd
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_cd_spine')
+                field: borocd
+      - name: annual_growth_rate_2016_2025_pct
+        description: Null would mean a district in Appendix B that's missing from Figure 3.2.
+        data_tests: [not_null]
+
+  - name: int_cd_kpdb_projection_metrics
+    columns:
+      - name: borocd
+        data_tests: [unique, not_null]
