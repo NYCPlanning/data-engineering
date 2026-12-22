@@ -1,0 +1,21 @@
+id: hpd_hny_units_by_building_internal
+
+attributes:
+  name: Housing New York Units by Building (internal extract)
+  description: >-
+    Extract HPD sends DCP before the same data is published on Open Data as
+    hpd_hny_units_by_building. Column names differ from Open Data's.
+
+ingestion:
+  source:
+    type: s3
+    bucket: edm-private
+    key: hpd/hny_units_by_building_internal/{{ version }}/HPDProjects_{{ version }}.csv
+  file_format:
+    type: csv
+    dtype: str
+    # Windows-1252, not UTF-8 (en-dashes in project names)
+    encoding: cp1252
+  processing_steps:
+  - name: clean_column_names
+    args: { "replace": { " ": "_" }, "strip": True, "lower": True }
