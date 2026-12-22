@@ -15,7 +15,7 @@ SELECT
     'Public Library' AS factype,
     'Public Libraries' AS facsubgrp,
     'Queens Public Library' AS opname,
-    'Public' AS opabbrev,
+    'QPL' AS opabbrev,
     'QPL' AS overabbrev,
     NULL AS capacity,
     NULL AS captype,
