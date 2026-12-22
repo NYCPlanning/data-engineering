@@ -15,10 +15,13 @@ jobs:
     env:
       RECIPES_BUCKET: edm-recipes
     strategy:
+      # one source failing shouldn't cancel the other ingests
+      fail-fast: false
       matrix:
         dataset:
           - dob_bis_permits
           - dob_bis_applications
+          - dob_now_cofos
           - hpd_hny_units_by_building
     steps:
       - uses: actions/checkout@v7

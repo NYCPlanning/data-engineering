@@ -9,9 +9,6 @@ DESCRIPTION:
     later COs that dob_now_cofos doesn't (see DEVDB-SRC-02 in data_issues.md).
 
     dob_now_cofos notes:
-      - Socrata display-name headers are lowercased on ingest and further
-        laundered by the build DB loader (spaces -> underscores), e.g.
-        c_of_o_issuance_date.
       - the job identifier is job_filing_name (9-digit BIS or letter-prefixed
         DOB NOW), NOT application_number (that is the CofO number).
       - c_of_o_issuance_date is a 12-hour text timestamp; parse with to_timestamp.
