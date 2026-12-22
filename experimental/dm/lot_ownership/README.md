@@ -289,7 +289,8 @@ python scripts/export.py
 
 | File | What's in it |
 |---|---|
-| `lot_ownership.gpkg` | two layers: `lot_owners`, with lot polygons, and `lot_links`, with a line between each pair of linked lots |
+| `lot_ownership_bk.gpkg`, and one for each other borough | two layers: `lot_owners`, with the borough's lot polygons, and `lot_links`, with a line between each pair of linked lots that has a lot in the borough |
+| `lot_owners.parquet`, `lot_links.parquet` | the same two tables as GeoParquet |
 | `lot_owners.csv` | `lot_owners`, without geometry |
 | `lot_links.csv` | `lot_links`, without geometry, which joins to lots on `bbl_a` and `bbl_b` |
 

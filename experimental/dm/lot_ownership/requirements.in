@@ -2,6 +2,7 @@ altair
 # 2.0.6 panics building contracted models with geometry columns on DuckDB (seen in experimental/dm/analysis)
 dbt-oss<2.0.6
 duckdb
+freestiler
 marimo
 pandas
 pyarrow
