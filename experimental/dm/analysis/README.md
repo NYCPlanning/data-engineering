@@ -235,6 +235,7 @@ A district's tracts are the tracts in its CDTA, since tracts don't nest in distr
 To share the results, `python scripts/export_excel.py` writes a charts sheet, population vs housing growth, where population change went, the community district table, housing units by year (wide and long), and their column descriptions to `data/exports/Community District Growth YYYYMMDD.xlsx`, dated by the day it runs.
 
 `notebooks/tcol_income_charts.py` puts the True Cost of Living report next to ACS income, and writes each chart as a PNG for Word, plus the data behind them as one workbook, to `data/exports/tcol_income/`. Run it as a script to write them all: `cd notebooks && python tcol_income_charts.py`.
+A second style, modeled on OMB's Ten-Year Capital Strategy, writes to `data/exports/tycs_charts/` instead (see `notebooks/tycs_charts/README.md`).
 
 For the CD Profiles app, `python scripts/export_cd_profiles.py` writes each model in `models/product/cd_profiles/` to `data/exports/cd_profiles/<model>.csv`.
 

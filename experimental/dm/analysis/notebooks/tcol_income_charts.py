@@ -30,7 +30,9 @@ def _(mo):
     Word. Each chart uses the report's own published figures and ACS income as published. Nothing here
     recomputes a TCOL rate.
 
-    Every PNG is written to `data/exports/tcol_income/` when its cell runs, and shown below as exported.
+    Every PNG is written to `data/exports/<style>/` when its cell runs, and shown below as exported. The
+    style picker switches between this notebook's own style (`tcol_income`) and one modeled on OMB's
+    Ten-Year Capital Strategy (`tycs_charts`, described in `notebooks/tycs_charts/README.md`).
     TCOL figures are in 2022 dollars and ACS income in 2024 dollars. Prices in the New York area rose 7.8%
     between the two (CPI-U), and the charts don't adjust for it.
     """)
@@ -38,10 +40,26 @@ def _(mo):
 
 
 @app.cell
+def _(mo):
+    # run as a script with `-- --style tycs_charts` to export the other style
+    _styles = {
+        "TCOL report (tcol_income)": "tcol_income",
+        "Ten-Year Capital Strategy (tycs_charts)": "tycs_charts",
+    }
+    style_picker = mo.ui.radio(
+        options=_styles,
+        value={folder: label for label, folder in _styles.items()}[
+            mo.cli_args().get("style", "tcol_income")
+        ],
+        label="Chart style and export folder",
+    )
+    style_picker
+    return (style_picker,)
+
+
+@app.cell
 def _(duckdb, mo):
     db_path = mo.notebook_dir().parent / "data" / "analysis_growth.duckdb"
-    export_dir = mo.notebook_dir().parent / "data" / "exports" / "tcol_income"
-    export_dir.mkdir(parents=True, exist_ok=True)
     core_tables = [
         "dim_borough",
         "dim_city",
@@ -65,36 +83,32 @@ def _(duckdb, mo):
         "DETACH build",
     ]:
         con.execute(_statement)
-    return con, export_dir
+    return (con,)
 
 
 @app.cell
-def _(FuncFormatter, mo, plt, sns, textwrap):
-    # white background and Word's 6.5-inch text width
-    sns.set_theme(
-        style="whitegrid",
-        context="paper",
-        font_scale=1.05,
-        rc={
-            "figure.facecolor": "white",
-            "axes.facecolor": "white",
-            "savefig.facecolor": "white",
-            "axes.edgecolor": "#888888",
-            "grid.color": "#e5e5e5",
-            "text.parse_math": False,
-        },
-    )
-    page_width = 6.5
-    palette = sns.color_palette("colorblind")
-    colors = {
-        "income": palette[0],
-        "cost": palette[3],
-        "resources": palette[2],
-    }
-    dollars = FuncFormatter(lambda value, _: f"${value / 1000:,.0f}k")
+def _(FuncFormatter, mo, plt, sns, style_picker, textwrap):
+    from types import SimpleNamespace
 
-    def finish(fig, export_dir, name, title, source, subtitle=None, notes=None):
-        """Title, subtitle, notes, and source on the figure itself, so the PNG stands alone in a document."""
+    from tycs_charts import tycs_style
+
+    def _apply():
+        # white background
+        sns.set_theme(
+            style="whitegrid",
+            context="paper",
+            font_scale=1.05,
+            rc={
+                "figure.facecolor": "white",
+                "axes.facecolor": "white",
+                "savefig.facecolor": "white",
+                "axes.edgecolor": "#888888",
+                "grid.color": "#e5e5e5",
+                "text.parse_math": False,
+            },
+        )
+
+    def _draw_text(fig, title, source, subtitle=None, notes=None, units=None):
         # title above and footer below the axes; bbox_inches="tight" grows the image to fit them,
         # so long notes never overlap the chart
         # wrapped by hand: matplotlib's wrap measures text outside the figure differently before saving
@@ -133,6 +147,47 @@ def _(FuncFormatter, mo, plt, sns, textwrap):
             fontsize=7,
             color="#555555",
         )
+
+    _palette = sns.color_palette("colorblind")
+    style = {
+        "tcol_income": SimpleNamespace(
+            apply=_apply,
+            draw_text=_draw_text,
+            colors={
+                "income": _palette[0],
+                "cost": _palette[3],
+                "resources": _palette[2],
+                "muted": "#bdbdbd",
+                "rule": "#555555",
+                "header": "#262626",
+                # map classes, low to high, then non-residential
+                "nta_classes": ["#b2182b", "#ef8a62", "#fddbc7", "#4393c3", "#eeeeee"],
+            },
+            k_suffix="k",
+            thousands=None,
+        ),
+        "tycs_charts": tycs_style,
+    }[style_picker.value]
+    style.apply()
+    colors = style.colors
+    k_suffix = style.k_suffix
+    # dollar charts pass this as their units line; it's None in the style that writes "k" on each label
+    thousands = style.thousands
+    # Word's 6.5-inch text width
+    page_width = 6.5
+    export_dir = mo.notebook_dir().parent / "data" / "exports" / style_picker.value
+    export_dir.mkdir(parents=True, exist_ok=True)
+
+    def money(value, decimals=0):
+        return f"${value / 1000:,.{decimals}f}{k_suffix}"
+
+    dollars = FuncFormatter(lambda value, _: money(value))
+
+    def finish(
+        fig, export_dir, name, title, source, subtitle=None, notes=None, units=None
+    ):
+        """Title, subtitle, notes, and source on the figure itself, so the PNG stands alone in a document."""
+        style.draw_text(fig, title, source, subtitle=subtitle, notes=notes, units=units)
         path = export_dir / f"{name}.png"
         fig.savefig(path, dpi=300, bbox_inches="tight", pad_inches=0.15)
         plt.close(fig)
@@ -140,7 +195,18 @@ def _(FuncFormatter, mo, plt, sns, textwrap):
 
     tcol_source = "NYC True Cost of Living report (2026, 2022 data)"
     acs_source = "2020-2024 ACS"
-    return acs_source, colors, dollars, finish, page_width, tcol_source
+    return (
+        acs_source,
+        colors,
+        dollars,
+        export_dir,
+        finish,
+        k_suffix,
+        money,
+        page_width,
+        tcol_source,
+        thousands,
+    )
 
 
 @app.cell
@@ -211,11 +277,14 @@ def _(
     export_dir,
     family_income_ranges,
     finish,
+    k_suffix,
     line_position,
+    money,
     page_width,
     plt,
     range_labels,
     tcol_source,
+    thousands,
 ):
     def _chart():
         boroughs = con.sql("""
@@ -244,7 +313,7 @@ def _(
         ]
 
         # muted, so the cost and resources lines carry the comparison
-        bar_color = "#bdbdbd"
+        bar_color = colors["muted"]
         fig, axes = plt.subplots(2, 3, figsize=(page_width, 6.2), sharey=True)
         for ax, (name, data, cost, resources) in zip(axes.flat, panels):
             share = 100 * data.families / data.families.sum()
@@ -257,11 +326,14 @@ def _(
                 linestyle="--",
             )
             ax.set_title(
-                f"{name}\nTCOL ${cost / 1000:,.0f}k, resources ${resources / 1000:,.0f}k",
+                f"{name}\nTCOL {money(cost)}, resources {money(resources)}",
                 fontsize=8.5,
             )
             ax.set_xticks(
-                range(len(range_labels)), range_labels, rotation=60, fontsize=7
+                range(len(range_labels)),
+                [label.replace("k", k_suffix) for label in range_labels],
+                rotation=60,
+                fontsize=7,
             )
             ax.grid(axis="x", visible=False)
         for ax in axes[:, 0]:
@@ -298,6 +370,7 @@ def _(
             "householder's own children under 18. "
             "TCOL figures are in 2022 dollars, for families with children and no adults 65 and older. Income ranges "
             "are $25,000 wide except $150,000-200,000, and bars aren't split where a line crosses them.",
+            units=thousands,
         )
 
     _chart()
@@ -327,11 +400,14 @@ def _(
     export_dir,
     family_income_ranges,
     finish,
+    k_suffix,
     line_position,
+    money,
     page_width,
     plt,
     range_labels,
     tcol_source,
+    thousands,
 ):
     def _chart(cdta):
         cdta_name = con.execute(
@@ -362,16 +438,19 @@ def _(
             line_position(cost),
             color=colors["cost"],
             linewidth=2,
-            label=f"{boro_name} median TCOL, ${cost / 1000:,.0f}k (2022 $)",
+            label=f"{boro_name} median TCOL, {money(cost)} (2022 $)",
         )
         ax.axvline(
             line_position(resources),
             color=colors["resources"],
             linewidth=2,
             linestyle="--",
-            label=f"{boro_name} median TCOL resources, ${resources / 1000:,.0f}k (2022 $)",
+            label=f"{boro_name} median TCOL resources, {money(resources)} (2022 $)",
         )
-        ax.set_xticks(range(len(range_labels)), range_labels)
+        ax.set_xticks(
+            range(len(range_labels)),
+            [label.replace("k", k_suffix) for label in range_labels],
+        )
         ax.set_ylabel("% of families with children")
         ax.grid(axis="x", visible=False)
         ax.legend(
@@ -391,6 +470,7 @@ def _(
             notes=f"{int(data.families.sum()):,} families with the householder's own children under 18. The report has "
             f"no figures below the borough, so the lines are {boro_name}'s, for families with children and no adults 65 "
             "and older.",
+            units=thousands,
         )
 
     _chart(cdta_picker.value)
@@ -417,9 +497,11 @@ def _(
     dollars,
     export_dir,
     finish,
+    money,
     page_width,
     plt,
     tcol_source,
+    thousands,
 ):
     def _chart():
         data = con.sql("""
@@ -461,7 +543,7 @@ def _(
             )
         for index, row in enumerate(data.itertuples()):
             ax.annotate(
-                f"${row.cost / 1000:,.0f}k",
+                money(row.cost),
                 (row.cost, index),
                 xytext=(8, 0),
                 textcoords="offset points",
@@ -470,7 +552,7 @@ def _(
                 color=colors["cost"],
             )
             ax.annotate(
-                f"${row.income / 1000:,.0f}k",
+                money(row.income),
                 (row.income, index),
                 xytext=(-8, 0),
                 textcoords="offset points",
@@ -505,6 +587,7 @@ def _(
             notes="Median family income is from the American Community Survey (ACS), in 2024 dollars, for all families. "
             "TCOL figures are in 2022 "
             "dollars, for families with children and no adults 65 and older.",
+            units=thousands,
         )
 
     _chart()
@@ -531,10 +614,11 @@ def _(
     dollars,
     export_dir,
     finish,
+    money,
     page_width,
     plt,
-    sns,
     tcol_source,
+    thousands,
 ):
     def _chart():
         components = con.sql("""
@@ -557,53 +641,41 @@ def _(
             "SELECT boro_name, median_family_income_acs FROM dim_borough ORDER BY median_family_income_acs"
         ).df()
 
+        # one bar per row, labeled directly: components, their sum, then the report's totals
+        rows = [
+            *(
+                (part.component, part.median_amount, colors["muted"])
+                for part in parts.itertuples()
+            ),
+            ("Components summed", parts.median_amount.sum(), colors["muted"]),
+            ("Median TCOL", total_cost, colors["cost"]),
+            ("Median TCOL resources", total_resources, colors["resources"]),
+        ]
         fig, (top, bottom) = plt.subplots(
             2,
             1,
-            figsize=(page_width, 5.2),
+            figsize=(page_width, 6.4),
             sharex=True,
-            gridspec_kw={"height_ratios": [3, 5]},
+            gridspec_kw={"height_ratios": [len(rows), len(boroughs)]},
         )
-        part_colors = sns.color_palette("Set2", len(parts))
-        left = 0
-        for color, part in zip(part_colors, parts.itertuples()):
-            top.barh(
-                2,
-                part.median_amount,
-                left=left,
-                color=color,
-                label=f"{part.component} ${part.median_amount / 1000:,.1f}k",
-            )
-            left += part.median_amount
-        top.barh(1, total_cost, color=colors["cost"])
-        top.barh(0, total_resources, color=colors["resources"])
-        for y, value in [(2, left), (1, total_cost), (0, total_resources)]:
+        y = list(range(len(rows) - 1, -1, -1))
+        top.barh(y, [row[1] for row in rows], color=[row[2] for row in rows])
+        for position, (_, value, _) in zip(y, rows):
             top.annotate(
-                f"${value / 1000:,.1f}k",
-                (value, y),
+                money(value, 1),
+                (value, position),
                 xytext=(4, 0),
                 textcoords="offset points",
                 va="center",
                 fontsize=7.5,
             )
-        top.set_yticks(
-            [2, 1, 0],
-            [
-                "Components\n(each a median)",
-                "Median TCOL",
-                "Median TCOL resources",
-            ],
-            fontsize=8,
-        )
+        top.set_yticks(y, [row[0] for row in rows], fontsize=8)
+        # the rule sets the report's totals apart from the components
+        top.axhline(2.5, color="#999999", linewidth=0.6)
         top.set_title(
-            "TCOL, families with children, NYC (2022 $)", fontsize=9, loc="left"
-        )
-        top.legend(
-            frameon=False,
-            fontsize=6.5,
-            ncol=4,
-            loc="upper left",
-            bbox_to_anchor=(0, -0.08),
+            "TCOL, families with children, NYC (2022 $). Each component is its own median",
+            fontsize=9,
+            loc="left",
         )
         top.grid(axis="y", visible=False)
 
@@ -615,7 +687,7 @@ def _(
         bottom.axvline(total_cost, color=colors["cost"], linewidth=1.5, linestyle=":")
         for row in boroughs.itertuples():
             bottom.annotate(
-                f"${row.median_family_income_acs / 1000:,.1f}k",
+                money(row.median_family_income_acs, 1),
                 (row.median_family_income_acs, row.boro_name),
                 xytext=(4, 0),
                 textcoords="offset points",
@@ -640,6 +712,7 @@ def _(
             notes="TCOL figures are for families with children and no adults 65 and older, citywide. Each component's "
             "median is computed separately, so they add up to less than the median total cost. Student debt and "
             "disability costs have a median of $0 for these families and are left out.",
+            units=thousands,
         )
 
     _chart()
@@ -662,6 +735,7 @@ def _(mo):
 def _(
     Patch,
     acs_source,
+    colors,
     con,
     export_dir,
     finish,
@@ -683,13 +757,18 @@ def _(
             FROM dim_nta AS nta
             INNER JOIN dim_borough AS borough USING (boro_code)
         """).df()
-        classes = [
-            ("Under 50%", "#b2182b"),
-            ("50-75%", "#ef8a62"),
-            ("75-100%", "#fddbc7"),
-            ("100% or more", "#4393c3"),
-            ("Non-residential or no estimate", "#eeeeee"),
-        ]
+        classes = list(
+            zip(
+                [
+                    "Under 50%",
+                    "50-75%",
+                    "75-100%",
+                    "100% or more",
+                    "Non-residential",
+                ],
+                colors["nta_classes"],
+            )
+        )
 
         def classify(row):
             if (
@@ -731,23 +810,45 @@ def _(
         frame.dissolve("boro_name").boundary.plot(ax=ax, color="#555555", linewidth=0.8)
         ax.set_axis_off()
         counts = frame["class"].value_counts()
-        ax.legend(
+        # highest class on top, then non-residential
+        legend_classes = [*classes[3::-1], classes[4]]
+        legend = ax.legend(
             handles=[
-                Patch(
-                    facecolor=color,
-                    edgecolor="#999999",
-                    label=f"{label} ({counts.get(label, 0)})",
-                )
-                for label, color in classes
+                Patch(facecolor=color, edgecolor="#999999", label=label)
+                for label, color in legend_classes
             ],
             frameon=False,
             fontsize=7.5,
-            # in the open space west of Manhattan, below the top edge
+            # centered in the open space west of the Bronx and Manhattan
             loc="upper left",
-            bbox_to_anchor=(0, 0.8),
+            bbox_to_anchor=(0.06, 0.87),
             title="Income as % of median TCOL (NTAs)",
             title_fontsize=8,
+            alignment="left",
         )
+        # a legend label is one text, so the counts are separate texts in a right-aligned column, ending
+        # where the title ends (or past the longest label, if that's wider)
+        fig.canvas.draw()
+        to_figure = fig.transFigure.inverted()
+        labels = legend.get_texts()
+        count_texts = [
+            fig.text(
+                0, 0, f"({counts.get(label, 0)})", fontsize=7.5, ha="right", va="center"
+            )
+            for label, _ in legend_classes
+        ]
+        fig.canvas.draw()
+        gap = 8 * fig.dpi / 72
+        right = max(
+            legend.get_title().get_window_extent().x1,
+            *(
+                label.get_window_extent().x1 + gap + count.get_window_extent().width
+                for label, count in zip(labels, count_texts)
+            ),
+        )
+        for label, count in zip(labels, count_texts):
+            box = label.get_window_extent()
+            count.set_position(to_figure.transform((right, (box.y0 + box.y1) / 2)))
         return finish(
             fig,
             export_dir,
@@ -756,8 +857,10 @@ def _(
             f"Sources: {acs_source}, via NYC Population FactFinder; {tcol_source}, Figure 7.",
             subtitle="Median family income in each Neighborhood Tabulation Area (NTA), as a percent of its borough's "
             "median True Cost of Living (TCOL) for families with children.",
-            notes="Income is from the American Community Survey (ACS), for all families (2024 dollars). "
-            "Median TCOL is for families with children and no adults 65 and older (2022 dollars). The ACS reports any "
+            notes="The TCOL report sets a cost threshold for each family and has no figures below the borough. "
+            "Each NTA is compared with its borough's median threshold for families with children and no adults 65 "
+            "and older (2022 dollars). Income is from the American Community Survey (ACS), for all families (2024 "
+            "dollars). The ACS reports any "
             "median of $200,000 or more as $200,000. Those 20 NTAs are shown as 100% or more, though in "
             "Manhattan the true share could be as low as 99%.",
         )
@@ -785,9 +888,11 @@ def _(
     dollars,
     export_dir,
     finish,
+    money,
     page_width,
     plt,
     tcol_source,
+    thousands,
 ):
     def _chart():
         data = con.sql("""
@@ -814,7 +919,7 @@ def _(
         right.barh(data.boro_name, data.income, color=colors["income"])
         for row in data.itertuples():
             right.annotate(
-                f"${row.income / 1000:,.1f}k",
+                money(row.income, 1),
                 (row.income, row.boro_name),
                 xytext=(4, 0),
                 textcoords="offset points",
@@ -839,6 +944,7 @@ def _(
             f"Sources: {tcol_source}, Table 9; {acs_source} (PFF mdfaminc).",
             notes="The report compares each family's resources, including benefits, with its own threshold (2022 data). "
             "The ACS median covers all families.",
+            units=thousands,
         )
 
     _chart()
@@ -857,7 +963,18 @@ def _(mo):
 
 
 @app.cell
-def _(acs_source, con, export_dir, finish, page_width, pd, plt, tcol_source, textwrap):
+def _(
+    acs_source,
+    colors,
+    con,
+    export_dir,
+    finish,
+    page_width,
+    pd,
+    plt,
+    tcol_source,
+    textwrap,
+):
     def _drivers():
         city = con.sql("""
             SELECT
@@ -958,10 +1075,15 @@ def _(acs_source, con, export_dir, finish, page_width, pd, plt, tcol_source, tex
                 va="bottom",
                 fontsize=8.5,
                 fontweight="bold",
+                color=colors["header"],
                 transform=ax.transAxes,
             )
         ax.plot(
-            [0, 1], [0.93, 0.93], color="#555555", linewidth=0.8, transform=ax.transAxes
+            [0, 1],
+            [0.93, 0.93],
+            color=colors["rule"],
+            linewidth=0.8,
+            transform=ax.transAxes,
         )
         for index, row in enumerate(drivers.itertuples(index=False)):
             y = 0.82 - index * 0.3
