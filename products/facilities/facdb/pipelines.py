@@ -20,6 +20,13 @@ from .geocode.parseAddress import parse_address, use_airport_name
 def bpl_libraries(df: pd.DataFrame):
     df["zipcode"] = df.address.apply(lambda x: str(x)[-6:])
     df["borough"] = "Brooklyn"
+    # BPL adds a cross street ("at Macon St.", "(near Ave. W)") that Geosupport can't read
+    df["address"] = df.address.str.replace(
+        r"\s*\((?:at|near)\s[^)]*\)|\s+(?:at|near)\s.*?(?=\s+Brooklyn,)",
+        "",
+        case=False,
+        regex=True,
+    )
     df = sanitize_df(df)
     df = parse_address(df, raw_address_field="address")
     df = Function1B(
