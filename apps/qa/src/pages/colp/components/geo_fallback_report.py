@@ -13,9 +13,8 @@ class GeoFallbackReport:
             """
             When Geosupport can't geocode an IPIS BBL (usually TAX LOT NOT FOUND for a
             retired or merged lot), the build looks for a current lot using the IPIS
-            address first, then the DCAS x/y, then a lot near the middle of the record's
-            tax block (less precise). The record is placed at PLUTO's point for that lot.
-            Records where none of these work have no location and are left out of COLP.
+            address first, then the DCAS x/y. The record is placed at PLUTO's point for
+            that lot. Records where neither works have no location and are left out of COLP.
             """
         )
         if self.geo_fallback is None:

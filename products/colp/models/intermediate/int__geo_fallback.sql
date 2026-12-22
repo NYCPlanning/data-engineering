@@ -11,8 +11,6 @@ COLP instead of dropped.
 Tries, in order:
     1) address: the lot Geosupport 1B returned for the IPIS address (python/geo_qaqc.py)
     2) dcas_xy: the MapPLUTO lot that the DCAS x/y point (EPSG:2263) falls in
-    3) block: a lot near the middle of the record's tax block (from its BBL). Less precise;
-       for records with no address or x/y, e.g. air rights lots missing from dof_air_rights_lots
 
 A fallback lot is only used if it's in PLUTO. The record's location is then
 PLUTO's point for that lot, so it's placed the same way as other COLP records.
@@ -92,44 +90,20 @@ dcas_xy_lots AS (
     ORDER BY p.natural_key, l.bbl
 ),
 
--- 3) A lot near the middle of the record's block: the MapPLUTO lot under a point
--- that's guaranteed to be inside the block's lots (st_pointonsurface)
-block_points AS (
-    SELECT
-        n.natural_key,
-        st_pointonsurface(st_union(l.geom)) AS geom
-    FROM not_geocoded AS n
-    INNER JOIN {{ source('recipe_sources', 'dcp_mappluto_wi') }} AS l
-        ON left(cast(cast(cast(l.bbl AS numeric) AS bigint) AS text), 6) = left(n.ipis_bbl, 6)
-    GROUP BY n.natural_key
-),
-
-block_lots AS (
-    SELECT DISTINCT ON (p.natural_key)
-        p.natural_key,
-        cast(cast(cast(l.bbl AS numeric) AS bigint) AS text) AS block_bbl
-    FROM block_points AS p
-    INNER JOIN {{ source('recipe_sources', 'dcp_mappluto_wi') }} AS l
-        ON st_intersects(p.geom, l.geom)
-    ORDER BY p.natural_key, l.bbl
-),
-
 candidates AS (
     SELECT
         n.*,
         a.address_bbl,
         x.dcas_xy_bbl,
-        b.block_bbl,
         (CASE
             WHEN pa.bbl IS NOT NULL THEN 'address'
             WHEN px.bbl IS NOT NULL THEN 'dcas_xy'
-            WHEN pb.bbl IS NOT NULL THEN 'block'
         END) AS fallback_source,
-        coalesce(pa.bbl, px.bbl, pb.bbl) AS fallback_bbl,
-        coalesce(pa.xcoord, px.xcoord, pb.xcoord) AS xcoord,
-        coalesce(pa.ycoord, px.ycoord, pb.ycoord) AS ycoord,
-        coalesce(pa.latitude, px.latitude, pb.latitude) AS latitude,
-        coalesce(pa.longitude, px.longitude, pb.longitude) AS longitude
+        coalesce(pa.bbl, px.bbl) AS fallback_bbl,
+        coalesce(pa.xcoord, px.xcoord) AS xcoord,
+        coalesce(pa.ycoord, px.ycoord) AS ycoord,
+        coalesce(pa.latitude, px.latitude) AS latitude,
+        coalesce(pa.longitude, px.longitude) AS longitude
     FROM not_geocoded AS n
     LEFT JOIN address_lots AS a
         ON n.natural_key = a.natural_key
@@ -139,10 +113,6 @@ candidates AS (
         ON a.address_bbl = pa.bbl
     LEFT JOIN pluto_lots AS px
         ON x.dcas_xy_bbl = px.bbl
-    LEFT JOIN block_lots AS b
-        ON n.natural_key = b.natural_key
-    LEFT JOIN pluto_lots AS pb
-        ON b.block_bbl = pb.bbl
 )
 
 SELECT
@@ -153,7 +123,6 @@ SELECT
     geosupport_msg,
     address_bbl,
     dcas_xy_bbl,
-    block_bbl,
     fallback_bbl,
     fallback_source,
     xcoord,
