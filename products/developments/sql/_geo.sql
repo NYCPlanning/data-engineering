@@ -177,11 +177,11 @@ geom_dob_bbl_mappluto AS (
         a.bbl,
         a.bin,
         a.geo_bbl,
-        coalesce(a.geom, st_centroid(b.wkb_geometry)) AS geom,
+        coalesce(a.geom, st_centroid(b.geom)) AS geom,
         CASE
             WHEN a.geomsource IS NOT NULL
                 THEN a.geomsource
-            WHEN a.geom IS NULL AND b.wkb_geometry IS NOT NULL
+            WHEN a.geom IS NULL AND b.geom IS NOT NULL
                 THEN 'BBL DOB MapPLUTO'
         END AS geomsource
     FROM geom_geosupport AS a
