@@ -82,7 +82,7 @@ env:
 
 #### Other DOB data
 
-- [ ] `dob_now_cofos` -> from [Open Data](https://data.cityofnewyork.us/Housing-Development/DOB-NOW-Certificate-of-Occupancy/pkdm-hqz6), covers March 2021 onward. It isn't in the weekly data sync, so ingest it before a build.
+- [ ] `dob_now_cofos` -> from [Open Data](https://data.cityofnewyork.us/Housing-Development/DOB-NOW-Certificate-of-Occupancy/pkdm-hqz6), covers March 2021 onward. Updated by the weekly data sync.
 - [ ] `dob_cofos` -> frozen at `20260107`, safe to ignore. DOB used to email it. It's still needed for certificates from before March 2021. See [DEVDB-SRC-02](data_issues.md#devdb-src-02).
 - [ ] `dob_now_applications` -> DOB contacts us via email that the data is ready, the data is downloaded from the DOB FTP using credentials, manually uploaded to DO and archived through ingest
 - [ ] `dob_now_permits` -> DOB contacts us via email that the data is ready, the data is downloaded from the DOB FTP using credentials, manually uploaded to DO and archived through ingest
