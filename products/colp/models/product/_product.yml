@@ -7,6 +7,10 @@ models:
     description: Fixes in seeds/modifications.csv that matched no record. Exported as csv.
   - name: colp
     description: The published COLP table. Exported as csv, shapefile and file geodatabase.
+    tests:
+      # Every house number starts with a digit (#414). Blank (NULL) is fine.
+      - dbt_utils.expression_is_true:
+          expression: "\"HNUM\" ~ '^[0-9]'"
     columns:
       - name: uid
         tests:
@@ -26,6 +30,8 @@ models:
     description: "Addresses with street name errors (GRC 11 or EE). Exported as csv."
   - name: ipis_hnum_errors
     description: "Addresses with house number errors (GRC 41 or 42). Exported as csv."
+  - name: ipis_hnum_fixes
+    description: "House numbers the build recovered from ALTERNATE ADDRESS (Excel turned them into dates) or blanked (not a house number). Exported as csv."
   - name: ipis_bbl_errors
     description: "Records whose address returns a different BBL than the record's. Exported as csv."
   - name: ipis_cd_errors
