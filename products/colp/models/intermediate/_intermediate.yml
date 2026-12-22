@@ -17,6 +17,20 @@ models:
       - name: old_name
         tests:
           - unique
+  - name: int__geo_fallback
+    description: >
+      A current lot and point for IPIS records whose BBL Geosupport can't geocode
+      (usually retired or merged lots). Tries the lot from the IPIS address (Geosupport 1B),
+      then the MapPLUTO lot the DCAS x/y falls in. Location is PLUTO's point for that lot.
+    columns:
+      - name: natural_key
+        tests:
+          - not_null
+          - unique
+      - name: fallback_source
+        tests:
+          - accepted_values:
+              values: ['address', 'dcas_xy']
   - name: int__colp_geocoded
     description: >
       IPIS records (except owner R) joined to their geocoding results, with cleaned
