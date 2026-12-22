@@ -12,8 +12,8 @@ g = Geosupport()
 def geocode(input):
     # collect inputs
     uid = str(input.pop("ogc_fid"))
-    hnum = input.pop("number")
-    sname = input.pop("street")
+    hnum = input.pop("house_number")
+    sname = input.pop("street_name")
     borough = input.pop("borough")
 
     try:
@@ -95,13 +95,6 @@ if __name__ == "__main__":
             text(select_query),
             conn,
         )
-
-    df = df.rename(
-        columns={
-            "latitude_(internal)": "latitude_internal",
-            "longitude_(internal)": "longitude_internal",
-        }
-    )
 
     records = df.to_dict("records")
 

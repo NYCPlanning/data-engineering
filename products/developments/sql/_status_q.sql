@@ -8,8 +8,8 @@ INPUTS:
     )
 
     dob_bis_permits (
-        job_number,
-        job_doc_number,
+        job__,
+        job_doc___,
         job_type,
         issuance_date
     )
@@ -25,12 +25,12 @@ OUTPUTS:
 */
 DROP TABLE IF EXISTS status_q_devdb;
 WITH
--- dob_bis_permits is now ingested raw; alias the cleaned column names back to
+-- dob_bis_permits is ingested raw; alias Socrata's API field names to
 -- the names this script expects
 permits AS (
     SELECT
-        job_number AS jobnum,
-        job_doc_number AS jobdocnum,
+        job__ AS jobnum,
+        job_doc___ AS jobdocnum,
         job_type AS jobtype,
         issuance_date AS issuancedate
     FROM dob_bis_permits
