@@ -17,7 +17,7 @@ models:
   - name: ipis_unmapped
     description: "IPIS records that couldn't be placed on a lot (no XCOORD). Dropped from colp. Exported as csv."
   - name: geo_fallback
-    description: "Records Geosupport couldn't geocode by BBL, placed by their address, DCAS x/y or tax block instead (int__geo_fallback). Exported as csv."
+    description: "Records Geosupport couldn't geocode by BBL, placed by their address or DCAS x/y instead (int__geo_fallback). Exported as csv."
   - name: ipis_modified_hnums
     description: "Records whose house number was changed for display. Exported as csv."
   - name: ipis_modified_names
