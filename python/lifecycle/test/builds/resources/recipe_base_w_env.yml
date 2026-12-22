@@ -1,0 +1,11 @@
+name: Tester
+product: db-test
+env:
+  BASE_VERSION: base_version
+  SHARED_VAR: from_base
+inputs:
+  missing_versions_strategy: find_latest
+  datasets:
+  - name: has_version_from_base_env
+    version_env_var: BASE_VERSION
+    file_type: csv
