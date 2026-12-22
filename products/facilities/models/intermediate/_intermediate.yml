@@ -38,7 +38,7 @@ models:
 
   - name: facdb_agency
     description: >
-      Enriches each facility record with operator type and oversight agency
+      Enriches each facility record with operator type and level and oversight agency
       details by joining facdb_base.opabbrev and overabbrev against the
       dcp_managing_agencies_lookup rows that operate facilities. Also gives
       every spelling of an operator's name one spelling, so an operator's

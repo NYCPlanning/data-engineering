@@ -33,6 +33,7 @@ SELECT
     facdb_agency.opname,
     facdb_agency.opabbrev,
     facdb_agency.optype,
+    facdb_agency.oplevel,
     facdb_agency.overagency,
     facdb_agency.overabbrev,
     facdb_agency.overlevel,

@@ -61,6 +61,7 @@ select
     coalesce(standardized_operators.opname, base.opname) as opname,
     base.opabbrev,
     op.optype,
+    op.overlevel as oplevel,
     base.overabbrev,
     ov.overagency,
     ov.overlevel
