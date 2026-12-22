@@ -5,6 +5,7 @@ Writes to data/exports/:
 - lot_ownership_<borough>.gpkg for each borough, like lot_ownership_bk.gpkg, with a lot_owners layer of the borough's
   lot polygons and a lot_links layer of lines between linked lots, for every pair with a lot in the borough
 - lot_owners.parquet and lot_links.parquet, the same tables as GeoParquet
+- lot_owners_<borough>.pmtiles for each borough, vector tiles of lot_owners for web maps like GeoLibre
 - lot_owners.csv and lot_links.csv, the same without geometry. lot_links joins to lots on bbl_a and bbl_b.
 
     python scripts/export.py
@@ -14,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import duckdb
+from freestiler import freestile_query
 
 PROJECT_DIR = Path(__file__).parent.parent
 DATABASE = PROJECT_DIR / "data" / "lot_ownership.duckdb"
@@ -36,6 +38,19 @@ def write_borough_gpkg(con: duckdb.DuckDBPyConnection, borough: str) -> None:
     # a second DuckDB COPY to the same GeoPackage replaces the file, so ogr2ogr adds the layer
     subprocess.run(["ogr2ogr", "-update", gpkg, links_gpkg], check=True)
     links_gpkg.unlink()
+
+
+def write_borough_pmtiles(borough: str) -> None:
+    # freestiler runs its own DuckDB, so it reads the GeoParquet export. It fails on a null geometry.
+    freestile_query(
+        f"SELECT * FROM read_parquet('{OUTPUT_DIR / 'lot_owners.parquet'}') "
+        f"WHERE borough = '{borough}' AND geom IS NOT NULL",
+        str(OUTPUT_DIR / f"lot_owners_{borough.lower()}.pmtiles"),
+        layer_name="lot_owners",
+        min_zoom=10,
+        max_zoom=14,
+        quiet=True,
+    )
 
 
 def main() -> None:
@@ -67,6 +82,9 @@ def main() -> None:
         con.sql(
             f"COPY (SELECT * EXCLUDE (geom) FROM lot_links) TO '{OUTPUT_DIR / 'lot_links.csv'}' (HEADER)"
         )
+
+    for borough in boroughs:
+        write_borough_pmtiles(borough)
 
     for path in sorted(OUTPUT_DIR.iterdir()):
         print(path)

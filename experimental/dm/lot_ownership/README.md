@@ -291,6 +291,7 @@ python scripts/export.py
 |---|---|
 | `lot_ownership_bk.gpkg`, and one for each other borough | two layers: `lot_owners`, with the borough's lot polygons, and `lot_links`, with a line between each pair of linked lots that has a lot in the borough |
 | `lot_owners.parquet`, `lot_links.parquet` | the same two tables as GeoParquet |
+| `lot_owners_bk.pmtiles`, and one for each other borough | vector tiles of the borough's lot polygons, for web maps like GeoLibre. Lots without a polygon are left out |
 | `lot_owners.csv` | `lot_owners`, without geometry |
 | `lot_links.csv` | `lot_links`, without geometry, which joins to lots on `bbl_a` and `bbl_b` |
 
@@ -299,3 +300,17 @@ The tests include the White Plains Road owner groups: a pair of lots with one ow
 To explore, `marimo edit notebooks/explore_ownership.py`. It reads `data/lot_ownership.duckdb`, so build first, and close it before building again: DuckDB allows one writer.
 
 To change dependencies, edit `requirements.in` and run `uv pip compile requirements.in -o requirements.txt --python-version 3.13`.
+
+### Opening PMTiles in GeoLibre
+
+GeoLibre opens PMTiles by URL, not from a local file.
+To open the exported ones, serve their folder on localhost:
+
+```bash
+python scripts/serve_tiles.py data/exports
+```
+
+Then in GeoLibre, go to Add data, Cloud formats, PMTiles Layer, and enter a URL like `http://127.0.0.1:8765/lot_owners_bk.pmtiles`.
+The tiles' layer is `lot_owners`.
+The server only runs while that terminal is open.
+It uses its own script because PMTiles readers ask for parts of the file, which `python -m http.server` can't serve.
