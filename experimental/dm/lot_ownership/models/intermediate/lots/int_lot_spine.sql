@@ -11,6 +11,7 @@ SELECT
     block,
     lot,
     address,
+    zipcode,
     cd,
     bldgclass,
     landuse,

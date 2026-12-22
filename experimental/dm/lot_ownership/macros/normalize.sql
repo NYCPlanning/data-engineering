@@ -75,9 +75,20 @@ regexp_replace(regexp_replace(regexp_replace(regexp_replace(
     '\bBOULEVARD\b', 'BLVD', 'g')
 {%- endmacro %}
 
-{#- the house number and street key, null when nothing's left #}
-{% macro address_key(s) -%}
-nullif(trim({{ norm_address(s) }}), '')
+{#- the house number and street, and the borough from the ZIP code, or the ZIP's first three digits outside the
+    city. One street address can be in several boroughs, and the rest of a ZIP is often mistyped or out of date.
+    Null without a ZIP. #}
+{% macro address_key(s, zip) -%}
+CASE WHEN regexp_matches(trim({{ zip }}), '^\d{5}') AND NOT starts_with(trim({{ zip }}), '00000')
+    THEN nullif(trim({{ norm_address(s) }}), '') || ' ' || CASE
+        WHEN left(trim({{ zip }}), 3) IN ('100', '101', '102') THEN 'MN'
+        WHEN left(trim({{ zip }}), 3) = '103' THEN 'SI'
+        WHEN left(trim({{ zip }}), 3) = '104' THEN 'BX'
+        WHEN left(trim({{ zip }}), 3) = '112' THEN 'BK'
+        WHEN left(trim({{ zip }}), 3) IN ('110', '111', '113', '114', '116') THEN 'QN'
+        ELSE left(trim({{ zip }}), 3)
+    END
+END
 {%- endmacro %}
 
 {#- a BBL from its parts, as text #}

@@ -13,7 +13,7 @@ WITH latest_deed AS (
 
 SELECT
     lot.bbl,
-    lot.borough = '{{ var("acris_borough_pluto") }}' AS has_acris_coverage,
+    lot.borough IN ('{{ var("acris_boroughs").keys() | join("', '") }}') AS has_acris_coverage,
     latest_deed.latest_deed_date,
     latest_deed.latest_deed_grantees,
     CASE WHEN latest_deed.bbl IS NOT NULL

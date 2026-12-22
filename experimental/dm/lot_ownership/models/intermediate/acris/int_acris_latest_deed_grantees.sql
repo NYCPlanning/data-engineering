@@ -17,6 +17,6 @@ SELECT DISTINCT
     {{ bare_key('grantee.name') }} AS bare_key,
     {{ person_key('grantee.name') }} AS person_key,
     concat_ws(', ', grantee.address_1, grantee.address_2, grantee.city, grantee.state, grantee.zip) AS address,
-    {{ address_key('grantee.address_1') }} AS address_key
+    {{ address_key('grantee.address_1', 'grantee.zip') }} AS address_key
 FROM latest
 INNER JOIN {{ ref('stg_acris_second_parties') }} AS grantee USING (document_id)

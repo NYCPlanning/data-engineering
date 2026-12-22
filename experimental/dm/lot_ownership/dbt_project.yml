@@ -15,17 +15,15 @@ on-run-start:
   - "SET GLOBAL http_retries = 5"
 
 vars:
-  # ACRIS is only read for this borough so far (Legals' borough code)
-  acris_borough: "2"
-  # the same borough as PLUTO writes it, for lots with deeds to compare
-  acris_borough_pluto: BX
+  # boroughs ACRIS is read for, as PLUTO writes them and as Legals codes them. Staten Island deeds aren't in ACRIS.
+  acris_boroughs: {MN: "1", BX: "2", BK: "3", QN: "4"}
   # document types that convey ownership, from the control codes' "DEEDS AND OTHER CONVEYANCES" class. Leaves
   # out contracts, leases, easements, and transfer on death deeds, whose party two doesn't own the lot yet or at all.
   acris_deed_types: ["DEED", "DEEDO", "DEED, RC", "DEED, LE", "DEEDP", "CORRD", "CONDEED", "IDED", "REIT"]
   # grantee and NYS process addresses used by more lot owners than this don't link lots
   max_address_owner_names: 10
   # boroughs in the outputs
-  output_boroughs: ["BX"]
+  output_boroughs: ["MN", "BX", "BK", "QN", "SI"]
 
 models:
   lot_ownership:

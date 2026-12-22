@@ -29,7 +29,7 @@ def _(mo):
 
     Can we link a lot's owner name from PTS to a NYS DOS entity, and group lots by owner beyond what identical
     PTS names already show? This explores what the dbt project builds, so run `dbt build` first. ACRIS covers
-    the Bronx only.
+    every borough but Staten Island. The summaries below are for the Bronx.
     """)
     return
 

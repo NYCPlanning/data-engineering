@@ -3,7 +3,7 @@ version: 2
 models:
   - name: lot_owners
     description: >
-      One row per tax lot in the output boroughs. Grain: bbl. Exported as a GeoPackage and a CSV.
+      One row per tax lot in the output boroughs. Grain: bbl. Exported as a CSV, and as polygons in the GeoPackage.
       {{ doc("lot_caveats") }}
     columns:
       - name: bbl
@@ -73,11 +73,13 @@ models:
         description: '{{ doc("is_linked_by_address_on_block") }}'
       - name: lot_group
         description: '{{ doc("lot_group") }}'
+      - name: is_in_white_plains_road_study
+        description: "True for the 63 lots in the White Plains Road development site study, the lots in the white_plains_road_owner_groups seed."
       - name: geom
         description: '{{ doc("geom") }}'
   - name: lot_links
     description: >
-      One row per pair of lots that share at least one link, lower BBL first. Grain: bbl_a, bbl_b. Pairs with at least one lot in the output boroughs. Exported as a CSV.
+      One row per pair of lots that share at least one link, lower BBL first. Grain: bbl_a, bbl_b. Pairs with at least one lot in the output boroughs. Exported as a CSV, and as lines in the GeoPackage.
       A pair can share several things. Uncounted links (busy or government addresses) aren't pairs.
     columns:
       - name: bbl_a
@@ -114,3 +116,5 @@ models:
         description: '{{ doc("shared_grantee_address") }}'
       - name: shared_process_address
         description: '{{ doc("shared_process_address") }}'
+      - name: geom
+        description: '{{ doc("pair_geom") }}'

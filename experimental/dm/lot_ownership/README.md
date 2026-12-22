@@ -4,7 +4,7 @@ Exploring whether we can find lots with a common owner that PLUTO's owner names 
 A dbt project over source data in edm-recipes builds the outputs, and a marimo notebook explores what it builds. It has its own venv.
 
 > [!NOTE]
-> ACRIS is only read for the Bronx so far, so the deed steps and columns only cover Bronx lots, and the outputs and results are for the Bronx.
+> The outputs cover the whole city. Staten Island deeds aren't in ACRIS, so the deed steps and columns don't cover Staten Island lots.
 
 ## How it works
 
@@ -25,10 +25,11 @@ Two lots are linked when they share any of these:
 |---|---|
 | the same registered business | `YBX 4175, LLC` and `YBX 4175 LLC`, which match one DOS ID |
 | the same owner name, once spelling is cleaned up | `MARTIN, JAMES` and `MR. & MRS. JAMES MARTIN`, or `PUBLIC STORAGE` and `PUBLIC STORAGE, INC.` |
-| the same address for the buyer on each lot's latest deed (Bronx only) | `RONGAR REALTY/NEW YORK I` and `RONGER REALTY OF N.Y., INC.`, whose deeds both list 2916 White Plains Rd |
+| the same address for the buyer on each lot's latest deed (not on Staten Island) | `RONGAR REALTY/NEW YORK I` and `RONGER REALTY OF N.Y., INC.`, whose deeds both list 2916 White Plains Rd |
 | the same process address in the state registry | `4202 ONEIDA AVENUE, LLC` and `809 CLARENCE AVENUE, LLC`, both at 941 McLean Ave |
 
 **3. Leave out clues that are too common.**
+Addresses only match in the same borough, judged by ZIP code, and an address without a ZIP doesn't link anything.
 An address doesn't count when more than 10 owners use it, like a law firm or a management company, or when a government agency is one of the buyers there.
 For a person, a deed address only counts when another owner there shares a word of their name.
 Otherwise people who lived in the same apartment building when they bought would be linked.
@@ -46,7 +47,7 @@ How well it works: on White Plains Road, a development site study grouped 63 lot
 All 43 pairs of lots it found had one owner are linked, and none of the 11 pairs judged by name to have different owners are.
 Those lots are all neighbors, so links between blocks haven't been checked yet.
 
-The outputs are `lot_owners`, one row per Bronx lot with its owner, business match, latest deed, and group, and `lot_links`, one row per pair of linked lots with what they share.
+The outputs are `lot_owners`, one row per lot with its owner, business match, latest deed, and group, and `lot_links`, one row per pair of linked lots with what they share.
 To find the lots likely owned with one lot, look up its BBL in `bbl_a` or `bbl_b` of `lot_links`, and filter on `is_same_block` and the `shares_` columns for the clues you trust.
 
 ## Sources
@@ -65,7 +66,7 @@ The dbt project reads each source from edm-recipes in place, at the versions in 
 | `dof_acris_document_control_codes` ([ACRIS Document Control Codes](https://data.cityofnewyork.us/d/7isb-wh4c)) | 20260805 | not read. What each document type is and what its parties mean, which the `acris_deed_types` var is picked from |
 
 `dof_acris_second_parties` is only party 2 of each document, which is the grantee on a deed.
-Deeds come from Master by the `acris_deed_types` var and the Bronx from Legals, since Master's `recorded_borough` is `1` for most recent documents wherever the lot is.
+Deeds come from Master by the `acris_deed_types` var and the borough from Legals, since Master's `recorded_borough` is `1` for most recent documents wherever the lot is.
 
 New York's LLC Transparency Act filings would name the people behind LLCs, but they aren't public.
 
@@ -140,7 +141,7 @@ Two lots are linked when they share one of these and it counts for both lots.
 |---|---|---|
 | DOS ID | lots whose owner names matched the same NYS entity | always counts |
 | owner name | individuals with the same person key, or entities and trusts without a DOS ID with the same name once entity suffixes are dropped | always counts |
-| grantee address (Bronx) | lots whose latest deeds went to someone at the same address | a government is a grantee there, more than 10 lot owners use it, or the lot is owned by an individual whose name shares no word with another owner there |
+| grantee address (not Staten Island) | lots whose latest deeds went to someone at the same address | a government is a grantee there, more than 10 lot owners use it, or the lot is owned by an individual whose name shares no word with another owner there |
 | NYS process address | lots whose entity uses it, and entity-owned lots at that address | more than 10 lot owners use it |
 
 The individual rule leaves out buyers who lived at an address, often an apartment building, owned or rented by someone unrelated.
@@ -179,6 +180,8 @@ It also drops some real links, like `YONGCHANG REALTY LLC` and `LIN, YONG ZHEN`,
    - a normalized owner name: the person key for individuals, or the name without its entity suffix for entities and trusts without a DOS ID
    - a grantee address on their latest deeds
    - a NYS process address, either the owning entity's process address or the lot's own address when an entity owns the lot
+
+   Addresses match on the house number and street, and on the borough from the ZIP code, since one street address can be in several boroughs. Outside the city they match on the ZIP's first three digits. The rest of a ZIP is often mistyped or out of date.
 9. Count each lot's linked lots, citywide and on its own tax block, using only links that count (see [Links](#links)).
    Only lot owners count toward the limit of 10 per address, so a building full of law offices that own no lots doesn't hide one owner's office in it.
 
@@ -188,29 +191,39 @@ HPD head officers are measured but not used as a link, since they include co-op 
 ## Results
 
 From `dim_lot`'s `lot_group` and `dim_lot_pair`, with the source versions above.
-Every Bronx lot is in exactly one group, checked top to bottom.
+Every lot is in exactly one group, checked top to bottom.
 A link through an owner name is one PLUTO's names nearly show already: the same name up to spelling, punctuation, and entity suffixes. A link through an address is one they don't.
 
 | Group | Lots | % |
 |---|---|---|
-| A. public ownership | 2,039 | 2.3 |
-| B. no owner name | 483 | 0.5 |
-| C. linked on its tax block through an owner name | 10,160 | 11.4 |
-| D. linked on its tax block only through an address | 2,629 | 2.9 |
-| E. linked only off its tax block, through an owner name | 12,617 | 14.1 |
-| F. linked only off its tax block, only through an address | 8,614 | 9.6 |
-| G. not linked to another lot | 52,820 | 59.1 |
-| total | 89,362 | 100.0 |
+| A. public ownership | 14,488 | 1.7 |
+| B. no owner name | 9,236 | 1.1 |
+| C. linked on its tax block through an owner name | 66,794 | 7.8 |
+| D. linked on its tax block only through an address | 14,592 | 1.7 |
+| E. linked only off its tax block, through an owner name | 128,240 | 14.9 |
+| F. linked only off its tax block, only through an address | 68,599 | 8.0 |
+| G. not linked to another lot | 556,335 | 64.8 |
+| total | 858,284 | 100.0 |
 
-The same Bronx lots by kind of link. These overlap, since a lot can have several kinds.
+By borough. Staten Island has few address links, since its deeds aren't in ACRIS.
 
-| Link | Lots linked | % of Bronx lots | Lots linked on their tax block | % |
+| Borough | Lots | % not linked (G) | % linked only through an address (D, F) |
+|---|---|---|---|
+| Manhattan | 42,504 | 46.2 | 23.3 |
+| Bronx | 89,362 | 60.0 | 11.6 |
+| Brooklyn | 276,106 | 63.2 | 12.3 |
+| Queens | 324,483 | 67.1 | 8.2 |
+| Staten Island | 125,829 | 72.1 | 1.8 |
+
+The same lots by kind of link. These overlap, since a lot can have several kinds.
+
+| Link | Lots linked | % of lots | Lots linked on their tax block | % |
 |---|---|---|---|---|
-| `latest_deed_grantee_address` | 19,314 | 21.6 | 9,532 | 10.7 |
-| `pts_person_name` | 14,455 | 16.2 | 4,368 | 4.9 |
-| `nys_process_address` | 9,558 | 10.7 | 3,905 | 4.4 |
-| `dos_id` | 6,175 | 6.9 | 4,340 | 4.9 |
-| `pts_entity_name` | 2,525 | 2.8 | 1,485 | 1.7 |
+| `pts_person_name` | 137,864 | 16.1 | 28,257 | 3.3 |
+| `latest_deed_grantee_address` | 119,955 | 14.0 | 43,070 | 5.0 |
+| `nys_process_address` | 73,993 | 8.6 | 27,941 | 3.3 |
+| `dos_id` | 41,290 | 4.8 | 29,690 | 3.5 |
+| `pts_entity_name` | 17,812 | 2.1 | 9,119 | 1.1 |
 
 Groups E and F are the least reliable.
 Person names are linked citywide, so group E includes different people with common names.
@@ -235,7 +248,7 @@ The intermediate models are grouped by source (`nys/`, `acris/`) and by grain (`
 `int_lot_links` is the one row per lot and thing it shares, with `is_counted`, and `int_lot_pairs` joins it to itself.
 
 Lots and pairs are built citywide, since owner names and NYS entities cover the city.
-Only ACRIS is limited to the Bronx, by the `acris_borough` var.
+ACRIS is read for the boroughs in the `acris_boroughs` var, which leaves out Staten Island.
 
 ## Labels
 
@@ -276,9 +289,9 @@ python scripts/export.py
 
 | File | What's in it |
 |---|---|
-| `lot_owners.gpkg` | `lot_owners`, with lot polygons |
-| `lot_owners.csv` | the same, without geometry |
-| `lot_links.csv` | `lot_links`, which joins to lots on `bbl_a` and `bbl_b` |
+| `lot_ownership.gpkg` | two layers: `lot_owners`, with lot polygons, and `lot_links`, with a line between each pair of linked lots |
+| `lot_owners.csv` | `lot_owners`, without geometry |
+| `lot_links.csv` | `lot_links`, without geometry, which joins to lots on `bbl_a` and `bbl_b` |
 
 The tests include the White Plains Road owner groups: a pair of lots with one owner that isn't linked fails the build, and a linked pair with different owners is a warning.
 

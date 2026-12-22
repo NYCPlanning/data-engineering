@@ -10,4 +10,4 @@ INNER JOIN {{ ref('stg_acris_legals') }} AS legals USING (document_id)
 WHERE
     master.doc_type IN ('{{ var("acris_deed_types") | join("', '") }}')
     -- Master's recorded_borough is 1 for most recent documents wherever the lot is, so Legals sets the borough
-    AND legals.borough = '{{ var("acris_borough") }}'
+    AND legals.borough IN ('{{ var("acris_boroughs").values() | join("', '") }}')

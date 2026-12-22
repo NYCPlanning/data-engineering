@@ -19,9 +19,9 @@ FROM (
     UNION ALL
     SELECT
         bbl,
-        {{ norm_address('address') }}
+        {{ address_key('address', 'zipcode') }}
     FROM {{ ref('int_lot_owners') }}
     WHERE
         (is_owned_by_an_entity OR is_owned_by_a_trust)
-        AND {{ norm_address('address') }} IN (SELECT process_address_key FROM entity_address)
+        AND {{ address_key('address', 'zipcode') }} IN (SELECT process_address_key FROM entity_address)
 )

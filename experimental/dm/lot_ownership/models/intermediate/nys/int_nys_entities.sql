@@ -10,7 +10,7 @@ SELECT
     filing_date,
     process_name,
     concat_ws(' ', process_address_1, process_address_2, process_city, process_zip) AS process_address,
-    {{ address_key('process_address_1') }} AS process_address_key,
+    {{ address_key('process_address_1', 'process_zip') }} AS process_address_key,
     ceo_name,
     registered_agent_name
 FROM {{ ref('stg_nys_entities') }}

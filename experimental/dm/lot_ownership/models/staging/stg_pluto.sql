@@ -4,6 +4,7 @@ SELECT
     block::INT AS block,
     lot::INT AS lot,
     address,
+    zipcode,
     cd,
     bldgclass,
     landuse,

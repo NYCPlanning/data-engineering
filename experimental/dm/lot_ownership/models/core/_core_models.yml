@@ -122,3 +122,5 @@ models:
         description: '{{ doc("shared_grantee_address") }}'
       - name: shared_process_address
         description: '{{ doc("shared_process_address") }}'
+      - name: geom
+        description: '{{ doc("pair_geom") }}'

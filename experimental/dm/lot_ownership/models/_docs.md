@@ -33,6 +33,8 @@ Bronx, so the deed columns and grantee address links are null or missing elsewhe
 {% docs is_linked_by_address %}Linked to another lot through a grantee or NYS process address, which PLUTO doesn't show.{% enddocs %}
 {% docs is_linked_by_address_on_block %}The same, to a lot on this lot's tax block.{% enddocs %}
 {% docs lot_group %}One summary group per lot, A to G, checked in that order. Groups E and F are the least reliable.{% enddocs %}
+{% docs pair_geom %}A straight line between a point inside each lot, in EPSG:4326. Null when either lot has no MapPLUTO polygon.{% enddocs %}
+
 {% docs geom %}The lot's polygon from MapPLUTO, clipped to the shoreline, in EPSG:4326. Null for the few lots MapPLUTO has no polygon for.{% enddocs %}
 
 {% docs bbl_a %}The lower BBL of the pair.{% enddocs %}
@@ -44,5 +46,5 @@ Bronx, so the deed columns and grantee address links are null or missing elsewhe
 {% docs shares_grantee_address %}A grantee on each lot's latest deeds has the same house number and street. Addresses with more than 10 owner names or a government grantee don't count, and neither do individuals unless another owner there shares a name word. Bronx only.{% enddocs %}
 {% docs shares_process_address %}Each lot's owning entity, or the lot's own address, is at the same NYS process address, with 10 or fewer owner names there.{% enddocs %}
 {% docs shared_dos_id %}The DOS ID they share, if any.{% enddocs %}
-{% docs shared_grantee_address %}The normalized grantee address they share, if any. The lowest when there are several.{% enddocs %}
-{% docs shared_process_address %}The normalized process address they share, if any. The lowest when there are several.{% enddocs %}
+{% docs shared_grantee_address %}The normalized grantee address and borough they share, if any. The lowest when there are several.{% enddocs %}
+{% docs shared_process_address %}The normalized process address and borough they share, if any. The lowest when there are several.{% enddocs %}
