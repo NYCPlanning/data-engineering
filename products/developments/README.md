@@ -77,6 +77,8 @@ env:
 [Run Data Sync action](https://github.com/NYCPlanning/data-engineering/actions/workflows/developments_datasync.yml) to update these. It runs weekly, so it's enough to see that the latest ran successfully
 
 - [ ] `hpd_hny_units_by_building`
+
+If HPD sends an extract before publishing on Open Data, archive it as `hpd_hny_units_by_building_internal` and use that in the recipe. Check first that addresses and BBLs are masked for `CONFIDENTIAL` projects.
 - [ ]  `dob_bis_permits`
 - [ ]  `dob_bis_applications`
 

@@ -39,7 +39,11 @@ inputs:
     - name: doe_eszones
     - name: doe_mszones
     - name: doe_school_subdistricts
-    - name: hpd_hny_units_by_building
+    # HPD's extract for 26Q4. Open Data's version (hpd_hny_units_by_building) has different
+    # column names, so switching back means updating _hny_union.sql and geocode_hpd_hny.py
+    - name: hpd_hny_units_by_building_internal
+      version: 20261214
+      import_as: hpd_hny_units_by_building
     - name: hpd_historical_units_by_building
     - name: dob_now_applications
     - name: dob_now_permits
