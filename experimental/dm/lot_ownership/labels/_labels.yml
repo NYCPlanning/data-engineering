@@ -1,0 +1,10 @@
+version: 2
+
+seeds:
+  - name: white_plains_road_owner_groups
+    description: >
+      Lots along White Plains Road in the Bronx grouped by owner, from a development site study. Only lots in
+      the same site or owner group are labeled. See the README's Labels section.
+    columns:
+      - name: bbl
+        data_tests: [not_null, unique]

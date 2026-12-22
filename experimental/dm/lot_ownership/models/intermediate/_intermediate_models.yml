@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: int_lot_spine
+    columns:
+      - name: bbl
+        data_tests: [unique, not_null]
+  - name: int_lot_nys_features
+    columns:
+      - name: bbl
+        data_tests: [unique, not_null]
+  - name: int_lot_owners
+    columns:
+      - name: bbl
+        data_tests: [unique, not_null]
+  - name: int_lot_deed_features
+    columns:
+      - name: bbl
+        data_tests: [unique, not_null]
+  - name: int_lot_link_features
+    columns:
+      - name: bbl
+        data_tests: [unique, not_null]
+  - name: int_lot_link_groups
+    columns:
+      - name: bbl
+        data_tests: [unique, not_null]
+  - name: int_grantee_addresses
+    columns:
+      - name: address_key
+        data_tests: [unique, not_null]
+  - name: int_process_addresses
+    columns:
+      - name: process_address_key
+        data_tests: [unique, not_null]
+  - name: int_nys_process_addresses
+    columns:
+      - name: process_address_key
+        data_tests: [unique, not_null]

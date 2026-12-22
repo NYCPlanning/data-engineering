@@ -1,0 +1,55 @@
+name: lot_ownership
+profile: lot_ownership
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["labels"]
+test-paths: ["tests"]
+
+# dbt v2 doesn't apply a DuckDB profile's settings, so they're set here
+on-run-start:
+  # DuckDB spills here when a query outgrows memory
+  - "SET GLOBAL temp_directory = '.tmp'"
+  # the larger sources take minutes to read from edm-recipes, longer than the 30 second default
+  - "SET GLOBAL http_timeout = 600"
+  - "SET GLOBAL http_retries = 5"
+
+vars:
+  # boroughs ACRIS is read for, as PLUTO writes them and as Legals codes them. Staten Island deeds aren't in ACRIS.
+  acris_boroughs: {MN: "1", BX: "2", BK: "3", QN: "4"}
+  # document types that convey ownership, from the control codes' "DEEDS AND OTHER CONVEYANCES" class. Leaves
+  # out contracts, leases, easements, and transfer on death deeds, whose party two doesn't own the lot yet or at all.
+  acris_deed_types: ["DEED", "DEEDO", "DEED, RC", "DEED, LE", "DEEDP", "CORRD", "CONDEED", "IDED", "REIT"]
+  # grantee and NYS process addresses used by more lot owners than this don't link lots
+  max_address_owner_names: 10
+  # boroughs in the outputs
+  output_boroughs: ["MN", "BX", "BK", "QN", "SI"]
+
+models:
+  lot_ownership:
+    staging:
+      # tables, so each source is downloaded from edm-recipes once
+      +materialized: table
+    intermediate:
+      +materialized: view
+    core:
+      +materialized: table
+    product:
+      +materialized: table
+
+seeds:
+  lot_ownership:
+    link_sample:
+      +enabled: false
+    white_plains_road_owner_groups:
+      +column_types:
+        bbl: varchar
+        merger_id: varchar
+
+data_tests:
+  +store_failures: true
+  +schema: "_tests"
+
+flags:
+  fail-fast: true
+  send_anonymous_usage_stats: false

@@ -1,0 +1,130 @@
+version: 2
+
+models:
+  - name: lot_owners
+    description: >
+      One row per tax lot in the output boroughs. Grain: bbl. Exported as a CSV, and as polygons in the GeoPackage.
+      {{ doc("lot_caveats") }}
+    columns:
+      - name: bbl
+        description: '{{ doc("bbl") }}'
+        data_tests:
+          - unique
+          - not_null
+      - name: borough
+        description: '{{ doc("borough") }}'
+      - name: block
+        description: 'The tax block number.'
+      - name: lot
+        description: 'The tax lot number.'
+      - name: address
+        description: "The lot's address in PLUTO."
+      - name: owner_name
+        description: '{{ doc("owner_name") }}'
+      - name: owner_type
+        description: '{{ doc("owner_type") }}'
+      - name: has_public_ownership
+        description: '{{ doc("has_public_ownership") }}'
+      - name: is_owned_by_an_entity
+        description: '{{ doc("is_owned_by_an_entity") }}'
+      - name: is_owned_by_a_trust
+        description: '{{ doc("is_owned_by_a_trust") }}'
+      - name: is_owned_by_an_individual
+        description: '{{ doc("is_owned_by_an_individual") }}'
+      - name: has_no_owner_name
+        description: '{{ doc("has_no_owner_name") }}'
+      - name: is_fully_tax_exempt
+        description: '{{ doc("is_fully_tax_exempt") }}'
+      - name: is_condo_billing_lot
+        description: '{{ doc("is_condo_billing_lot") }}'
+      - name: has_one_nys_entity
+        description: '{{ doc("has_one_nys_entity") }}'
+      - name: has_several_nys_entities
+        description: '{{ doc("has_several_nys_entities") }}'
+      - name: nys_match_method
+        description: '{{ doc("nys_match_method") }}'
+      - name: nys_entity_name
+        description: '{{ doc("nys_entity_name") }}'
+      - name: dos_id
+        description: '{{ doc("dos_id") }}'
+      - name: process_address_nys_entities
+        description: '{{ doc("process_address_nys_entities") }}'
+      - name: has_hpd_registration
+        description: '{{ doc("has_hpd_registration") }}'
+      - name: has_acris_coverage
+        description: '{{ doc("has_acris_coverage") }}'
+      - name: latest_deed_date
+        description: '{{ doc("latest_deed_date") }}'
+      - name: latest_deed_grantees
+        description: '{{ doc("latest_deed_grantees") }}'
+      - name: is_pts_owner_a_latest_grantee
+        description: '{{ doc("is_pts_owner_a_latest_grantee") }}'
+      - name: linked_lots
+        description: '{{ doc("linked_lots") }}'
+      - name: linked_lots_on_block
+        description: '{{ doc("linked_lots_on_block") }}'
+      - name: is_linked_by_owner_name
+        description: '{{ doc("is_linked_by_owner_name") }}'
+      - name: is_linked_by_owner_name_on_block
+        description: '{{ doc("is_linked_by_owner_name_on_block") }}'
+      - name: is_linked_by_address
+        description: '{{ doc("is_linked_by_address") }}'
+      - name: is_linked_by_address_on_block
+        description: '{{ doc("is_linked_by_address_on_block") }}'
+      - name: lot_group
+        description: '{{ doc("lot_group") }}'
+      - name: link_group_id
+        description: '{{ doc("link_group_id") }}'
+      - name: link_group_name
+        description: '{{ doc("link_group_name") }}'
+      - name: link_group_lots
+        description: '{{ doc("link_group_lots") }}'
+      - name: is_in_white_plains_road_study
+        description: "True for the 63 lots in the White Plains Road development site study, the lots in the white_plains_road_owner_groups seed."
+      - name: geom
+        description: '{{ doc("geom") }}'
+  - name: lot_links
+    description: >
+      One row per pair of lots that share at least one link, lower BBL first. Grain: bbl_a, bbl_b. Pairs with at least one lot in the output boroughs. Exported as a CSV, and as lines in the GeoPackage.
+      A pair can share several things. Uncounted links (busy or government addresses) aren't pairs.
+    columns:
+      - name: link_id
+        description: '{{ doc("link_id") }}'
+      - name: bbl_a
+        description: '{{ doc("bbl_a") }}'
+      - name: bbl_b
+        description: '{{ doc("bbl_b") }}'
+      - name: borough_a
+        description: "Lot A's borough."
+      - name: borough_b
+        description: "Lot B's borough."
+      - name: owner_name_a
+        description: "Lot A's PTS owner name."
+      - name: owner_name_b
+        description: "Lot B's PTS owner name."
+      - name: address_a
+        description: "Lot A's address in PLUTO."
+      - name: address_b
+        description: "Lot B's address in PLUTO."
+      - name: is_same_block
+        description: '{{ doc("is_same_block") }}'
+      - name: shares_dos_id
+        description: '{{ doc("shares_dos_id") }}'
+      - name: shares_entity_name
+        description: '{{ doc("shares_entity_name") }}'
+      - name: shares_person_name
+        description: '{{ doc("shares_person_name") }}'
+      - name: shares_grantee_address
+        description: '{{ doc("shares_grantee_address") }}'
+      - name: shares_process_address
+        description: '{{ doc("shares_process_address") }}'
+      - name: link_kinds
+        description: '{{ doc("link_kinds") }}'
+      - name: shared_dos_id
+        description: '{{ doc("shared_dos_id") }}'
+      - name: shared_grantee_address
+        description: '{{ doc("shared_grantee_address") }}'
+      - name: shared_process_address
+        description: '{{ doc("shared_process_address") }}'
+      - name: geom
+        description: '{{ doc("pair_geom") }}'

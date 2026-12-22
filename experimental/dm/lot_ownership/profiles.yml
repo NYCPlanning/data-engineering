@@ -1,0 +1,18 @@
+lot_ownership:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "./data/lot_ownership.duckdb"
+      schema: main
+      threads: 4
+      extensions:
+        - httpfs
+        - spatial
+      # the same S3 credentials dcpy uses, from the repo's root .env
+      secrets:
+        - type: s3
+          key_id: "{{ env_var('AWS_ACCESS_KEY_ID') }}"
+          secret: "{{ env_var('AWS_SECRET_ACCESS_KEY') }}"
+          endpoint: "{{ env_var('AWS_S3_ENDPOINT') | replace('https://', '') }}"
+          region: us-east-1
