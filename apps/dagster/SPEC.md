@@ -18,13 +18,16 @@ is those calls chained. So the same chain runs as plain Python.
   location it wrote. The connector can be the local filesystem during a run or a store
   (builds, drafts, published versions, recipes); the stage doesn't care which. It never finds
   its input from the working directory, the environment, a branch name, or wherever the
-  previous stage happened to write. Upload, promote, publish and distribute are stages whose
-  output location is in a different store from their input.
+  previous stage happened to write. Promote, publish and distribute are stages whose output location is in
+  a different store from their input.
 - **Stages chain by value**: the location one returns is the next one's input.
-- **A build has a build root**, a first-class location holding `plan/`, `build/`,
-  `package/` and `qa/`. Lifecycle owns that layout; each stage is handed the exact location
-  it reads (package gets the build's raw outputs, not the root) and returns the one it wrote,
-  so no stage knows where another stage keeps its files.
+- **Each stage writes its own output to its store.** A stage ends by pushing its output
+  folder through its configured connector, to its key: for a build, lifecycle's layout names
+  it `{product}/{build id}/{stage}/`. Upload isn't a stage. A build is its build id; the
+  shared prefix matters only to the store (a build is deleted whole). Each stage is handed
+  the exact location it reads (package gets the build's raw outputs, not the build), so no
+  stage knows where another keeps its files, and building from an earlier build's outputs
+  is just handing package that build's key.
 - **Every stage writes a receipt beside its output** (see Receipts and logs); Dagster's
   metadata comes from it.
 - **Requests are the only configuration surface.** Dagster's run config is the request
@@ -37,8 +40,8 @@ is those calls chained. So the same chain runs as plain Python.
 
 Smells: an op doing more than resolve, call, report; a stage taking a context object and
 digging its inputs out of it; environment or working directory as the channel between
-stages (product commands may need both, inside the stage that runs them); optional
-fan-in (`upload(output, package=None, qa=None)`); returning None for "nothing to do" instead
+stages (product commands may need both, inside the stage that runs them); a separate upload
+step fanning in every stage's output; returning None for "nothing to do" instead
 of an empty output with its receipt; reporting that re-reads the store; flags that skip
 stages; the same rule implemented twice; lifecycle naming an orchestrator.
 
