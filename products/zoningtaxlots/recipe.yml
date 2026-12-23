@@ -45,3 +45,17 @@ stage_config:
         run: dbt build
         command_type: shell
     destination: edm.publishing.builds
+
+# The build's package stage: each file as the transform exported it (format: copy), by
+# dataset, into package/{dataset}/. The database takes product metadata's filename
+# (file_id); the QA tables, which have no product metadata, go in qaqc.
+package:
+  files:
+  - {dataset: ztl, input: dataset_files/zoningtaxlot_db.csv, format: copy, file_id: primary_csv, filename: zoning_tax_lot_database.csv}
+  - {dataset: qaqc, input: dataset_files/qaqc_frequency.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc_bbl.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc_mismatch.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qc_versioncomparison.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc_null.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qc_bbldiffs.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qc_bbldiffs.gdb.zip, format: copy}
