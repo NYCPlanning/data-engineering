@@ -148,85 +148,83 @@ def test_list_packages_and_receipts(published, tmp_path):
     assert LAYOUT.list_packages("nothing", storage) == []
 
 
-def _recipe(products_dir: Path, product: str, text: str) -> None:
-    (products_dir / product).mkdir(parents=True)
-    (products_dir / product / "recipe.yml").write_text(text)
+def _put(*keys: str) -> None:
+    for key in keys:
+        s3.client().put_object(Bucket=PUBLISHING_BUCKET, Key=key, Body=b"x")
 
 
-IN_BUILD = """product: built
+def test_package_datasets_come_from_the_recipe(tmp_path):
+    """What package assets are defined from, at code load: the recipe's package section."""
+    root = tmp_path / "products"
+    (root / "built").mkdir(parents=True)
+    (root / "built" / "recipe.yml").write_text(
+        """product: built
 package:
   files:
   - {dataset: built, input: t, format: parquet}
   - {dataset: [built, built_by_borough], input: u, format: csv}
 """
-
-
-@pytest.fixture
-def products_dir(tmp_path, monkeypatch):
-    """`built` packages in its build; `colp` has a recipe without a package section."""
-    root = tmp_path / "products"
-    _recipe(root, "built", IN_BUILD)
-    _recipe(root, "colp", "product: colp\n")
-    monkeypatch.setattr(products, "PRODUCTS_DIR", root)
-    return root
-
-
-def test_package_datasets_come_from_the_recipe(products_dir):
-    assert products.package_datasets("built") == ["built", "built_by_borough"]
-    assert products.package_datasets("colp") == []
-    assert products.package_datasets("no_folder") == []
-
-
-def test_package_key_resolves_in_build_or_from_bytes(products_dir):
-    # in the build: the published version's package/ folder
-    assert packages.packages_in_build("built")
-    assert (
-        packages.package_key("built", "24Q3", "built_by_borough")
-        == "built/24Q3/published/package/built_by_borough"
     )
-    # the stopgap, from BYTES: the version's packages/ folder
-    assert not packages.packages_in_build("colp")
-    assert packages.package_key("colp", "24c", "colp") == "colp/24c/packages/colp"
-    assert packages.package_key("no_folder", "1", "x") == "no_folder/1/packages/x"
+    (root / "colp").mkdir()
+    (root / "colp" / "recipe.yml").write_text("product: colp\n")
+    assert products.package_datasets("built", root) == ["built", "built_by_borough"]
+    assert products.package_datasets("colp", root) == []
+    assert products.package_datasets("no_folder", root) == []
 
 
-def test_in_build_packages_are_published_not_pushed(products_dir, published, tmp_path):
-    with pytest.raises(ValueError, match="published with the version"):
-        packages.push_package("built", "24Q3", "built", _package(tmp_path, FILES))
-    assert _keys("built/") == []
-
-
-def test_published_packages_and_listing(products_dir, published, tmp_path):
-    for key in [
-        "built/24Q3/published/build/build_metadata.json",
-        "built/24Q3/published/package/built/dataset_files/a.csv",
-        "built/24Q3/published/package/built_by_borough/dataset_files/b.csv",
-        # not in the recipe's package section: not one of its packages
-        "built/24Q3/published/package/stray/dataset_files/c.csv",
-        "built/24Q4/published/build/build_metadata.json",
-        # where packages made from BYTES go: not built's
-        "built/24Q4/packages/built/dataset_files/a.csv",
-    ]:
-        s3.client().put_object(Bucket=PUBLISHING_BUCKET, Key=key, Body=b"x")
-    assert packages.published_packages("built", "24Q3") == {
-        "built": "built/24Q3/published/package/built",
-        "built_by_borough": "built/24Q3/published/package/built_by_borough",
+def test_package_key_follows_the_stored_version(published):
+    _put(
+        "pluto/26v1/published/build/build_metadata.json",
+        "pluto/26v1/published/package/pluto/dataset_files/a.csv",
+        "pluto/26v1/published/package/pluto_by_borough/dataset_files/b.csv",
+        # published before its build packaged: packaged from BYTES
+        "pluto/25v4/published/build/build_metadata.json",
+        "pluto/25v4/packages/pluto/dataset_files/a.csv",
+    )
+    # the version holds the dataset's package: that's it
+    assert (
+        packages.package_key("pluto", "26v1", "pluto_by_borough")
+        == "pluto/26v1/published/package/pluto_by_borough"
+    )
+    # it doesn't: the stopgap's folder, whether or not it's there yet
+    assert packages.package_key("pluto", "25v4", "pluto") == "pluto/25v4/packages/pluto"
+    assert packages.package_key("pluto", "26v1", "other") == "pluto/26v1/packages/other"
+    assert packages.published_packages("pluto", "26v1") == {
+        "pluto": "pluto/26v1/published/package/pluto",
+        "pluto_by_borough": "pluto/26v1/published/package/pluto_by_borough",
     }
-    assert packages.published_packages("built", "24Q4") == {}
-    assert packages.published_packages("colp", "24c") == {}
-    assert sorted(packages.list_packages("built", packages.storage())) == [
-        ("24Q3", "built"),
-        ("24Q3", "built_by_borough"),
-        ("24Q3", "stray"),
+    assert packages.published_packages("pluto", "25v4") == {}
+    # listing: both kinds, one partition each
+    assert packages.list_packages("pluto", packages.storage()) == [
+        ("25v4", "pluto"),
+        ("26v1", "pluto"),
+        ("26v1", "pluto_by_borough"),
     ]
-    # and distribute pulls the published one
-    pulled = packages.pull_package("built", "24Q3", "built", tmp_path / "pulled")
+
+
+def test_published_packages_are_pulled_and_not_pushed(published, tmp_path):
+    _put(
+        "pluto/26v1/published/build/build_metadata.json",
+        "pluto/26v1/published/package/pluto/dataset_files/a.csv",
+    )
+    pulled = packages.pull_package("pluto", "26v1", "pluto", tmp_path / "pulled")
     assert (pulled / "dataset_files/a.csv").read_text() == "x"
+    with pytest.raises(ValueError, match="published with pluto's package"):
+        packages.push_package("pluto", "26v1", "pluto", _package(tmp_path, FILES))
+    assert _keys("pluto/26v1/packages/") == []
+    # another dataset of that version can still be packaged from BYTES
+    key, written = packages.push_package(
+        "pluto", "26v1", "pluto_bytes", _package(tmp_path, FILES, "bytes")
+    )
+    assert (key, written) == ("pluto/26v1/packages/pluto_bytes", True)
 
 
-def test_package_datasets_refuses_a_product_that_packages_in_build(products_dir):
-    from dcpy.lifecycle.launch import PackageRequest
+def test_package_datasets_refuses_a_dataset_published_with_its_package(published):
     from dcpy.lifecycle.package import dataset_packages
 
-    with pytest.raises(ValueError, match="packages in its build"):
-        dataset_packages.run_request(PackageRequest(product="built", source="bytes"))
+    _put("pluto/26v1/published/package/pluto/dataset_files/a.csv")
+    result = dataset_packages.package_dataset(
+        product="pluto", dataset="pluto", version="26v1", source_id="bytes"
+    )
+    assert not result.success
+    assert result.result_summary == "Published with its package"

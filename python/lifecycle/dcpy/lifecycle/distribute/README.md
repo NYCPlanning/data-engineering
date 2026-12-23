@@ -10,12 +10,14 @@
 
 ## Packages and distribution receipts
 A product version's dataset packages are kept in the published store, and distribute reads
-only them. Which folder is a dataset's package is `dcpy.lifecycle.stores.packages.package_key`:
+only them. Which folder is a dataset's package is `dcpy.lifecycle.stores.packages.package_key`,
+decided by the stored version:
 
-- `{product}/{version}/published/package/{dataset}/`: for a product whose recipe has a
-  `package` section, the package its build made, promoted and published with the rest.
-- `{product}/{version}/packages/{dataset}/`: for any other product, the package made from a
-  source after publish (the stopgap, e.g. from BYTES), written once. Packaging the same files
+- `{product}/{version}/published/package/{dataset}/`: when the published version holds it, the
+  package its build made (a recipe `package` section), promoted and published with the rest.
+- `{product}/{version}/packages/{dataset}/`: otherwise, the package made from a source after
+  publish (the stopgap, e.g. from BYTES), written once; refused for a dataset the version was
+  published with. Packaging the same files
   again is skipped; different files are refused (a fix is a patch version).
 - `{product}/{version}/distribution/receipts/{dataset}.{destination}/{timestamp}.json`: a
   distribution receipt, one per successful push, with what was pushed and the destination's

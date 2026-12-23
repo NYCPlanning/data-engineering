@@ -1,8 +1,8 @@
 """Sensors on the publishing stores and on approvals.
 
-- `builds_mirror`: builds, drafts, published versions, packages (the published version's
-  `package/{dataset}/` for a product that packages in its build, else the packages made from
-  BYTES; dcpy.lifecycle.stores.packages) and distribution receipts
+- `builds_mirror`: builds, drafts, published versions, packages (a published version's
+  `package/{dataset}/` folders and the packages made from BYTES;
+  dcpy.lifecycle.stores.packages) and distribution receipts
   written outside Dagster (GitHub Actions, the dcpy CLI, a bulk copy) become partitions and
   materializations of the product assets, a receipt of its destination's asset. dcpy lists a
   batch of products per tick, round-robin (dcpy.lifecycle.builds.artifacts.listing.listed_since). What has no asset

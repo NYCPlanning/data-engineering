@@ -107,7 +107,7 @@ Publish copies the build's packages with the rest, into
 `products/template/24Q3/published/package/{dataset}/`, and reports each as partition `24Q3` of
 its dataset's package asset (`template/template.package`, `template/template_by_borough.package`,
 ..., group `product_template_distribution`). Nothing is packaged after publish: `package_datasets`
-is for products packaged from BYTES, and refuses template.
+is for products packaged from BYTES, and refuses a dataset the version was published with.
 
 Within a few seconds of the publish, the `auto_distribute` sensor (running in the stack;
 `DAGSTER_AUTO_DISTRIBUTE`) launches a `distribute` run (Runs, run key `distribute:template/24Q3/template`) to template's

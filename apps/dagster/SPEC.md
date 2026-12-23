@@ -231,8 +231,9 @@ source. Later, a draft or published version could be the source too.
   `{product}/{version}/distribution/receipts/`.
 - Packages made from BYTES (the stopgap, Distribution > Package):
   `{product}/{version}/packages/{dataset}/`. One function (dcpy's `packages.package_key`)
-  says which folder is a dataset's package: the published one for a product whose recipe has a
-  `package` section, else this one.
+  says which folder is a dataset's package, from the stored version: its
+  `published/package/{dataset}/` when the version holds one, else this one. The stored version
+  is the record; today's recipe never re-routes an old version.
 - Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
 
 ### Later
@@ -284,12 +285,12 @@ BYTES, SFTP, ...).
   touches no package.
 - Stopgap: products without a package section, whose files GIS edits on BYTES, are packaged
   from BYTES after publish (`package_datasets`, launched from de-tools) until GIS's steps move
-  into our package sections; then the from-BYTES path goes. It refuses a product with a package
-  section: nothing is packaged after publish.
+  into our package sections; then the from-BYTES path goes. It refuses a dataset whose
+  published version already holds its package from the build.
 
 ### Distribute
-- Distribute reads only the package (`published/package/{dataset}/` for a product with a
-  package section, else the package made from BYTES), never BYTES or the build.
+- Distribute reads only the package (`published/package/{dataset}/` when the published version
+  holds it, else the package made from BYTES), never BYTES or the build.
 - Each push writes a distribution receipt:
   `{product}/{version}/distribution/receipts/{dataset}.{destination}/{timestamp}.json`.
   Distribution receipts are the record of distribution; `builds_mirror` reports them like builds

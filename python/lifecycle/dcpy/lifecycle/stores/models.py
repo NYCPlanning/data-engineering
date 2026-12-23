@@ -302,13 +302,14 @@ class PublishingLayout:
     def list_published_packages(
         self, product: str, storage: Lister
     ) -> list[tuple[str, str]]:
-        """(version, dataset) of every package published with its version."""
+        """(version, dataset) of every package published with its version: one listing per
+        published version."""
         return [
             (version, dataset)
             for version in self.list_published(product, storage)
             if version != "latest"
-            for dataset in _subfolders(
-                storage, self.published_packages_root(product, version)
+            for dataset in storage.get_subfolders(
+                self.published_packages_root(product, version)
             )
         ]
 

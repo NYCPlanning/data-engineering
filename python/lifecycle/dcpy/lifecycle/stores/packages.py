@@ -1,14 +1,14 @@
 """Dataset packages and distribution receipts in the published store (see PublishingLayout).
 
-A dataset's package at a version is one folder, and `package_key` says which:
+A dataset's package at a version is one folder, and the stored version says which
+(`package_key`):
 
-- a product whose recipe has a `package` section (products.package_datasets) packages in the
-  build, and publish copies the packages with the rest: `{version}/published/package/{dataset}/`.
-- any other product's packages are made from BYTES after publish (the stopgap,
+- a version published with its build's packages (a recipe `package` section) holds them:
+  `{version}/published/package/{dataset}/`, copied by promote and publish with the rest.
+- otherwise, the package made from BYTES after publish (the stopgap,
   dcpy.lifecycle.package.dataset_packages): `{version}/packages/{dataset}/`.
 
-Which one is the product's current recipe's call, so a version published before its recipe
-gained a package section has no package until one is made for it.
+The recipe as it is today never decides where a stored version's package is.
 
 A package is kept, like a published version: once written it isn't rewritten. Writing the same
 package again is skipped; a different one is refused, and a fix is a patch version. Every push
@@ -37,45 +37,49 @@ def storage() -> PathedStorageConnector:
     return connectors.versioned[name].storage  # type: ignore[attr-defined]
 
 
-def packages_in_build(product: str) -> bool:
-    """Whether the product's build makes its packages (its recipe has a `package` section),
-    so they're published with each version, rather than made from BYTES."""
-    return bool(products.package_datasets(product))
+def published_packages(
+    product: str, version: str, store: Lister | None = None
+) -> dict[str, str]:
+    """{dataset: key} of the packages a published version holds (`published/package/`), from
+    one listing; empty for a version published without its build's packages."""
+    name = products.publishing_name(product)
+    store = store or storage()
+    root = LAYOUT.published_packages_root(name, version)
+    return {
+        d: LAYOUT.published_package_path(name, version, d)
+        for d in sorted(store.get_subfolders(root))
+    }
 
 
 def package_key(product: str, version: str, dataset: str) -> str:
     """The folder of `dataset`'s package at `version`, what distribute reads: the published
-    version's `package/{dataset}` for a product that packages in the build, else the package
-    made from BYTES."""
-    name = products.publishing_name(product)
-    if packages_in_build(product):
-        return LAYOUT.published_package_path(name, version, dataset)
-    return LAYOUT.package_path(name, version, dataset)
+    version's `package/{dataset}` when the version holds it, else the package made from BYTES
+    (which may not exist yet)."""
+    published = published_packages(product, version)
+    if dataset in published:
+        return published[dataset]
+    return LAYOUT.package_path(products.publishing_name(product), version, dataset)
 
 
 def list_packages(product: str, store: Lister) -> list[tuple[str, str]]:
-    """(version, dataset) of every package of `product`, where package_key puts them."""
+    """(version, dataset) of every package of `product`: those published with a version (one
+    listing per published version) and those made from BYTES."""
     name = products.publishing_name(product)
-    if packages_in_build(product):
-        return LAYOUT.list_published_packages(name, store)
-    return LAYOUT.list_packages(name, store)
+    return sorted(
+        set(LAYOUT.list_published_packages(name, store))
+        | set(LAYOUT.list_packages(name, store))
+    )
 
 
-def published_packages(product: str, version: str) -> dict[str, str]:
-    """{dataset: key} of the packages published with `version`, for each dataset the
-    product's recipe packages; empty for a product that doesn't package in the build."""
-    datasets = products.package_datasets(product)
-    if not datasets:
-        return {}
-    name = products.publishing_name(product)
-    store = storage()
-    root = LAYOUT.published_packages_root(name, version)
-    found = set(store.get_subfolders(root)) if store.exists(root) else set()
-    return {
-        d: LAYOUT.published_package_path(name, version, d)
-        for d in datasets
-        if d in found
-    }
+def check_not_published_with(product: str, version: str, dataset: str) -> None:
+    """Raises when `version` was published with `dataset`'s package from its build, so no
+    package is made for it after publish."""
+    published = published_packages(product, version)
+    if dataset in published:
+        raise ValueError(
+            f"{product} {version} was published with {dataset}'s package from its build "
+            f"({published[dataset]}): that's its package"
+        )
 
 
 def _relative_files(root: Path) -> set[str]:
@@ -107,14 +111,11 @@ def push_package(
     """Write a local package folder as the dataset's package at `version`: its key, and
     whether it was written. A package already there with the same files is left as is; one
     with different files raises ObjectExistsError. `generated` names files packaging makes
-    itself (see `differences`). Only for packages made after publish: a product that packages
-    in the build is refused, since its packages are part of the published version."""
-    if packages_in_build(product):
-        raise ValueError(
-            f"{product} packages in its build (its recipe's package section): its packages "
-            f"are published with the version, at {package_key(product, version, dataset)}"
-        )
-    key = package_key(product, version, dataset)
+    itself (see `differences`). Refused when the version was published with the dataset's
+    package (`published/package/{dataset}`): that one is the package.
+    """
+    check_not_published_with(product, version, dataset)
+    key = LAYOUT.package_path(products.publishing_name(product), version, dataset)
     store = storage()
     if store.exists(key):
         with TemporaryDirectory() as tmp:
@@ -140,7 +141,7 @@ def pull_package(product: str, version: str, dataset: str, destination: Path) ->
     if not store.exists(key):
         raise FileNotFoundError(
             f"No package of {product}.{dataset} at {version} ({key}): package it first, "
-            "or for a product that packages in its build, publish the version."
+            "or publish a build that packages it."
         )
     store.pull(key, destination)
     return destination

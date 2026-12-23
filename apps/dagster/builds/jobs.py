@@ -26,12 +26,11 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   requested from the approvals source, in its own op.
 - `publish` (PublishRequest): a draft to its published version (every stage folder, the
   build's packages among them), reported as a partition of `<product>/published`, with the
-  approval dcpy recorded, and each package published with it (`published/package/{dataset}/`,
-  for a dataset the recipe's package section names) as a partition (the version) of
-  `<product>/<dataset>.package`. The auto_distribute sensor distributes what it reports.
+  approval dcpy recorded, and each package published with it (each `published/package/{dataset}/`
+  folder) as a partition (the version) of `<product>/<dataset>.package`. The auto_distribute sensor distributes what it reports.
 - `package_datasets` (PackageRequest): the stopgap for products packaged from BYTES: writes a
   version's dataset packages to the published store's `packages/`, assembled from a source in
-  product metadata. Refuses a product that packages in its build. Each package written is
+  product metadata. Refuses a dataset the version was published with. Each package written is
   reported as a partition (the version) of `<product>/<dataset>.package`; one already there
   with the same files isn't. The auto_distribute sensor distributes what it reports.
 - `distribute` (DistributeRequest): pushes a version's dataset packages
