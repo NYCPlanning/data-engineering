@@ -35,7 +35,7 @@ Each surveyed building is also a FacDB record of its own, so a building no other
 | Several : any | Each AIMS building keeps its own record and scores. The other records at the BIN stay unscored. |
 | No BIN | The AIMS record stays, placed by its BBL, its address, or its footprint. |
 
-Program records never get scores. FacDB leaves out AIMS's shelters, non-shelters, and juvenile justice buildings, so their locations aren't published.
+Program records never get scores. FacDB leaves out AIMS's shelters, so their locations aren't published.
 
 AIMS buildings whose BIN or BBL disagrees with Geosupport or PLUTO are listed for review with the other agency facility lists (see [Reviewing a draft](#reviewing-a-draft)).
 
@@ -47,15 +47,27 @@ A build's output folder has the product files at the top and two folders for QA:
 |---|---|---|
 | top | `facilities.csv`, `facilities.shp.zip`, `facilities.gdb.zip`, `metadata.yml` | The product. |
 | `qa/` | Counts by operator, oversight agency, subgroup, capacity type, facility type, and records with a location, each compared with the last release. Also record counts by source, BIN counts by subgroup, and `corrections_not_applied.csv`. | Look for big changes. |
-| `review/` | `corrections.csv` | Correct what's wrong, starting from the rows already there. |
+| `review/` | `corrections.csv` | Every correction so far, and the identifiers the build found to check. Edit it and send back the whole file. |
 
-`corrections.csv` is laid out like `facdb/data/manual_corrections.csv`. Each row corrects one field of one record, found by its `uid`. Send back the rows you filled in, and they're added to `manual_corrections.csv`.
+`corrections.csv` has a row for each correction in `seeds/manual_corrections.csv`, and a row for each identifier the build found to check. Each row corrects one field of one record, found by its `uid`. Edit the file and send all of it back. Its `uid`, `field`, `old_value`, `new_value`, and `note` columns replace `manual_corrections.csv`. Deleting a row drops that correction.
 
-The build fills in rows for BINs and BBLs from agency facility lists that disagree with Geosupport or PLUTO. FacDB places these records by the agency's identifiers, so a wrong one puts the record in the wrong place. The `issues` column says what disagrees, and the columns after it show what Geosupport and PLUTO have. To correct one, fill in `new_value` and `note`. Delete the rows that are fine.
+`status` says where each row stands:
 
-Add a row for anything else you find in `facilities.csv`, like a wrong name or address. Put the record's `uid`, the column from `facilities.csv` in `field`, its current value in `old_value`, and what it should be in `new_value`. We match the column to FacDB's own name when we add the row. To drop a record, set `field` to `remove` and leave the values blank.
+| `status` | Meaning |
+|---|---|
+| `applied` | The correction is in this build. |
+| `not applied` | The agency's value no longer matches `old_value`. `current_value` has the agency's value now. |
+| `open` | A note with no `new_value` yet. Builds skip it, so it can wait for an answer. |
+| `new` | An agency BIN or BBL that disagrees with Geosupport or PLUTO, with no correction yet. |
+| `record not found` | No source has this `uid` anymore. |
 
-In the rows the build fills in, `old_value` is the value in the agency's file. A correction only applies while the agency's value still matches it, so a fixed source doesn't get overwritten. `qa/corrections_not_applied.csv` lists the ones that no longer match.
+FacDB places agency facility lists by the agency's BINs and BBLs, so a wrong one puts the record in the wrong place. In the `new` rows, the `issues` column says what disagrees, and the columns after it show what Geosupport and PLUTO have. To correct one, fill in `new_value` and `note`. To leave a question for later, fill in only `note`. A `new` row left blank is dropped when the file comes back.
+
+Add a row for anything else you find in `facilities.csv`, like a wrong name or address. Put the record's `uid`, the column from `facilities.csv` in `field`, its current value in `old_value`, and what it should be in `new_value`. Leave the other columns blank: the next build fills them in. The column is matched to FacDB's own name when the row is added. To drop a record, set `field` to `remove` and leave the values blank.
+
+In the rows the build fills in, `old_value` is the value in the agency's file. A correction only applies while the agency's value still matches it, so a fixed source doesn't get overwritten.
+
+To bring a reviewed file into the repo, run `python -m facdb.cli import_corrections <file>` from this folder. Rows keep their order in `manual_corrections.csv`, so the diff shows only what the reviewer changed.
 
 ## Important files
 

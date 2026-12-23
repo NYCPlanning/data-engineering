@@ -8,44 +8,63 @@ inputs:
   missing_versions_strategy: find_latest
   datasets:
   - name: acs_facilities
+    version: "20260803"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dcp_facilities_with_unmapped
     version_env_var: VERSION_PREV
   - name: dcp_mappluto_wi
+    version: "26v3"
   - name: dcp_boroboundaries_wi
+    version: "26c"
   - name: dcp_ct2010
+    version: "26c"
   - name: dcp_ct2020
+    version: "26c"
   - name: dcp_councildistricts
+    version: "26c"
   - name: dcp_cdboundaries
+    version: "26c"
   - name: dcp_nta2010
+    version: "26c"
   - name: dcp_nta2020
+    version: "26c"
   - name: dcp_policeprecincts
+    version: "26c"
   - name: doitt_zipcodeboundaries
+    version: "20140401"
   - name: doitt_buildingfootprints
+    version: "20261206"
   - name: dcp_school_districts
+    version: "26c"
   - name: dcp_managing_agencies_lookup
+    version: "20261203"
   # facility sources
   # many datasets are pinned to csv although they have been migrated to ingest
   # because they have not been updated on socrata since before migration
   - name: nypl_libraries
+    version: "20261124"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: bpl_libraries
+    version: "20261124"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dcp_colp
+    version: "20260430"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dca_operatingbusinesses
+    version: "20261120"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dcla_culturalinstitutions
+    version: "20260610"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
@@ -55,151 +74,188 @@ inputs:
       module: facdb.pipelines
       function: dispatch
   - name: dcp_pops
+    version: "20260713"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dohmh_facilities
+    version: "20261105"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dsny_facilities
+    version: "20260928"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: hra_facilities
+    version: "20260723"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: omb_aims_buildings
+    version: "20261202"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dsny_specialwastedrop
+    version: "20261123"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dsny_donatenycdirectory
+    version: "20261123"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dsny_leafdrop
+    version: "20261102"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dsny_fooddrop
+    version: "20261123"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dsny_electronicsdrop
+    version: "20261123"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: hra_snapcenters
+    version: "20260701"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: hra_jobcenters
+    version: "20260701"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: hra_medicaid
+    version: "20260701"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nycha_communitycenters
+    version: "20250224"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nycha_policeservice
+    version: "20250213"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nycourts_courts
+    version: "20210413"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysdec_lands
+    version: "20261205"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   # Not added to FacDB. dot_facilities takes bridge house locations from it.
   - name: dot_bridgehouses
+    version: "20240805"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dot_facilities
+    version: "20260224"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dot_pedplazas
+    version: "20261001"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: qpl_libraries
+    version: "20260708"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: sbs_workforce1
+    version: "20170426"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: usace_docks
+    version: "20261119"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: uscourts_courts
+    version: "20240813"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: usdot_airports
+    version: "20261123"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: usnps_parks
+    version: "20261016"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysdec_solidwaste
+    version: "20260421"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysdoh_healthfacilities
+    version: "20261023"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysdoh_nursinghomes
+    version: "20261101"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysdoccs_corrections
+    version: "20240812"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysed_nonpublicenrollment
+    version: "2025-26"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysed_activeinstitutions
+    version: "20261204"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysomh_mentalhealth
+    version: "20261102"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dpr_parksproperties
+    version: "20261125"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dycd_service_sites
+    version: "20260924"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: fbop_corrections
+    version: "20240812"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: fdny_firehouses
+    version: "20220408"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
@@ -209,65 +265,83 @@ inputs:
       module: facdb.pipelines
       function: dispatch
   - name: dfta_contracts
+    version: "20261115"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: doe_busroutesgarages
+    version: "20261101"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: sca_enrollment_capacity
+    version: "20260910"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: doe_lcgms
+    version: "20261203"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: doe_universalprek
+    version: "20260213"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dohmh_childcare
+    version: "20261203"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: dohmh_daycare
+    version: "20230426"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: foodbankny_foodbanks
+    version: "20261027"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: moeo_socialservicesitelocations_sites
+    version: "20210513"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: moeo_socialservicesitelocations_contracts
+    version: "20210513"
   - name: moeo_socialservicesitelocations_providers
+    version: "20210513"
   - name: moeo_socialservicesitelocations_programs
+    version: "20210513"
   - name: nycdoc_corrections
+    version: "20261109"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysopwdd_providers
+    version: "20260302"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysparks_historicplaces
+    version: "20261205"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysparks_parks
+    version: "20261008"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysocfs_childcare
+    version: "20261202"
     preprocessor:
       module: facdb.pipelines
       function: dispatch
   - name: nysoasas_programs
+    version: "20261124"
     preprocessor:
       module: facdb.pipelines
       function: dispatch

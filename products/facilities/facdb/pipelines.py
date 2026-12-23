@@ -20,6 +20,13 @@ from .geocode.parseAddress import parse_address, use_airport_name
 def bpl_libraries(df: pd.DataFrame):
     df["zipcode"] = df.address.apply(lambda x: str(x)[-6:])
     df["borough"] = "Brooklyn"
+    # BPL adds a cross street ("at Macon St.", "(near Ave. W)") that Geosupport can't read
+    df["address"] = df.address.str.replace(
+        r"\s*\((?:at|near)\s[^)]*\)|\s+(?:at|near)\s.*?(?=\s+Brooklyn,)",
+        "",
+        case=False,
+        regex=True,
+    )
     df = sanitize_df(df)
     df = parse_address(df, raw_address_field="address")
     df = Function1B(
@@ -349,9 +356,8 @@ def dot_facilities(df: pd.DataFrame):
     )
 
 
-# AIMS surveys shelters and juvenile justice buildings, but FacDB doesn't publish
-# their locations
-_AIMS_EXCLUDED_CLASSES = ["SHELTERS", "NON-SHELTERS", "JUVENILE JUSTICE BUILDINGS"]
+# AIMS surveys shelters, but FacDB doesn't publish their locations
+_AIMS_EXCLUDED_CLASSES = ["SHELTERS"]
 
 
 def omb_aims_buildings(df: pd.DataFrame):
@@ -435,14 +441,6 @@ def acs_facilities(df: pd.DataFrame):
     dcas["section"] = "dcas"
     dcas["borough_code"] = dcas.boro.map(_BOROUGH_CODES)
     dcas["street_address"] = dcas.address
-
-    # Non-secure detention and limited secure placement sites aren't published
-    leased = leased[leased.building_use != "LSP"]
-    named = named[
-        ~named.facility_name.str.contains(
-            "NON SECURED DETENTION|LIMITED SECURED PLACEMENT", na=False
-        )
-    ]
 
     sites = pd.concat([leased, named, dcas], ignore_index=True)
     sites["site_key"] = (
@@ -983,12 +981,15 @@ def apply_source_corrections(df: pd.DataFrame) -> pd.DataFrame:
     _create_facdb.sql adds it to the corrections_not_applied table.
     """
     corrections = pd.read_csv(
-        Path(__file__).parent / "data" / "manual_corrections.csv",
+        Path(__file__).parent.parent / "seeds" / "manual_corrections.csv",
         dtype=str,
         keep_default_na=False,
     )
+    # A row with no new_value is an open question, not a correction
     corrections = corrections[
-        corrections.uid.isin(df.uid) & corrections.field.isin(df.columns)
+        corrections.uid.isin(df.uid)
+        & corrections.field.isin(df.columns)
+        & (corrections.new_value != "")
     ]
     not_applied: dict[str, dict[str, str]] = {}
     for c in corrections.itertuples():

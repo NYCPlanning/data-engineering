@@ -96,12 +96,16 @@ destinations:
         name: facsubgrp
       - id: factype
         name: factype
+      - id: rectype
+        name: rectype
       - id: capacity
         name: capacity
       - id: captype
         name: captype
       - id: optype
         name: optype
+      - id: oplevel
+        name: oplevel
       - id: opname
         name: opname
       - id: opabbrev
@@ -122,6 +126,26 @@ destinations:
         name: policeprct
       - id: servarea
         name: servarea
+      - id: asset_id
+        name: asset_id
+      - id: fcs_num
+        name: fcs_num
+      - id: fcs_ltr
+        name: fcs_ltr
+      - id: fcs_numarc
+        name: fcs_numarc
+      - id: fcs_ltrarc
+        name: fcs_ltrarc
+      - id: fcs_numsys
+        name: fcs_numsys
+      - id: fcs_ltrsys
+        name: fcs_ltrsys
+      - id: fcs_asmtyr
+        name: fcs_asmtyr
+      - id: fcs_asmtmo
+        name: fcs_asmtmo
+      - id: fcs_asmtdt
+        name: fcs_asmtdt
       - id: geometry
         name: geometry
     custom:
@@ -196,12 +220,16 @@ files:
       name: FACSUBGRP
     - id: factype
       name: FACTYPE
+    - id: rectype
+      name: RECTYPE
     - id: capacity
       name: CAPACITY
     - id: captype
       name: CAPTYPE
     - id: optype
       name: OPTYPE
+    - id: oplevel
+      name: OPLEVEL
     - id: opname
       name: OPNAME
     - id: opabbrev
@@ -222,6 +250,26 @@ files:
       name: POLICEPRCT
     - id: servarea
       name: SERVAREA
+    - id: asset_id
+      name: ASSET_ID
+    - id: fcs_num
+      name: FCS_NUM
+    - id: fcs_ltr
+      name: FCS_LTR
+    - id: fcs_numarc
+      name: FCS_NUMARC
+    - id: fcs_ltrarc
+      name: FCS_LTRARC
+    - id: fcs_numsys
+      name: FCS_NUMSYS
+    - id: fcs_ltrsys
+      name: FCS_LTRSYS
+    - id: fcs_asmtyr
+      name: FCS_ASMTYR
+    - id: fcs_asmtmo
+      name: FCS_ASMTMO
+    - id: fcs_asmtdt
+      name: FCS_ASMTDT
     - id: geometry
       name: geometry
 - file:
@@ -382,6 +430,17 @@ columns:
   description: The value representing the facility type, the most granular category
     of facilities.
   example: SUMMER ONLY FEEDING SITE
+- id: rectype
+  name: rectype
+  data_type: text
+  description: Indicates whether the record is a facility (a place dedicated to the
+    service, whoever operates it), a program (a service offered in a place that isn't
+    dedicated to it, such as a home or a shared building), or other.
+  example: facility
+  values:
+  - value: facility
+  - value: program
+  - value: other
 - id: capacity
   name: capacity
   data_type: text
@@ -400,6 +459,13 @@ columns:
   data_type: text
   description: Indicates whether the operating entity is public or non-public.
   example: Non-public
+- id: oplevel
+  name: oplevel
+  data_type: text
+  description: 'The level of government of the operating entity: City, State, Federal,
+    or County. This field is blank when the operating entity isn''t a specific government
+    agency, including all non-public operating entities.'
+  example: City
 - id: opname
   name: opname
   data_type: text
@@ -408,13 +474,13 @@ columns:
 - id: opabbrev
   name: opabbrev
   data_type: text
-  description: Abbreviation for the oversight agency.
+  description: Abbreviation for the operating entity.
   example: Non-public
 - id: overlevel
   name: overlevel
   data_type: text
-  description: 'The level of government of the oversight agency: City, State, City-State,
-    Federal, or Non-public Oversight.'
+  description: 'The level of government of the oversight agency: City, State, Federal,
+    or County.'
   example: City
 - id: overagency
   name: overagency
@@ -459,6 +525,78 @@ columns:
   values:
   - value: Local
   - value: Regional
+- id: asset_id
+  name: asset_id
+  data_type: integer
+  description: The asset number of the surveyed building in OMB's Asset Information
+    Management System (AIMS) that the condition scores come from. This field is blank
+    for records without condition scores.
+  example: '1476'
+- id: fcs_num
+  name: fcs_num
+  data_type: integer
+  description: The facility condition score (FCS) of the building from AIMS, 1-100,
+    higher is better. It's 70% the architectural score and 30% the systems score. This
+    field is blank for records without condition scores, including all program records.
+  example: '60'
+- id: fcs_ltr
+  name: fcs_ltr
+  data_type: text
+  description: 'The letter grade for the facility condition score: A (85-100), B (70-84),
+    C (55-69), or D (0-54).'
+  example: C
+  values:
+  - value: A
+  - value: B
+  - value: C
+  - value: D
+- id: fcs_numarc
+  name: fcs_numarc
+  data_type: integer
+  description: The architectural condition score of the building from AIMS, 1-100.
+  example: '45'
+- id: fcs_ltrarc
+  name: fcs_ltrarc
+  data_type: text
+  description: The letter grade for the architectural condition score, with the same
+    ranges as the facility condition score.
+  example: D
+  values:
+  - value: A
+  - value: B
+  - value: C
+  - value: D
+- id: fcs_numsys
+  name: fcs_numsys
+  data_type: integer
+  description: The systems condition score of the building from AIMS, 1-100.
+  example: '93'
+- id: fcs_ltrsys
+  name: fcs_ltrsys
+  data_type: text
+  description: The letter grade for the systems condition score, with the same ranges
+    as the facility condition score.
+  example: A
+  values:
+  - value: A
+  - value: B
+  - value: C
+  - value: D
+- id: fcs_asmtyr
+  name: fcs_asmtyr
+  data_type: integer
+  description: The year AIMS last surveyed the building.
+  example: '2020'
+- id: fcs_asmtmo
+  name: fcs_asmtmo
+  data_type: integer
+  description: The month (1-12) AIMS last surveyed the building.
+  example: '11'
+- id: fcs_asmtdt
+  name: fcs_asmtdt
+  data_type: date
+  description: The date AIMS last surveyed the building.
+  example: '2020-11-10'
 - id: geometry
   name: geometry
   data_type: text
