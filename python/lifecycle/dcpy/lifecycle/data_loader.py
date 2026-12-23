@@ -178,7 +178,9 @@ def _load_gdb_curves_into_pg(
         n_rows, stats = layer_to_parquet(gdb_path, layer_name, linear, arcs)
         if not n_rows:
             raise Exception(f"{ds.id} layer {layer_name} is empty: nothing to load")
-        gdf = geoparquet.read_df(linear)
+        import geopandas as gpd
+
+        gdf = gpd.GeoDataFrame(geoparquet.read_df(linear))
         if gdf.geometry.name != "geom":
             gdf = gdf.rename_geometry("geom")
         gdf = gdf.rename(columns=str.lower)
