@@ -147,10 +147,12 @@ silent change in outputs fails the test.
 ### Builds → distribute
 - template_db, its inputs seeded in recipes storage.
 - Two destinations: blob storage and SFTP.
-- Create a partition, then build (through package) → promote → approve → publish → distribute.
-- Pass: every asset materialized, the expected build files are in blob storage, each
-  destination has a distribution receipt and its asset was materialized from it, and each destination's
-  files pull back through the connector that pushed them.
+- Create a partition, then build (through package) → promote → approve → publish (packages
+  included) → distribute from the published package.
+- Pass: every asset materialized, the expected build and package files are in blob storage,
+  publish reported each dataset's package, each destination has a distribution receipt and its
+  asset was materialized from it, and each destination's files pull back through the connector
+  that pushed them.
 
 ### Products we don't build
 - A test product (the stack's own, linked into its PRODUCTS_DIR only) whose recipe says
@@ -226,7 +228,12 @@ source. Later, a draft or published version could be the source too.
 - A build's packages: `{product}/{build id}/package/{dataset}/`; promote and publish copy them
   with the rest: `{product}/{version}/published/package/{dataset}/`.
 - Distribution receipts are kept with their version:
-  `{product}/{version}/distribution/receipts/`. Packages made from BYTES (Distribution > Package): `{product}/{version}/packages/{dataset}/`.
+  `{product}/{version}/distribution/receipts/`.
+- Packages made from BYTES (the stopgap, Distribution > Package):
+  `{product}/{version}/packages/{dataset}/`. One function (dcpy's `packages.package_key`)
+  says which folder is a dataset's package, from the stored version: its
+  `published/package/{dataset}/` when the version holds one, else this one. The stored version
+  is the record; today's recipe never re-routes an old version.
 - Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
 
 ### Later
@@ -240,8 +247,14 @@ BYTES, SFTP, ...).
 
 ### Assets
 - `<product>/<dataset>.package`: the dataset(-variant)'s package at a version, the folder external
-  users are pointed to: fully packaged, with its metadata. Publish materializes it (or a
-  package-from-BYTES run), and its materialization drives distribution.
+  users are pointed to: fully packaged, with its metadata. Publish materializes it, a partition
+  per package folder the published version holds (or a package-from-BYTES run does), with the
+  folder in its metadata; the mirror reports published package folders written elsewhere. Its
+  materialization by a run drives distribution.
+- Which datasets have a package asset: those the recipe's `package` section names, and those
+  with destinations in product metadata. Assets are defined when the code loads, from recipes
+  and product metadata, never from folders found in the stores: a package folder for anything
+  else (a dataset dropped from the recipe) has no asset, and the mirror leaves it out.
 - `<product>/<dataset>.<destination>`: that version pushed to a destination, one asset per
   destination in the dataset's metadata.
 - Both share `<product>__published`'s partitions: a dataset has its product's versions. A dataset
@@ -270,20 +283,21 @@ BYTES, SFTP, ...).
   required: without it, files are packaged unstamped.
 - Packages carry product metadata as it was at build time. A later change to product metadata
   touches no package.
-- Stopgap: products whose files GIS edits on BYTES are packaged from BYTES after publish
-  (`package_datasets`, launched from de-tools) until GIS's steps move into our package sections;
-  then the from-BYTES path goes.
+- Stopgap: products without a package section, whose files GIS edits on BYTES, are packaged
+  from BYTES after publish (`package_datasets`, launched from de-tools) until GIS's steps move
+  into our package sections; then the from-BYTES path goes. It refuses a dataset whose
+  published version already holds its package from the build.
 
 ### Distribute
-- Distribute reads only the package (`published/package/{dataset}/`, or a package made from
-  BYTES), never BYTES or the build.
+- Distribute reads only the package (`published/package/{dataset}/` when the published version
+  holds it, else the package made from BYTES), never BYTES or the build.
 - Each push writes a distribution receipt:
   `{product}/{version}/distribution/receipts/{dataset}.{destination}/{timestamp}.json`.
   Distribution receipts are the record of distribution; `builds_mirror` reports them like builds
   and drafts. Pushing a version again writes another receipt.
 - A sensor launches distribute when a run materializes a package (publish, or packaging from
-  BYTES), to each of that dataset's destinations without `auto: false`. It ignores the mirror's
-  reports, so a backfill never pushes.
+  BYTES), to each of that dataset's destinations without `auto: false`, once per (product,
+  version, dataset). It ignores the mirror's reports, so a backfill never pushes.
 - Product metadata sets `auto: false` per destination; BYTES has it by default. Those, and
   re-pushes, are launched from de-tools.
 - A destination asset keeps every version pushed; a `live_version` asset check on each Open Data

@@ -9,8 +9,12 @@
 and in `product_<product>_distribution`, partitioned like `published` (a dataset has its
 product's versions):
 
-- `<product>/<dataset>.package`: the dataset's package, one per dataset with destinations in the
-  product's metadata
+- `<product>/<dataset>.package`: the dataset's package (the folder distribute reads), one per
+  dataset(-variant) the product's recipe packages in its build (its `package` section) and per
+  dataset with destinations in the product's metadata. Assets are defined when the code
+  loads, so a package folder for anything else (a dataset dropped from the recipe) has none.
+  Publish reports the packages published with a version; for a product packaged from BYTES,
+  the `package_datasets` job reports them.
 - `<product>/<dataset>.<destination>`: the package pushed there, one per destination. Every
   version pushed stays materialized; on Open Data, the `live_version` check (checks.py) says
   whether the one live is the one last pushed.
@@ -20,6 +24,7 @@ what was written elsewhere, and by the grid job for versions a cadence expects. 
 materializes these assets directly; their materializations are reported.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from dagster import AssetKey, AssetSpec, DynamicPartitionsDefinition
@@ -93,6 +98,13 @@ def collected_products() -> list[str]:
     return sorted(p.name for p in products.collected())
 
 
+def packaged_in_build(product_names: list[str]) -> list[tuple[str, str]]:
+    """(product, dataset) of each dataset(-variant) a product's recipe packages in its build."""
+    return sorted(
+        (p, d) for p in set(product_names) for d in products.package_datasets(p)
+    )
+
+
 def destinations(product_names: list[str]) -> list[Destination]:
     """Every destination in the products' metadata. Products without metadata have none."""
     org_md = product_metadata.load()
@@ -156,9 +168,12 @@ def destination_spec(d: Destination) -> AssetSpec:
     )
 
 
-def distribution_specs(found: list[Destination]) -> list[AssetSpec]:
-    """A package asset per dataset with destinations, and an asset per destination."""
-    datasets = sorted({(d.product, d.dataset) for d in found})
+def distribution_specs(
+    found: list[Destination], packaged: Iterable[tuple[str, str]] = ()
+) -> list[AssetSpec]:
+    """A package asset per dataset with destinations and per (product, dataset) `packaged`
+    (packaged_in_build), and an asset per destination."""
+    datasets = sorted({(d.product, d.dataset) for d in found} | set(packaged))
     return [
         *(package_spec(p, ds) for p, ds in datasets),
         *(destination_spec(d) for d in found),

@@ -5,8 +5,6 @@ de-tools and `dcpy lifecycle launch run` use) and the run backend dcpy.gde.setup
     python apps/stack/launch.py build '{"product": "template"}'
     python apps/stack/launch.py promote '{"product": "template", "build_id": "20261207T1432-24Q3"}'
     python apps/stack/launch.py publish '{"product": "template", "version": "24Q3"}'
-    python apps/stack/launch.py package_datasets '{"product": "template", "source": "published",
-        "version": "24Q3"}'
     python apps/stack/launch.py distribute '{"product": "template", "version": "24Q3",
         "destination_ids": ["stack_blob", "stack_sftp"]}'
     python apps/stack/launch.py ingest '{"template": "bpl_libraries_inbox_test",

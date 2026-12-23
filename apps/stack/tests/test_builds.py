@@ -1,9 +1,11 @@
 """Builds -> distribute, per apps/dagster/SPEC.md: template's `build` job uploads a build, its
-package stage's dataset folders among it, and reports it, `promote` makes it a draft and requests its review, an approval through the stack's approvals source makes
-the approvals sensor launch `publish`, `package_datasets` writes the dataset's package from the
-published version and reports it, and the auto_distribute sensor launches `distribute`, which
-pushes the package to the stack's blob storage and SFTP server (template's destinations without
-`auto: false`), leaving a distribution receipt per push. A package the mirror reports isn't distributed.
+package stage's dataset folders among it, and reports it, `promote` makes it a draft and
+requests its review, an approval through the stack's approvals source makes the approvals sensor
+launch `publish`, which copies the build's packages with the rest and reports each as a
+partition of its dataset's package asset, and the auto_distribute sensor launches `distribute`,
+which pushes the published package to the stack's blob storage and SFTP server (template's
+destinations without `auto: false`), leaving a distribution receipt per push. A package the
+mirror reports isn't distributed.
 
 template's inputs are in the seed (see apps/stack/README.md). Its recipe pins version 24Q3. Its
 build database, `template`, comes from dcpy/gde/postgres_schemas.yml, not its recipe. The build
@@ -50,11 +52,20 @@ INPUTS = {
     "template_curves",
 }
 
+# The datasets template's recipe packages in its build: each has a package asset.
+PACKAGED = [
+    "template",
+    "template_by_borough",
+    "template_curves",
+    "template_curves_linear",
+]
+
 ASSETS = {
     "builds": [PRODUCT, "builds"],
     "drafts": [PRODUCT, "drafts"],
     "published": [PRODUCT, "published"],
     "package": [PRODUCT, f"{DATASET}.package"],
+    **{f"{d}.package": [PRODUCT, f"{d}.package"] for d in PACKAGED if d != DATASET},
     "stack_blob": [PRODUCT, f"{DATASET}.stack_blob"],
     "stack_sftp": [PRODUCT, f"{DATASET}.stack_sftp"],
 }
@@ -215,6 +226,16 @@ def _distribute_runs(stack: Stack, version: str = "%") -> list[list[str]]:
         "select r.run_id, r.status from runs r join run_tags t on t.run_id = r.run_id "
         "where t.key = 'dagster/run_key' "
         f"and t.value like 'distribute:{PRODUCT}/{version}/%' order by r.id",
+    )
+
+
+def _publish_run_ids(stack: Stack) -> list[list[str]]:
+    """(run id, status) of the publish runs the approvals sensor launched for the draft."""
+    return stack.sql(
+        "dagster",
+        "select r.run_id, r.status from runs r join run_tags t on t.run_id = r.run_id "
+        "where t.key = 'dagster/run_key' "
+        f"and t.value = 'publish:{PRODUCT}/{VERSION}/{REVISION}'",
     )
 
 
@@ -383,24 +404,25 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         REVISION,
     )
 
-    # package: the dataset's files, from the published version (the `published` destination
-    # in template's metadata), into the version's packages folder, reported by the run
-    package_run = _execute(
-        stack,
-        "package_datasets",
-        "package_version",
-        {"product": PRODUCT, "source": "published", "version": VERSION},
-    )
-    package = f"{PRODUCT}/{VERSION}/packages/{DATASET}/"
-    assert {k.removeprefix(package) for k in stack.list_blob(PUBLISHING, package)} >= {
-        "dataset_files/templatedb.csv",
-        "attachments/source_data_versions.csv",
-        "packaged_metadata.yml",
-    }
-    assert [r[0] for r in _reported_by(stack, "package", package_run)] == [VERSION]
+    # the build's packages, published with the rest, each reported by the publish run as its
+    # dataset's package asset
+    [[publish_run, _]] = _publish_run_ids(stack)
+    package_root = f"{published}/package/"
+    assert {
+        k.removeprefix(package_root) for k in stack.list_blob(PUBLISHING, package_root)
+    } == PACKAGE_FILES
+    package = f"{package_root}{DATASET}/"
+    for dataset in PACKAGED:
+        asset = "package" if dataset == DATASET else f"{dataset}.package"
+        [[partition, event]] = _reported_by(stack, asset, publish_run)
+        assert partition == VERSION
+        assert f"{package_root}{dataset}" in event
+    # nothing is packaged after publish
+    assert not stack.list_blob(PUBLISHING, f"{PRODUCT}/{VERSION}/packages/")
 
-    # distribute: auto_distribute launches it once, to the stack's blob storage and SFTP
-    # server, the destinations without `auto: false`
+    # distribute: auto_distribute launches it once, for template (the only packaged dataset
+    # with destinations), to the stack's blob storage and SFTP server, the destinations
+    # without `auto: false`
     deadline = time.time() + DISTRIBUTE_TIMEOUT
     while time.time() < deadline and [
         status for _, status in _distribute_runs(stack)
@@ -433,8 +455,8 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         f"upload/{PRODUCT}/{VERSION}/templatedb.csv"
     ]
 
-    # each destination's file pulls back through its connector, as published
-    csv = stack.read_blob(PUBLISHING, f"{published}/build/dataset_files/templatedb.csv")
+    # each destination's file pulls back through its connector, as packaged and published
+    csv = stack.read_blob(PUBLISHING, f"{package}dataset_files/templatedb.csv")
     assert csv.count("\n") > 1
     for connector, key in [
         ("stack.blob", f"{blob_prefix}templatedb.csv"),
@@ -443,9 +465,9 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
         pulled = stack.python(_PULL, connector, key)
         assert pulled == csv, connector
 
-    # A package written outside the package job: the mirror reports it, auto_distribute
-    # launches nothing for it.
-    mirrored = f"{PRODUCT}/{MIRRORED_VERSION}/packages/{DATASET}"
+    # A package written outside Dagster (a published version copied in): the mirror reports
+    # it, auto_distribute launches nothing for it.
+    mirrored = f"{PRODUCT}/{MIRRORED_VERSION}/published/package/{DATASET}"
     stack.put_blob(PUBLISHING, f"{mirrored}/packaged_metadata.yml", "id: template\n")
     deadline = time.time() + MIRROR_TIMEOUT
     while time.time() < deadline and MIRRORED_VERSION not in _materialized(

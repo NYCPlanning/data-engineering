@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from dcpy.connectors.hybrid_pathed_storage import ObjectExistsError
-from dcpy.lifecycle import connector_registry
+from dcpy.lifecycle import connector_registry, products
 from dcpy.lifecycle.stores import packages
 from dcpy.lifecycle.stores.connectors import PublishedConnector
 from dcpy.lifecycle.stores.models import LAYOUT
@@ -146,3 +146,85 @@ def test_list_packages_and_receipts(published, tmp_path):
         ("24c", "colp", "socrata_prod"),
     ]
     assert LAYOUT.list_packages("nothing", storage) == []
+
+
+def _put(*keys: str) -> None:
+    for key in keys:
+        s3.client().put_object(Bucket=PUBLISHING_BUCKET, Key=key, Body=b"x")
+
+
+def test_package_datasets_come_from_the_recipe(tmp_path):
+    """What package assets are defined from, at code load: the recipe's package section."""
+    root = tmp_path / "products"
+    (root / "built").mkdir(parents=True)
+    (root / "built" / "recipe.yml").write_text(
+        """product: built
+package:
+  files:
+  - {dataset: built, input: t, format: parquet}
+  - {dataset: [built, built_by_borough], input: u, format: csv}
+"""
+    )
+    (root / "colp").mkdir()
+    (root / "colp" / "recipe.yml").write_text("product: colp\n")
+    assert products.package_datasets("built", root) == ["built", "built_by_borough"]
+    assert products.package_datasets("colp", root) == []
+    assert products.package_datasets("no_folder", root) == []
+
+
+def test_package_key_follows_the_stored_version(published):
+    _put(
+        "pluto/26v1/published/build/build_metadata.json",
+        "pluto/26v1/published/package/pluto/dataset_files/a.csv",
+        "pluto/26v1/published/package/pluto_by_borough/dataset_files/b.csv",
+        # published before its build packaged: packaged from BYTES
+        "pluto/25v4/published/build/build_metadata.json",
+        "pluto/25v4/packages/pluto/dataset_files/a.csv",
+    )
+    # the version holds the dataset's package: that's it
+    assert (
+        packages.package_key("pluto", "26v1", "pluto_by_borough")
+        == "pluto/26v1/published/package/pluto_by_borough"
+    )
+    # it doesn't: the stopgap's folder, whether or not it's there yet
+    assert packages.package_key("pluto", "25v4", "pluto") == "pluto/25v4/packages/pluto"
+    assert packages.package_key("pluto", "26v1", "other") == "pluto/26v1/packages/other"
+    assert packages.published_packages("pluto", "26v1") == {
+        "pluto": "pluto/26v1/published/package/pluto",
+        "pluto_by_borough": "pluto/26v1/published/package/pluto_by_borough",
+    }
+    assert packages.published_packages("pluto", "25v4") == {}
+    # listing: both kinds, one partition each
+    assert packages.list_packages("pluto", packages.storage()) == [
+        ("25v4", "pluto"),
+        ("26v1", "pluto"),
+        ("26v1", "pluto_by_borough"),
+    ]
+
+
+def test_published_packages_are_pulled_and_not_pushed(published, tmp_path):
+    _put(
+        "pluto/26v1/published/build/build_metadata.json",
+        "pluto/26v1/published/package/pluto/dataset_files/a.csv",
+    )
+    pulled = packages.pull_package("pluto", "26v1", "pluto", tmp_path / "pulled")
+    assert (pulled / "dataset_files/a.csv").read_text() == "x"
+    with pytest.raises(ValueError, match="published with pluto's package"):
+        packages.push_package("pluto", "26v1", "pluto", _package(tmp_path, FILES))
+    assert _keys("pluto/26v1/packages/") == []
+    # another dataset of that version can still be packaged from BYTES
+    key, written = packages.push_package(
+        "pluto", "26v1", "pluto_bytes", _package(tmp_path, FILES, "bytes")
+    )
+    assert (key, written) == ("pluto/26v1/packages/pluto_bytes", True)
+
+
+def test_package_datasets_refuses_a_dataset_published_with_its_package(published):
+    from dcpy.lifecycle.package import dataset_packages
+
+    _put("pluto/26v1/published/package/pluto/dataset_files/a.csv")
+    result = dataset_packages.package_dataset(
+        product="pluto", dataset="pluto", version="26v1", source_id="bytes"
+    )
+    assert not result.success
+    assert result.result_summary == "Published with its package"

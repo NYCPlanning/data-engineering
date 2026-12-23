@@ -23,12 +23,19 @@ KEYS = [
     "template/24Q3/draft/2-fixes/build/a.csv",
     "template/24Q3/published/build/a.csv",
     "template/latest/published/build/a.csv",
-    "template/24Q3/packages/template/dataset_files/a.csv",
+    # packages published with the version, from its build
+    "template/24Q3/published/package/template/dataset_files/a.csv",
+    "template/24Q3/published/package/template_curves/dataset_files/a.csv",
+    "template/latest/published/package/template/dataset_files/a.csv",
+    # and one made from BYTES after publish
     "template/24Q3/packages/template_points/dataset_files/a.csv",
     "template/24Q3/distribution/receipts/template.socrata/20261216T153012Z.json",
     "template/24Q3/distribution/receipts/template.socrata/20261216T163012Z.json",
     "template/24Q3/distribution/receipts/template.stack_sftp/20261216T153012Z.json",
     "pluto/26v1/published/build/a.csv",
+    # a version with both for one dataset: one partition
+    "pluto/26v1/packages/pluto/dataset_files/a.csv",
+    "pluto/26v1/published/package/pluto/dataset_files/a.csv",
 ]
 
 
@@ -52,7 +59,11 @@ def test_list_product(stores):
         builds=["20261207T1200-24Q3", "20261207T1300-24Q3"],
         drafts=[("24Q3", "1"), ("24Q3", "2-fixes")],
         published=["24Q3"],
-        packages=[("24Q3", "template"), ("24Q3", "template_points")],
+        packages=[
+            ("24Q3", "template"),
+            ("24Q3", "template_curves"),
+            ("24Q3", "template_points"),
+        ],
         receipts=[("24Q3", "template", "socrata"), ("24Q3", "template", "stack_sftp")],
     )
     assert listing.list_product("nothing") == listing.ProductArtifacts("nothing")
@@ -62,6 +73,7 @@ def test_listed_since_goes_round_robin(stores):
     first = listing.listed_since(["template", "pluto", "zap"], None, batch_size=2)
     assert [p.product for p in first.listed] == ["pluto", "template"]
     assert first.listed[0].published == ["26v1"]
+    assert first.listed[0].packages == [("26v1", "pluto")]
     second = listing.listed_since(["template", "pluto", "zap"], first.cursor, 2)
     assert [p.product for p in second.listed] == ["zap"]
     assert json.loads(second.cursor) == {"next": 0}

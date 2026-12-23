@@ -1,10 +1,13 @@
-"""A product version's dataset packages, kept in the published store at
-`{product}/{version}/packages/{dataset}/` (dcpy.lifecycle.stores.packages). Distribute pushes
-them from there.
+"""The stopgap: a product version's dataset packages made from BYTES after publish, kept in the
+published store at `{product}/{version}/packages/{dataset}/` (dcpy.lifecycle.stores.packages).
+Distribute pushes them from there.
 
 Each package is assembled from a source: a destination in the dataset's product metadata
 whose files are pulled through the connector of its type (e.g. BYTES, where GIS edits our
-published files by hand). Later, packages will be generated from the published version."""
+published files by hand). A version published with a dataset's package from its build
+(`published/package/{dataset}/`, a recipe `package` section) already has it: packaging that
+dataset at that version is refused. The path goes once GIS's steps move into package
+sections."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,7 +29,20 @@ def package_dataset(
     validate_dataset_files: bool = False,
 ) -> PackageAssembleResult:
     """Assemble the dataset's package from `source_id` and write it to the published store.
-    A package already there with the same files is skipped; a different one fails."""
+    A package already there with the same files is skipped; a different one fails, as does a
+    version published with the dataset's package from its build."""
+    try:
+        packages.check_not_published_with(product, dataset=dataset, version=version)
+    except ValueError as e:
+        return PackageAssembleResult(
+            product=product,
+            dataset=dataset,
+            version=version,
+            source_id=source_id,
+            success=False,
+            result_summary="Published with its package",
+            result_details=str(e),
+        )
     with TemporaryDirectory() as tmp:
         result = assemble.assemble_dataset_package(
             product=product,
