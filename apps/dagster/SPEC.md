@@ -21,6 +21,10 @@ is those calls chained. So the same chain runs as plain Python.
   previous stage happened to write. Promote, publish and distribute are stages whose output location is in
   a different store from their input.
 - **Stages chain by value**: the location one returns is the next one's input.
+- **A stage can fan out**: it returns one location per item it made, and each feeds the next
+  stage on its own. Package returns one per dataset-variant (`package/{dataset}/`);
+  distribute takes one dataset-variant's package and returns one receipt per destination.
+  Product → dataset-variant → destination is the fan-out of the pipeline.
 - **Each stage writes its own output to its store.** A stage ends by pushing its output
   folder through its configured connector, to its key: for a build, lifecycle's layout names
   it `{product}/{build id}/{stage}/`. Upload isn't a stage. A build is its build id; the
