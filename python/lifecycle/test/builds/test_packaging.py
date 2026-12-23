@@ -908,7 +908,7 @@ files:
     assert qa.gdb_metadata_drift(recipe) == []
 
 
-def _metadata_title(xml: str) -> str:
+def _metadata_title(xml: str) -> str | None:
     from dcpy.geospatial.shapefile_metadata import Metadata
 
     return Metadata.from_xml(xml).data_id_info.id_citation.res_title

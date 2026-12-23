@@ -98,7 +98,7 @@ def main() -> None:
             }
         )
 
-    rows.sort(key=lambda r: r["Group"])
+    rows.sort(key=lambda r: str(r["Group"]))
 
     with OUTPUT_PATH.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else [])
