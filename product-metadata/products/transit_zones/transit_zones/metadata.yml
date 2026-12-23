@@ -11,8 +11,6 @@ attributes:
   display_name: Transit Zones
   each_row_is_a: Transit Zone
 
-assembly: []
-
 custom: {}
 destinations:
   - id: socrata

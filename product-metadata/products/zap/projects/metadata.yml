@@ -28,16 +28,6 @@ attributes:
   - department of city planning
   - dcp
 
-assembly:
-- id: csv_package
-  filename: zapprojects_csv.zip
-  type: zip
-  contents:
-  - id: zapprojects_datadictionary.xlsx
-    filename: zapprojects_datadictionary.xlsx
-  - id: projects
-    filename: zap_projects.csv
-
 custom: {}
 
 destinations:
@@ -55,9 +45,16 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: csv_package
+  - id: zapprojects_datadictionary.xlsx
     custom:
+      file_id: csv_package
       url: "{{ bytes_zip_prefix_url }}/zap/zapprojects_{{ current_version_zap }}csv.zip"
+      unzip: zapprojects_datadictionary.xlsx
+  - id: projects
+    custom:
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/zap/zapprojects_{{ current_version_zap }}csv.zip"
+      unzip: zap_projects.csv
 
 files:
 - file:

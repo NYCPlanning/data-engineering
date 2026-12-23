@@ -10,8 +10,6 @@ attributes:
   display_name: Projected Sea Level Rise
   each_row_is_a: N/A
 
-assembly: []
-
 custom: {}
 
 destinations:

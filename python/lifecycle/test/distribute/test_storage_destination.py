@@ -24,6 +24,8 @@ METADATA = md.Metadata.model_validate(
         "attributes": {"display_name": "COLP", "each_row_is_a": "Property"},
         "files": [
             {"file": {"id": "primary_csv", "filename": "colp.csv", "type": "csv"}},
+            # a zip the recipe's package section makes (`archive:`), a file like any other
+            {"file": {"id": "csv_zip", "filename": "colp_csv.zip", "type": "zip"}},
             {
                 "file": {
                     "id": "readme",
@@ -31,13 +33,6 @@ METADATA = md.Metadata.model_validate(
                     "is_metadata": True,
                 }
             },
-        ],
-        "assembly": [
-            {
-                "id": "csv_zip",
-                "filename": "colp_csv.zip",
-                "contents": [{"id": "primary_csv"}],
-            }
         ],
         "destinations": [
             {
@@ -63,15 +58,15 @@ METADATA = md.Metadata.model_validate(
 LISTED = {
     "out/colp/24c/colp_24c.csv": "dataset_files/colp.csv",
     "out/colp/24c/colp_readme.pdf": "attachments/colp_readme.pdf",
-    "out/colp/24c/colp_csv.zip": "zip_files/colp_csv.zip",
+    "out/colp/24c/colp_csv.zip": "dataset_files/colp_csv.zip",
 }
 WHOLE = {
     f"colp/24c/colp/{rel}": rel
     for rel in [
         "attachments/colp_readme.pdf",
         "dataset_files/colp.csv",
+        "dataset_files/colp_csv.zip",
         "metadata.yml",
-        "zip_files/colp_csv.zip",
     ]
 }
 
@@ -82,7 +77,7 @@ def package(tmp_path) -> Path:
     for rel in [
         "attachments/colp_readme.pdf",
         "dataset_files/colp.csv",
-        "zip_files/colp_csv.zip",
+        "dataset_files/colp_csv.zip",
         "metadata.yml",
     ]:
         (path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -163,7 +158,7 @@ def test_metadata_only(package, tmp_path, destination_id, expected):
 
 
 def test_missing_file_writes_nothing(package, tmp_path):
-    (package / "zip_files/colp_csv.zip").unlink()
+    (package / "dataset_files/colp_csv.zip").unlink()
     conn = filesystem.Connector(path=tmp_path / "remote")
     with pytest.raises(FileNotFoundError, match="colp_csv.zip"):
         _push(conn, package, "listed")

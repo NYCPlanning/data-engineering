@@ -28,15 +28,6 @@ attributes:
     - Toll Crossing
     - Archive
 
-assembly:
-- id: dcm_multilayer
-  filename: dcm_{{ current_version_dcm }}shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: DCM_ArterialsMajorStreets
-
 custom: {}
 
 destinations:
@@ -65,7 +56,10 @@ destinations:
   - id: bytes
     type: bytes
     files:
-      - id: dcm_multilayer
+      - id: shapefile
+        custom:
+          file_id: dcm_multilayer
+          shapefile_layer: DCM_ArterialsMajorStreets
       - id: data_dictionary_pdf
 
 files:

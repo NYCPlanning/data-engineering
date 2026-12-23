@@ -294,7 +294,8 @@ BYTES, SFTP, ...).
   otherwise. A build file may go into more than one dataset's package. A product can name a
   Python module (e.g. `products/<p>/package.py`) for what nothing declarative covers.
 - Product metadata describes data, not its construction: which files a package holds and how
-  they're assembled is the recipe's (product metadata's `assembly` goes). An entry matched to a
+  they're assembled is the recipe's (product metadata has no `assembly`: a zip a destination
+  gets is a file the package section makes, with `archive:` or `zip:`). An entry matched to a
   product-metadata dataset file is stamped from it (Esri layer documentation, shapefile XML),
   and the dataset's attachments (OTI data dictionary) are generated. Product metadata isn't
   required: without it, files are packaged unstamped.
@@ -303,7 +304,9 @@ BYTES, SFTP, ...).
 - Stopgap: products without a package section, whose files GIS edits on BYTES, are packaged
   from BYTES after publish (`package_datasets`, launched from de-tools) until GIS's steps move
   into our package sections; then the from-BYTES path goes. It refuses a dataset whose
-  published version already holds its package from the build.
+  published version already holds its package from the build. A file BYTES serves inside a zip
+  is named by its BYTES destination entry (`unzip:` its member, or `shapefile_layer:`; see
+  `dcpy.lifecycle.destination_files`), and packaged at its product-metadata path.
 
 ### Distribute
 - Distribute reads only the package (`published/package/{dataset}/` when the published version

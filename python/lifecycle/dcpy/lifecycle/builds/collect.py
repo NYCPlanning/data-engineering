@@ -14,8 +14,9 @@ Where the files come from (`source`):
   file's time, and who uploaded it when its files say (`uploader` object metadata).
 - a destination id in product metadata (e.g. `bytes`): each dataset's files at that
   destination, pulled through its connector to `{dataset}/{filename}`, the filename product
-  metadata gives the file. For products whose makers release them there before they upload to
-  us. The approval names the destination.
+  metadata gives the file (taken out of a zip when the destination serves it in one, see
+  dcpy.lifecycle.destination_files). For products whose makers release them there before they
+  upload to us. The approval names the destination.
 
     build_id = collect.collect("mandatory_inclusionary_housing", "20260930", source="bytes")
     collect.publish("mandatory_inclusionary_housing", build_id)
@@ -122,7 +123,7 @@ def _collect_destination(
     """Each dataset's files at destination `source` into `out/{dataset}/{filename}`. Returns
     the release there as an approval."""
     from dcpy.connectors.registry import VersionedConnector
-    from dcpy.lifecycle import product_metadata
+    from dcpy.lifecycle import destination_files, product_metadata
     from dcpy.lifecycle.connector_registry import connectors
 
     product_md = product_metadata.load().product(product)
@@ -137,19 +138,24 @@ def _collect_destination(
         conn = connectors[destination.type]
         if not isinstance(conn, VersionedConnector):
             raise TypeError(f"{destination.type} isn't versioned: can't pull {version}")
-        for f in destination.files:
-            filename = dataset.get_file_and_overrides(f.id).file.filename
-            path = out / dataset_id / filename
-            path.parent.mkdir(parents=True, exist_ok=True)
-            args = {k: v for k, v in f.custom.items() if k != "key"}
-            args.setdefault("file_id", f.id)
-            conn.pull_versioned(
-                key=f.custom.get("key", f"{product}.{dataset_id}"),
-                version=version,
-                destination_path=path,
-                **args,
-            )
-            pulled += 1
+        with destination_files.Pulled() as served:
+            for f in destination.files:
+                filename = dataset.get_file_and_overrides(f.id).file.filename
+                path = out / dataset_id / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                args = destination_files.connector_args(f)
+                key = f.custom.get(destination_files.KEY, f"{product}.{dataset_id}")
+
+                def pull(to: Path, key=key, args=args) -> Path:
+                    return conn.pull_versioned(
+                        key=key, version=version, destination_path=to, **args
+                    )["path"]
+
+                if destination_files.is_contained(f):
+                    destination_files.extract(f, served.get(key, args, pull), path)
+                else:
+                    pull(path)
+                pulled += 1
     if not pulled:
         raise ValueError(f"No dataset of {product} has files at destination {source}")
     logger.info(f"Collected {pulled} file(s) from {source}")

@@ -34,14 +34,6 @@ attributes:
   - dcp
   - nyc
 
-assembly:
-- id: csv_package
-  filename: nyedescsv.zip
-  type: zip
-  contents:
-  - id: csv
-    filename: E_GIS_{{ current_version_e_designations }}.csv
-
 custom: {}
 
 destinations:
@@ -89,9 +81,11 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: csv_package
+  - id: csv
     custom:
+      file_id: csv_package
       url: "{{ bytes_zip_prefix_url }}/e-designations/nyedes_{{ current_version_e_designations }}csv.zip"
+      unzip: E_GIS_{{ current_version_e_designations }}.csv
   - id: shapefile
     custom:
       url: "{{ bytes_zip_prefix_url }}/e-designations/nyedes_{{ current_version_e_designations }}shp.zip"

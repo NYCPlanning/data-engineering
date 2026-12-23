@@ -27,25 +27,12 @@ attributes:
   - New York City
   - NYC
 
-assembly:
-- id: csv_zip
-  filename: csv.zip
-  type: zip
-  contents:
-  - id: primary_csv
-    filename: colp_{{ current_version_colp }}.csv
-- id: xlsx_zip
-  filename: xlsx.zip
-  type: zip
-  contents:
-  - id: xlsx
-    filename: colp_{{ current_version_colp }}.xlsx
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: colp_readme.pdf
     custom:
@@ -145,6 +132,7 @@ destinations:
     four_four: fn4k-qyk2
 - id: socrata_fgdb
   type: open_data
+  auto: false
   files:
   - id: primary_file_geodatabase
     custom:
@@ -160,6 +148,7 @@ destinations:
     is_unparsed_dataset: true
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: colp_readme.pdf
     custom:
@@ -170,12 +159,16 @@ destinations:
   - id: primary_shapefile
     custom:
       url: "{{ bytes_zip_prefix_url }}/city-owned-leased-properties/colp_{{ current_version_colp }}_shp.zip"
-  - id: csv_zip
+  - id: primary_csv
     custom:
+      file_id: csv_zip
       url: "{{ bytes_zip_prefix_url }}/city-owned-leased-properties/colp_{{ current_version_colp }}_csv.zip"
-  - id: xlsx_zip
+      unzip: colp_{{ current_version_colp }}.csv
+  - id: xlsx
     custom:
+      file_id: xlsx_zip
       url: "{{ bytes_zip_prefix_url }}/city-owned-leased-properties/colp_{{ current_version_colp }}_xlsx.zip"
+      unzip: colp_{{ current_version_colp }}.xlsx
   - id: primary_file_geodatabase
     custom:
       url: "{{ bytes_zip_prefix_url }}/city-owned-leased-properties/colp_{{ current_version_colp }}_gdb.zip"

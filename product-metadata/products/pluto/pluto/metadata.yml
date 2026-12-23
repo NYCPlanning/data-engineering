@@ -21,23 +21,12 @@ attributes:
   - new york city
   - nyc
 
-assembly:
-- id: csv_zip
-  filename: nyc_pluto_csv.zip
-  type: zip
-  contents:
-  - id: pluto_readme.pdf
-    filename: pluto_readme.pdf
-  - id: pluto_datadictionary.pdf
-    filename: pluto_datadictionary.pdf
-  - id: csv
-    filename: pluto_{{ current_version_pluto }}.csv
-
 custom: {}
 
 destinations:
 - id: socrata_water_incl
   type: open_data
+  auto: false
   files:
   - id: pluto_datadictionary.pdf
     custom:
@@ -52,10 +41,13 @@ destinations:
     four_four: 64uk-42ks
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: csv_zip
+  - id: csv
     custom:
+      file_id: csv_zip
       url: "{{ bytes_zip_prefix_url }}/pluto/nyc_pluto_{{ current_version_pluto }}_csv.zip"
+      unzip: pluto_{{ current_version_pluto }}.csv
   - id: pluto_datadictionary.pdf
     custom:
       url: "{{ bytes_pdf_prefix_url }}/pluto_datadictionary.pdf"

@@ -19,21 +19,12 @@ attributes:
   - zoning
   - nyc zoning tax lot database
 
-assembly:
-- id: csv_package
-  filename: nyc_zoning_tax_lot_database_csv.zip
-  type: zip
-  contents:
-  - id: zoning_tax_lot_database_readme.pdf
-    filename: zoningtaxlotdatabase_datadictionary.pdf
-  - id: primary_csv
-    filename: NY_ZoningTaxLotDB{{ current_version_zoningtaxlots }}.csv
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: zoning_tax_lot_database_readme.pdf
     custom:
@@ -45,10 +36,18 @@ destinations:
     four_four: fdkv-4t4z
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: csv_package
+  - id: zoning_tax_lot_database_readme.pdf
     custom:
+      file_id: csv_package
       url: "{{ bytes_zip_prefix_url }}/zoning-tax-lot-database/nyc_zoning_tax_lot_database_csv.zip"
+      unzip: zoningtaxlotdatabase_datadictionary.pdf
+  - id: primary_csv
+    custom:
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/zoning-tax-lot-database/nyc_zoning_tax_lot_database_csv.zip"
+      unzip: NY_ZoningTaxLotDB{{ current_version_zoningtaxlots }}.csv
 
 files:
 - file:

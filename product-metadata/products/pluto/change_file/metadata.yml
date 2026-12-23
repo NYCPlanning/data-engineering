@@ -20,23 +20,12 @@ attributes:
   - dcp
   - city planning
 
-assembly:
-- id: csv_package
-  filename: PLUTOChangeFile{{ current_version_pluto }}.zip
-  type: zip
-  contents:
-  - id: pluto_changes_applied
-    filename: pluto_changes_applied.csv
-  - id: pluto_changes_not_applied
-    filename: pluto_changes_not_applied.csv
-  - id: pluto_removed_records
-    filename: pluto_removed_records.csv
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: pluto_removed_records
     custom:
@@ -48,10 +37,23 @@ destinations:
     four_four: qt5r-nqxp
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: csv_package
+  - id: pluto_changes_applied
     custom:
+      file_id: csv_package
       url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ current_version_pluto }}.zip"
+      unzip: pluto_changes_applied.csv
+  - id: pluto_changes_not_applied
+    custom:
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ current_version_pluto }}.zip"
+      unzip: pluto_changes_not_applied.csv
+  - id: pluto_removed_records
+    custom:
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ current_version_pluto }}.zip"
+      unzip: pluto_removed_records.csv
   - id: pluto_change_file_readme
     custom:
       url: "{{ bytes_pdf_prefix_url }}/plutochangefile_readme.pdf"

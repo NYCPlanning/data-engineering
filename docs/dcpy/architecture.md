@@ -190,6 +190,11 @@ package:
   (`dcpy.lifecycle.package_layout.file_path`), so an entry can keep a name of its own (CSCL's
   `nyclion_26d.zip` for `lion_gdb`, `nyclion.gdb.zip` in product metadata). A file it doesn't
   record, or a package made from BYTES, is at its product-metadata filename.
+- **Zips are the recipe's**: product metadata has no `assembly`. A destination names
+  product-metadata files; a zip one gets is a file the package section makes (`zip:` or
+  `archive:`), listed in product metadata like any other. Packaging from BYTES takes a file BYTES
+  serves inside a zip out of it, as its BYTES destination entry says (`unzip: <member>` or
+  `shapefile_layer: <layer>`, with `file_id` naming BYTES's file; `dcpy.lifecycle.destination_files`).
 - **Derived recipes**: a recipe with `base_recipe` (pluto's `recipe-minor.yml`) and no `package`
   section packages as its base; a `package` section of its own replaces the base's whole.
 - **Stale files**: a `copy` entry packages whatever the build output has. The cpdb, developments

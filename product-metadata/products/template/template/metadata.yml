@@ -12,8 +12,6 @@ attributes:
   - New York City
   - NYC
 
-assembly: []
-
 custom: {}
 
 # Only the stack's destinations are distributed to when a package is written (auto).

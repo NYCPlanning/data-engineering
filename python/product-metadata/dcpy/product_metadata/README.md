@@ -17,7 +17,7 @@ Individual datasets within a product. Each dataset has its own `metadata.yml` de
 - Attributes (display name, description, each_row_is_a, agency, tags, etc.)
 - Columns with descriptions, data types, examples, and value enumerations
 - Revisions/change history
-- Files and assembly instructions
+- Files
 
 ### 3. Destinations
 Where datasets get published (e.g., `open_data_nyc`, `bytes`, `edm`). Defined per-dataset in its metadata.
@@ -52,7 +52,9 @@ Located in `dcpy.models.product`:
 - **`DatasetColumn`** - Column documentation with type, description, values, etc.
 - **`File`** - Dataset file definition
 - **`Destination`** - Publishing destination configuration
-- **`Package`** - Assembly instructions for bundling files (e.g., into ZIPs)
+
+Product metadata describes data, not how files are built or bundled: a product's recipe
+`package` section does that (zips included, via `archive:`).
 
 ## Writers
 

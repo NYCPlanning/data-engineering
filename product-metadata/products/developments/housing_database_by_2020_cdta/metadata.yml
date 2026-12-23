@@ -47,13 +47,12 @@ attributes:
   - nta
   date_made_public: "6/7/2023"
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: shapefile
     custom:
@@ -65,6 +64,7 @@ destinations:
     four_four: 48dt-mn3z
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: shapefile
     custom:

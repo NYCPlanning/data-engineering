@@ -5,7 +5,7 @@ from pathlib import Path
 from dcpy.geospatial.esri_metadata import generate_metadata
 from dcpy.geospatial.shapefile_metadata import Metadata
 
-# TODO - move unpack_multilayer_shapefile() from lifecycle/assemble.py
+# TODO - move zip_shapefile_layer() from lifecycle/destination_files.py
 
 
 class _FileManager:

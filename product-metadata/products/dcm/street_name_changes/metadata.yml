@@ -31,21 +31,6 @@ attributes:
     - Official Map
     - Archive
 
-assembly:
-- id: dcm_multilayer
-  filename: dcm_{{ current_version_dcm }}shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: areas_shapefile
-    custom:
-      layer_name: DCM_StreetNameChanges_Areas
-  - id: lines_shapefile
-    custom:
-      layer_name: DCM_StreetNameChanges_Lines
-  - id: points_shapefile
-    custom:
-      layer_name: DCM_StreetNameChanges_Points
-
 custom: {}
 
 destinations:
@@ -151,9 +136,21 @@ destinations:
   - id: bytes
     type: bytes
     files:
-      - id: dcm_multilayer
+      - id: areas_shapefile
         custom:
+          file_id: dcm_multilayer
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/dcm_{{ current_version_dcm }}shp.zip
+          shapefile_layer: DCM_StreetNameChanges_Areas
+      - id: lines_shapefile
+        custom:
+          file_id: dcm_multilayer
+          url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/dcm_{{ current_version_dcm }}shp.zip
+          shapefile_layer: DCM_StreetNameChanges_Lines
+      - id: points_shapefile
+        custom:
+          file_id: dcm_multilayer
+          url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/dcm_{{ current_version_dcm }}shp.zip
+          shapefile_layer: DCM_StreetNameChanges_Points
       - id: areas_data_dictionary_pdf
         custom:
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/dcm_street_name_changes_areas.pdf
@@ -201,31 +198,16 @@ files:
       filename: data_dictionary_areas.xlsx
       is_metadata: true
       type: oti_data_dictionary
-      custom:
-        assembly:
-          with_metadata_from:
-            file_id: areas_shapefile
-            destination_id: socrata_areas
   - file:
       id: oti_data_dictionary_lines
       filename: data_dictionary_lines.xlsx
       is_metadata: true
       type: oti_data_dictionary
-      custom:
-        assembly:
-          with_metadata_from:
-            file_id: lines_shapefile
-            destination_id: socrata_lines
   - file:
       id: oti_data_dictionary_points
       filename: data_dictionary_points.xlsx
       is_metadata: true
       type: oti_data_dictionary
-      custom:
-        assembly:
-          with_metadata_from:
-            file_id: points_shapefile
-            destination_id: socrata_points
 
 columns:
   - id: borough

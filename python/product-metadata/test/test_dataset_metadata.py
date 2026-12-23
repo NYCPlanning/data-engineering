@@ -2,6 +2,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from pytest import fixture
 
 from dcpy.product_metadata.models.metadata import product as m
@@ -162,7 +163,14 @@ def md():
                 id="bytes_dest",
                 type="bytes",
                 files=[
-                    m.DestinationFile(id=ZIP_FILE_ID),
+                    # BYTES serves it in a zip: the connector's file, and its member
+                    m.DestinationFile(
+                        id=BASIC_SHAPEFILE_ID,
+                        custom={
+                            "file_id": ZIP_FILE_ID,
+                            "unzip": OVERRIDDEN_SHAPEFILE_TEMPLATED_FILE_NAME,
+                        },
+                    ),
                 ],
             ),
             m.DestinationWithFiles(
@@ -172,19 +180,6 @@ def md():
                     m.DestinationFile(id=OVERRIDDEN_SHAPEFILE_ID),
                 ],
             ),
-        ],
-        assembly=[
-            m.Package(
-                id=ZIP_FILE_ID,
-                filename="my.zip",
-                contents=[
-                    m.PackageFile(id=BASIC_SHAPEFILE_ID),
-                    m.PackageFile(
-                        id=OVERRIDDEN_SHAPEFILE_ID,
-                        filename=OVERRIDDEN_SHAPEFILE_TEMPLATED_FILE_NAME,
-                    ),
-                ],
-            )
         ],
     )
 
@@ -370,20 +365,13 @@ def test_templating(md):
             out_file, template_vars={"version": version}
         )
 
-        assert (
+        [bytes_file] = deserialized.get_destination("bytes_dest").files
+        assert bytes_file.custom["unzip"] == (
             OVERRIDDEN_SHAPEFILE_TEMPLATED_FILE_NAME.replace("{{ version }}", version)
-            == [
-                f
-                for f in deserialized.get_package(ZIP_FILE_ID).contents
-                if f.id == OVERRIDDEN_SHAPEFILE_ID
-            ][0].filename
         )
 
 
-def test_getting_non_existant_packages_dests_files(md: m.Metadata):
-    with pytest.raises(Exception):
-        md.get_package("blah")
-
+def test_getting_non_existant_dests_files(md: m.Metadata):
     with pytest.raises(Exception):
         md.get_destination("blah")
 
@@ -410,24 +398,30 @@ def test_validating_metadata__files__missing_basic_shapefile(md: m.Metadata):
 
 
 def test_validating_metadata__files__missing_overridden_shapefile(md: m.Metadata):
-    # Three overrides reference the overridden shapefile.
+    # Two destinations reference the overridden shapefile.
     md.files = [f for f in md.files if f.file.id != OVERRIDDEN_SHAPEFILE_ID]
 
     validation = md.validate_consistency()
-    assert len(validation) == 3, (
+    assert len(validation) == 2, (
         "There should be the correct number of validation errors"
     )
 
 
-def test_validating_metadata__files__missing_zip_reference(md: m.Metadata):
-    nonexistant_file_id = "nonexistant_file_id"
-
-    md.assembly[0].contents.append(m.PackageFile(id=nonexistant_file_id))
+def test_validating_metadata__destination_files_are_files(md: m.Metadata):
+    """A destination names product-metadata files, never a zip of them: zips are made by
+    a recipe's package section (a file like any other once made)."""
+    md.get_destination("bytes_dest").files.append(m.DestinationFile(id=ZIP_FILE_ID))
 
     validation = md.validate_consistency()
-    assert len(validation) == 1, (
-        "There should be the correct number of validation errors"
-    )
+    assert validation == [
+        f"MISSING FILE: destination bytes_dest references undefined file {ZIP_FILE_ID}"
+    ]
+
+
+def test_no_assembly(md: m.Metadata):
+    """Product metadata describes data, not how files are put together."""
+    with pytest.raises(ValidationError, match="assembly"):
+        m.Metadata.model_validate(md.model_dump() | {"assembly": []})
 
 
 def test_validating_metadata__file_missing_columns(md: m.Metadata):

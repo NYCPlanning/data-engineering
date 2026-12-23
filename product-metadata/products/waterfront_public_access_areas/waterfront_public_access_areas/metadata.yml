@@ -34,8 +34,6 @@ attributes:
     - dcp
     - nyc
 
-assembly: []
-
 custom: {}
 
 destinations:
