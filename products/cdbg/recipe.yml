@@ -55,13 +55,13 @@ stage_config:
     destination: edm.publishing.builds
 
 # The build's package stage: each file as the transform exports it today (format: copy,
-# byte-identical), by dataset, into package/{dataset}/. The eligible tracts in cdbg (the
-# csv matched to product metadata; its FGDB's metadata filename carries the version, so it
-# goes unmatched); the build's working tables in qaqc.
+# byte-identical), by dataset, into package/{dataset}/. The eligible tracts in cdbg, matched
+# to product metadata (the FGDB under its versioned name, `{{ version }}` the build's); the
+# build's working tables in qaqc.
 package:
   files:
   - {dataset: cdbg, input: dataset_files/cdbg_eligible_2020_census_tracts.csv, format: copy, file_id: csv}
-  - {dataset: cdbg, input: dataset_files/cdbg_eligible_2020_census_tracts.gdb.zip, format: copy}
+  - {dataset: cdbg, input: dataset_files/cdbg_eligible_2020_census_tracts.gdb.zip, format: copy, file_id: fgdb, filename: "nyc_cdbg_eligible_2020_census_tracts_{{ version }}_gdb.zip"}
   - {dataset: qaqc, input: dataset_files/cdbg_block_groups.csv, format: copy}
   - {dataset: qaqc, input: dataset_files/cdbg_block_groups_excel.csv, format: copy}
   - {dataset: qaqc, input: dataset_files/cdbg_tracts.csv, format: copy}

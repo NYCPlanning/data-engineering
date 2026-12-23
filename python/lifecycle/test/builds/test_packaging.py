@@ -179,6 +179,20 @@ def test_package_defaults_and_filenames():
         ({"dataset": "d", "input": "t", "format": "csv", "archive": "a"}, "a .zip"),
         ({"dataset": "d", "format": "fgdb"}, "needs inputs or layers"),
         ({"dataset": "d", "input": "t", "format": "csv", "layers": ["t"]}, "only one"),
+        (
+            {"dataset": "d", "input": "f/", "format": "copy", "filename": "x"},
+            "folder or glob copy takes no",
+        ),
+        (
+            {"dataset": "d", "input": "*.csv", "format": "copy", "file_id": "x"},
+            "folder or glob copy takes no",
+        ),
+        ({"dataset": "d", "input": "t.csv", "format": "copy", "folder": "f"}, "only a"),
+        ({"dataset": "d", "input": "../t.csv", "format": "copy"}, "must be relative"),
+        (
+            {"dataset": "d", "input": "f/", "format": "copy", "folder": "/abs"},
+            "must be relative",
+        ),
     ],
 )
 def test_package_entry_validation(entry, error):
@@ -968,3 +982,115 @@ def test_package_shapefile_fgdb_field_names_documented(
 
     attrs = [a.attrlabl.value for a in Metadata.from_xml(xml).eainfo.detailed.attr]
     assert attrs == ["borough", "Shape_Leng"]
+
+
+def test_package_copy_folder_and_glob(client, tmp_path, build_env, monkeypatch):
+    """A copy of a folder (input ending in /) or a glob: every file, keeping its path
+    below the folder (or the glob's last folder without wildcards), optionally under a
+    subfolder. Nothing matching raises."""
+    _no_metadata(monkeypatch)
+    build = tmp_path / "build"
+    for path in ["cats/a.csv", "cats/sub/b.csv", "cats/sub/c.txt", "site/conf.json"]:
+        (build / path).parent.mkdir(parents=True, exist_ok=True)
+        (build / path).write_text(path)
+    lock = _write_recipe(
+        tmp_path,
+        "- counts",
+        """
+files:
+- {dataset: cats, input: cats/, format: copy}
+- {dataset: csvs, input: "cats/**/*.csv", format: copy, folder: tables}
+- {dataset: site, input: site/, format: copy, attachment: true}
+""",
+    )
+    package_dir = _export_and_package(lock, client)
+    files = sorted(
+        str(p.relative_to(package_dir)) for p in package_dir.rglob("*") if p.is_file()
+    )
+    assert files == [
+        "cats/dataset_files/a.csv",
+        "cats/dataset_files/sub/b.csv",
+        "cats/dataset_files/sub/c.txt",
+        "csvs/dataset_files/tables/a.csv",
+        "csvs/dataset_files/tables/sub/b.csv",
+        "site/attachments/conf.json",
+    ]
+    assert (
+        package_dir / "cats/dataset_files/sub/b.csv"
+    ).read_text() == "cats/sub/b.csv"
+
+    assert packaging.copy_sources(build, "cats/*.csv") == [
+        (build / "cats/a.csv", Path("a.csv"))
+    ]
+    with pytest.raises(FileNotFoundError, match="No files"):
+        packaging.copy_sources(build, "cats/*.parquet")
+    with pytest.raises(FileNotFoundError, match="no folder"):
+        packaging.copy_sources(build, "dogs/")
+
+
+def test_package_copy_of_a_folder_needs_a_slash(
+    client, tmp_path, build_env, monkeypatch
+):
+    _no_metadata(monkeypatch)
+    (tmp_path / "build" / "cats").mkdir(parents=True)
+    lock = _write_recipe(
+        tmp_path, "- counts", "files:\n- {dataset: cats, input: cats, format: copy}"
+    )
+    with pytest.raises(IsADirectoryError, match="cats/"):
+        _export_and_package(lock, client)
+
+
+def test_package_records_matched_files_for_distribute(client, tmp_path, build_env):
+    """A file matched to product metadata under a name of its own (template's
+    primary_csv, templatedb.csv in product metadata) is recorded in
+    packaged_metadata.yml, and distribute finds it there by file_id."""
+    import yaml
+
+    from dcpy.lifecycle import package_layout, product_metadata
+    from dcpy.lifecycle.distribute import storage
+
+    client.conn.execute(
+        "CREATE TABLE s.templatedb AS SELECT 'Lib' AS place_name, 'library' AS "
+        "place_type, ST_GeomFromText('POINT(1 2)') AS wkb_geometry"
+    )
+    (tmp_path / "build").mkdir()
+    (tmp_path / "build" / "source_data_versions.csv").write_text("a,b\n")
+    lock = _write_recipe(
+        tmp_path,
+        "- templatedb",
+        """
+files:
+- {dataset: template, input: templatedb, format: csv, file_id: primary_csv,
+   filename: "templatedb_{{ version }}.csv"}
+- {dataset: template, input: source_data_versions.csv, format: copy}
+""",
+        product="template",
+    )
+    package_dir = _export_and_package(lock, client)
+    template = package_dir / "template"
+    assert (template / "dataset_files" / "templatedb_26C.csv").is_file()
+    packaged = yaml.safe_load((template / "packaged_metadata.yml").read_text())
+    assert packaged["custom"]["package_files"] == {
+        "primary_csv": "dataset_files/templatedb_26C.csv",
+        "source_data_versions.csv": "attachments/source_data_versions.csv",
+        "oti_data_dictionary": "attachments/data_dictionary.xlsx",
+    }
+
+    dataset_md = product_metadata.load().product("template").dataset("template")
+    csv = dataset_md.get_file_and_overrides("primary_csv").file
+    assert package_layout.file_path(template, csv) == (
+        template / "dataset_files" / "templatedb_26C.csv"
+    )
+    # a storage destination reads it from there, and writes it under its own name
+    files = storage.package_files(dataset_md, "stack_blob", template)
+    assert {f.name: f.source for f in files} == {
+        "templatedb.csv": template / "dataset_files" / "templatedb_26C.csv",
+        "source_data_versions.csv": template
+        / "attachments"
+        / "source_data_versions.csv",
+    }
+    # a package that records nothing (made from BYTES): by product metadata's filename
+    (template / "packaged_metadata.yml").unlink()
+    assert package_layout.file_path(template, csv) == (
+        template / "dataset_files" / "templatedb.csv"
+    )

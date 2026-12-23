@@ -1,16 +1,18 @@
 """Every product recipe's `package` section, checked against the repo: each product we
-build packages its outputs, its entries name plausible build files, its product-metadata
-matches are real, and no dataset folder gets two files of one name."""
+build packages its outputs (a derived recipe, e.g. pluto's minor, its base's), its entries
+name plausible build files, its product-metadata matches are real, and no dataset folder
+gets two files of one name."""
 
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
 import pytest
+import yaml
 
 from dcpy.configuration import PRODUCTS_DIR
-from dcpy.lifecycle import product_metadata, products
+from dcpy.lifecycle import config, product_metadata, products
 from dcpy.lifecycle.builds import config as build_config
-from dcpy.lifecycle.builds import plan
+from dcpy.lifecycle.builds import packaging, plan
 from dcpy.lifecycle.builds.models import PackageFormat, Recipe
 
 pytestmark = pytest.mark.skipif(
@@ -44,18 +46,33 @@ def _id(path: Path) -> str:
 
 @pytest.fixture(scope="module")
 def org_md():
-    return product_metadata.load(version=VERSION)
+    """Product metadata as packaging reads it for a build of VERSION: every product's
+    current version is VERSION (see packaging._Metadata)."""
+    snippets = Path(config.CONF["product_metadata"]["repo_path"]) / "snippets"
+    strings = yaml.safe_load((snippets / "strings.yml").read_text()) or {}
+    current = {k: VERSION for k in strings if k.startswith("current_version_")}
+    return product_metadata.load(version=VERSION, **current)
 
 
 def _load(path: Path) -> Recipe:
-    return plan.recipe_from_yaml(path, version=VERSION)
+    """The recipe as planning makes it, merged with its base recipe."""
+    recipe = plan.recipe_from_yaml(path, version=VERSION)
+    recipe.version = recipe.version or VERSION
+    plan._merge_base_recipe_inputs(recipe, path, None)
+    return recipe
+
+
+# Copied files product metadata matches under another name than its own (distribute finds
+# them by file_id), beyond a csv whose product-metadata file is a zip of it
+OTHER_NAMES = {
+    # product metadata's filename has a typo: HousingDB_by_20202_CensusBlock.csv
+    ("developments", "housing_database_by_2020_census_block", "csv"),
+}
 
 
 @pytest.mark.parametrize("recipe_path", _recipe_paths(), ids=_id)
 def test_product_has_a_package_section(recipe_path: Path):
     recipe = _load(recipe_path)
-    if recipe.base_recipe:
-        pytest.skip("inherits its base recipe's build")
     assert build_config.BUILD_STAGE_KEY in recipe.stage_config, "no build stage"
     assert recipe.package and recipe.package.files, (
         f"{recipe.product} builds but packages nothing: add a `package` section"
@@ -81,11 +98,8 @@ def test_package_section(recipe_path: Path, org_md):
         if entry.module:
             module = product_dir / entry.module.partition(":")[0]
             assert module.is_file(), f"{entry.label}: no module {module}"
-        if entry.format == PackageFormat.copy:
+        if entry.format == PackageFormat.copy and not entry.copies_many:
             source = PurePosixPath(entry.input_names[0])
-            assert not source.is_absolute() and ".." not in source.parts, (
-                f"{entry.label}: a copy input is a path inside the build output"
-            )
             assert source.suffix, f"{entry.label}: {source} doesn't look like a file"
         for dataset in entry.datasets:
             # an FGDB whose layers name their own metadata datasets is stamped per layer
@@ -101,9 +115,17 @@ def test_package_section(recipe_path: Path, org_md):
                     .get_file_and_overrides(entry.file_id)
                     .file
                 )
-                # distribute finds a file by product metadata's filename. A copied file
-                # is only matched to be found (nothing stamps it), so it takes that name.
-                if entry.format == PackageFormat.copy:
+                # distribute finds a matched file by file_id, whatever its name, but a
+                # copied file takes product metadata's (versioned names rendered with
+                # the build's version), unless it's another kind of file (a csv,
+                # where product metadata has a zip of it).
+                other_kind = (
+                    PurePosixPath(entry.output_filename or "").suffix
+                    != PurePosixPath(md_file.filename).suffix
+                )
+                if entry.format == PackageFormat.copy and not (
+                    other_kind or (md_product, dataset, entry.file_id) in OTHER_NAMES
+                ):
                     assert entry.output_filename == md_file.filename, (
                         f"{entry.label}: packaged as {entry.output_filename}, but "
                         f"product metadata's {dataset}.{entry.file_id} is "
@@ -114,6 +136,64 @@ def test_package_section(recipe_path: Path, org_md):
 
     duplicates = {k: n for k, n in names.items() if n > 1}
     assert not duplicates, f"two files of one name in a dataset folder: {duplicates}"
+
+
+def test_derived_recipe_inherits_package():
+    """pluto's minor recipe sets no package section: it packages as the major build."""
+    pluto = PRODUCTS_DIR / "pluto"
+    minor = _load(pluto / "recipe-minor.yml")
+    assert minor.base_recipe and minor.package
+    assert minor.package == _load(pluto / "recipe.yml").package
+
+
+def test_versioned_filenames_match_product_metadata(org_md):
+    """Files product metadata names with the version (developments' shapefiles, cdbg's
+    FGDB) take that name, rendered with the build's version."""
+    for product, dataset, file_id, name in [
+        (
+            "cdbg",
+            "cdbg",
+            "fgdb",
+            f"nyc_cdbg_eligible_2020_census_tracts_{VERSION}_gdb.zip",
+        ),
+        (
+            "developments",
+            "housing_database",
+            "shapefile",
+            f"nychousingdb_{VERSION}_shp.zip",
+        ),
+        (
+            "developments",
+            "housing_database_by_2020_census_tract",
+            "shapefile",
+            f"nychdb_ctract_{VERSION}_shp.zip",
+        ),
+    ]:
+        recipe = _load(PRODUCTS_DIR / product / "recipe.yml")
+        assert recipe.package
+        [entry] = [
+            e
+            for e in recipe.package.files
+            if dataset in e.datasets and e.file_id == file_id
+        ]
+        assert entry.output_filename == name
+        md_file = (
+            org_md.product(product).dataset(dataset).get_file_and_overrides(file_id)
+        )
+        assert md_file.file.filename == name
+
+
+def test_cscl_lion_gdb_is_recorded_for_distribute():
+    """CSCL's LION gdb is written under prod's name, not product metadata's
+    (nyclion.gdb.zip): packaging records it under its file_id for distribute."""
+    recipe = _load(PRODUCTS_DIR / "cscl" / "recipe.yml")
+    assert recipe.package
+    [entry] = [e for e in recipe.package.files if e.file_id == "lion_gdb"]
+    metadata = packaging._Metadata("cscl", recipe.version)
+    assert packaging.matched_path(entry, "lion", metadata) == (
+        "lion_gdb",
+        f"dataset_files/nyclion_{VERSION}.zip",
+    )
 
 
 def test_package_datasets_are_assets():

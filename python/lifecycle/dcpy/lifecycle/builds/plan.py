@@ -156,8 +156,8 @@ def resolve_version(recipe: Recipe) -> str:
 def _merge_base_recipe_inputs(
     recipe: Recipe, recipe_path: Path, vars: dict[str, str] | None
 ) -> None:
-    # merge in base recipe inputs, exports and stage_config. A child that declares its
-    # own `dataset_defaults` applies them to inherited datasets too (the base's defaults
+    # merge in base recipe inputs, exports, package and stage_config. A child that declares
+    # its own `dataset_defaults` applies them to inherited datasets too (the base's defaults
     # aren't applied first).
     if recipe.base_recipe is None:
         return
@@ -167,6 +167,7 @@ def _merge_base_recipe_inputs(
         recipe_path.parent / recipe.base_recipe,
         vars=vars,
         apply_defaults=not inherit_defaults,
+        version=recipe.version,
     )
 
     # keyed on (id, import_as): one dataset (e.g. a multi-layer GDB) can be imported many times
@@ -189,6 +190,10 @@ def _merge_base_recipe_inputs(
                     for f in recipe.exports.model_fields_set
                 }
             )
+    # package: the child's section, if it has one, replaces the base's whole (its files
+    # are one list, and `defaults` already applied to them)
+    if recipe.package is None:
+        recipe.package = base_recipe.package
     # stage_config: per stage, the child's entry (if any) replaces the base's
     recipe.stage_config = {**base_recipe.stage_config, **recipe.stage_config}
     # config: per key, the child's declaration replaces the base's
@@ -310,13 +315,23 @@ def plan_recipe(
                  (dcpy.lifecycle.builds.recipe_config). Unknown keys and wrong types raise.
     """
     _reject_acl(recipe_path)
-    recipe: Recipe = recipe_from_yaml(recipe_path, vars=vars, version=version)
+    # `{{ version }}` (e.g. in a package filename) renders with the build's version. When
+    # it isn't given and the recipe has no literal `version:`, the version is resolved from
+    # a first read, where `{{ version }}` renders as a placeholder, and the recipe is read
+    # again with it.
+    recipe: Recipe = recipe_from_yaml(
+        recipe_path, vars=vars, version=version, unresolved_version=_UNRESOLVED_VERSION
+    )
 
     # Determine the recipe version
     if version:
         recipe.version = version
     elif recipe.version is None:
         recipe.version = resolve_version(recipe)
+    if not version and "version" in get_recipe_template_variables(recipe_path):
+        resolved = recipe.version
+        recipe = recipe_from_yaml(recipe_path, vars=vars, version=resolved)
+        recipe.version = resolved
     # The version has to be in the product's declared scheme (its product metadata's
     # version_scheme), whether a strategy produced it or it was given.
     product_versions.validate_version(recipe.product, recipe.version)
@@ -500,6 +515,10 @@ def _apply_recipe_defaults(recipe: Recipe):
         ds.load_engine = ds.load_engine or recipe.inputs.dataset_defaults.load_engine
 
 
+# What `{{ version }}` renders as while planning resolves the version
+_UNRESOLVED_VERSION = "__unresolved_version__"
+
+
 def _top_level_version(raw_content: str) -> str | None:
     """The recipe's top-level literal `version:` (None if absent or templated)."""
     m = re.search(r"^version:[ \t]*['\"]?([^\s'\"#{]+)", raw_content, re.MULTILINE)
@@ -512,6 +531,7 @@ def recipe_from_yaml(
     vars: dict[str, str] | None = None,
     apply_defaults: bool = True,
     version: str | None = None,
+    unresolved_version: str | None = None,
 ) -> Recipe:
     """Import a recipe file from yaml, and validate schema.
 
@@ -530,6 +550,8 @@ def recipe_from_yaml(
         version: Optional version override. Either this or the recipe's own top-level
                  literal `version:` is exposed to templates as `{{ version }}`, so
                  version-bearing values (e.g. export filenames) are set once.
+        unresolved_version: What `{{ version }}` renders as when neither gives a version
+                 (planning's first read, before it resolves the version); default: an error.
 
     Returns:
         Recipe object with schema validated
@@ -552,7 +574,9 @@ def recipe_from_yaml(
                 if key.startswith("BUILD_ENV_") or key.startswith("BUILD_ENGINE_")
             }
 
-        template_version = version or _top_level_version(raw_content)
+        template_version = (
+            version or _top_level_version(raw_content) or unresolved_version
+        )
         if template_version and "version" not in build_env_vars:
             build_env_vars = {**build_env_vars, "version": template_version}
 

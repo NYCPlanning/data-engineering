@@ -229,14 +229,14 @@ stage_config:
 
 # The build's package stage: each file as the transform exports it today (format: copy,
 # byte-identical), by dataset, into package/{dataset}/. EDDE has no product metadata. Its
-# files depend on the build (year bands, PUMAs), so package.py copies whole folders: each
-# category's tables into its dataset, the site's configs, change-over-time tables and
-# district files into edde_site.
+# files depend on the build (year bands, PUMAs), so whole folders are copied (an input
+# ending in /): each category's tables into its dataset, the site's configs,
+# change-over-time tables and district files into edde_site.
 package:
   files:
-  - {dataset: demographics, module: package.py, custom: {folder: dataset_files/demographics}}
-  - {dataset: economics, module: package.py, custom: {folder: dataset_files/economics}}
-  - {dataset: housing_security, module: package.py, custom: {folder: dataset_files/housing_security}}
-  - {dataset: housing_production, module: package.py, custom: {folder: dataset_files/housing_production}}
-  - {dataset: quality_of_life, module: package.py, custom: {folder: dataset_files/quality_of_life}}
-  - {dataset: edde_site, module: package.py, custom: {folder: attachments}}
+  - {dataset: demographics, input: dataset_files/demographics/, format: copy}
+  - {dataset: economics, input: dataset_files/economics/, format: copy}
+  - {dataset: housing_security, input: dataset_files/housing_security/, format: copy}
+  - {dataset: housing_production, input: dataset_files/housing_production/, format: copy}
+  - {dataset: quality_of_life, input: dataset_files/quality_of_life/, format: copy}
+  - {dataset: edde_site, input: attachments/, format: copy}

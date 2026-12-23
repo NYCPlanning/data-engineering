@@ -6,7 +6,7 @@ from pathlib import Path
 import dcpy.product_metadata.models.metadata.product as md
 from dcpy.connectors.registry import VersionedConnector
 from dcpy.connectors.socrata import publish as soc_pub
-from dcpy.lifecycle import product_metadata
+from dcpy.lifecycle import package_layout, product_metadata
 from dcpy.utils.logging import logger
 
 
@@ -93,9 +93,10 @@ class OpenDataConnector(VersionedConnector):
         attachments_metadata = [
             rev.upload_attachment(
                 dest_file_name=attachment.file.filename,
-                path=dataset_package_path
-                / "attachments"
-                / metadata.get_file_and_overrides(attachment.file.id).file.filename,
+                path=package_layout.file_path(
+                    dataset_package_path,
+                    metadata.get_file_and_overrides(attachment.file.id).file,
+                ),
             )
             for attachment in overridden_attachments
         ]
@@ -110,13 +111,10 @@ class OpenDataConnector(VersionedConnector):
             ),
         )
 
-        package_dataset_file_path = (
-            dataset_package_path
-            / "dataset_files"
-            / metadata.get_file_and_overrides(
-                socrata_dest.dataset_file_id
-            ).file.filename
-        )  # TODO: this isn't the right place for this calculation. Move to lifecycle.package.
+        package_dataset_file_path = package_layout.file_path(
+            dataset_package_path,
+            metadata.get_file_and_overrides(socrata_dest.dataset_file_id).file,
+        )
 
         if not metadata_only:
             data_source = None

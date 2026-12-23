@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar, Literal
 
 import pandas as pd
@@ -309,7 +309,9 @@ class PackageFile(BaseModel, extra="forbid"):
     # The dataset(-variant), or several: the file goes in each one's folder
     dataset: str | list[str]
     # Build parquet name(s) (`exports.tables` names); for `copy`, a path in the build's
-    # output folder (e.g. dataset_files/templatedb.zip)
+    # output folder (e.g. dataset_files/templatedb.zip), or many files: a folder, written
+    # with a trailing slash (`dataset_files/demographics/`), or a glob
+    # (`unit_change_summary/*.csv`, `**` for any depth)
     input: str | None = None
     inputs: list[str] | None = None
     format: PackageFormat | None = None
@@ -317,7 +319,13 @@ class PackageFile(BaseModel, extra="forbid"):
     # optional function (default `package`): `package.py` or `package.py:my_function`.
     # See dcpy.lifecycle.builds.packaging.run_module for its signature.
     module: str | None = None
-    filename: str | None = None  # default: from the input and format
+    # Default: from the input and format. May use the build's `{{ version }}`, rendered
+    # when the recipe is planned.
+    filename: str | None = None
+    # copy of a folder or glob: the subfolder of dataset_files/ (or attachments/) the files
+    # go under; default none. Each file keeps its path below the folder (for a glob, below
+    # its last folder without wildcards).
+    folder: str | None = None
     # The product-metadata file it's stamped from; default: the dataset's file of the
     # same filename
     file_id: str | None = None
@@ -374,7 +382,30 @@ class PackageFile(BaseModel, extra="forbid"):
             raise ValueError(f"{self.label}: set only one of `zip` and `archive`")
         if self.archive and not self.archive.endswith(".zip"):
             raise ValueError(f"{self.label}: an archive is a .zip ({self.archive})")
+        if self.copies_many:
+            given = [
+                k for k in ("filename", "file_id", "zip", "archive") if getattr(self, k)
+            ]
+            if given:
+                raise ValueError(
+                    f"{self.label}: a folder or glob copy takes no {given}: its files "
+                    "keep their names"
+                )
+        elif self.folder:
+            raise ValueError(f"{self.label}: only a folder or glob copy takes `folder`")
+        paths = self.input_names if self.format == PackageFormat.copy else []
+        for path in [PurePosixPath(p) for p in [*paths, self.folder or ""]]:
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError(f"{self.label}: {path} must be relative, without ..")
         return self
+
+    @property
+    def copies_many(self) -> bool:
+        """A copy of a folder (input ending in /) or a glob: many files, under their own
+        names."""
+        if self.format != PackageFormat.copy or not self.input:
+            return False
+        return self.input.endswith("/") or any(c in self.input for c in "*?[")
 
     @property
     def eol(self) -> str:
@@ -408,7 +439,10 @@ class PackageFile(BaseModel, extra="forbid"):
 
     @property
     def output_filename(self) -> str | None:
-        """The file's name in the dataset's folder; None for a module entry without one."""
+        """The file's name in the dataset's folder; None for a module entry without one,
+        or a copy of many files."""
+        if self.copies_many:
+            return None
         if self.filename:
             name = self.filename
         elif not self.input_names or self.format is None:
