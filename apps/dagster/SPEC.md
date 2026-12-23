@@ -202,7 +202,8 @@ approval in the version's metadata. The build packages each dataset-variant; eac
 distributed on its own. See Distribution.
 
 A product on Postgres builds in its own database, named in dcpy.gde's `postgres_schemas.yml`;
-the job sets `BUILD_ENGINE_DB` from it, never from the runner's env or the recipe.
+the build's stages set `BUILD_ENGINE_DB` from it (lifecycle's `build_databases`, which dcpy.gde
+registers), never from the runner's env or the recipe.
 
 A build's transform outputs parquet: one file per dataset-variant (GeoParquet for spatial data),
 each exported from a build table the recipe lists, optionally renamed. A table with curved

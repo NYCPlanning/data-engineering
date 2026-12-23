@@ -215,32 +215,68 @@ dbt_project.yml keeps its `vars:` defaults so a plain `dbt run` works. Planning 
 declared key's default differs from its dbt var, in type or value. dbt vars the recipe doesn't
 declare are ignored. See `dcpy.lifecycle.builds.recipe_config`.
 
-### Building from a build
+### A build's stages
 
-Package and QA take the build folder they work on, and return their own: the transform's
-output, with its lock file and `build_metadata.json`. A build passes the folder `run.transform`
-returned; a build from an earlier build passes the folder pulled from the builds store. The
-same `run.package`, `run.qa` and `run.upload` calls follow either way (see
-[Packaging](#packaging)); the environment product commands need is set inside each stage:
+`dcpy.lifecycle.builds.run` runs a build one stage at a time, so an orchestrator can run each as
+its own step (the Dagster `build` job: one op per call). A stage's output is a location
+(`dcpy.lifecycle.stores.locations.Location`: a builds store connector, by registry name, and the
+key `{product}/{build id}/{stage}/`). A stage takes the locations it reads, pulls them, ends by
+pushing its own output there, and returns a receipt naming the location it wrote; the next stage
+is handed that location. Nothing is uploaded afterwards.
 
 ```python
-build = run.from_build(BuildRequest(product="template", from_build="20261223T0930-24Q3"))
-# or, from a folder at hand: run.from_build_folder(Path(".../build"))
-package, qa = run.package(build, build.build_dir), run.qa(build, build.build_dir)
-run.upload(build, build.build_dir, package, qa)
+planned = run.plan(BuildRequest(product="template"))   # plan/: the lock file
+loaded = run.load(planned.location)                    # the build's schema / DuckDB file
+built = run.transform(planned.location, loaded)        # build/: the transform's output
+packaged = run.package(built.location)                 # package/{dataset}/
+qaed = run.qa(built.location, packaged.location)       # qa/
+```
+
+- **Receipts.** `Planned` (the plan location, version, schema, build database, custom config),
+  `Loaded` (engine, schema, database or DuckDB file, the load result), `Built` (the build
+  location and its `build_metadata.json`), `Packaged` (one location per dataset), `QAed`.
+  Load's output is tables in the build engine, not a folder: its receipt says where, and
+  transform records it in `build_metadata.json` (`load_result`).
+- **Nothing to do is an empty output.** A recipe without a `package` section or QA commands
+  gets an empty location (nothing pushed; pulling it gives an empty folder) and a receipt
+  saying why.
+- **Pulls are free on one machine.** The builds connector (`stores.connectors`, `push_stage`
+  / `pull_stage`) keeps a local cache in the lifecycle data dir (`store_cache/`): a push
+  hard-links the pushed files there (copies across filesystems), and a pull of a key that isn't
+  cached downloads it there. A pulled folder is read-only; a pushed file mustn't be rewritten in
+  place. Under Dagster the data dir is the run's, so the cache goes with the run.
+- **Environment and working directory** are set only inside the stages that run the product's
+  commands (load, transform, package, QA), and put back after: the recipe's env, `DBT_VARS`,
+  the build's schema and output folder, and `BUILD_ENGINE_DB`, the product's build database.
+  That comes from `dcpy.lifecycle.builds.engine.build_databases`, which a house package
+  registers (DCP's: `postgres_schemas.yml`, by `dcpy.gde.setup()`); plan fails a product
+  missing one, or a recipe that sets `BUILD_ENGINE_DB` itself. Without one registered, the
+  environment's `BUILD_ENGINE_DB` is used.
+- The product's commands still work in the build's local folder (the lock file is copied there
+  from the pulled plan when it isn't already), since load writes the DuckDB file and
+  `source_data_versions.csv` beside it.
+
+### Building from a build
+
+`run.from_build(request)` stands in for plan, load and transform: it pulls the earlier build's
+`build/` and returns a new build's `Built`, which package and QA take as usual.
+
+```python
+built = run.from_build(BuildRequest(product="template", from_build="20261223T0930-24Q3"))
+packaged = run.package(built.location)
 ```
 
 - `BuildRequest.from_build` names the earlier build by id; the request's version is that
-  build's, and it takes no config. `run.from_build` pulls that build's `build/` from the builds
-  store (`artifacts.builds.pull_build_folder`; a missing or failed build raises) and hands it
-  to `run.from_build_folder`.
-- The new build gets a new build id (same version). Its lock file is the earlier one's, which
-  made the output (version, inputs, config, env, exports), with the current recipe's
-  `package` and `stage_config` (`plan.plan_from_build`): packaging and QA run with the current
-  recipe, code and product metadata. A package entry naming a table the earlier build didn't
-  export fails there.
-- Its `build_metadata.json` is the earlier one's load and dbt results, with `from_build` set to
-  the earlier build's id.
+  build's, and it takes no config. A missing or failed build raises
+  (`artifacts.builds.build_location`).
+- The new build gets a new build id (same version). Its lock file, pushed to its `plan/`, is the
+  earlier one's, which made the output (version, inputs, config, env, exports), with the current
+  recipe's `package` and `stage_config` (`plan.plan_from_build`): packaging and QA run with the
+  current recipe, code and product metadata. A package entry naming a table the earlier build
+  didn't export fails there.
+- Its `build/` is the earlier build's files, linked from the pulled copy, with that lock file and
+  a `build_metadata.json` carrying the earlier one's load and dbt results and `from_build`: the
+  new build is whole on its own, so promote copies it like any other.
 - The Dagster `build` job takes the request's `from_build` branch (apps/dagster/builds/jobs.py):
   plan, load and transform are skipped.
 

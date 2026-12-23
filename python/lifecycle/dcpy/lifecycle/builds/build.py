@@ -16,6 +16,7 @@ from dcpy.lifecycle.builds.config import (
     BUILD_STAGE_KEY,
     uses_stage_dirs,
 )
+from dcpy.lifecycle.builds.models import LoadResult
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils.logging import logger
 
@@ -434,6 +435,7 @@ def build(
     product_path: Path,
     recipe_lock_or_path: "plan.Recipe | Path | None" = None,
     build_directory: Path | None = None,
+    load_result: "LoadResult | None" = None,
 ) -> Path:
     """Execute build commands from recipe and return output path.
 
@@ -442,6 +444,7 @@ def build(
         recipe_lock_or_path: Recipe model, Path to recipe.lock.yml, or None
         build_directory: Optional build directory path. If provided and recipe_lock_or_path is None,
                         will look for recipe.lock.yml in this directory.
+        load_result: What load loaded (its receipt), recorded in the build metadata.
 
     Returns:
         Path to the build output directory
@@ -670,7 +673,7 @@ def build(
     build_metadata.write_build_metadata(
         recipe=recipe,
         output_folder=output_path,
-        load_result=None,  # We don't have load_result in build context
+        load_result=load_result,
         dbt_nodes=dbt_results.read_for_build(recipe.product, build_name),
     )
 

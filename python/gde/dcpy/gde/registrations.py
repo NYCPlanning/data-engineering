@@ -438,7 +438,8 @@ def register_run_backend():
 
 
 ### Build engines (dcpy.lifecycle.builds.engine): the databases builds load into and export
-# from, by the names recipes' input destinations use. Built on each lookup; env read then.
+# from, by the names recipes' input destinations use. Built on each lookup; env read then. And
+# each product's Postgres build database, which builds' stages set as BUILD_ENGINE_DB.
 def _postgres_engine(*, schema: str, path: Path | None = None) -> Engine:
     from dcpy.utils.postgres import PostgresClient
 
@@ -457,9 +458,24 @@ def _duckdb_engine(*, schema: str, path: Path | None = None) -> Engine:
     return DuckDBClient(db_path=path, schema=schema)
 
 
+class _BuildDatabases:
+    """Products' build databases, from postgres_schemas.yml (dcpy.gde.postgres_schemas)."""
+
+    def database(self, product: str) -> str | None:
+        from dcpy.gde import postgres_schemas
+
+        return postgres_schemas.build_database(product)
+
+    def check_recipe(self, recipe, database: str | None) -> None:
+        from dcpy.gde import postgres_schemas
+
+        postgres_schemas.check_recipe_env(recipe, database)
+
+
 def register_engines():
     build_engine.register_engine(build_engine.POSTGRES, _postgres_engine, origin=ORIGIN)
     build_engine.register_engine(build_engine.DUCKDB, _duckdb_engine, origin=ORIGIN)
+    build_engine.register_build_databases(_BuildDatabases())
 
 
 def register():

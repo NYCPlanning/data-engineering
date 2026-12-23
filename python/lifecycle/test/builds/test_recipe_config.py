@@ -377,14 +377,10 @@ def test_stage_env_has_dbt_vars(tmp_path):
     lock = plan.generate_lock_file(
         tmp_path / "recipe.yml", recipe, output_path=tmp_path / "recipe.lock.yml"
     )
-    planned = run.PlannedBuild(
-        product="db-test",
-        build_id="20260101T0000-24v1",
-        version="24v1",
-        lock_path=str(lock),
-        product_path=str(tmp_path),
-    )
-    assert json.loads(run.stage_env(planned)["DBT_VARS"])["mode"] == "slow"
+    locked = plan.recipe_from_yaml(lock)
+    locked.build_name = "20260101T0000-24v1"
+    env = run._stage_env(locked, "db-test")
+    assert json.loads(env["DBT_VARS"] or "")["mode"] == "slow"
 
 
 def test_build_metadata_carries_resolved_config(tmp_path):

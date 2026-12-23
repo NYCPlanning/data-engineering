@@ -4,11 +4,12 @@ daily; `dcpy postgres-schemas sync` runs it by hand.
 
 - postgres_schemas.yml lists the build databases we expect, one per product that builds on
   Postgres; each is created, with PostGIS, when it's missing. It's also where a product's
-  build database is decided: Dagster's build job sets BUILD_ENGINE_DB from it
-  (`build_database`), so the runner sets no BUILD_ENGINE_DB of its own.
+  build database is decided (`build_database`): registered as lifecycle's build databases
+  (dcpy.lifecycle.builds.engine.build_databases, by dcpy.gde.setup), so a build's stages set
+  BUILD_ENGINE_DB from it, and the runner sets none of its own.
 - Schemas are pruned there and in the cluster's other build databases
   (dcpy.lifecycle.stores.connectors.BUILD_DBS) that exist, except `PRESERVED_DATABASES`.
-- A build's own schema, `<product>_<build id>` (run.PlannedBuild.schema_name, e.g.
+- A build's own schema, `<product>_<build id>` (run.Planned.schema_name, e.g.
   `template_20261205t1432_24q3`), and its tests schema are dropped when either:
   - its build started more than `keep` ago (14 days; DCPY_BUILD_SCHEMA_KEEP_DAYS,
     `--keep-days`) and the build backs no open draft. An open draft is one in the drafts store
@@ -178,7 +179,7 @@ def check_recipe_env(recipe: Recipe, database: str | None) -> None:
 
 ### Which schemas are stale
 def build_schema_name(product: str, build_id: str) -> str:
-    """A build's schema, as run.PlannedBuild.schema_name names it."""
+    """A build's schema, as run.Planned.schema_name names it."""
     return metadata.build_schema_name(product, build_id)
 
 
