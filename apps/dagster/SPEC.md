@@ -21,6 +21,14 @@ them into Dagster as partitions and materializations.
   lock file and refuse `latest`.
 - Blob storage is immutable: nothing overwrites or deletes an object, except under `builds/`,
   where whole builds are deleted, never updated in place. Emergency fixes are manual.
+- Receipts and logs. A receipt is a structured record (JSON, its schema in dcpy) that a stage
+  did something: written once, never changed, one per action, and read by code (sensors rebuild
+  partitions from receipts; checks compare them). A stage whose output is in our stores keeps
+  its receipt beside that output: ingest's `config.json`, a build's `build_metadata.json`, a
+  package's `packaged_metadata.yml`. A stage whose effect is elsewhere writes
+  `.../<stage>/receipts/`, e.g. distribution receipts. A log is a run's free-form output
+  (Dagster's run logs, dbt's logs, command output): for people, never read by code to decide
+  anything, and never the record.
 - A product or dataset with a declared version scheme has its whole grid of expected versions as
   partitions: each version's successor (with the cadence where the scheme needs one), from its
   first published version through today's plus ahead (default 1), e.g. PLUTO 22v1 … 27v1,
