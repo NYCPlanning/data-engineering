@@ -153,7 +153,7 @@ def test_source_gdb_has_real_curves(tmp_path):
 
 def test_template_curves_export_and_package(build, tmp_path):
     lock, client = build
-    export(lock, duckdb_client=client)
+    export(lock, engine=client)
     build_dir = tmp_path / "build"
     for layer, (n, _, arcs) in SOURCE.items():
         name = f"templatedb_{layer}"

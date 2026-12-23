@@ -1,5 +1,6 @@
 import os
 from collections import defaultdict
+from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import yaml
 
 from dcpy.lifecycle import config, data_loader, input_cache
 from dcpy.lifecycle.builds import config as build_config
+from dcpy.lifecycle.builds import engine as build_engine
 from dcpy.lifecycle.builds import metadata, plan, utils
 from dcpy.lifecycle.builds.models import (
     BuildMetadata,
@@ -17,8 +19,7 @@ from dcpy.lifecycle.builds.models import (
     InputDatasetDestination,
     LoadResult,
 )
-from dcpy.utils import duckdb as duckdb_utils
-from dcpy.utils import postgres
+from dcpy.utils.engines import Engine
 from dcpy.utils.logging import logger
 
 LIFECYCLE_STAGE = "builds.load"
@@ -29,13 +30,6 @@ class CachedEntityType(StrEnum):
     copy = "copy"
 
 
-def setup_build_pg_schema(pg_client: postgres.PostgresClient):
-    if pg_client.schema != "public":
-        pg_client.drop_schema()
-        pg_client.drop_schema(pg_client.schema_tests)
-        pg_client.create_schema()
-
-
 ERROR_UNRESOLVED_DATASET_VERSION = "Cannot import a dataset without a resolved version"
 ERROR_UNRESOLVED_FILE_TYPE = "Cannot import a dataset without a resolved file type"
 ERROR_UNRESOLVED_DESTINATION = "Dataset destination not resolved for dataset"
@@ -44,33 +38,28 @@ ERROR_UNRESOLVED_DESTINATION = "Dataset destination not resolved for dataset"
 def import_dataset(
     ds: InputDataset,
     file_path: Path,
-    pg_client: postgres.PostgresClient | None,
-    duckdb_client: duckdb_utils.DuckDBClient | None = None,
+    engines: Mapping[str, Engine] | None = None,
 ) -> ImportedDataset:
-    """Load a downloaded dataset into its resolved destination."""
+    """Load a downloaded dataset into its resolved destination: a build engine (one of
+    ``engines``, by name), a DataFrame, or the file itself. A dataset with no destination
+    goes into Postgres when the build has it."""
+    engines = engines or {}
     assert ds.is_resolved, ERROR_UNRESOLVED_DATASET_VERSION
     assert ds.file_type, ERROR_UNRESOLVED_FILE_TYPE
 
-    if pg_client and (not ds.destination):
+    if build_engine.POSTGRES in engines and not ds.destination:
         ds.destination = InputDatasetDestination.postgres
     assert ds.destination, f"{ERROR_UNRESOLVED_DESTINATION} {ds.id}"
 
     match ds.destination:
-        case InputDatasetDestination.postgres:
-            assert pg_client, "pg_client must be defined for postgres import"
-            logger.info(f"Inserting {ds.dataset} into postgres")
-            table = data_loader.load_dataset_into_pg(
-                ds, pg_client, local_dataset_path=file_path
+        case InputDatasetDestination.postgres | InputDatasetDestination.duckdb:
+            name = ds.destination.value
+            assert name in engines, f"The {name} engine must be set for a {name} import"
+            logger.info(f"Inserting {ds.dataset} into {name}")
+            table = data_loader.load_dataset_into_engine(
+                ds, name, engines[name], file_path
             )
-            logger.info(f"Finished inserting {ds.dataset} into postgres")
-            return ImportedDataset.from_input(ds, table)
-        case InputDatasetDestination.duckdb:
-            assert duckdb_client, "duckdb_client must be defined for duckdb import"
-            logger.info(f"Inserting {ds.dataset} into duckdb")
-            table = data_loader.load_dataset_into_duckdb(
-                ds, duckdb_client, local_dataset_path=file_path
-            )
-            logger.info(f"Finished inserting {ds.dataset} into duckdb")
+            logger.info(f"Finished inserting {ds.dataset} into {name}")
             return ImportedDataset.from_input(ds, table)
         case InputDatasetDestination.df:
             df = utils.read_recipe_df(ds.dataset)
@@ -129,45 +118,40 @@ def load_source_data_from_resolved_recipe(
         target_schema or os.environ.get("BUILD_ENGINE_SCHEMA") or metadata.build_name()
     )
     logger.info(f"Loading source data for {recipe.name} build named {target_schema}")
-    has_postgres = InputDatasetDestination.postgres in [
-        dataset.destination for dataset in recipe.inputs.datasets
-    ]
-    has_duckdb = InputDatasetDestination.duckdb in [
-        dataset.destination for dataset in recipe.inputs.datasets
-    ]
+    destinations = {dataset.destination for dataset in recipe.inputs.datasets}
+    has_postgres = InputDatasetDestination.postgres in destinations
+    engines: dict[str, Engine] = {}
 
     # Postgres is only connected to (and its build schema only cleared) when some input
     # loads into it; `clear_pg_schema` is ignored otherwise.
     if has_postgres:
-        pg_client = postgres.PostgresClient(schema=target_schema)
+        pg = build_engine.get(build_engine.POSTGRES, schema=target_schema)
+        engines[build_engine.POSTGRES] = pg
         if clear_pg_schema:
             logger.info(f"Clearing Postgres schema {target_schema}")
-            setup_build_pg_schema(pg_client)
+            pg.clear_schema()
         else:
             logger.info(f"Keeping existing Postgres schema {target_schema}")
     else:
-        pg_client = None
         logger.info("Not connecting to Postgres: no inputs load into Postgres")
 
-    if has_duckdb:
-        duckdb_path = build_config.get_duckdb_path(
-            recipe.product,
-            recipe.version,
-            recipe.duckdb_filename,
-            build_config.uses_stage_dirs(recipe),
+    if InputDatasetDestination.duckdb in destinations:
+        duckdb_path = build_engine.duckdb_path(recipe)
+        duck = build_engine.get(
+            build_engine.DUCKDB, schema=target_schema, path=duckdb_path
         )
-        duckdb_client = duckdb_utils.DuckDBClient(
-            db_path=duckdb_path, schema=target_schema, clear_schema=clear_duckdb_schema
-        )
+        engines[build_engine.DUCKDB] = duck
+        if clear_duckdb_schema:
+            duck.clear_schema()
         logger.info(f"Created DuckDB database at {duckdb_path}")
-    else:
-        duckdb_client = None
 
-    # Fetch source data versions if caching is enabled
+    # Inputs already in the cache schema (Postgres only) are viewed or copied from it
+    cache: Engine | None = None
     cache_source_versions_df = None
-    if cache_schema and cached_entity_type and pg_client:
+    if cache_schema and cached_entity_type and has_postgres:
         try:
-            cache_source_versions_df = get_source_data_versions(cache_schema)
+            cache = build_engine.get(build_engine.POSTGRES, schema=cache_schema)
+            cache_source_versions_df = get_source_data_versions(cache)
         except Exception:
             logger.warning(
                 f"Could not fetch source data versions from cache schema {cache_schema}"
@@ -184,23 +168,23 @@ def load_source_data_from_resolved_recipe(
         # once any one of them is. Confirm the table is really there before using it.
         table_name = ds.import_as or ds.id
         use_cached = (
-            cache_schema
-            and cached_entity_type
+            cached_entity_type
             and ds.destination == InputDatasetDestination.postgres
+            and cache is not None
             and cache_source_versions_df is not None
             and dataset_exists_in_schema(ds, cache_source_versions_df)
-            and pg_client is not None
-            and pg_client.table_or_view_exists(table_name, schema=cache_schema)
+            and cache.table_exists(table_name)
         )
         if not use_cached:  # business as usual. Pull data and load it.
             file_path = data_loader.pull_dataset(
                 ds, stage=LIFECYCLE_STAGE, root=cache_dir
             )
             imported_datasets[ds.id][str(ds.version)] = import_dataset(
-                ds, file_path, pg_client, duckdb_client
+                ds, file_path, engines
             )
         else:
-            assert pg_client and cache_schema
+            assert cache is not None
+            pg = engines[build_engine.POSTGRES]
             logger.info(
                 f"Dataset {ds.dataset} version {ds.version} exists in schema {cache_schema}"
             )
@@ -208,18 +192,24 @@ def load_source_data_from_resolved_recipe(
                 ds, table_name
             )
             if cached_entity_type == CachedEntityType.view:
-                pg_client.create_view(table_name, cache_schema)
+                pg.execute_query(
+                    f"CREATE VIEW {pg.relation(table_name)} AS "
+                    f"SELECT * FROM {cache.relation(table_name)}"
+                )
                 logger.info(
                     f"Created a view of {cache_schema}.{table_name} -> {target_schema}.{table_name}"
                 )
             else:
-                pg_client.copy_table(table_name, cache_schema)
+                pg.execute_query(
+                    f"CREATE TABLE {pg.relation(table_name)} AS "
+                    f"SELECT * FROM {cache.relation(table_name)}"
+                )
                 logger.info(
                     f"Copied {cache_schema}.{table_name} -> {target_schema}.{table_name}"
                 )
 
     if has_postgres and recipe_lock_path:
-        pg_client.create_table_from_csv(  # type: ignore
+        engines[build_engine.POSTGRES].create_table_from_csv(
             recipe_lock_path.parent / "source_data_versions.csv"
         )
     load_result = LoadResult(
@@ -299,13 +289,13 @@ def dataset_exists_in_schema(
         return False
 
 
-def get_source_data_versions(schema_name: str) -> pd.DataFrame:
-    """Get source data versions from the specified schema.
+def get_source_data_versions(engine: Engine) -> pd.DataFrame:
+    """The source data versions table in an engine's schema.
 
     Returns DataFrame with columns: schema_name, v, file_type
     """
-    return postgres.PostgresClient(schema=schema_name).execute_select_query(
-        "SELECT * FROM source_data_versions"
+    return engine.query_to_df(
+        f"SELECT * FROM {engine.relation('source_data_versions')}"
     )
 
 
@@ -323,8 +313,10 @@ def get_imported_df(
         case "df":
             return dataset.destination  # type: ignore
         case "postgres":
-            pg_client = postgres.PostgresClient(schema=load_result.build_name)
-            return pg_client.read_table_df(dataset.destination)  # type: ignore
+            engine = build_engine.get(
+                build_engine.POSTGRES, schema=load_result.build_name
+            )
+            return engine.read_table_df(dataset.destination)  # type: ignore
         case "file":
             path = Path(dataset.destination)  # type: ignore
             if path.suffix == ".csv":
