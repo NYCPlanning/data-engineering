@@ -3,7 +3,8 @@ The legacy pipeline's production outputs: pulling them from edm-private (`pull`,
 the QA stage's file comparisons) and parsing them into tables, which
 build_prod_snapshot.py writes into the production_outputs parquet bundle.
 
-It assumes that production outputs are specified as exports in recipe.yml.
+It assumes that production outputs are the flat files recipe.yml's package section
+writes (poc_validation/exports.py).
 """
 
 import csv
@@ -44,10 +45,9 @@ class OutputDataset:
 try:
     recipe = plan.recipe_from_yaml(Path("./recipe.yml"))
     version = recipe.version
-    assert recipe.exports
 
-    for export in recipe.exports.datasets:
-        if export.name in (
+    for flat_file in exports.flat_files():
+        if flat_file.name in (
             "log",
             "log_face_code_missing",
             "log_altnames_sname_cut",
@@ -56,24 +56,21 @@ try:
             "log_lion_lr_topology",
         ):
             continue
-        if export.format.value not in ["dat", "csv"]:
-            continue
-        formatting = (export.custom or {}).get("formatting")
-        assert export.filename, "filename is required for export datasets"
+        formatting = flat_file.custom.get("formatting")
         f_path = (
             Path(f"seeds/text_formatting/text_formatting__{formatting}.csv")
             if formatting
             else None
         )
         dataset = OutputDataset(
-            name=export.name,
-            file_name=export.filename,
-            file_format=export.format.value,  # type: ignore
+            name=flat_file.name,
+            file_name=flat_file.filename,
+            file_format=flat_file.format,  # type: ignore
             formatting_path=f_path,
-            compare_file=exports.compares_to_prod(export),
+            compare_file=exports.compares_to_prod(flat_file),
         )
-        datasets_by_filename[export.filename] = dataset
-        datasets_by_name[export.name] = dataset
+        datasets_by_filename[flat_file.filename] = dataset
+        datasets_by_name[flat_file.name] = dataset
 except Exception:
     raise Exception("Error reading recipe.yml")
 

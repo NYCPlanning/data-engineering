@@ -27,10 +27,10 @@
 # thing against a published build.
 #
 # Paths: see poc_validation/paths.py (same rules). Runs as the QA stage
-# (dcpy lifecycle builds qa run), which sets PACKAGE_DIR and QA_DIR.
-: "${PACKAGE_DIR:?run as the QA stage (dcpy lifecycle builds qa run)}"
+# (dcpy lifecycle builds qa run), which sets QA_DIR, after unpack_flat_files.py has
+# unpacked the packaged flat_files.zip into QA_DIR/dev_files.
 : "${QA_DIR:?run as the QA stage (dcpy lifecycle builds qa run)}"
-DEV_DIR=${DATASET_FILES_DIR:-$PACKAGE_DIR/dataset_files}
+DEV_DIR=${DATASET_FILES_DIR:-$QA_DIR/dev_files}
 PROD_DIR=${PROD_FILES_DIR:-$QA_DIR/prod}
 OUT_DIR=${VALIDATION_DIR:-$QA_DIR/validation_output}
 mkdir -p "$OUT_DIR"
@@ -42,7 +42,6 @@ rm -f "$order_csv"
 
 total_records=0
 total_mismatched=0
-# dataset_files may group files into subfolders (flat_files/, district_gdb/, ...)
 for filepath in $(find "$DEV_DIR" -type f | sort); do
     file=$(basename "$filepath")
     if [[ "$file" =~ "zip" ]] || [[ -d "$filepath" ]]; then

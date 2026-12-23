@@ -10,9 +10,9 @@ Outputs: <QA_DIR>/validation_output/diffs_summary.csv
 import csv
 from pathlib import Path
 
+import exports
+from exports import qa_group
 from paths import validation_dir
-
-from dcpy.lifecycle.builds import plan
 
 VALIDATION_DIR = validation_dir()
 OUTPUT_PATH = VALIDATION_DIR / "diffs_summary.csv"
@@ -31,25 +31,12 @@ EXCLUDE = {
 }
 
 
-def qa_group(export) -> str:
-    """The export's QA display group (custom.qa_group); '' when unset (sorts first)."""
-    return (export.custom or {}).get("qa_group", "")
-
-
 def build_export_name_to_group() -> dict[str, str]:
-    recipe = plan.recipe_from_yaml(Path("recipe.yml"))
-    assert recipe.exports
-    return {export.name: qa_group(export) for export in recipe.exports.datasets}
+    return {f.name: qa_group(f) for f in exports.flat_files()}
 
 
 def build_filename_to_table_name() -> dict[str, str]:
-    recipe = plan.recipe_from_yaml(Path("recipe.yml"))
-    assert recipe.exports
-    return {
-        export.filename: export.name
-        for export in recipe.exports.datasets
-        if export.filename
-    }
+    return {f.filename: f.name for f in exports.flat_files()}
 
 
 # validate_outputs.sh writes this line between a file's dev-only and prod-only rows
@@ -111,7 +98,7 @@ def main() -> None:
             }
         )
 
-    rows.sort(key=lambda r: r["Group"])
+    rows.sort(key=lambda r: str(r["Group"]))
 
     with OUTPUT_PATH.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else [])

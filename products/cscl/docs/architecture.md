@@ -6,9 +6,9 @@ against the legacy pipeline. Written for a developer new to CSCL; the
 [README](../README.md) is the runbook and [design_doc.md](../design_doc.md) has the output
 specs.
 
-Everything runs as `dcpy lifecycle builds` stages, in the order
-[`cscl_build.yml`](../../../.github/workflows/cscl_build.yml) calls them: plan, load,
-build, export, package, QA, upload. The transforms are a dbt project on DuckDB
+Everything runs as `dcpy lifecycle builds` stages: plan, load, build (dbt, then the
+export of the recipe's `exports.tables` to parquet), package (the recipe's `package`
+section), QA, upload. The transforms are a dbt project on DuckDB
 (`cscl.duckdb`, from `duckdb_filename` in [`recipe.yml`](../recipe.yml)).
 
 ## The whole process
@@ -33,10 +33,10 @@ flowchart TD
     stg["staging: stg__*"]
     int["intermediate: AP topology, district boundaries, segments, nodes, LION, SAF, LDF, ..."]
     prod["product: lion_dat, saf_*, thinlion, gdb_lion, gdb_ny*, ..."]
-    export["Export, parquet-first: raw_exports/ plus manifest.json; arcs per curved layer"]
+    export["Export: exports.tables, one parquet per table in parquet/; arcs per curved layer"]
     md["product-metadata/products/cscl"]
-    package["Package: fixed-width files from parquet; FGDBs re-curved on one xy grid, with Esri metadata; docs"]
-    upload["Upload: edm-publishing db-cscl/build/{build name}/"]
+    package["Package section: flat_files.zip; FGDBs re-curved on one xy grid, with Esri metadata; shapefiles; docs"]
+    upload["Upload: the build, package and QA folders"]
 
     etl["edm-private/cscl_etl/{version}/: flat files and Districts FGDB"]:::legacy
     web["nyclion_{version}.zip on the DCP website"]:::legacy
@@ -89,7 +89,7 @@ flowchart LR
     tables[("table and table_arcs in DuckDB")]
     sql["dbt: make-valid, topology, polygonize, clip, all linear"]
     arcs["Arc sources: int__topology__arcs or the source table_arcs"]
-    out["raw_exports: layer.parquet and layer.arcs.parquet"]
+    out["parquet/: layer.parquet and layer.arcs.parquet"]
     match["recurve_matched_parquet: vertex runs on an arc's circle become arcs again"]
     fgdb["write_gdb_from_parquet: OpenFileGDB, grid options, DOCUMENTATION"]
 
@@ -121,17 +121,17 @@ flowchart LR
   `dcpy.geospatial.gdb.fgdb.write_metadata` refuses layers with curves.
 - **dbt** sees only linear geometry. The topology keeps the arcs it traced:
   `int__topology__arcs` holds one row of control points per arc edge.
-- **Export** writes each FGDB layer as `raw_exports/<group>/<file>/<layer>.parquet` and,
-  for layers whose recipe entry names `custom.arcs`, the arcs it's re-curved from as
-  `<layer>.arcs.parquet`.
-- **Package** ([`builds/export.py`](../../../python/lifecycle/dcpy/lifecycle/builds/export.py),
-  `package`) re-curves with `dcpy.geospatial.curves.match.recurve_matched_parquet`. SQL
+- **Export** writes each FGDB layer's table as `parquet/<table>.parquet` and, for tables
+  whose `exports.tables` entry names `arcs`, the arcs it's re-curved from as
+  `<table>.arcs.parquet`.
+- **Package** ([`builds/packaging.py`](../../../python/lifecycle/dcpy/lifecycle/builds/packaging.py),
+  `_write_fgdb`) re-curves with `dcpy.geospatial.curves.match.recurve_matched_parquet`. SQL
   moves vertices away from arc indices (make-valid, polygonize, clip), so it matches by
   geometry rather than by index: a run of consecutive vertices that lies on one arc's
   circle, inside its sweep and within the linearization tolerance, becomes that arc again
   (or the piece of it a node split off). The curved WKB then goes into the FGDB as-is.
 
-Which arcs each layer is re-curved from (`custom.arcs` in `recipe.yml`):
+Which arcs each layer is re-curved from (`arcs` on its `exports.tables` entry in `recipe.yml`):
 
 | Layers | Arcs |
 |---|---|
@@ -193,36 +193,59 @@ polygons, and shoreline comes for free because a land-water edge is always exter
 
 ### Export
 
-`builds export export` with `exports.package_from_parquet: true` writes only parquet:
-each fixed-width file's unformatted rows (`raw_exports/<group>/<file>.parquet`, with the
-layout CSV named in the recipe entry), each FGDB layer as GeoParquet, the arcs for curved
-layers, and `raw_exports/manifest.json` listing them. Why parquet-first: the database's
-job ends at export. Formatting and FGDB writing run outside DuckDB, from files that can be
-re-packaged or inspected without the database.
+The build stage ends with `builds export export`, which writes the recipe's
+`exports.tables` to the build output's `parquet/`: one file per table (GeoParquet when
+spatial), named by its `as`. A flat file's table is its unformatted model (`lion_dat_fields`,
+`saf_i_fields`, ...) or, where formatting happens in the model, its one-column text model
+(`ldf_base`, `exception`, `thined_dat`); `where` picks a file's rows (one borough's) and
+`order_by` their order, prod's record order. Each FGDB layer's table is its `gdb_<layer>`
+model, filtered to one geometry family (`geometry_type`), with the arcs to re-curve it from
+(`arcs`). Why parquet first: the database's job ends at export. Formatting and FGDB writing
+run outside DuckDB, from files that can be re-packaged or inspected without the database,
+and QA compares the same parquet with prod.
 
 ### Package
 
-`builds export package` assembles the deliverables in the package dir:
+The package stage (`builds export package`, `dcpy.lifecycle.builds.packaging`) writes the
+recipe's `package` section, one folder per dataset: `package/<dataset>/dataset_files/`
+(and `attachments/`).
 
-- **Fixed-width files**: `dcpy.utils.fixed_width.parquet_to_dat` formats the rows with
-  the layout in `seeds/text_formatting/`.
-- **FGDBs** (for 26c, `nyclion_26c.zip` and `v26C_Districts.gdb.zip`): each layer is
+| Dataset | Files |
+|---|---|
+| `flat_files` | `flat_files.zip`: every Geosupport flat file and log (entries naming `archive: flat_files.zip`); `cscl_exports.md` in attachments |
+| `lion` | `nyclion_<version>.zip`: the LION gdb (lion, node, node_stname, altnames) |
+| `districts` | `v<VERSION>_Districts.gdb.zip`: the 43 district layers |
+| each district dataset in product metadata (`state_assembly_districts`, ...) | its shapefiles, e.g. `nyad.zip` and `nyadwi.zip` |
+
+- **Fixed-width files**: `dcpy.utils.fixed_width.parquet_to_dat` formats a table's rows with
+  the entry's `layout` (`seeds/text_formatting/`), CRLF. Without a layout (LDF, Exception,
+  thined), the table's one text column is written line by line. `nyc.thinlion` ends with a
+  DOS end-of-file byte (`eof_marker`).
+- **CSVs**: written by DuckDB, as the database export did; `header: false` and
+  `line_endings: crlf` where prod's are.
+- **FGDBs** (for 26d, `nyclion_26d.zip` and `v26D_Districts.gdb.zip`): each layer is
   re-curved (above), then written with `dcpy.geospatial.gdb.write.write_gdb_from_parquet`.
-  Every layer gets the source GDB's xy grid (`exports.gdb_layer_options`), so source
+  Every layer gets the source GDB's xy grid (`package.defaults.layer_options`), so source
   vertices round-trip exactly and computed ones snap to the 1e-4 ft grid.
-- **Esri metadata**: layers whose recipe entry has `custom.product_metadata` get layer
-  metadata built from [`product-metadata/products/cscl/`](../../../product-metadata/products/cscl/)
-  (`dcpy.geospatial.esri_metadata.build_layer_metadata`), passed as the OpenFileGDB
-  `DOCUMENTATION` option. Today: the four LION gdb layers and `nypuma2020`.
+- **Esri metadata**: each FGDB layer names its product-metadata dataset
+  (`metadata_dataset`; the lion layer is the `lion` dataset's own) and the entry its file
+  (`file_id`: `lion_gdb`, `districts_gdb`). Its layer metadata is built from
+  [`product-metadata/products/cscl/`](../../../product-metadata/products/cscl/)
+  (`dcpy.geospatial.esri_metadata.build_layer_metadata`) and passed as the OpenFileGDB
+  `DOCUMENTATION` option.
+- **Shapefiles**: 38 district layers also ship as shapefiles, written from the same linear
+  parquet into their dataset's folder, ASCII with no `.cpg`, the parts in a
+  `<layer>_<version>/` folder in the zip. Each is stamped (`.shp.xml`) from the dataset's
+  product-metadata file of the same filename.
+- **Dataset metadata**: a package dataset product metadata lists also gets its OTI data
+  dictionary and `packaged_metadata.yml`.
 - **Docs**: the `builds.package` command `scripts/generate_docs.py` writes
-  `attachments/cscl_exports.md`.
-- **Groups**: `exports.groups` with `zip: true` (`flat_files`) ship as `<group>.zip`; the
-  upload step zips them (`builds export zip-groups`).
+  `flat_files/attachments/cscl_exports.md`.
 
 ### QA
 
-`builds qa run` first checks that every stamped FGDB layer's metadata attributes equal the
-packaged layer's fields (`dcpy.lifecycle.builds.qa.gdb_metadata_drift`), then runs the
+`builds qa run` first checks that every FGDB layer the package section stamps has
+metadata attributes equal to the packaged layer's fields (`dcpy.lifecycle.builds.qa.gdb_metadata_drift`), then runs the
 recipe's `builds.qa` commands. Results go to `<QA_DIR>/validation_output/`, which is
 uploaded with the build and read by the QA app's CSCL pages (`apps/qa/src/pages/cscl*`).
 
@@ -243,7 +266,8 @@ flowchart TD
     known["seeds/known_differences.csv"]:::legacy
 
     build[("build tables in cscl.duckdb")]
-    pkg["packaged files and FGDBs"]
+    parquet["the build's parquet (exports.tables)"]
+    pkg["packaged flat_files.zip and FGDBs"]
     md["product-metadata"]
 
     drift["gdb_metadata_drift: fails the QA stage on drift"]
@@ -268,7 +292,7 @@ flowchart TD
     files --> flat
     files --> cmp
     pkg --> flat
-    pkg --> cmp
+    parquet --> cmp
     pkg --> drift
     md --> drift
     models --> review
@@ -288,8 +312,8 @@ flowchart TD
 | (built in) `gdb_metadata_drift` | product-metadata attrs vs packaged layer fields; fails on drift | the QA stage's exit code |
 | `source_freshness` | our source layers' dates vs signs of prod's extract date; a report, never a failure | `source_freshness.csv` |
 | `qa_models` | field-level diffs vs `production_outputs` (`models/etl_dev_qa/diffs/qa__diffs_*`), district geometry vs prod for every layer, district review tables, log message counts | tables in `cscl.duckdb` |
-| `pull_prod_files`, `compare_flat_files`, `summarize_diffs` | line-level diff of every packaged flat file vs prod's (`poc_validation/validate_outputs.sh`) | one file per output, `validation_summary.csv`, `diffs_summary.csv` |
-| `compare_gdbs` | FGDB columns, row counts, areas, keyed rows vs prod (`poc_validation/compare_gdb.py`) | `<gdb>_comparison.csv` |
+| `pull_prod_files`, `unpack_flat_files`, `compare_flat_files`, `summarize_diffs` | line-level diff of every packaged flat file (from `flat_files.zip`) vs prod's (`poc_validation/validate_outputs.sh`) | one file per output, `validation_summary.csv`, `diffs_summary.csv` |
+| `compare_gdbs` | each FGDB layer's parquet vs prod's FGDB layer, both linearized by `dcpy.geospatial.curves`: columns, row counts, areas, keyed rows (`poc_validation/compare_gdb.py`) | `<gdb>_comparison.csv` |
 | `district_review_gdb` | each district layer next to prod's, with symmetric-difference pieces and metrics | `district_review.gdb.zip` |
 | `diffs_report`, `zip_diff_rows` | one row per output file across all of the above; diff rows zipped for the QA app | `diffs_report.csv`, `diff_rows.zip` |
 
@@ -297,8 +321,10 @@ flowchart TD
 release's legacy outputs once, into `production_outputs.zip`, and the build loads it like
 any other input. Prod's FGDB layers go through the same linearizer as our sources, so a
 geometry diff is a real difference rather than two linearizers disagreeing, and QA needs
-no database outside the build. The raw prod files are still pulled for the line-level and
-FGDB file comparisons.
+no database outside the build. The raw prod files are still pulled for the line-level
+comparisons and for `compare_gdb.py`, which reads prod's FGDBs through the same
+linearizer and compares them with our parquet (not our packaged FGDBs: the same rows,
+before packaging re-curves them).
 
 **Known differences are a seed.** [`seeds/known_differences.csv`](../seeds/known_differences.csv)
 is the reviewed list of accepted and open differences from prod, each with a stable ID
@@ -310,6 +336,5 @@ reviewed in PRs, and dbt can test it.
 
 ### Upload
 
-The `Upload` step in `cscl_build.yml` copies the package (`dataset_files/`, `attachments/`,
-`output.zip`) and `validation_output/` to `edm-publishing` under
-`db-cscl/build/{build name}/`.
+The build uploads each stage's folder: the package (`package/<dataset>/`), and QA's
+`validation_output/` (read by the QA app).

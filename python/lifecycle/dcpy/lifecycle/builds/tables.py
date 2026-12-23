@@ -43,6 +43,8 @@ def arcs_path(folder: Path, name: str) -> Path:
 
 def _select(engine: Engine, table: ExportTable) -> str:
     query = f"SELECT * FROM {engine.relation(table.table)}"
+    if table.where:
+        query += f" WHERE {table.where}"
     if table.order_by:
         query += f" ORDER BY {table.order_by}"
     return query
