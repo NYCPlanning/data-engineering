@@ -131,7 +131,7 @@ metadata. Each job's config is one field, `request`, dcpy's launch request
 
 ```yaml
 ops:
-  plan:
+  build_request:
     config:
       request: {product: template}
 ```
@@ -141,6 +141,9 @@ published versions, packages and distribution receipts written outside Dagster (
 `published_grid` job (schedule `published_grid_daily`) adds each product's grid (from its first
 published version through today's, plus its cadence's `ahead`) as partitions of
 `<product>/published`; `tests/test_grid.py` runs it.
+
+A build from an earlier build (its folder packaged and QA'd again, no plan, load or transform)
+adds `from_build: <build id>` to the request; `tests/test_build_from_build.py` runs one.
 
 ## Launch from de-tools
 

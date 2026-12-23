@@ -355,6 +355,7 @@ def pytest_terminal_summary(terminalreporter):
 # DEFAULT_SECONDS. Update these when a file's time changes a lot, so the shards stay even.
 FILE_SECONDS: dict[str, float] = {
     "test_builds.py": 100,
+    "test_build_from_build.py": 100,
     "test_ingest_dependencies.py": 75,
     "test_ingest.py": 70,
     "test_de_tools.py": 50,

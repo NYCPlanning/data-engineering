@@ -2,7 +2,7 @@
 as JSON (dcpy.lifecycle.launch), validated in the job's first op:
 
     ops:
-      plan:
+      build_request:
         config:
           request: {product: template}
 
@@ -11,6 +11,13 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   of `<product>/builds`. Re-executing from a failed op picks up from the stages before it,
   while the failed run's lifecycle data dir is kept (run_data: DCPY_LIFECYCLE_RUNS_DIR,
   DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS).
+  The first op, `build_request`, takes the request and sends it down one of two branches: plan
+  → load → transform, or, for a request with `from_build`, the `from_build` op, which starts
+  the build from that earlier build's folder (run.from_build): its transform output, with the
+  current recipe's package section. The branch not taken is skipped (an optional output that
+  isn't yielded), and package takes the build from whichever ran (a fan-in of the two), so
+  package, qa and upload are the same ops either way. A build from a build is a new build id
+  of the same version, its build_metadata.json naming the build it's from.
   Each stage runs with BUILD_ENGINE_DB set to the product's build database, from
   dcpy/gde/postgres_schemas.yml (none for a product that isn't on Postgres); plan fails a
   Postgres product that isn't listed there, or a recipe that sets BUILD_ENGINE_DB itself.
@@ -49,6 +56,7 @@ from dagster import (
     Field,
     OpExecutionContext,
     Out,
+    Output,
     Permissive,
     job,
     op,
@@ -74,7 +82,7 @@ REQUEST_CONFIG = {
 
 # job name -> (the op taking the request, the request model)
 FIRST_OPS = {
-    "build": ("plan", BuildRequest),
+    "build": ("build_request", BuildRequest),
     "promote": ("promote_build", PromoteRequest),
     "publish": ("publish_draft", PublishRequest),
     "package_datasets": ("package_version", PackageRequest),
@@ -126,14 +134,30 @@ def _build_engine_env(build: dict) -> dict:
     return build
 
 
-@op(name="plan", config_schema=REQUEST_CONFIG, out=Out(dict))
-def plan_op(context: OpExecutionContext) -> dict:
+@op(
+    name="build_request",
+    config_schema=REQUEST_CONFIG,
+    out={
+        "plan": Out(dict, is_required=False),
+        "from_build": Out(dict, is_required=False),
+    },
+)
+def build_request_op(context: OpExecutionContext):
+    """The request, validated, down the branch it takes: `plan` (plan, load, transform), or
+    `from_build` for a build from an earlier build's folder. The other branch is skipped."""
+    request = _request(context, BuildRequest)
+    branch = "from_build" if request.from_build else "plan"
+    yield Output(request.model_dump(mode="json"), branch)
+
+
+@op(name="plan", out=Out(dict))
+def plan_op(context: OpExecutionContext, request: dict) -> dict:
     use_run_dir(context)
     from dcpy.gde import postgres_schemas
     from dcpy.lifecycle.builds import recipe_config, run
     from dcpy.lifecycle.launch import CONFIG_TAG
 
-    request = _request(context, BuildRequest)
+    request = BuildRequest.model_validate(request)
     # Before planning: a Postgres product without a build database fails here, not in load.
     database = _build_database(request.product)
     build = run.plan(request)
@@ -181,12 +205,38 @@ def transform_op(context: OpExecutionContext, build: dict) -> dict:
     return {**build, "output": str(output)}
 
 
-@op(name="package", out=Out(dict))
-def package_op(context: OpExecutionContext, build: dict) -> dict:
+@op(name="from_build", out=Out(dict))
+def from_build_op(context: OpExecutionContext, request: dict) -> dict:
+    """A new build from an earlier build's folder (run.from_build), pulled from the builds
+    store: in place of plan, load and transform."""
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
-    path = run.package(_planned(_stage_free(build)))
+    request = BuildRequest.model_validate(request)
+    build = run.from_build(request)
+    context.log.info(
+        f"Build id {build.build_id}, from build {build.from_build}, lock file "
+        f"{build.lock_path}"
+    )
+    context.add_output_metadata(
+        {
+            "build_id": build.build_id,
+            "version": build.version,
+            "from_build": build.from_build or "",
+        }
+    )
+    return {**build.model_dump(), "output": str(build.build_dir)}
+
+
+@op(name="package", out=Out(dict))
+def package_op(context: OpExecutionContext, builds: list[dict]) -> dict:
+    """The package stage, on the build from whichever branch ran: transform's, or
+    from_build's."""
+    use_run_dir(context)
+    from dcpy.lifecycle.builds import run
+
+    [build] = builds
+    path = run.package(_planned(_stage_free(build)), Path(build["output"]))
     return {**build, "package": str(path) if path else None}
 
 
@@ -195,7 +245,7 @@ def qa_op(context: OpExecutionContext, build: dict) -> dict:
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
-    path = run.qa(_planned(_stage_free(build)))
+    path = run.qa(_planned(_stage_free(build)), Path(build["output"]))
     return {**build, "qa": str(path) if path else None}
 
 
@@ -227,6 +277,8 @@ def upload_op(context: OpExecutionContext, build: dict) -> None:
                 dbt_nodes=len(nodes),
                 dbt_failed=[n.unique_id for n in nodes if n.status not in _DBT_OK],
                 dbt_seconds=round(sum(n.seconds or 0 for n in nodes), 1),
+                # a build from another build's folder: which
+                **({"from_build": planned.from_build} if planned.from_build else {}),
             )
         ],
     )
@@ -242,11 +294,14 @@ def _stage_free(build: dict) -> dict:
 
 @job(
     name="build",
-    description="Build one product (dcpy.lifecycle.launch.BuildRequest in plan's config): "
-    "plan, load, transform, package, qa, upload.",
+    description="Build one product (dcpy.lifecycle.launch.BuildRequest in build_request's "
+    "config): plan, load, transform, package, qa, upload. With from_build: from_build (an "
+    "earlier build's folder), package, qa, upload.",
 )
 def build_job():
-    upload_op(qa_op(package_op(transform_op(load_op(plan_op())))))
+    request = build_request_op()
+    transformed = transform_op(load_op(plan_op(request.plan)))
+    upload_op(qa_op(package_op([transformed, from_build_op(request.from_build)])))
 
 
 ### promote

@@ -50,6 +50,7 @@ def write_build_metadata(
     output_folder: Path,
     load_result: LoadResult | None = None,
     dbt_nodes: list[DbtNodeResult] | None = None,
+    from_build: str | None = None,
 ):
     if not output_folder.exists():
         output_folder.mkdir(parents=True, exist_ok=True)
@@ -70,6 +71,7 @@ def write_build_metadata(
         recipe=recipe,
         load_result=load_result,
         dbt_nodes=dbt_nodes,
+        from_build=from_build,
     )
     with open(output_file, "w", encoding="utf-8") as f:
         logger.info(f"Writing build metadata to {str(output_file.absolute())}")

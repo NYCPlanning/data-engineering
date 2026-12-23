@@ -115,7 +115,7 @@ def test_launch_sends_the_request_in_the_first_ops_config(client, fake):
     }
     assert params["runConfigData"] == {
         "ops": {
-            "plan": {
+            "build_request": {
                 "config": {
                     "request": {
                         "product": "template",
@@ -123,6 +123,7 @@ def test_launch_sends_the_request_in_the_first_ops_config(client, fake):
                         "recipe_file": "recipe",
                         "config": {},
                         "git_ref": None,
+                        "from_build": None,
                     }
                 }
             }

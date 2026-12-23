@@ -7,6 +7,8 @@ plain (str, bool, int, lists of str, literals) so any of them can mirror the mod
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from dcpy.lifecycle.stores.models import parse_build_id
+
 
 class _Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -62,7 +64,9 @@ class IngestRequest(_Request):
 
 
 class BuildRequest(_Request):
-    """Build one product: plan, load, transform, export."""
+    """Build one product: plan, load, transform (and export), package, QA. With `from_build`,
+    a new build from an earlier build's transform output: package and QA only
+    (dcpy.lifecycle.builds.run.from_build)."""
 
     product: str = Field(description="Product, e.g. pluto")
     version: str | None = Field(
@@ -82,6 +86,13 @@ class BuildRequest(_Request):
         description="Branch or SHA to build from. Not supported yet.",
         json_schema_extra={"readOnly": True},
     )
+    from_build: str | None = Field(
+        default=None,
+        description="Build id (`{timestamp}-{version}`) of an earlier build of this product to "
+        "build from: its transform output, packaged and QA'd again with the current recipe's "
+        "package section and product metadata, as a new build. No plan, load or transform: "
+        "the version, inputs and config are the earlier build's.",
+    )
 
     @field_validator("git_ref")
     @classmethod
@@ -91,6 +102,35 @@ class BuildRequest(_Request):
                 "git_ref is not supported yet: builds run from the deployed code."
             )
         return v
+
+    @field_validator("from_build")
+    @classmethod
+    def _from_build_is_a_build_id(cls, v: str | None) -> str | None:
+        # Only build ids for now. A draft or published version would be another form of this
+        # string, resolved by run.from_build to the build folder that version holds.
+        if v is not None:
+            parse_build_id(v)
+        return v
+
+    @model_validator(mode="after")
+    def _from_build_sets_version(self):
+        """A build from another build has that build's version and config: they made the
+        transform output it packages. The version may be left blank (it's filled in) or
+        repeated; config must be empty."""
+        if self.from_build is None:
+            return self
+        _, version = parse_build_id(self.from_build)
+        if self.version is not None and self.version != version:
+            raise ValueError(
+                f"from_build {self.from_build} is version {version}, not {self.version}: "
+                "leave the version blank."
+            )
+        if self.config:
+            raise ValueError(
+                "from_build keeps the earlier build's config: leave config empty."
+            )
+        self.version = version
+        return self
 
 
 class PromoteRequest(_Request):

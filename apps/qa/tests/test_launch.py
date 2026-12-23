@@ -32,7 +32,13 @@ def _no_choices(job, name, product):
 
 def test_form_fields_follow_the_schema():
     fields = {f.name: f for f in helpers.form_fields("build", options=_no_choices)}
-    assert list(fields) == ["product", "version", "recipe_file", "git_ref"]
+    assert list(fields) == [
+        "product",
+        "version",
+        "recipe_file",
+        "git_ref",
+        "from_build",
+    ]
     assert fields["product"].required
     assert fields["recipe_file"].default == "recipe"
     assert fields["git_ref"].disabled
@@ -1315,6 +1321,36 @@ def test_build_version_typed_without_a_grid_defaults_to_current(fake):
     at.text_input(key="launch_build_version_template").set_value("v3").run()
     assert any("isn't a major_minor version" in e.value for e in at.error)
     assert _launch_button(at, "build").disabled
+
+
+def test_build_from_an_earlier_build(fake):
+    fake.product_grid = PRODUCT_GRID
+    at = _page("build").run()
+    at.selectbox(key="launch_build_product").set_value("template").run()
+    pick = at.selectbox(key="launch_build_from_build_template")
+    assert pick.value is None  # a plain build unless one is picked
+    assert pick.options[:2] == ["20261209T1200-2025", "20261208T1200-2025"]
+
+    pick.set_value("20261205T1200-2025").run()
+    assert not at.exception
+    assert not at.error
+    # the version is the build's, shown, not asked; no config: it's the build's too
+    version = at.text_input(key="launch_build_version_template_from_20261205T1200-2025")
+    assert (version.value, version.disabled) == ("2025", True)
+    assert not [e for e in at.expander if e.label.startswith("Config")]
+    assert any("Built from 20261205T1200-2025" in c.value for c in at.caption)
+    _launch_button(at, "build").click().run()
+    assert not at.exception
+    request = fake.launched[-1]["request"]
+    assert (request["from_build"], request["version"]) == ("20261205T1200-2025", "2025")
+
+
+def test_from_build_fields():
+    fields = helpers.form_fields("build", options=_no_choices)
+    shown = {f.name: f for f in helpers.from_build_fields(fields, "20261205T1200-24Q3")}
+    assert (shown["version"].kind, shown["version"].default) == ("text", "24Q3")
+    assert shown["version"].disabled
+    assert helpers.request_values(list(shown.values()), {"version": "24Q3"}) == {}
 
 
 def test_build_version_blank_without_a_current_version(fake):
