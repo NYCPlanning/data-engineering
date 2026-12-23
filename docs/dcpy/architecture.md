@@ -144,7 +144,8 @@ package:
   geometry family a file holds one type (Polygon + MultiPolygon becomes MultiPolygon). A table
   with a `<table>_arcs` companion (what `load_engine: curves` loads) also writes
   `<name>.arcs.parquet`, its arcs; `arcs:` names other relations. The parquet is left out of
-  `exports.zip_name`'s zip.
+  `exports.zip_name`'s zip. `load_engine: curves` loads into Postgres too, reading each layer
+  whole (fine for template's small curved input; large ones, CSCL's, build on DuckDB).
 - **Files**: each entry is one file in `package/{dataset}/dataset_files/` (or `attachments/`),
   for each dataset it names. `input`/`inputs` are `exports.tables` names; for `copy`, a path in
   the build output. Formats: `parquet` (as exported), `csv` (geometry as WKT), `shapefile`
@@ -168,7 +169,11 @@ The stage is `dcpy.lifecycle.builds.packaging`, run by `run.package` (the Dagste
 `package` op) and `builds export package`. A recipe with a `package` section gets stage dirs
 (`build/`, `package/`, `qa/`); it can't also set `exports.package_from_parquet`, CSCL's older
 parquet-first packaging, which still runs for recipes without one. Stage commands under
-`stage_config: builds.package` run after it. products/template's recipe uses every format.
+`stage_config: builds.package` run after it. products/template's recipe uses every format,
+including curves: its `template_curves` input (a tiny checked-in FGDB of circular arcs) is
+packaged re-curved in an FGDB beside a plain layer and linear in shapefiles, in two variants
+(`template_curves`, `template_curves_linear`), stamped from its product metadata
+(`python/lifecycle/test/builds/test_template_curves.py` runs it on DuckDB).
 
 ### Launching runs
 
