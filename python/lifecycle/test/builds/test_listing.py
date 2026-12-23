@@ -25,9 +25,9 @@ KEYS = [
     "template/latest/published/build/a.csv",
     "template/24Q3/packages/template/dataset_files/a.csv",
     "template/24Q3/packages/template_points/dataset_files/a.csv",
-    "template/24Q3/receipts/template.socrata/20261216T153012Z.json",
-    "template/24Q3/receipts/template.socrata/20261216T163012Z.json",
-    "template/24Q3/receipts/template.stack_sftp/20261216T153012Z.json",
+    "template/24Q3/distribution/receipts/template.socrata/20261216T153012Z.json",
+    "template/24Q3/distribution/receipts/template.socrata/20261216T163012Z.json",
+    "template/24Q3/distribution/receipts/template.stack_sftp/20261216T153012Z.json",
     "pluto/26v1/published/build/a.csv",
 ]
 

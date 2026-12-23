@@ -8,14 +8,15 @@
 - `Dataset Package`: Instance of a `Dataset`, meaning metadata, attachments, and dataset files.
 - `Product Package`: Versioned collection of Dataset Packages.
 
-## Packages and receipts
+## Packages and distribution receipts
 A product version's dataset packages are kept in the published store, beside the published
 version, and distribute reads only them:
 
 - `{product}/{version}/packages/{dataset}/`: the dataset's package, written once. Packaging the
   same files again is skipped; different files are refused (a fix is a patch version).
-- `{product}/{version}/receipts/{dataset}.{destination}/{timestamp}.json`: one per successful
-  push, with what was pushed and the destination's result.
+- `{product}/{version}/distribution/receipts/{dataset}.{destination}/{timestamp}.json`: a
+  distribution receipt, one per successful push, with what was pushed and the destination's
+  result.
 
 ```sh
 # package each dataset from a source destination in product metadata (today, e.g. bytes)

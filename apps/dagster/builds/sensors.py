@@ -1,9 +1,9 @@
 """Sensors on the publishing stores and on approvals.
 
-- `builds_mirror`: builds, drafts, published versions, packages and receipts written outside
-  Dagster (GitHub Actions, the dcpy CLI, a bulk copy) become partitions and materializations of
-  the product assets, a receipt of its destination's asset. dcpy lists a batch of products per
-  tick, round-robin (dcpy.lifecycle.builds.artifacts.listing.listed_since). What has no asset
+- `builds_mirror`: builds, drafts, published versions, packages and distribution receipts
+  written outside Dagster (GitHub Actions, the dcpy CLI, a bulk copy) become partitions and
+  materializations of the product assets, a receipt of its destination's asset. dcpy lists a
+  batch of products per tick, round-robin (dcpy.lifecycle.builds.artifacts.listing.listed_since). What has no asset
   (e.g. a receipt for a destination no longer in product metadata) is left out.
 - `approved_drafts`: when dcpy reports a draft as approved (dcpy.lifecycle.approvals), launch
   `publish` for it. The run key is the draft, so each approval launches publish once. Drafts
@@ -67,7 +67,8 @@ def make_mirror_sensor(product_names: list[str], distribution_keys: set[AssetKey
         name=MIRROR_SENSOR,
         minimum_interval_seconds=sensor_interval_seconds(),
         default_status=DefaultSensorStatus.RUNNING,
-        description="Reports builds, drafts, published versions, packages and receipts as "
+        description="Reports builds, drafts, published versions, packages and distribution "
+        "receipts as "
         "partitions of the product assets, for those Dagster didn't write.",
     )
     def builds_mirror(context: SensorEvaluationContext) -> SensorResult:

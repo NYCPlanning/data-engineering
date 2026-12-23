@@ -51,7 +51,7 @@ def test_paths():
     assert LAYOUT.package_path("pluto", "25v1", "pluto") == "pluto/25v1/packages/pluto"
     assert (
         LAYOUT.receipt_path("pluto", "25v1", "pluto", "socrata", PUSHED_AT)
-        == "pluto/25v1/receipts/pluto.socrata/20261216T153012Z.json"
+        == "pluto/25v1/distribution/receipts/pluto.socrata/20261216T153012Z.json"
     )
 
 
@@ -114,14 +114,17 @@ def _receipt(**kwargs) -> packages.Receipt:
 
 def test_receipts(published):
     first = packages.write_receipt(_receipt())
-    assert first == "colp/24c/receipts/colp.socrata_prod/20261216T153012Z.json"
+    assert (
+        first
+        == "colp/24c/distribution/receipts/colp.socrata_prod/20261216T153012Z.json"
+    )
     body = s3.client().get_object(Bucket=PUBLISHING_BUCKET, Key=first)["Body"].read()
     assert packages.Receipt.model_validate(json.loads(body)) == _receipt()
 
     # Pushing again leaves another receipt.
     later = PUSHED_AT.replace(minute=45)
     packages.write_receipt(_receipt(pushed_at=later))
-    assert len(_keys("colp/24c/receipts/colp.socrata_prod/")) == 2
+    assert len(_keys("colp/24c/distribution/receipts/colp.socrata_prod/")) == 2
 
 
 def test_list_packages_and_receipts(published, tmp_path):
