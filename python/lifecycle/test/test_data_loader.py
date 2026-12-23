@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
 import pandas as pd
+import pytest
 from shapely import MultiPoint, Point
 
 from dcpy.lifecycle import data_loader
@@ -195,3 +196,19 @@ def test_pull_dataset_downloads_a_shared_directory_once(
 
     assert pull.call_count == 1
     assert paths == {tmp_path / "shared_dir" / "26B"}
+
+
+def test_load_dataset_into_engine_picks_the_loader_by_engine_name(
+    monkeypatch, tmp_path
+):
+    pg_loader, duckdb_loader = MagicMock(return_value="a"), MagicMock(return_value="b")
+    monkeypatch.setitem(data_loader._LOADERS, "postgres", pg_loader)
+    monkeypatch.setitem(data_loader._LOADERS, "duckdb", duckdb_loader)
+    ds, engine = InputDataset(id="x", version="1"), MagicMock()
+
+    assert data_loader.load_dataset_into_engine(ds, "duckdb", engine, tmp_path) == "b"
+    duckdb_loader.assert_called_once_with(ds, engine, local_dataset_path=tmp_path)
+    pg_loader.assert_not_called()
+
+    with pytest.raises(Exception, match="No loader for engine 'sqlite'"):
+        data_loader.load_dataset_into_engine(ds, "sqlite", engine, tmp_path)

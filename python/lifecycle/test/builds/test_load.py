@@ -63,6 +63,32 @@ class TestImportDatasets(TestCase):
         assert isinstance(res.destination, Path)
         assert res.destination.exists()
 
+    def test_import_into_an_engine_by_destination(self):
+        ds = InputDataset(
+            id="test",
+            version="1",
+            file_type=recipes.DatasetType.parquet,
+            destination=InputDatasetDestination.duckdb,
+        )
+        engines = {"postgres": MagicMock(), "duckdb": MagicMock()}
+        with patch.object(
+            load.data_loader, "load_dataset_into_engine", return_value="s.test"
+        ) as load_into:
+            res = load.import_dataset(ds, Path("x.parquet"), engines)
+        load_into.assert_called_once_with(
+            ds, "duckdb", engines["duckdb"], Path("x.parquet")
+        )
+        assert res.destination == "s.test"
+
+    def test_no_destination_goes_into_postgres(self):
+        ds = InputDataset(id="test", version="1", file_type=recipes.DatasetType.csv)
+        engines = {"postgres": MagicMock()}
+        with patch.object(
+            load.data_loader, "load_dataset_into_engine", return_value="s.test"
+        ) as load_into:
+            load.import_dataset(ds, Path("x.csv"), engines)
+        assert load_into.call_args.args[1:3] == ("postgres", engines["postgres"])
+
     def test_no_version_fails(self):
         ds = InputDataset(id="test")
         with pytest.raises(Exception, match=load.ERROR_UNRESOLVED_DATASET_VERSION):
@@ -136,10 +162,11 @@ class TestGetDataset:
         df = load.get_imported_df(self.load_result, "df")
         assert df.equals(_test_df)
 
-    @patch("dcpy.utils.postgres.PostgresClient")
-    def test_df_from_pg(self, pg_client):
+    @patch.object(load.build_engine, "get")
+    def test_df_from_pg(self, get_engine):
         _df = load.get_imported_df(self.load_result, "pg_dump")
-        pg_client.return_value.read_table_df.assert_called_with("pg_dump")
+        get_engine.assert_called_once_with("postgres", schema="test")
+        get_engine.return_value.read_table_df.assert_called_with("pg_dump")
 
     def test_df_from_csv(self):
         df = load.get_imported_df(self.load_result, "csv")
@@ -200,17 +227,23 @@ class TestCachedLoad:
         return recipe
 
     def _load(self, table_exists: bool):
-        pg_client = MagicMock()
-        pg_client.table_or_view_exists.return_value = table_exists
+        build, cache = MagicMock(), MagicMock()
+        build.relation.side_effect = lambda name: f'"build_schema"."{name}"'
+        cache.relation.side_effect = lambda name: f'"recipe_cache"."{name}"'
+        cache.table_exists.return_value = table_exists
+        engines = {"build_schema": build, "recipe_cache": cache}
         # source_data_versions reports the *dataset id*, so the cache looks populated
         # for every layer of a multi-layer source once any one of them is cached.
         versions = pd.DataFrame(
             [{"schema_name": "multi_layer_source", "v": "v1", "file_type": "csv"}]
         )
         with (
-            patch.object(load.postgres, "PostgresClient", return_value=pg_client),
+            patch.object(
+                load.build_engine,
+                "get",
+                side_effect=lambda name, schema, path=None: engines[schema],
+            ),
             patch.object(load, "get_source_data_versions", return_value=versions),
-            patch.object(load, "setup_build_pg_schema"),
             patch.object(load.data_loader, "pull_dataset", return_value=CSV),
             patch.object(
                 load,
@@ -231,19 +264,20 @@ class TestCachedLoad:
                 target_schema="build_schema",
                 _write_metadata_file=False,
             )
-        return pg_client, import_dataset
+        return build, cache, import_dataset
 
     def test_uses_cache_when_table_present(self):
-        pg_client, import_dataset = self._load(table_exists=True)
-        pg_client.create_view.assert_called_once_with("layer_b", "recipe_cache")
+        build, _, import_dataset = self._load(table_exists=True)
+        build.execute_query.assert_called_once_with(
+            'CREATE VIEW "build_schema"."layer_b" AS '
+            'SELECT * FROM "recipe_cache"."layer_b"'
+        )
         import_dataset.assert_not_called()
 
     def test_falls_back_to_pull_when_table_absent(self):
-        pg_client, import_dataset = self._load(table_exists=False)
-        pg_client.table_or_view_exists.assert_called_once_with(
-            "layer_b", schema="recipe_cache"
-        )
-        pg_client.create_view.assert_not_called()
+        build, cache, import_dataset = self._load(table_exists=False)
+        cache.table_exists.assert_called_once_with("layer_b")
+        build.execute_query.assert_not_called()
         import_dataset.assert_called_once()
 
 
@@ -327,16 +361,20 @@ class TestPostgresSetup:
         return recipe
 
     def _load(self, recipe, tmp_path, **kwargs):
+        engines: dict[str, MagicMock] = {}
+
+        def get_engine(name, schema, path=None):
+            engines[name] = MagicMock(schema=schema, path=path)
+            return engines[name]
+
         with (
             patch.object(
                 load.build_config, "get_build_output_dir", return_value=tmp_path
             ),
             patch.object(
-                load.build_config, "get_duckdb_path", return_value=tmp_path / "x.duckdb"
+                load.build_engine, "duckdb_path", return_value=tmp_path / "x.duckdb"
             ),
-            patch.object(load.postgres, "PostgresClient") as pg_client_cls,
-            patch.object(load.duckdb_utils, "DuckDBClient") as duckdb_client_cls,
-            patch.object(load, "setup_build_pg_schema") as setup_pg,
+            patch.object(load.build_engine, "get", side_effect=get_engine),
             patch.object(load.data_loader, "pull_dataset", return_value=PARQUET),
             patch.object(
                 load,
@@ -350,35 +388,38 @@ class TestPostgresSetup:
                 _write_metadata_file=False,
                 **kwargs,
             )
-        return pg_client_cls, duckdb_client_cls, setup_pg, import_dataset
+        return engines, import_dataset
 
     def test_duckdb_only_recipe_never_touches_postgres(self, tmp_path):
         recipe = self._recipe(
             InputDatasetDestination.duckdb, InputDatasetDestination.duckdb
         )
-        pg_client_cls, duckdb_client_cls, setup_pg, import_dataset = self._load(
-            recipe, tmp_path, clear_pg_schema=True
+        engines, import_dataset = self._load(recipe, tmp_path, clear_pg_schema=True)
+        assert list(engines) == ["duckdb"]
+        assert engines["duckdb"].path == tmp_path / "x.duckdb"
+        engines["duckdb"].clear_schema.assert_not_called()
+        assert all(
+            list(call.args[2]) == ["duckdb"] for call in import_dataset.call_args_list
         )
-        pg_client_cls.assert_not_called()
-        setup_pg.assert_not_called()
-        duckdb_client_cls.assert_called_once()
-        assert all(call.args[2] is None for call in import_dataset.call_args_list)
+
+    def test_duckdb_schema_cleared_when_asked(self, tmp_path):
+        recipe = self._recipe(InputDatasetDestination.duckdb)
+        engines, _ = self._load(recipe, tmp_path, clear_duckdb_schema=True)
+        engines["duckdb"].clear_schema.assert_called_once_with()
 
     def test_postgres_recipe_clears_schema(self, tmp_path):
         recipe = self._recipe(
             InputDatasetDestination.postgres, InputDatasetDestination.duckdb
         )
-        pg_client_cls, _, setup_pg, _ = self._load(recipe, tmp_path)
-        pg_client_cls.assert_called_once_with(schema="build_schema")
-        setup_pg.assert_called_once_with(pg_client_cls.return_value)
+        engines, _ = self._load(recipe, tmp_path)
+        assert engines["postgres"].schema == "build_schema"
+        engines["postgres"].clear_schema.assert_called_once_with()
 
     def test_postgres_recipe_keeps_schema_when_asked(self, tmp_path):
         recipe = self._recipe(InputDatasetDestination.postgres)
-        pg_client_cls, _, setup_pg, _ = self._load(
-            recipe, tmp_path, clear_pg_schema=False
-        )
-        pg_client_cls.assert_called_once_with(schema="build_schema")
-        setup_pg.assert_not_called()
+        engines, _ = self._load(recipe, tmp_path, clear_pg_schema=False)
+        assert engines["postgres"].schema == "build_schema"
+        engines["postgres"].clear_schema.assert_not_called()
 
     def test_logs_skipped_postgres_for_duckdb_only_recipe(self, tmp_path, caplog):
         recipe = self._recipe(InputDatasetDestination.duckdb)
