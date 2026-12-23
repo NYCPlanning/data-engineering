@@ -176,6 +176,7 @@ def test_auto_distribute_launches_once_per_package(packaged):
         datasets=[DATASET],
         # not socrata or published (auto: false in template's metadata)
         destination_ids=["stack_blob", "stack_sftp"],
+        publish=True,  # automatic pushes publish Socrata's revision
     )
     # and only once
     assert isinstance(_tick(sensor, instance, cursor)[0], SkipReason)

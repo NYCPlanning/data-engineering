@@ -18,7 +18,8 @@
   not the assets, so packages the mirror reports (a backfill, a copy) are never pushed. The run
   key is (product, version, dataset), so each package launches distribute once; re-pushes are
   launched by hand. Stopped by default (DAGSTER_AUTO_DISTRIBUTE turns it on; the stack sets
-  it): turning it on is the switch for pushing to Open Data from here.
+  it): turning it on is the switch for pushing to Open Data from here. Its pushes publish
+  Socrata's revision (`publish`).
 """
 
 import os
@@ -306,6 +307,9 @@ def make_auto_distribute_sensor(product_names: list[str]):
                     version=version,
                     datasets=[dataset],
                     destination_ids=[p.split(".")[2] for p in paths],
+                    # An automatic push publishes Socrata's revision. Later this belongs in
+                    # per-destination config: not every destination has revisions.
+                    publish=True,
                 )
                 requests.append(
                     RunRequest(
