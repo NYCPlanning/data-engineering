@@ -329,9 +329,10 @@ def plan_recipe(
     elif recipe.version is None:
         recipe.version = resolve_version(recipe)
     if not version and "version" in get_recipe_template_variables(recipe_path):
-        resolved = recipe.version
-        recipe = recipe_from_yaml(recipe_path, vars=vars, version=resolved)
-        recipe.version = resolved
+        resolved_version = recipe.version
+        recipe = recipe_from_yaml(recipe_path, vars=vars, version=resolved_version)
+        recipe.version = resolved_version
+    assert recipe.version is not None, "a recipe's version is resolved by now"
     # The version has to be in the product's declared scheme (its product metadata's
     # version_scheme), whether a strategy produced it or it was given.
     product_versions.validate_version(recipe.product, recipe.version)

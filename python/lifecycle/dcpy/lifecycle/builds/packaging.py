@@ -434,26 +434,26 @@ def write_entry(
             out = Path(tmp) / filename
         else:
             out = target
-        source = entry.input_names[0]
+        input_name = entry.input_names[0]
         match entry.format:
             case PackageFormat.parquet:
-                shutil.copy(tables.parquet_path(build, source), out)
+                shutil.copy(tables.parquet_path(build, input_name), out)
             case PackageFormat.copy:
-                if (build / source).is_dir():
+                if (build / input_name).is_dir():
                     raise IsADirectoryError(
-                        f"{entry.label}: {source} is a folder; write it {source}/ to "
+                        f"{entry.label}: {input_name} is a folder; write it {input_name}/ to "
                         "copy its files"
                     )
-                shutil.copy(build / source, out)
+                shutil.copy(build / input_name, out)
             case PackageFormat.csv:
                 _to_csv(
-                    tables.parquet_path(build, source),
+                    tables.parquet_path(build, input_name),
                     out,
                     header=entry.header,
                     eol=entry.eol,
                 )
             case PackageFormat.dat:
-                parquet = tables.parquet_path(build, source)
+                parquet = tables.parquet_path(build, input_name)
                 if entry.layout:
                     layout = fixed_width.load_layout(product_path / entry.layout)
                     fixed_width.parquet_to_dat(
