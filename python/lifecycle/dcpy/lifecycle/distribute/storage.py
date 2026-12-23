@@ -13,7 +13,7 @@ A `type: storage` destination names the connector and a target path in its `cust
           - id: primary_csv
 
 Files listed on the destination are written flat under the path, by their destination
-filename. With no files listed, the whole package folder is written under the path, keeping
+filename, each read from where the package has it (dcpy.lifecycle.package_layout). With no files listed, the whole package folder is written under the path, keeping
 its layout.
 
 `metadata_only` writes only metadata files: those with `is_metadata: true` when files are
@@ -26,9 +26,10 @@ from pathlib import Path
 
 import dcpy.product_metadata.models.metadata.product as md
 from dcpy.connectors.registry import ConnectorRegistry, Push
+from dcpy.lifecycle import package_layout
 from dcpy.utils.logging import logger
 
-PACKAGE_METADATA_FOLDER = "attachments"
+PACKAGE_METADATA_FOLDER = package_layout.ATTACHMENTS
 
 
 @dataclass(frozen=True)
@@ -50,10 +51,9 @@ def _listed_files(
             dest_md = metadata.calculate_destination_metadata(
                 file_id=dest_file.id, destination_id=destination_id
             )
-            folder = PACKAGE_METADATA_FOLDER if file.is_metadata else "dataset_files"
             files.append(
                 PackageFile(
-                    source=package_path / folder / file.filename,
+                    source=package_layout.file_path(package_path, file),
                     name=dest_md.file.filename,
                     is_metadata=bool(file.is_metadata),
                 )
