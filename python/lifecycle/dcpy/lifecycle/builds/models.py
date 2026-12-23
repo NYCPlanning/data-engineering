@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import pandas as pd
 from pydantic import (
@@ -170,7 +170,39 @@ class ExportGroup(BaseModel, extra="forbid"):
     zip: bool = False
 
 
+class ExportTable(
+    BaseModel, extra="forbid", populate_by_name=True, serialize_by_alias=True
+):
+    """A build table written to the build's parquet folder (`exports.tables`): GeoParquet
+    when it has a geometry column, else Parquet. A plain string is a table kept by name."""
+
+    table: str
+    # The file's name: <as>.parquet (default: the table's name)
+    as_: str | None = Field(default=None, alias="as")
+    # Its geometry column; default: the table's one geometry column, if it has one
+    geom_column: str | None = None
+    # Keep one geometry family ("points" | "polygons" | "lines"), e.g. to split a table
+    # of mixed geometry into files a shapefile or FGDB layer can hold
+    geometry_type: str | None = None
+    # SQL ORDER BY (without the keywords) for the file's row order
+    order_by: str | None = None
+    # The relation(s) holding the arcs (x0..y2) its linear geometry is re-curved from;
+    # default: <table>_arcs, when the build has it (load_engine: curves)
+    arcs: str | list[str] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_name(cls, data: Any) -> Any:
+        return {"table": data} if isinstance(data, str) else data
+
+    @property
+    def name(self) -> str:
+        return self.as_ or self.table
+
+
 class BuildExports(BaseModel, extra="forbid"):
+    # Build tables written to the build's parquet/ folder: the package stage's inputs
+    tables: list[ExportTable] = []
     groups: dict[str, ExportGroup] = {}
     output_folder: Path | None = None
     zip_name: str | None = None
@@ -215,6 +247,227 @@ class BuildExports(BaseModel, extra="forbid"):
             raise ValueError(
                 "Export filename collisions (set `filename` to disambiguate): "
                 + "; ".join(errors)
+            )
+        names = [t.name for t in self.tables]
+        duplicates = sorted({n for n in names if names.count(n) > 1})
+        if duplicates:
+            raise ValueError(
+                f"exports.tables writes {duplicates} more than once (set `as`)"
+            )
+        return self
+
+
+class PackageFormat(StrEnum):
+    parquet = "parquet"
+    shapefile = "shapefile"
+    fgdb = "fgdb"
+    csv = "csv"
+    dat = "dat"
+    # a file as the transform exported it, from the build's output folder
+    copy = "copy"
+
+
+# Formats that hold true curves: a curved input is re-curved from its arcs for them, and
+# written from its linear parquet for every other format
+CURVED_PACKAGE_FORMATS = {PackageFormat.fgdb}
+# Formats whose input is a build table's parquet (`exports.tables`)
+TABLE_PACKAGE_FORMATS = {
+    PackageFormat.parquet,
+    PackageFormat.shapefile,
+    PackageFormat.fgdb,
+    PackageFormat.csv,
+    PackageFormat.dat,
+}
+
+
+class PackageLayer(BaseModel, extra="forbid"):
+    """One layer of a file geodatabase: a build table's parquet, optionally renamed."""
+
+    input: str
+    name: str | None = None  # default: the input's name
+    # OpenFileGDB layer creation options, over the entry's layer_options per key
+    layer_options: dict[str, str] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_name(cls, data: Any) -> Any:
+        return {"input": data} if isinstance(data, str) else data
+
+    @property
+    def layer_name(self) -> str:
+        return self.name or self.input
+
+
+class PackageFile(BaseModel, extra="forbid"):
+    """One output file of the recipe's `package` section, written to the package folder
+    of each dataset(-variant) it names: package/{dataset}/dataset_files/ (or
+    attachments/, see `attachment`)."""
+
+    # The dataset(-variant), or several: the file goes in each one's folder
+    dataset: str | list[str]
+    # Build parquet name(s) (`exports.tables` names); for `copy`, a path in the build's
+    # output folder (e.g. dataset_files/templatedb.zip)
+    input: str | None = None
+    inputs: list[str] | None = None
+    format: PackageFormat | None = None
+    # Escape hatch instead of a format: a Python file in the product directory, with an
+    # optional function (default `package`): `package.py` or `package.py:my_function`.
+    # See dcpy.lifecycle.builds.packaging.run_module for its signature.
+    module: str | None = None
+    filename: str | None = None  # default: from the input and format
+    # The product-metadata file it's stamped from; default: the dataset's file of the
+    # same filename
+    file_id: str | None = None
+    # Put it in attachments/ (a matched product-metadata file with is_metadata does too)
+    attachment: bool = False
+    # Zip a parquet, csv, dat or copied file into <filename>.zip (shapefiles and file
+    # geodatabases are always zipped)
+    zip: bool = False
+    # CRS for a shapefile or FGDB whose input parquet declares none (e.g. "EPSG:2263")
+    crs: str | None = None
+    # shapefile text: "utf-8" (with a .cpg), or "ascii" (refuses anything else, no .cpg)
+    encoding: Literal["ascii", "utf-8"] = "utf-8"
+    # fgdb: its layers, in order (default: one per input, named by it)
+    layers: list[PackageLayer] = []
+    # fgdb: OpenFileGDB layer creation options for every layer
+    layer_options: dict[str, str] = {}
+    # dat: the column layout CSV (relative to the product directory), in the
+    # text_formatting seed format (dcpy.utils.fixed_width.load_layout)
+    layout: str | None = None
+    # dat: end the file with a DOS end-of-file byte (0x1A)
+    eof_marker: bool = False
+    # Anything else a module entry wants
+    custom: dict[str, Any] = {}
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.format is None) == (self.module is None):
+            raise ValueError(f"{self.label}: set one of `format` or `module`")
+        given = [k for k in ("input", "inputs", "layers") if getattr(self, k)]
+        if len(given) > 1:
+            raise ValueError(f"{self.label}: set only one of {given}")
+        if self.layers and self.format != PackageFormat.fgdb:
+            raise ValueError(f"{self.label}: only fgdb takes `layers`")
+        if self.format and self.format != PackageFormat.fgdb:
+            if len(self.input_names) != 1:
+                raise ValueError(f"{self.label}: {self.format} takes one input")
+        if self.format == PackageFormat.fgdb and not self.input_names:
+            raise ValueError(f"{self.label}: fgdb needs inputs or layers")
+        if self.format == PackageFormat.dat and not self.layout:
+            raise ValueError(f"{self.label}: dat needs a `layout`")
+        return self
+
+    @property
+    def label(self) -> str:
+        return (
+            f"package entry {self.filename or self.input or self.inputs or self.module}"
+        )
+
+    @property
+    def datasets(self) -> list[str]:
+        return [self.dataset] if isinstance(self.dataset, str) else self.dataset
+
+    @property
+    def gdb_layers(self) -> list[PackageLayer]:
+        return (
+            self.layers
+            or [PackageLayer(input=i) for i in self.inputs or []]
+            or ([PackageLayer(input=self.input)] if self.input else [])
+        )
+
+    @property
+    def input_names(self) -> list[str]:
+        if self.layers:
+            return [layer.input for layer in self.layers]
+        return self.inputs or ([self.input] if self.input else [])
+
+    @property
+    def output_filename(self) -> str | None:
+        """The file's name in the dataset's folder; None for a module entry without one."""
+        if self.filename:
+            name = self.filename
+        elif not self.input_names or self.format is None:
+            return None
+        else:
+            first = self.input_names[0]
+            match self.format:
+                case PackageFormat.copy:
+                    name = Path(first).name
+                case PackageFormat.shapefile:
+                    name = f"{first}.shp.zip"
+                case PackageFormat.fgdb:
+                    name = f"{first}.gdb.zip"
+                case _:
+                    name = f"{first}.{self.format.value}"
+        if self.zip and self.format not in (
+            PackageFormat.shapefile,
+            PackageFormat.fgdb,
+        ):
+            if not name.endswith(".zip"):
+                name = f"{name}.zip"
+        return name
+
+
+# Package options `package.defaults` may set for every entry
+PACKAGE_DEFAULT_KEYS = {
+    "zip",
+    "crs",
+    "encoding",
+    "layer_options",
+    "eof_marker",
+    "attachment",
+}
+
+
+class PackageSection(BaseModel, extra="forbid"):
+    """The recipe's `package` section: the files the build's package stage writes, per
+    dataset(-variant), from the build's parquet (`exports.tables`) and output files."""
+
+    # Options for every entry that doesn't set its own (keys: PACKAGE_DEFAULT_KEYS);
+    # layer_options merge per key
+    defaults: dict[str, Any] = {}
+    # The product-metadata product entries are matched in; default: the recipe's product
+    metadata_product: str | None = None
+    files: list[PackageFile] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _apply_defaults(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or not data.get("defaults"):
+            return data
+        defaults = data["defaults"]
+        unknown = sorted(set(defaults) - PACKAGE_DEFAULT_KEYS)
+        if unknown:
+            raise ValueError(
+                f"package.defaults: unknown {unknown}; "
+                f"takes {sorted(PACKAGE_DEFAULT_KEYS)}"
+            )
+        files = []
+        for entry in data.get("files") or []:
+            if isinstance(entry, dict):
+                merged = {**defaults, **entry}
+                if "layer_options" in defaults:
+                    merged["layer_options"] = {
+                        **defaults["layer_options"],
+                        **(entry.get("layer_options") or {}),
+                    }
+                entry = merged
+            files.append(entry)
+        return {**data, "files": files}
+
+    @model_validator(mode="after")
+    def _check_collisions(self) -> Self:
+        seen: dict[tuple[str, str], int] = {}
+        for entry in self.files:
+            name = entry.output_filename
+            if name is None:
+                continue
+            for dataset in entry.datasets:
+                seen[(dataset, name)] = seen.get((dataset, name), 0) + 1
+        duplicates = sorted(f"{d}/{n}" for (d, n), count in seen.items() if count > 1)
+        if duplicates:
+            raise ValueError(
+                f"package writes {duplicates} more than once (set `filename`)"
             )
         return self
 
@@ -370,6 +623,8 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     )  # DEPRECATED: Use 'env' instead
     inputs: RecipeInputs = Field(default_factory=RecipeInputs)
     exports: BuildExports | None = None
+    # The build's package stage: output files per dataset(-variant), from its parquet
+    package: PackageSection | None = None
     distribution: Distribution | None = None
     stage_config: dict[str, StageConfig] = {}
     custom: dict[str, Any] | None = None
@@ -402,6 +657,30 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
             self.env = merged_env
             # Clear vars after migration
             self.vars = None
+        return self
+
+    @model_validator(mode="after")
+    def _check_package(self) -> Self:
+        """A `package` section packages from `exports.tables`; it replaces the older
+        parquet-first `exports.package_from_parquet`, so a recipe has one or the other."""
+        if not self.package:
+            return self
+        if self.exports and self.exports.package_from_parquet:
+            raise ValueError(
+                "A recipe with a `package` section can't set exports.package_from_parquet"
+            )
+        tables = {t.name for t in self.exports.tables} if self.exports else set()
+        missing = sorted(
+            {
+                name
+                for entry in self.package.files
+                if entry.format in TABLE_PACKAGE_FORMATS
+                for name in entry.input_names
+                if name not in tables
+            }
+        )
+        if missing:
+            raise ValueError(f"package inputs {missing} aren't in exports.tables")
         return self
 
     def is_resolved(self) -> bool:

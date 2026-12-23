@@ -597,12 +597,14 @@ exports:
     build._set_duckdb_path(plan.recipe_from_yaml(recipe_path))
     assert os.environ["DUCKDB_PATH"] == str(expected)
 
-    with (
-        patch("dcpy.lifecycle.builds.export.duckdb_utils.DuckDBClient") as mock_client,
-        patch("dcpy.lifecycle.builds.export.export_dataset_from_duckdb"),
-    ):
+    from dcpy.lifecycle.builds import engine as build_engine
+
+    built = MagicMock()
+    monkeypatch.setitem(build_engine._engines, "duckdb", None)  # restored after
+    build_engine.register_engine("duckdb", built)
+    with patch("dcpy.lifecycle.builds.export.export_dataset_from_duckdb"):
         export(recipe_path)
-    assert mock_client.call_args.kwargs["db_path"] == expected
+    assert built.call_args.kwargs["path"] == expected
 
 
 def test_export_mixed_destinations_falls_back_to_postgres(tmp_path):

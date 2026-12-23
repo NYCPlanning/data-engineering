@@ -7,6 +7,7 @@ an unset one only matters to the connector that uses it."""
 
 import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from dcpy.connectors.esri.arcgis_feature_service import ArcGISFeatureServiceConnector
@@ -30,6 +31,7 @@ from dcpy.gde.connectors.web_scrapers.myschools_nyc import MySchoolsNYCConnector
 from dcpy.gde.connectors.web_scrapers.nycdoc import NYCDOCConnector
 from dcpy.gde.connectors.web_scrapers.usps import USPSLocationsConnector
 from dcpy.lifecycle import versions
+from dcpy.lifecycle.builds import engine as build_engine
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.ingest.groups import IngestGroup, register_group
 from dcpy.lifecycle.launch import runs as launch_runs
@@ -40,6 +42,7 @@ from dcpy.lifecycle.stores.connectors import (
     PlanConnector,
     PublishedConnector,
 )
+from dcpy.utils.engines import Engine
 
 ORIGIN = "dcpy.gde"
 
@@ -378,6 +381,31 @@ def register_run_backend():
     launch_runs.register_backend(_dagster_backend, origin=ORIGIN)
 
 
+### Build engines (dcpy.lifecycle.builds.engine): the databases builds load into and export
+# from, by the names recipes' input destinations use. Built on each lookup; env read then.
+def _postgres_engine(*, schema: str, path: Path | None = None) -> Engine:
+    from dcpy.utils.postgres import PostgresClient
+
+    return PostgresClient(
+        schema=schema,
+        server_url=require("BUILD_ENGINE_SERVER"),
+        database=require("BUILD_ENGINE_DB"),
+    )
+
+
+def _duckdb_engine(*, schema: str, path: Path | None = None) -> Engine:
+    from dcpy.utils.duckdb import DuckDBClient
+
+    if path is None:
+        raise ConnectorConfigError("The duckdb engine needs the build's DuckDB file")
+    return DuckDBClient(db_path=path, schema=schema)
+
+
+def register_engines():
+    build_engine.register_engine(build_engine.POSTGRES, _postgres_engine, origin=ORIGIN)
+    build_engine.register_engine(build_engine.DUCKDB, _duckdb_engine, origin=ORIGIN)
+
+
 def register():
     """Everything above. Each piece replaces (or skips) what's registered under its name, so
     calling it again re-registers the same things."""
@@ -385,3 +413,4 @@ def register():
     register_version_schemes()
     register_ingest_groups()
     register_run_backend()
+    register_engines()

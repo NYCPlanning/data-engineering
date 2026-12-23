@@ -132,3 +132,24 @@ print(len(calls), setup.describe(), len(connectors.list_registered()))
     result = _fresh(code, DCPY_SETUP="dcpy.gde:setup")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "1 ['dcpy.gde'] 28"
+
+
+def test_setup_registers_build_engines(tmp_path, monkeypatch):
+    from dcpy.connectors.registry import ConnectorConfigError
+    from dcpy.lifecycle.builds import engine
+    from dcpy.utils.engines import Engine
+
+    assert {r.name: r.origin for r in engine.registered()} == {
+        "postgres": "dcpy.gde",
+        "duckdb": "dcpy.gde",
+    }
+    duck = engine.get("duckdb", schema="b1", path=tmp_path / "b.duckdb")
+    try:
+        assert isinstance(duck, Engine)
+        assert duck.schema == "b1"
+    finally:
+        duck.close()  # type: ignore[attr-defined]
+    # Postgres reads its server when built: unset, it fails naming the variable
+    monkeypatch.delenv("BUILD_ENGINE_SERVER", raising=False)
+    with pytest.raises(ConnectorConfigError, match="BUILD_ENGINE_SERVER"):
+        engine.get("postgres", schema="b1")

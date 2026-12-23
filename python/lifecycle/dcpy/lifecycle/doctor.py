@@ -141,6 +141,29 @@ def version_schemes_section() -> Section:
 register_section(lambda _: version_schemes_section())
 
 
+def build_engines_section() -> Section:
+    """The registered build engines (dcpy.lifecycle.builds.engine), without building them:
+    an engine connects when it's built."""
+    from dcpy.lifecycle.builds import engine as build_engine
+
+    section = Section("Build engines")
+    registered = build_engine.registered()
+    names = [r.name for r in registered]
+    for r in registered:
+        factory = (
+            f"{r.factory.__module__}:{getattr(r.factory, '__qualname__', r.factory)}"
+        )
+        section.info(f"{r.name}: {factory} ({r.origin or 'no origin'})")
+    for name in (build_engine.POSTGRES, build_engine.DUCKDB):
+        if name not in names:
+            section.warn(f"{name} isn't registered: builds that use it can't export")
+    section.summary = ", ".join(names) or "none"
+    return section
+
+
+register_section(lambda _: build_engines_section())
+
+
 def connectivity_section(options: Options) -> Section | None:
     """With --network only: every connector's check(), and every host our ingest templates and
     distribution destinations reach (DNS, TCP, HTTPS)."""

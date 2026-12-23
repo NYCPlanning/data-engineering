@@ -55,7 +55,7 @@ declares a dependency on any other dcpy package.
 
 | Package | Role |
 |---|---|
-| **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. `dcpy.gde.setup()`, which registers DCP's connectors, version schemes and ingest groups in Python (`dcpy.gde.registrations`, with `factories.py` for the composite connectors), DCP's CLI (`python -m dcpy.gde`, the `dcpy` console script: setup, then lifecycle's, connectors', utils' and services' commands), DCP's own connectors (`dcpy.gde.connectors`: `bytes`, `gis`, `open_data_nyc`, `checkbook_nyc`, `usfws_wetlands`, `web_scrapers`), and the capital budget and Geosupport version schemes (`dcpy.gde.versions`). Depends on `dcpy-services`, `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it. Entry points (the CLI, Dagster definitions, de-tools) call its `setup()`. |
+| **`dcpy-gde`** | The house package: DCP/GDE-specific code and config that isn't library code. `dcpy.gde.setup()`, which registers DCP's connectors, version schemes, ingest groups and build engines in Python (`dcpy.gde.registrations`, with `factories.py` for the composite connectors), DCP's CLI (`python -m dcpy.gde`, the `dcpy` console script: setup, then lifecycle's, connectors', utils' and services' commands), DCP's own connectors (`dcpy.gde.connectors`: `bytes`, `gis`, `open_data_nyc`, `checkbook_nyc`, `usfws_wetlands`, `web_scrapers`), and the capital budget and Geosupport version schemes (`dcpy.gde.versions`). Depends on `dcpy-services`, `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing in dcpy imports it. Entry points (the CLI, Dagster definitions, de-tools) call its `setup()`. |
 | **`dcpy-services`** | Top of the hierarchy — live services on top of lifecycle: the version catalog (`dcpy.services.catalog`, Postgres via `psycopg2`, its migrations as package data, CLI `python -m dcpy.services`). Depends on `dcpy-lifecycle`, `dcpy-connectors`, `dcpy-utils`; nothing below imports it. Lifecycle reaches it only through seams it owns: small protocols callers fill in (`builds.version_index.VersionIndex`, `launch.runs.RunBackend`), events (`dcpy.lifecycle.events.emit`) that installed packages handle through the `dcpy.lifecycle.event_handlers` entry point group, and listings and feeds (`dcpy.lifecycle.version_listings`, `dcpy.lifecycle.archive_feeds`). |
 | **`dcpy-lifecycle`** | The lifecycle stages (`ingest`, `builds`, `package`, `distribute`, `validate`), their shared base (`config`, `data_loader`, `product_metadata`, `connector_registry`, and `stores`: lifecycle's own layout in the recipes and publishing buckets — product keys, the builds/drafts/published/plan connectors, `publishing`, `recipes`; and `versions`: version schemes and parsing, with the generic `MajorMinor`, `Date` and `SchoolYear` schemes, more registered by a setup function; and `setup`: which setups ran, and the `DCPY_SETUP_EXTRA` hook), cross-stage `scripts`, and the CLI entrypoints (`dcpy.__main__`, `lifecycle._cli`, `lifecycle._connectors_cli`). May depend on every package except `dcpy-services` and `dcpy-gde`. |
 | **`dcpy-connectors`** | Atomic get/push to external systems (`registry`, `s3`, `web`, `socrata`, `esri`, `sftp`, `filesystem`, `hybrid_pathed_storage`, `ingest_datastore`, …). Nothing DCP-specific in its layout: lifecycle's stores are in `dcpy.lifecycle.stores`, DCP's own connectors in `dcpy-gde`. `socrata.publish` still reads DCP's product-metadata shape. Depends on `dcpy-product-metadata`, `dcpy-utils`. |
@@ -81,7 +81,7 @@ import between them the way [Enforcement](#enforcement) does at the package leve
 - **`builds`** — *prepares* a build: "plans" it from a product's
   [`recipe.yml`](../../products/green_fast_track/recipe.yml) and loads source datasets into the
   build Postgres DB. The transforms themselves run in the product folders (bash/sql/dbt); lifecycle
-  code resumes afterward.
+  code resumes afterward: export, then the package stage (see [Packaging](#packaging)).
 - **`package`** — bundles a build's outputs and metadata (annotations, attachments) for distribution.
 - **`distribute`** — pushes exports to external destinations (mainly Socrata/OpenData).
 - **`validate`** — quality checks.
@@ -90,15 +90,85 @@ import between them the way [Enforcement](#enforcement) does at the package leve
 
 ### File metadata
 
-Stamp Esri metadata on a file geodatabase layer when the build writes it: name the layer's
-product-metadata dataset in `custom.product_metadata` on the recipe's gdb export, and packaging
-passes it as the layer's `DOCUMENTATION`.
+Stamp Esri metadata on a file geodatabase layer when the build writes it: a recipe's `package`
+section stamps the files it matches in product metadata (see [Packaging](#packaging)); the older
+parquet-first exports name the layer's product-metadata dataset in `custom.product_metadata` on
+the recipe's gdb export. Either way, packaging passes it as the layer's `DOCUMENTATION`.
 
 `dcpy.geospatial.gdb.fgdb.write_metadata` (and `dcpy lifecycle package esri write_metadata`) can
 stamp an existing gdb, but OpenFileGDB only takes `DOCUMENTATION` when a layer is created, so it
 rewrites every layer. That drops field aliases, and it refuses gdbs with curved geometry, which
 GDAL can't always read back correctly (see
 [Holes read as parts](../../products/cscl/docs/architecture.md#curved-geometry-load-to-package)).
+
+### Packaging
+
+A build's package stage makes each dataset(-variant)'s package from the build's parquet (see
+[apps/dagster/SPEC.md](../../apps/dagster/SPEC.md), Distribution > Package). Two recipe sections:
+
+```yaml
+exports:
+  crs: EPSG:2263  # stamped on geometry that carries none
+  # build tables -> the build output's parquet/<name>.parquet (GeoParquet when spatial)
+  tables:
+  - templatedb                       # kept by name
+  - {table: int__lion, as: lion}     # renamed
+  - {table: templatedb, as: templatedb_points, geometry_type: points}  # one geometry family
+  - {table: counts, order_by: borough}
+
+package:
+  metadata_product: template  # default: the recipe's product
+  defaults:                   # zip, crs, encoding, layer_options, eof_marker, attachment
+    layer_options: {XYSCALE: "10000"}
+  files:
+  - {dataset: template, input: templatedb, format: parquet}
+  - {dataset: template, input: templatedb, format: csv, zip: true}  # templatedb.csv.zip
+  - {dataset: template, input: templatedb_points, format: shapefile,
+     filename: templatedb_points.shp.zip}
+  - dataset: [lion, lion_wi]  # one file in several datasets
+    format: fgdb
+    filename: lion.gdb.zip
+    layers: [lion, {input: altnames, name: lion_altnames, layer_options: {...}}]
+  - {dataset: lion, input: lion_dat, format: dat, layout: seeds/lion_dat.csv, eof_marker: true}
+  - {dataset: template, input: source_data_versions.csv, format: copy}
+  - {dataset: template, module: package.py:readme, input: counts, custom: {...}}
+```
+
+- **Tables**: `exports.tables` (`dcpy.lifecycle.builds.tables`) reads from the build's engine,
+  a `dcpy.utils.engines.Engine`: `relation`, `table_exists`, `geometry_columns`,
+  `read_geodataframe`, `query_to_parquet` and `cast_double`, implemented by both
+  `PostgresClient` and `DuckDBClient`. Lifecycle gets it by name from its engine registry
+  (`dcpy.lifecycle.builds.engine`, filled by `dcpy.gde.setup()`; see
+  [Build engines](./README.md#build-engines)); `tables` never asks which it has. Options: `as`, `geom_column` (default: the table's one
+  geometry column), `geometry_type` (`points`/`polygons`/`lines`), `order_by`, `arcs`. Within a
+  geometry family a file holds one type (Polygon + MultiPolygon becomes MultiPolygon). A table
+  with a `<table>_arcs` companion (what `load_engine: curves` loads) also writes
+  `<name>.arcs.parquet`, its arcs; `arcs:` names other relations. The parquet is left out of
+  `exports.zip_name`'s zip.
+- **Files**: each entry is one file in `package/{dataset}/dataset_files/` (or `attachments/`),
+  for each dataset it names. `input`/`inputs` are `exports.tables` names; for `copy`, a path in
+  the build output. Formats: `parquet` (as exported), `csv` (geometry as WKT), `shapefile`
+  (UTF-8 with a `.cpg`, or `encoding: ascii`), `fgdb` (`inputs`, or `layers` to rename; many to
+  one), `dat` (fixed width from a `layout` CSV in the product directory, in the
+  `text_formatting` seed format), `copy`. Filenames default from the input: `<input>.csv`,
+  `<input>.shp.zip`, `<input>.gdb.zip`, ...; `zip: true` zips a parquet, csv, dat or copied file
+  into `<filename>.zip`. A table with arcs is re-curved for `fgdb` and written linear for
+  everything else. `crs` applies to a shapefile or FGDB whose parquet declares none.
+- **Module**: `module: <file>.py[:function]` (default function `package`), in the product
+  directory, for what nothing declarative covers: `package(inputs, output, entry)`, with the build
+  output folder, the dataset's package folder, and the recipe entry; called once per dataset.
+- **Product metadata** (optional): an entry is matched when the product lists the dataset, by its
+  `file_id`, else by the one file whose `filename` is the entry's. A matched shapefile gets its
+  `.shp.xml`, each layer of a matched FGDB its Esri documentation (`DOCUMENTATION`), and a matched
+  `is_metadata` file goes to `attachments/`. A dataset product metadata lists also gets its OTI
+  data dictionaries (`oti_data_dictionary` files) and `packaged_metadata.yml`. No match: packaged
+  unstamped. Product metadata is read when the stage runs, so the package has it as of the build.
+
+The stage is `dcpy.lifecycle.builds.packaging`, run by `run.package` (the Dagster build job's
+`package` op) and `builds export package`. A recipe with a `package` section gets stage dirs
+(`build/`, `package/`, `qa/`); it can't also set `exports.package_from_parquet`, CSCL's older
+parquet-first packaging, which still runs for recipes without one. Stage commands under
+`stage_config: builds.package` run after it. products/template's recipe uses every format.
 
 ### Launching runs
 
