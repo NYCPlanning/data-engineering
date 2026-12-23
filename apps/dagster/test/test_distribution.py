@@ -233,7 +233,11 @@ def publishes(monkeypatch):
     monkeypatch.setattr(
         published,
         "get_metadata",
-        lambda product, version: type("Metadata", (), {"approval": None})(),
+        lambda product, version: type(
+            "Metadata",
+            (),
+            {"approval": None, "draft_revision_name": "1", "build_id": None},
+        )(),
     )
     monkeypatch.setattr(
         packages,

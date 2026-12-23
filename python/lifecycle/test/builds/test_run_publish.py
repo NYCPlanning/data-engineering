@@ -48,7 +48,9 @@ def stores(create_buckets, monkeypatch):
     return drafts, published
 
 
-def _draft(drafts, tmp_path: Path, revision: str) -> None:
+def _draft(
+    drafts, tmp_path: Path, revision: str, build_id: str = f"20261201T1200-{VERSION}"
+) -> None:
     src = tmp_path / revision
     (src / "build").mkdir(parents=True)
     (src / "build" / "data.csv").write_text("a\n1\n")
@@ -58,7 +60,7 @@ def _draft(drafts, tmp_path: Path, revision: str) -> None:
                 "timestamp": "2026-12-01T12:00:00",
                 "version": VERSION,
                 "draft_revision_name": revision,
-                "build_id": f"20261201T1200-{VERSION}",
+                "build_id": build_id,
                 "recipe": {"name": "t", "product": PRODUCT, "inputs": {}},
             }
         )
@@ -190,3 +192,48 @@ def test_emits_version_published_on_success_only(stores, tmp_path, monkeypatch):
         events.VersionPublished(store=PUBLISHED, product=PRODUCT, version=VERSION),
         events.VersionPublished(store=PUBLISHED, product=PRODUCT, version="24v2.0.1"),
     ]
+
+
+def test_an_approved_newer_draft_publishes_as_a_patch(stores, tmp_path, monkeypatch):
+    """What the approvals sensor does: ask to_publish, then publish."""
+    drafts, published = stores
+    _draft(drafts, tmp_path, "1-first", build_id=f"20261201T1200-{VERSION}")
+    _draft(drafts, tmp_path, "2-fixes", build_id=f"20261202T1200-{VERSION}")
+    second = approvals.Approval(
+        product=PRODUCT,
+        version=VERSION,
+        revision="2-fixes",
+        approver="gis",
+        time=datetime(2026, 12, 8, 12),
+    )
+    connector_registry.connectors.register(
+        _Approvals(conn_type=APPROVALS, given=[second]), conn_type=APPROVALS
+    )
+    monkeypatch.setenv("DCPY_APPROVALS_CONNECTOR", APPROVALS)
+    run.publish(PRODUCT, VERSION, draft_revision_num=1)
+
+    def target(approval):
+        return approvals.to_publish(
+            approval,
+            published.list_versions(PRODUCT),
+            published_from=lambda v: approvals.published_from(PRODUCT, v),
+            draft_build_id=lambda: approvals.draft_build_id(
+                PRODUCT, approval.version, approval.revision
+            ),
+        )
+
+    patch = target(second)
+    assert (patch.version, patch.is_patch) == ("24v2.0.1", True)
+    key = run.publish(
+        PRODUCT, VERSION, draft_revision_num=second.revision_num, is_patch=True
+    )
+    assert key == PublishKey(PRODUCT, "24v2.0.1")
+    # the patch records the draft revision and build it came from, and the approval
+    md = _metadata(published, "24v2.0.1")
+    assert md["version"] == "24v2.0.1"
+    assert md["draft_revision_name"] == "2-fixes"
+    assert md["build_id"] == f"20261202T1200-{VERSION}"
+    assert approvals.Approval.model_validate(md["approval"]) == second
+    # approved again (or seen again): nothing to publish
+    assert target(second).version is None
+    assert target(second.model_copy(update={"revision": "1-first"})).version is None

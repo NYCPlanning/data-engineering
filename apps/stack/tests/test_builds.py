@@ -479,3 +479,91 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     assert _distribute_runs(stack, MIRRORED_VERSION) == []
     # and still one distribute run for the package the job wrote
     assert len(_distribute_runs(stack)) == 1
+
+
+# The patch an approved newer draft of 24Q3 publishes as (24Q3's next patch).
+PATCH = "24Q3.1"
+APPROVALS_SENSOR = "approved_drafts"
+# Seconds to wait for the runner's clock to pass a build's minute: build ids are to the minute.
+CLOCK_TIMEOUT = 70
+
+
+def _publish_statuses(stack: Stack, revision: str) -> list[str]:
+    """Statuses of the publish runs the approvals sensor launched for a draft revision."""
+    rows = stack.sql(
+        "dagster",
+        "select r.status from runs r join run_tags t on t.run_id = r.run_id "
+        "where t.key = 'dagster/run_key' "
+        f"and t.value = 'publish:{PRODUCT}/{VERSION}/{revision}'",
+    )
+    return [r[0] for r in rows]
+
+
+def _approve_and_wait(stack: Stack, revision: str) -> None:
+    stack.dcpy(
+        "lifecycle", "approvals", "approve", PRODUCT, VERSION, revision,
+        "--approver", APPROVER,
+    )  # fmt: skip
+    deadline = time.time() + PUBLISH_TIMEOUT
+    while time.time() < deadline and _publish_statuses(stack, revision) != ["SUCCESS"]:
+        time.sleep(1)
+    assert _publish_statuses(stack, revision) == ["SUCCESS"]
+
+
+def _builds(stack: Stack) -> set[str]:
+    return {k.split("/")[1] for k in stack.list_blob(BUILDS, f"{PRODUCT}/")}
+
+
+def _wait_for_the_next_minute(stack: Stack, build_id: str) -> None:
+    started = build_id.split("-")[0]
+    deadline = time.time() + CLOCK_TIMEOUT
+    while time.time() < deadline:
+        if stack.exec(RUNNER, "date", "+%Y%m%dT%H%M").stdout.strip() > started:
+            return
+        time.sleep(2)
+    raise AssertionError(f"The runner's clock didn't pass {started}")
+
+
+def test_an_approved_newer_draft_publishes_a_patch(cleared: Stack):
+    """24Q3 published from draft 1; draft 2, from another build, approved: the approvals
+    sensor publishes it as 24Q3's next patch, recording the draft, build and approval."""
+    stack = cleared
+
+    # draft 1, approved and published as 24Q3
+    _execute(stack, "build", "build_request", {"product": PRODUCT})
+    [first] = _builds(stack)
+    _execute(stack, "promote", "promote_build", {"product": PRODUCT, "build_id": first})
+    _approve_and_wait(stack, "1")
+    assert _materialized(stack, "published") == [VERSION]
+
+    # draft 2, from a second build (from the first: no plan, load or transform)
+    _wait_for_the_next_minute(stack, first)
+    _execute(stack, "build", "build_request", {"product": PRODUCT, "from_build": first})
+    [second] = _builds(stack) - {first}
+    _execute(
+        stack, "promote", "promote_build", {"product": PRODUCT, "build_id": second}
+    )
+    assert f"{VERSION}/2" in _materialized(stack, "drafts")
+
+    # approved: published as the patch, 24Q3 untouched
+    _approve_and_wait(stack, "2")
+    assert _materialized(stack, "published") == [VERSION, PATCH]
+    patch = _metadata(stack, PUBLISHING, f"{PRODUCT}/{PATCH}/published")
+    assert patch["version"] == PATCH
+    assert patch["draft_revision_name"] == "2"
+    assert patch["build_id"] == second
+    assert (patch["approval"]["version"], patch["approval"]["revision"]) == (
+        VERSION,
+        "2",
+    )
+    assert patch["approval"]["approver"] == APPROVER
+    original = _metadata(stack, PUBLISHING, f"{PRODUCT}/{VERSION}/published")
+    assert (original["version"], original["draft_revision_name"]) == (VERSION, "1")
+    assert original["build_id"] == first
+
+    # each approval launched publish once: nothing more on later ticks, no second patch
+    stack.wait_for_ticks(APPROVALS_SENSOR, n=2)
+    assert _publish_statuses(stack, "1") == ["SUCCESS"]
+    assert _publish_statuses(stack, "2") == ["SUCCESS"]
+    published = {k.split("/")[1] for k in stack.list_blob(PUBLISHING, f"{PRODUCT}/")}
+    assert {v for v in published if v.startswith(VERSION)} == {VERSION, PATCH}

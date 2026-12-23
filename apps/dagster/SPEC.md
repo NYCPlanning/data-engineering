@@ -149,6 +149,8 @@ silent change in outputs fails the test.
 - Two destinations: blob storage and SFTP.
 - Create a partition, then build (through package) → promote → approve → publish (packages
   included) → distribute from the published package.
+- A patch: a second build of the published version, promoted as draft 2 and approved,
+  publishes as the next patch, which names draft 2, its build and the approval.
 - Pass: every asset materialized, the expected build and package files are in blob storage,
   publish reported each dataset's package, each destination has a distribution receipt and its
   asset was materialized from it, and each destination's files pull back through the connector
@@ -200,6 +202,20 @@ product's version grid. A patch is a new version, never an overwrite. Approval c
 GitHub issue, which promote requests unless told not to); a sensor launches publish when a draft is approved, and publish records the
 approval in the version's metadata. The build packages each dataset-variant; each is
 distributed on its own. See Distribution.
+
+Patches come from approvals too. dcpy decides what an approved draft revision R of version V
+publishes as (`approvals.to_publish`), from what V and its patches were published from (each
+one's build_metadata.json records its draft revision, build id and approval):
+- V isn't published: V.
+- R, or the build R was promoted from, is already published as V or a patch of it: nothing.
+- R is older than the newest revision published: nothing.
+- None of them records its draft revision (published before that was recorded): nothing;
+  a patch is then published by hand (`is_patch`).
+- Otherwise: V's next patch by its scheme (26v2.1 → 26v2.1.1 → 26v2.1.2), recording R, its
+  build and the approval like any publish.
+
+The run key is the draft revision, so each approval launches publish at most once, and an
+approval of a version with a publish run in flight waits for it.
 
 A product on Postgres builds in its own database, named in dcpy.gde's `postgres_schemas.yml`;
 the build's stages set `BUILD_ENGINE_DB` from it (lifecycle's `build_databases`, which dcpy.gde

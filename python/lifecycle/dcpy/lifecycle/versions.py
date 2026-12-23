@@ -919,6 +919,31 @@ def group_versions_by_base(version: str, versions_list: list[str]) -> list[str]:
     return sorted(matching_versions)
 
 
+def release_of(version: str, versions_list: list[str]) -> list[str]:
+    """`version`'s release and its patches among `versions_list`, oldest first, by version
+    order. Versions that don't parse are left out.
+
+    26v2.1 in [26v2, 26v2.1, 26v2.1.1, junk] -> [26v2.1, 26v2.1.1]"""
+    base = parse(version).base
+    found: list[tuple[Version, str]] = []
+    for v in versions_list:
+        try:
+            parsed = parse(v)
+        except ValueError:
+            continue
+        if type(parsed) is type(base) and parsed.base == base:
+            found.append((parsed, v))
+    return [v for _, v in sorted(found, key=lambda pair: pair[0])]
+
+
+def next_patch(version: str, versions_list: list[str]) -> str:
+    """The patch of `version`'s release after the newest one in `versions_list`: 26v2.1 with
+    26v2.1 and 26v2.1.1 published -> 26v2.1.2. Patches are never on a product's grid, but
+    they're valid versions."""
+    same = release_of(version, versions_list) or [version]
+    return bump(same[-1], VersionSubType.patch, 1).label
+
+
 def bump(
     previous_version: str | Version,
     bump_type: VersionSubType | None = None,
