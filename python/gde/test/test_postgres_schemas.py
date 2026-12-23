@@ -484,3 +484,23 @@ def test_sync_reports_failed_drops(products_dir):
     result = postgres_schemas.sync(products_dir=products_dir, now=NOW, engine=engine)
     assert result.failed == {"db": ["undroppable"]}
     assert [d.schema for d in result.dropped["db"]] == ["gone"]
+
+
+def test_cli_ensure_creates_and_drops_nothing(monkeypatch):
+    from typer.testing import CliRunner
+
+    calls = []
+
+    class Engine(FakeEngine):
+        def __init__(self):
+            super().__init__({"db": ["stale"]}, missing=["pluto", "ztl"], branches=[])
+
+        def ensure(self, *, dry_run: bool) -> list[str]:
+            calls.append(dry_run)
+            return self.missing
+
+    monkeypatch.setattr(postgres_schemas, "BuildEngine", Engine)
+    result = CliRunner().invoke(postgres_schemas.app, ["ensure"])
+    assert result.exit_code == 0, result.output
+    assert result.output.split() == ["pluto", "ztl"]
+    assert calls == [False]

@@ -109,6 +109,78 @@ def recipes_root_folder() -> str:
     return env_if_unset("RECIPES_BUCKET_ROOT_FOLDER", "ingest")
 
 
+### DigitalOcean's archives, read-only
+# Each has its own endpoint and keys (DO_S3_*), never the AWS_* ones, and is exempt from
+# DCPY_S3_ENDPOINT_DENYLIST, so a process can deny DigitalOcean everywhere else. DigitalOcean's
+# layout: datasets/ and raw/ at the root of edm-recipes, private datasets in edm-private/datasets/.
+DIGITALOCEAN_ENDPOINT = "https://nyc3.digitaloceanspaces.com"
+
+
+def _do_s3() -> dict[str, Any]:
+    return dict(
+        s3_endpoint_url=env("DO_S3_ENDPOINT", DIGITALOCEAN_ENDPOINT),
+        s3_access_key_id=require("DO_S3_ACCESS_KEY_ID"),
+        s3_secret_access_key=require("DO_S3_SECRET_ACCESS_KEY"),
+        s3_denylist_exempt=True,
+        read_only=True,
+    )
+
+
+# The stores builds read inputs from -> (DigitalOcean's read-only copy, its factory, kwargs).
+DIGITALOCEAN_INPUTS: dict[
+    str, tuple[str, Callable[..., Any], Callable[[], dict[str, Any]]]
+] = {
+    "edm.recipes.datasets": (
+        "do.edm.recipes.datasets",
+        factories.ingest_datastore,
+        lambda: dict(
+            bucket=env("DO_RECIPES_BUCKET", "edm-recipes"),
+            folder="datasets",
+            root_folder="",
+        ),
+    ),
+    "edm.recipes.raw_datasets": (
+        "do.edm.recipes.raw_datasets",
+        factories.ingest_datastore,
+        lambda: dict(
+            bucket=env("DO_RECIPES_BUCKET", "edm-recipes"),
+            folder="raw",
+            root_folder="",
+        ),
+    ),
+    "edm.private": (
+        "do.edm.private",
+        factories.private_datastore,
+        lambda: dict(bucket=env("DO_PRIVATE_BUCKET", "edm-private"), folder="datasets"),
+    ),
+}
+
+
+def _register_digitalocean_input(
+    conn_type: str,
+    factory: Callable[..., Any],
+    kwargs: Callable[[], dict[str, Any]],
+    origin: str = ORIGIN,
+) -> None:
+    """A read-only DigitalOcean archive, registered as `conn_type`."""
+    connectors.register_factory(
+        factory,
+        conn_type=conn_type,
+        kwargs=lambda: dict(conn_type=conn_type, **kwargs(), **_do_s3()),
+        origin=origin,
+    )
+
+
+def use_digitalocean_inputs(origin: str = ORIGIN) -> None:
+    """Re-register the stores builds read inputs from (DIGITALOCEAN_INPUTS' keys:
+    edm.recipes.datasets, edm.recipes.raw_datasets, edm.private) as DigitalOcean's read-only
+    archives, for a process that builds from real inputs but writes nowhere real (the local
+    stack, apps/stack). Ingest into them then fails: they refuse writes. Builds, drafts and
+    published versions stay where they were."""
+    for name, (_, factory, kwargs) in DIGITALOCEAN_INPUTS.items():
+        _register_digitalocean_input(name, factory, kwargs, origin)
+
+
 ### Connectors
 def _register(
     name: str,
@@ -160,27 +232,11 @@ def register_connectors():
         S3Connector,
         lambda: dict(conn_type="inbox", bucket=recipes_bucket(), prefix=inbox_prefix()),
     )
-    # DigitalOcean's edm-recipes, read-only, for builds that still pin inputs archived there
-    # (`source: do.edm.recipes.datasets` on a recipe input). Its own endpoint and keys (DO_S3_*),
-    # never the AWS_* ones, and exempt from DCPY_S3_ENDPOINT_DENYLIST, so a process can deny
-    # DigitalOcean everywhere else. DigitalOcean's layout: datasets/ at the bucket root.
-    _register(
-        "do.edm.recipes.datasets",
-        factories.ingest_datastore,
-        lambda: dict(
-            conn_type="do.edm.recipes.datasets",
-            s3_endpoint_url=env(
-                "DO_S3_ENDPOINT", "https://nyc3.digitaloceanspaces.com"
-            ),
-            s3_access_key_id=require("DO_S3_ACCESS_KEY_ID"),
-            s3_secret_access_key=require("DO_S3_SECRET_ACCESS_KEY"),
-            s3_denylist_exempt=True,
-            read_only=True,
-            bucket=env("DO_RECIPES_BUCKET", "edm-recipes"),
-            folder="datasets",
-            root_folder="",
-        ),
-    )
+    # DigitalOcean's archives, read-only: do.edm.recipes.datasets for builds that still pin
+    # inputs archived there (`source: do.edm.recipes.datasets` on a recipe input), and its raw/
+    # and private counterparts (see DIGITALOCEAN_INPUTS).
+    for do_name, factory, kwargs in DIGITALOCEAN_INPUTS.values():
+        _register_digitalocean_input(do_name, factory, kwargs)
 
     # the publishing store (PUBLISHING_BUCKET); builds and plans in BUILDS_BUCKET
     _register("edm.publishing.builds", BuildsConnector.create)
