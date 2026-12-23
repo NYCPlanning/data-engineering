@@ -129,3 +129,13 @@ def setup():
         origin=ORIGIN,
     )
     register_group(TEST_INGEST_GROUP)
+
+
+def setup_real_inputs():
+    """`setup`, plus builds' input stores (edm.recipes.datasets, edm.recipes.raw_datasets,
+    edm.private) on DigitalOcean, read-only: DCPY_SETUP_EXTRA in docker-compose.real-inputs.yml.
+    Builds, drafts and published versions stay in the stack's buckets."""
+    from dcpy.gde import registrations
+
+    setup()
+    registrations.use_digitalocean_inputs(origin=ORIGIN)
