@@ -167,7 +167,7 @@ def test_distribute_pushes_the_package_and_writes_receipts(
     # pulled once for both destinations
     assert len({p[2] for p in pushes}) == 1
 
-    receipts = _keys("colp/24c/receipts/")
+    receipts = _keys("colp/24c/distribution/receipts/")
     assert len(receipts) == 2
     assert {r.receipt for r in results} == set(receipts)
     body = s3.client().get_object(Bucket=PUBLISHING_BUCKET, Key=receipts[0])["Body"]
@@ -181,8 +181,8 @@ def test_distribute_pushes_the_package_and_writes_receipts(
     distribute_requests.run_request(
         request.model_copy(update={"destination_ids": ["socrata_prod"]})
     )
-    assert len(_keys("colp/24c/receipts/colp.socrata_prod/")) == 2
-    assert len(_keys("colp/24c/receipts/")) == 3
+    assert len(_keys("colp/24c/distribution/receipts/colp.socrata_prod/")) == 2
+    assert len(_keys("colp/24c/distribution/receipts/")) == 3
 
 
 def test_distribute_without_a_package_fails(published, pushes):
@@ -193,7 +193,7 @@ def test_distribute_without_a_package_fails(published, pushes):
     assert result.result_summary == "Failed to read the package"
     assert "package it first" in (result.result_details or "")
     assert pushes == []
-    assert _keys("colp/24c/receipts/") == []
+    assert _keys("colp/24c/distribution/receipts/") == []
 
 
 def test_distribute_dry_run_pushes_nothing(published, pushes):
@@ -231,7 +231,7 @@ def test_failed_push_writes_no_receipt(published, assembled, monkeypatch):
     )
     assert not result.success
     assert result.receipt is None
-    assert _keys("colp/24c/receipts/") == []
+    assert _keys("colp/24c/distribution/receipts/") == []
 
 
 def test_unwritten_receipt_fails_the_push(published, assembled, pushes, monkeypatch):

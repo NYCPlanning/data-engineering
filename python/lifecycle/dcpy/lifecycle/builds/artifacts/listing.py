@@ -1,5 +1,5 @@
 """What a product has in the publishing stores: its builds, drafts and published versions, its
-datasets' packages and their receipts, for mirroring them somewhere else (e.g. as an
+datasets' packages and their distribution receipts, for mirroring them somewhere else (e.g. as an
 orchestrator's partitions).
 
 Listing reads the stores; there's no catalog of builds yet. `listed_since` lists a batch of

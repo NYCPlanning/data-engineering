@@ -123,8 +123,8 @@ python apps/stack/launch.py distribute '{"product": "template", "version": "24Q3
 ```
 
 Files land in `stack-destination/template/24Q3/template/` and on the SFTP server under
-`upload/template/24Q3/`, each push leaves a receipt in
-`products/template/24Q3/receipts/template.<destination>/`, and each is reported as partition
+`upload/template/24Q3/`, each push leaves a distribution receipt in
+`products/template/24Q3/distribution/receipts/template.<destination>/`, and each is reported as partition
 `24Q3` of `template/template.stack_blob` and `template/template.stack_sftp`, the receipt in its
 metadata. Each job's config is one field, `request`, dcpy's launch request
 (`dcpy lifecycle launch schema build`); Launchpad takes the same, e.g. for `build`:
@@ -137,7 +137,7 @@ ops:
 ```
 
 `tests/test_builds.py` runs all of this. The `builds_mirror` sensor reports builds, drafts,
-published versions, packages and receipts written outside Dagster (a dcpy CLI build, a copy), and the
+published versions, packages and distribution receipts written outside Dagster (a dcpy CLI build, a copy), and the
 `published_grid` job (schedule `published_grid_daily`) adds each product's grid (from its first
 published version through today's, plus its cadence's `ahead`) as partitions of
 `<product>/published`; `tests/test_grid.py` runs it.
