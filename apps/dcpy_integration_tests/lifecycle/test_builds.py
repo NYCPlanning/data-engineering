@@ -30,11 +30,11 @@ def test_export_to_csv(client_with_sample_data, tmp_path):
     """Test CSV export with headers."""
     output_file = tmp_path / "test_export.csv"
 
-    build.export_dataset_from_postgres(
+    build.export_dataset(
         table_name=SAMPLE_TABLE,
         file_path=output_file,
         format=ExportFormat.csv,
-        pg_client=client_with_sample_data,
+        engine=client_with_sample_data,
     )
 
     assert output_file.exists(), "CSV export file should be created"
@@ -52,11 +52,11 @@ def test_export_to_dat(client_with_sample_data, tmp_path):
     """Test DAT export without headers and with CRLF line endings."""
     output_file = tmp_path / "test_export.dat"
 
-    build.export_dataset_from_postgres(
+    build.export_dataset(
         table_name=SAMPLE_TABLE,
         file_path=output_file,
         format=ExportFormat.dat,
-        pg_client=client_with_sample_data,
+        engine=client_with_sample_data,
     )
 
     assert output_file.exists(), "DAT export file should be created"
@@ -80,11 +80,11 @@ def test_export_to_parquet(client_with_sample_data, tmp_path):
     """Test parquet export."""
     output_file = tmp_path / "test_export.parquet"
 
-    build.export_dataset_from_postgres(
+    build.export_dataset(
         table_name=SAMPLE_TABLE,
         file_path=output_file,
         format=ExportFormat.parquet,
-        pg_client=client_with_sample_data,
+        engine=client_with_sample_data,
     )
 
     assert output_file.exists()

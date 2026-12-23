@@ -10,6 +10,10 @@ keeps a registry of engine factories by name (``dcpy.lifecycle.builds.engine``).
 Names passed in are bare table names in the client's schema; ``relation`` qualifies one
 for SQL. Queries are plain SELECTs in the engine's dialect, built from ``relation`` and
 ``cast_double``.
+
+How data gets *into* an engine stays engine-specific (each has its own bulk loaders, e.g.
+pg_dump and ogr2ogr for Postgres, ST_Read for DuckDB); lifecycle picks a loader by the
+engine's name (dcpy.lifecycle.data_loader).
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     import geopandas as gpd
+    import pandas as pd
 
 
 @runtime_checkable
@@ -50,4 +55,53 @@ class Engine(Protocol):
 
     def cast_double(self, expr: str, /) -> str:
         """SQL casting ``expr`` to an 8-byte float."""
+        ...
+
+    def execute_query(self, query: str, /) -> None:
+        """Run a statement that returns nothing (DDL, INSERT, ...)."""
+        ...
+
+    def query_to_df(self, query: str, /) -> pd.DataFrame:
+        """A SELECT's rows as a DataFrame."""
+        ...
+
+    def clear_schema(self) -> None:
+        """Drop the client's schema and everything in it, and create it empty."""
+        ...
+
+    def read_table_df(self, table_name: str, /) -> pd.DataFrame:
+        """A table's rows as a DataFrame."""
+        ...
+
+    def read_table_gdf(
+        self, table_name: str, /, geom_column: str = "geom"
+    ) -> gpd.GeoDataFrame:
+        """A table's rows as a GeoDataFrame on ``geom_column``."""
+        ...
+
+    def get_integer_column_dtypes(self, table_name: str, /) -> dict[str, str]:
+        """Pandas nullable integer dtype for each whole-number column of a table."""
+        ...
+
+    def export_to_csv(
+        self,
+        table_name: str,
+        output_path: Path,
+        /,
+        *,
+        query: str | None = None,
+        include_header: bool = True,
+    ) -> None:
+        """Write a table (or ``query``'s rows instead) to a CSV file."""
+        ...
+
+    def export_to_parquet(
+        self, table_name: str, output_path: Path, /, *, query: str | None = None
+    ) -> None:
+        """Write a table (or ``query``'s rows instead) to a Parquet file. Geometry is
+        written as the engine has it: hex WKB from Postgres, GEOMETRY from DuckDB."""
+        ...
+
+    def create_table_from_csv(self, file_path: Path, /) -> None:
+        """Replace table ``<file name stem>`` with a CSV file's rows."""
         ...

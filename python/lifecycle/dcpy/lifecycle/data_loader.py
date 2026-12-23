@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import duckdb
@@ -17,10 +18,11 @@ from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.geospatial import parquet as geoparquet
 from dcpy.geospatial.curves.layer import layer_to_parquet
 from dcpy.lifecycle import config
-from dcpy.lifecycle.builds.models import InputDataset
+from dcpy.lifecycle.builds.models import InputDataset, InputDatasetDestination
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils import duckdb as duckdb_utils
 from dcpy.utils import postgres
+from dcpy.utils.engines import Engine
 from dcpy.utils.logging import logger
 
 
@@ -463,6 +465,27 @@ def load_dataset_into_duckdb(
         )
 
     return f"{duckdb_client.schema}.{duckdb_utils.sanitize_name(ds_table_name)}"
+
+
+# Each engine bulk-loads files its own way (pg_dump, ogr2ogr and COPY into Postgres; DuckDB's
+# own readers into DuckDB), so loaders go by the engine's name: a registered engine of that
+# name (dcpy.lifecycle.builds.engine) must be the client its loader is written against.
+_LOADERS: dict[str, Callable[..., str]] = {
+    InputDatasetDestination.postgres.value: load_dataset_into_pg,
+    InputDatasetDestination.duckdb.value: load_dataset_into_duckdb,
+}
+
+
+def load_dataset_into_engine(
+    ds: InputDataset, engine_name: str, engine: Engine, local_dataset_path: Path
+) -> str:
+    """Load a dataset into build engine ``engine_name``. Returns the table it made."""
+    loader = _LOADERS.get(engine_name)
+    if loader is None:
+        raise Exception(
+            f"No loader for engine {engine_name!r} (loaders: {sorted(_LOADERS)})"
+        )
+    return loader(ds, engine, local_dataset_path=local_dataset_path)
 
 
 def import_dataset(

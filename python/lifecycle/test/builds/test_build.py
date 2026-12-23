@@ -9,8 +9,8 @@ from shapely import LineString, MultiPolygon, Point, Polygon
 
 from dcpy.lifecycle.builds.export import (
     export,
-    export_dataset_from_duckdb,
-    export_geodataset_from_postgres,
+    export_dataset,
+    export_geodataset,
     zip_groups,
 )
 from dcpy.lifecycle.builds.models import ExportFormat
@@ -26,7 +26,7 @@ _mixed_gdf = gpd.GeoDataFrame(
 )
 
 
-def _make_pg_client(gdf: gpd.GeoDataFrame) -> MagicMock:
+def _make_engine(gdf: gpd.GeoDataFrame) -> MagicMock:
     client = MagicMock()
     client.read_table_gdf.return_value = gdf
     return client
@@ -46,11 +46,11 @@ def test_shapefile_export_no_filter(tmp_path):
     # Shapefiles support only one geometry type per layer; use a homogeneous GDF
     points_gdf = _mixed_gdf[_mixed_gdf.geom_type == "Point"].copy()
     out = tmp_path / "out.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.shapefile,
-        pg_client=_make_pg_client(points_gdf),
+        engine=_make_engine(points_gdf),
     )
     result = _read_shapefile_from_zip(out)
     assert len(result) == 1
@@ -61,11 +61,11 @@ def test_shapefile_export_mixed_raises(tmp_path):
     """Shapefile export with point+polygon mix raises a clear error."""
     out = tmp_path / "out.zip"
     with pytest.raises(ValueError, match="different families"):
-        export_geodataset_from_postgres(
+        export_geodataset(
             table_name="mytable",
             file_path=out,
             format=ExportFormat.shapefile,
-            pg_client=_make_pg_client(_mixed_gdf.copy()),
+            engine=_make_engine(_mixed_gdf.copy()),
         )
 
 
@@ -82,11 +82,11 @@ def test_shapefile_export_point_and_multipoint(tmp_path):
         crs="EPSG:4326",
     )
     out = tmp_path / "out.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.shapefile,
-        pg_client=_make_pg_client(mixed_points_gdf),
+        engine=_make_engine(mixed_points_gdf),
     )
     result = _read_shapefile_from_zip(out)
     assert len(result) == 2
@@ -95,11 +95,11 @@ def test_shapefile_export_point_and_multipoint(tmp_path):
 
 def test_shapefile_export_points(tmp_path):
     out = tmp_path / "points.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.shapefile,
-        pg_client=_make_pg_client(_mixed_gdf.copy()),
+        engine=_make_engine(_mixed_gdf.copy()),
         geometry_type="points",
     )
     result = _read_shapefile_from_zip(out)
@@ -109,11 +109,11 @@ def test_shapefile_export_points(tmp_path):
 
 def test_shapefile_export_polygons(tmp_path):
     out = tmp_path / "polygons.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.shapefile,
-        pg_client=_make_pg_client(_mixed_gdf.copy()),
+        engine=_make_engine(_mixed_gdf.copy()),
         geometry_type="polygons",
     )
     result = _read_shapefile_from_zip(out)
@@ -126,11 +126,11 @@ def test_shapefile_export_filter_returns_empty_raises(tmp_path):
     points_only_gdf = _mixed_gdf[_mixed_gdf.geom_type == "Point"].copy()
     out = tmp_path / "out.zip"
     with pytest.raises(ValueError, match="No features to export"):
-        export_geodataset_from_postgres(
+        export_geodataset(
             table_name="mytable",
             file_path=out,
             format=ExportFormat.shapefile,
-            pg_client=_make_pg_client(points_only_gdf),
+            engine=_make_engine(points_only_gdf),
             geometry_type="polygons",  # filter matches zero rows
         )
 
@@ -138,11 +138,11 @@ def test_shapefile_export_filter_returns_empty_raises(tmp_path):
 def test_gdb_export(tmp_path):
     points_gdf = _mixed_gdf[_mixed_gdf.geom_type == "Point"].copy()
     out = tmp_path / "out.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.gdb,
-        pg_client=_make_pg_client(points_gdf),
+        engine=_make_engine(points_gdf),
         geometry_type="points",
         layer="mytable_points",
     )
@@ -208,11 +208,11 @@ def test_gdb_export_line(tmp_path):
         crs="EPSG:2263",
     )
     out = tmp_path / "out.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.gdb,
-        pg_client=_make_pg_client(lines_gdf),
+        engine=_make_engine(lines_gdf),
         geometry_type="lines",
         layer="mytable_lines",
     )
@@ -226,11 +226,11 @@ def test_gdb_export_mixed_geometry_raises(tmp_path):
     """GDB layer with mixed geometry types raises a clear error."""
     out = tmp_path / "out.zip"
     with pytest.raises(ValueError, match="different families"):
-        export_geodataset_from_postgres(
+        export_geodataset(
             table_name="mytable",
             file_path=out,
             format=ExportFormat.gdb,
-            pg_client=_make_pg_client(_mixed_gdf.copy()),
+            engine=_make_engine(_mixed_gdf.copy()),
             layer="mixed",
         )
 
@@ -253,11 +253,9 @@ exports:
 """.format(output_folder=str(tmp_path / "output"))
     )
 
-    with patch(
-        "dcpy.lifecycle.builds.export.export_dataset_from_postgres"
-    ) as mock_export:
+    with patch("dcpy.lifecycle.builds.export.export_dataset") as mock_export:
         mock_export.return_value = None
-        export(recipe_path, pg_client=MagicMock())
+        export(recipe_path, engine=MagicMock())
 
     assert mock_export.called
     call_kwargs = mock_export.call_args
@@ -288,11 +286,11 @@ exports:
 """.format(output_folder=str(tmp_path / "output"))
     )
 
-    # GDB entries bypass export_dataset_from_postgres; patch write_gdb_zip directly
+    # GDB entries bypass export_dataset; patch write_gdb_zip directly
     with patch("dcpy.utils.datastores.write_gdb_zip") as mock_write:
         with patch("dcpy.lifecycle.builds.export._read_filtered_gdf") as mock_read:
             mock_read.return_value = _mixed_gdf[_mixed_gdf.geom_type == "Point"].copy()
-            export(recipe_path, pg_client=MagicMock())
+            export(recipe_path, engine=MagicMock())
 
     assert mock_write.called
     file_path: Path = mock_write.call_args[0][1]
@@ -325,7 +323,7 @@ def test_export_copies_target_dir_when_present(tmp_path):
     compiled_dir.mkdir()
     (compiled_dir / "x.sql").write_text("select 1")
 
-    export(recipe_path, pg_client=MagicMock())
+    export(recipe_path, engine=MagicMock())
 
     # target/ now goes to diagnostics/dbt.zip
     zip_path = output_folder / "diagnostics" / "dbt.zip"
@@ -345,7 +343,7 @@ def test_export_warns_when_target_dir_missing(tmp_path):
     recipe_path.write_text(_MINIMAL_RECIPE.format(output_folder=str(output_folder)))
 
     with patch("dcpy.lifecycle.builds.export.logger") as mock_logger:
-        export(recipe_path, pg_client=MagicMock())
+        export(recipe_path, engine=MagicMock())
 
     # dbt.zip should not exist in diagnostics/ since target/ wasn't created
     assert not (output_folder / "diagnostics" / "dbt.zip").exists()
@@ -361,11 +359,11 @@ def test_csv_export_from_duckdb(tmp_path):
     client.conn.execute("CREATE TABLE test_schema.mytable AS SELECT 1 AS a, 'x' AS b")
 
     out = tmp_path / "mytable.csv"
-    export_dataset_from_duckdb(
+    export_dataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.csv,
-        duckdb_client=client,
+        engine=client,
     )
 
     assert out.read_text() == "a,b\n1,x\n"
@@ -381,11 +379,11 @@ def test_parquet_export_from_duckdb(tmp_path):
     client.conn.execute("CREATE TABLE test_schema.mytable AS SELECT 1 AS a, 'x' AS b")
 
     out = tmp_path / "mytable.parquet"
-    export_dataset_from_duckdb(
+    export_dataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.parquet,
-        duckdb_client=client,
+        engine=client,
     )
 
     result = pd.read_parquet(out)
@@ -400,11 +398,11 @@ def test_dat_export_from_duckdb_uses_crlf_no_header(tmp_path):
     client.conn.execute("CREATE TABLE test_schema.mytable AS SELECT 1 AS a, 'x' AS b")
 
     out = tmp_path / "mytable.dat"
-    export_dataset_from_duckdb(
+    export_dataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.dat,
-        duckdb_client=client,
+        engine=client,
     )
 
     assert out.read_bytes() == b"1,x\r\n"
@@ -428,11 +426,11 @@ def test_no_layout_export_from_duckdb_honors_order_by(tmp_path, format, expected
     )
 
     out = tmp_path / "mytable.out"
-    export_dataset_from_duckdb(
+    export_dataset(
         table_name="mytable",
         file_path=out,
         format=format,
-        duckdb_client=client,
+        engine=client,
         order_by="b DESC",
     )
 
@@ -451,11 +449,11 @@ def test_parquet_export_from_duckdb_honors_order_by(tmp_path):
     )
 
     out = tmp_path / "mytable.parquet"
-    export_dataset_from_duckdb(
+    export_dataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.parquet,
-        duckdb_client=client,
+        engine=client,
         order_by="a",
     )
 
@@ -470,11 +468,11 @@ def test_geo_export_from_duckdb_rejects_order_by(tmp_path):
     client.conn.execute("CREATE TABLE test_schema.mytable AS SELECT 1 AS a")
 
     with pytest.raises(ValueError, match="order_by"):
-        export_dataset_from_duckdb(
+        export_dataset(
             table_name="mytable",
             file_path=tmp_path / "out.gpkg",
             format=ExportFormat.geopackage,
-            duckdb_client=client,
+            engine=client,
             order_by="a",
         )
     client.close()
@@ -487,16 +485,28 @@ def test_unsupported_format_from_duckdb_raises(tmp_path):
     client.conn.execute("CREATE TABLE test_schema.mytable AS SELECT 1 AS a")
 
     with pytest.raises(NotImplementedError, match="unsupported_format"):
-        export_dataset_from_duckdb(
+        export_dataset(
             table_name="mytable",
             file_path=tmp_path / "out.zip",
             format="unsupported_format",
-            duckdb_client=client,
+            engine=client,
         )
     client.close()
 
 
-def test_export_routes_to_duckdb_when_recipe_uses_duckdb(tmp_path):
+def _register_mock_engines(monkeypatch) -> dict[str, MagicMock]:
+    """Mock factories for the postgres and duckdb engines (restored after the test)."""
+    from dcpy.lifecycle.builds import engine as build_engine
+
+    factories = {}
+    for name in (build_engine.POSTGRES, build_engine.DUCKDB):
+        monkeypatch.setitem(build_engine._engines, name, None)  # restored after
+        factories[name] = MagicMock()
+        build_engine.register_engine(name, factories[name])
+    return factories
+
+
+def test_export_routes_to_duckdb_when_recipe_uses_duckdb(tmp_path, monkeypatch):
     """export() reads from DuckDB, not postgres, when the recipe's inputs all target DuckDB."""
     recipe_path = tmp_path / "recipe.lock.yml"
     recipe_path.write_text(
@@ -515,14 +525,13 @@ exports:
     format: csv
 """.format(output_folder=str(tmp_path / "output"))
     )
+    factories = _register_mock_engines(monkeypatch)
 
-    with patch(
-        "dcpy.lifecycle.builds.export.export_dataset_from_duckdb"
-    ) as mock_export:
-        mock_export.return_value = None
-        export(recipe_path, duckdb_client=MagicMock())
+    with patch("dcpy.lifecycle.builds.export.export_dataset") as mock_export:
+        export(recipe_path)
 
-    assert mock_export.called
+    factories["postgres"].assert_not_called()
+    assert mock_export.call_args.kwargs["engine"] is factories["duckdb"].return_value
 
 
 def test_postgres_export_defaults_to_standard_build_dir_not_recipe_lock_dir(
@@ -555,7 +564,7 @@ exports:
 """
     )
 
-    export(recipe_path, pg_client=MagicMock())
+    export(recipe_path, engine=MagicMock())
 
     from dcpy.lifecycle.config import get_build_dir
 
@@ -602,12 +611,12 @@ exports:
     built = MagicMock()
     monkeypatch.setitem(build_engine._engines, "duckdb", None)  # restored after
     build_engine.register_engine("duckdb", built)
-    with patch("dcpy.lifecycle.builds.export.export_dataset_from_duckdb"):
+    with patch("dcpy.lifecycle.builds.export.export_dataset"):
         export(recipe_path)
     assert built.call_args.kwargs["path"] == expected
 
 
-def test_export_mixed_destinations_falls_back_to_postgres(tmp_path):
+def test_export_mixed_destinations_falls_back_to_postgres(tmp_path, monkeypatch):
     """A recipe with both postgres- and duckdb-destined inputs falls back to the postgres
     export path (gdb/shapefile export and mixed-backend export aren't supported for DuckDB)."""
     recipe_path = tmp_path / "recipe.lock.yml"
@@ -630,22 +639,22 @@ exports:
 """.format(output_folder=str(tmp_path / "output"))
     )
 
-    with patch(
-        "dcpy.lifecycle.builds.export.export_dataset_from_postgres"
-    ) as mock_export:
-        mock_export.return_value = None
-        export(recipe_path, pg_client=MagicMock())
+    factories = _register_mock_engines(monkeypatch)
 
-    assert mock_export.called
+    with patch("dcpy.lifecycle.builds.export.export_dataset") as mock_export:
+        export(recipe_path)
+
+    factories["duckdb"].assert_not_called()
+    assert mock_export.call_args.kwargs["engine"] is factories["postgres"].return_value
 
 
 def test_geoparquet_export(tmp_path):
     out = tmp_path / "out.parquet"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.geoparquet,
-        pg_client=_make_pg_client(_mixed_gdf.copy()),
+        engine=_make_engine(_mixed_gdf.copy()),
         geometry_type="polygons",
     )
     result = gpd.read_parquet(out)
@@ -682,7 +691,7 @@ exports:
 
     pg_client = MagicMock()
     pg_client.read_table_gdf.return_value = _mixed_gdf.copy()
-    export(recipe_path, pg_client=pg_client)
+    export(recipe_path, engine=pg_client)
 
     out = output_folder / "dataset_files" / "combined.gpkg"
     assert [name for name, _ in pyogrio.list_layers(out)] == ["places", "boundaries"]
@@ -713,7 +722,7 @@ exports:
     pg_client.read_table_gdf.return_value = _mixed_gdf[
         _mixed_gdf.geom_type == "Point"
     ].copy()
-    export(recipe_path, pg_client=pg_client)
+    export(recipe_path, engine=pg_client)
 
     assert (tmp_path / "output" / "dataset_files" / expected_name).exists()
 
@@ -744,7 +753,7 @@ def test_layered_export_keeps_geometry_by_default(tmp_path):
         _mixed_gdf.geom_type == "Point"
     ].copy()
 
-    export(recipe_path, pg_client=pg_client)
+    export(recipe_path, engine=pg_client)
 
     result = gpd.read_file(tmp_path / "output" / "dataset_files" / "out.gpkg")
     assert result.geom_type.iloc[0] == "Point"
@@ -763,7 +772,7 @@ def test_layered_export_spatial_false_writes_plain_table(tmp_path):
     pg_client = MagicMock()
     pg_client.read_table_df.return_value = pd.DataFrame({"id": [1, 2]})
 
-    export(recipe_path, pg_client=pg_client)
+    export(recipe_path, engine=pg_client)
 
     result = gpd.read_file(tmp_path / "output" / "dataset_files" / "out.gpkg")
     assert list(result.columns) == ["id"]
@@ -779,7 +788,7 @@ def test_layered_export_spatial_false_with_geometry_type_raises(tmp_path):
         )
     )
     with pytest.raises(ValueError, match="spatial: false and geometry_type"):
-        export(recipe_path, pg_client=MagicMock())
+        export(recipe_path, engine=MagicMock())
 
 
 _NO_EXPORTS_RECIPE = """\
@@ -979,14 +988,14 @@ def _field_types(path: str, layer: str | None = None) -> dict:
 
 
 def test_shapefile_export_keeps_integer_types(tmp_path):
-    client = _make_pg_client(_nullable_int_gdf())
+    client = _make_engine(_nullable_int_gdf())
     client.get_integer_column_dtypes.return_value = {"cd": "Int16"}
     out = tmp_path / "out.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.shapefile,
-        pg_client=client,
+        engine=client,
         geom_column="geometry",
         keep_integer_types=True,
     )
@@ -994,13 +1003,13 @@ def test_shapefile_export_keeps_integer_types(tmp_path):
 
 
 def test_shapefile_export_without_option_is_unchanged(tmp_path):
-    client = _make_pg_client(_nullable_int_gdf())
+    client = _make_engine(_nullable_int_gdf())
     out = tmp_path / "out.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.shapefile,
-        pg_client=client,
+        engine=client,
         geom_column="geometry",
     )
     assert _field_types(f"/vsizip/{out}")["cd"] == "float64"
@@ -1010,14 +1019,14 @@ def test_shapefile_export_without_option_is_unchanged(tmp_path):
 def test_gdb_export_keeps_integer_types_and_geometry_name(tmp_path):
     import pyogrio
 
-    client = _make_pg_client(_nullable_int_gdf())
+    client = _make_engine(_nullable_int_gdf())
     client.get_integer_column_dtypes.return_value = {"cd": "Int16"}
     out = tmp_path / "out.zip"
-    export_geodataset_from_postgres(
+    export_geodataset(
         table_name="mytable",
         file_path=out,
         format=ExportFormat.gdb,
-        pg_client=client,
+        engine=client,
         geom_column="geometry",
         keep_integer_types=True,
         geometry_name="Shape",
@@ -1049,29 +1058,8 @@ exports:
     with patch("dcpy.utils.datastores.write_gdb_zip") as mock_write:
         with patch("dcpy.lifecycle.builds.export._read_filtered_gdf") as mock_read:
             mock_read.return_value = _nullable_int_gdf()
-            export(recipe_path, pg_client=MagicMock())
+            export(recipe_path, engine=MagicMock())
     assert mock_read.call_args.kwargs["keep_integer_types"] is True
     assert mock_write.call_args.kwargs["layer_options"] == {
         "mytable": {"GEOMETRY_NAME": "Shape"}
     }
-
-
-def test_duckdb_geo_export_keeps_integer_types_and_geometry_name(tmp_path):
-    import pyogrio
-
-    client = MagicMock()
-    client.read_table_gdf.return_value = _nullable_int_gdf()
-    client.get_integer_column_dtypes.return_value = {"cd": "Int16"}
-    out = tmp_path / "out.zip"
-    duckdb_utils.export_geodataset_from_duckdb(
-        table_name="mytable",
-        file_path=out,
-        format="gdb",
-        duckdb_client=client,
-        geom_column="geometry",
-        keep_integer_types=True,
-        geometry_name="Shape",
-    )
-    gdb = f"/vsizip/{out}/out.gdb"
-    assert _field_types(gdb, "mytable")["cd"] == "int16"
-    assert pyogrio.read_info(gdb, layer="mytable")["geometry_name"] == "Shape"
