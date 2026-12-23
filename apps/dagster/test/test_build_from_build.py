@@ -115,6 +115,8 @@ def test_from_build_skips_plan_load_and_transform(calls):
     package_build = calls["package"][0]
     assert (package_build.build_id, package_build.from_build) == (NEW, SOURCE)
     assert calls["qa"][0] == package_build
+    # each given the folder from_build made, explicitly
+    assert calls["package"][1] == calls["qa"][1] == package_build.build_dir
     uploaded, output, package, qa = calls["upload"]
     assert uploaded == package_build
     assert output == package_build.build_dir

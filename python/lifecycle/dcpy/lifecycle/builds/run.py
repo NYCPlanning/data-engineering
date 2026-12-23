@@ -9,22 +9,21 @@ directory, and the build engine schema and dbt's target follow from the build id
     build = run.plan(BuildRequest(product="template"))
     run.load(build)
     output = run.transform(build)
-    package = run.package(build)
-    qa = run.qa(build)
+    package = run.package(build, output)
+    qa = run.qa(build, output)
     run.upload(build, output, package, qa)
     draft = run.promote(build.product, build.build_id)
     run.request_review(draft, build.build_id)
     run.publish(build.product, build.version)
 
-Package, QA and upload read only the build's folder (`PlannedBuild.build_dir`): the transform's
-output, with the lock file and build_metadata.json. So a build can also start from an earlier
-build's folder instead of planning, loading and transforming (`from_build`, for a
-`BuildRequest.from_build`, or `from_build_folder` for a folder at hand), and the same three
-calls follow:
+Package, QA and upload take the build folder they work on: the transform's output, with the
+lock file and build_metadata.json. So a build can also start from an earlier build's folder
+instead of planning, loading and transforming (`from_build`, for a `BuildRequest.from_build`,
+or `from_build_folder` for a folder at hand), and the same three calls follow:
 
     build = run.from_build(BuildRequest(product="template", from_build="20261223T0930-24Q3"))
-    package = run.package(build)
-    qa = run.qa(build)
+    package = run.package(build, build.build_dir)
+    qa = run.qa(build, build.build_dir)
     run.upload(build, build.build_dir, package, qa)
 """
 
@@ -62,8 +61,8 @@ class PlannedBuild(BaseModel, extra="forbid"):
 
     @property
     def build_dir(self) -> Path:
-        """The build stage's folder: the transform's output, with the lock file in it. Package
-        and QA read only this."""
+        """The build's own folder, where its lock file is: transform writes its output here,
+        and from_build puts the earlier build's folder here."""
         return Path(self.lock_path).parent
 
     @property
@@ -296,10 +295,11 @@ def transform(build: PlannedBuild) -> Path:
         return build_build.build(Path(build.product_path), Path(build.lock_path))
 
 
-def package(build: PlannedBuild) -> Path | None:
-    """The package stage (builds.packaging.package_stage): the recipe's `package` section,
-    or the parquet-first packaging of recipes with stage directories; None for the rest,
-    whose export is their package."""
+def package(build: PlannedBuild, build_dir: Path) -> Path | None:
+    """The package stage (builds.packaging.package_stage) on `build_dir`, the build folder
+    (what transform returned, or from_build's): the recipe's `package` section, or the
+    parquet-first packaging of recipes with stage directories; None for the rest, whose
+    export is their package. Returns the package folder."""
     from dcpy.lifecycle.builds import packaging
 
     recipe = build.recipe()
@@ -309,18 +309,23 @@ def package(build: PlannedBuild) -> Path | None:
         logger.info(f"{build.product} has no package stage")
         return None
     with _in_build(build):
-        return packaging.package_stage(Path(build.lock_path), Path(build.product_path))
+        return packaging.package_stage(
+            Path(build.lock_path), Path(build.product_path), Path(build_dir)
+        )
 
 
-def qa(build: PlannedBuild) -> Path | None:
-    """The recipe's QA commands; None when it has none."""
+def qa(build: PlannedBuild, build_dir: Path) -> Path | None:
+    """The recipe's QA commands on `build_dir`, the build folder; None when it has none.
+    Returns the QA folder."""
     from dcpy.lifecycle.builds import qa as build_qa
 
     if build_config.QA_STAGE_KEY not in build.recipe().stage_config:
         logger.info(f"{build.product} has no QA stage")
         return None
     with _in_build(build):
-        return build_qa.run_qa(Path(build.lock_path), Path(build.product_path))
+        return build_qa.run_qa(
+            Path(build.lock_path), Path(build.product_path), Path(build_dir)
+        )
 
 
 def upload(

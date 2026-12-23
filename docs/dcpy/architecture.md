@@ -210,15 +210,16 @@ declare are ignored. See `dcpy.lifecycle.builds.recipe_config`.
 
 ### Building from a build
 
-Package, QA and upload read only a build's folder (`PlannedBuild.build_dir`, `build/`): the
-transform's output with its lock file and `build_metadata.json`. So a build can start from an
-earlier build's folder instead of planning, loading and transforming, and run the same
-`run.package`, `run.qa` and `run.upload` calls (see [Packaging](#packaging)):
+Package and QA take the build folder they work on, and return their own: the transform's
+output, with its lock file and `build_metadata.json`. A build passes the folder `run.transform`
+returned; a build from an earlier build passes the folder pulled from the builds store. The
+same `run.package`, `run.qa` and `run.upload` calls follow either way (see
+[Packaging](#packaging)); the environment product commands need is set inside each stage:
 
 ```python
 build = run.from_build(BuildRequest(product="template", from_build="20261223T0930-24Q3"))
 # or, from a folder at hand: run.from_build_folder(Path(".../build"))
-package, qa = run.package(build), run.qa(build)
+package, qa = run.package(build, build.build_dir), run.qa(build, build.build_dir)
 run.upload(build, build.build_dir, package, qa)
 ```
 

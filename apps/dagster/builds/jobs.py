@@ -236,7 +236,7 @@ def package_op(context: OpExecutionContext, builds: list[dict]) -> dict:
     from dcpy.lifecycle.builds import run
 
     [build] = builds
-    path = run.package(_planned(_stage_free(build)))
+    path = run.package(_planned(_stage_free(build)), Path(build["output"]))
     return {**build, "package": str(path) if path else None}
 
 
@@ -245,7 +245,7 @@ def qa_op(context: OpExecutionContext, build: dict) -> dict:
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
-    path = run.qa(_planned(_stage_free(build)))
+    path = run.qa(_planned(_stage_free(build)), Path(build["output"]))
     return {**build, "qa": str(path) if path else None}
 
 

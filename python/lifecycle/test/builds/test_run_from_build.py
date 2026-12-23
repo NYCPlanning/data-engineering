@@ -98,7 +98,7 @@ def test_one_package_path_for_a_transform_and_a_build_from_it(
     products_dir: Path, monkeypatch
 ):
     source = _transformed(products_dir)
-    source_package = run.package(source)
+    source_package = run.package(source, source.build_dir)
     assert source_package is not None
     packaged = _files(source_package)
     source_output = _files(source.build_dir)
@@ -106,7 +106,7 @@ def test_one_package_path_for_a_transform_and_a_build_from_it(
 
     _later(monkeypatch)
     build = run.from_build_folder(source.build_dir, products_dir=products_dir)
-    package = run.package(build)
+    package = run.package(build, build.build_dir)
 
     assert (build.build_id, build.version) == (f"{LATER}-24v1", "24v1")
     assert build.from_build == source.build_id
@@ -151,7 +151,7 @@ def test_the_lock_file_and_metadata(products_dir: Path, monkeypatch):
     assert md.version == "24v1"
     assert [n.unique_id for n in md.dbt_nodes or []] == ["model.p.places"]
 
-    package = run.package(build)
+    package = run.package(build, build.build_dir)
     assert package is not None
     assert "places/dataset_files/places.parquet" in _files(package)
 
@@ -214,7 +214,7 @@ def test_from_build_pulls_the_build_from_the_builds_store(
     products_dir: Path, builds_store: str, monkeypatch
 ):
     source = _transformed(products_dir)
-    run.upload(source, source.build_dir, run.package(source))
+    run.upload(source, source.build_dir, run.package(source, source.build_dir))
     uploaded = _files(source.build_dir)
 
     _later(monkeypatch)
@@ -232,7 +232,7 @@ def test_from_build_pulls_the_build_from_the_builds_store(
     assert meta["from_build"] == source.build_id
 
     # and it uploads as a build of its own, beside the one it's from
-    run.upload(build, build.build_dir, run.package(build))
+    run.upload(build, build.build_dir, run.package(build, build.build_dir))
     from dcpy.lifecycle.builds.artifacts import builds
 
     assert set(builds.list_builds(PRODUCT)) == {source.build_id, build.build_id}

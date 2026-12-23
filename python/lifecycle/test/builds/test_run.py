@@ -82,8 +82,8 @@ def test_stage_env(planned: run.PlannedBuild):
 
 
 def test_package_and_qa_skip_recipes_without_them(planned: run.PlannedBuild):
-    assert run.package(planned) is None
-    assert run.qa(planned) is None
+    assert run.package(planned, planned.build_dir) is None
+    assert run.qa(planned, planned.build_dir) is None
 
 
 def test_plan_starts_from_an_empty_build_dir(products_dir: Path):
