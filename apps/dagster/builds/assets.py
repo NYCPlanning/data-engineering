@@ -11,7 +11,9 @@ product's versions):
 
 - `<product>/<dataset>.package`: the dataset's package, one per dataset with destinations in the
   product's metadata
-- `<product>/<dataset>.<destination>`: the package pushed there, one per destination
+- `<product>/<dataset>.<destination>`: the package pushed there, one per destination. Every
+  version pushed stays materialized; on Open Data, the `live_version` check (checks.py) says
+  whether the one live is the one last pushed.
 
 Partitions are dynamic and only ever added: by the jobs as they write, by the mirror sensor for
 what was written elsewhere, and by the grid job for versions a cadence expects. Nothing
