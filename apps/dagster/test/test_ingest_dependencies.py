@@ -1,8 +1,6 @@
 """Ingest template dependencies in the Dagster definitions: a child's asset depends on its
 parents', shares their partitions, and is requested once per version every parent has."""
 
-from unittest import mock
-
 import pytest
 from dagster import (
     AssetKey,
@@ -11,11 +9,10 @@ from dagster import (
     Definitions,
     evaluate_automation_conditions,
 )
+from ingest_fakes import Stages
 
-from dcpy.lifecycle import connectivity, events
-from dcpy.lifecycle.ingest.run import IngestResult
+from dcpy.lifecycle import connectivity
 from dcpy.lifecycle.launch import IngestRequest
-from dcpy.lifecycle.scripts import ingest as ingest_script
 from ingest import assets
 from ingest.job import ingest_job, run_config
 
@@ -51,14 +48,10 @@ def make_defs() -> Definitions:
 
 
 def archive_with_ingest_job(instance: DagsterInstance, template: str, version: str):
-    """Run the ingest job, as a schedule or de-tools would, with dcpy's ingest stubbed out:
-    it reports what dcpy archived."""
-    result = IngestResult(
-        template=template,
-        version=version,
-        archived=[events.ArchivedVersion(template, version)],
-    )
-    with mock.patch.object(ingest_script, "run_request", return_value=result):
+    """Run the ingest job, as a schedule or de-tools would, with dcpy's ingest stages faked:
+    it reports what they archived."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        Stages().install(monkeypatch)
         request = IngestRequest(template=template, version=version, push=True)
         assert ingest_job.execute_in_process(
             run_config=run_config(request), instance=instance
@@ -229,14 +222,14 @@ def test_materializing_a_child_partition_ingests_it_at_that_version(templates):
     defs = make_defs()
     instance = DagsterInstance.ephemeral()
     instance.add_dynamic_partitions("ingest__libraries", ["v1"])
-    stub = IngestResult(template="validation", version="v1")
-    with mock.patch.object(ingest_script, "run_request", return_value=stub) as ingest:
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        stages = Stages().install(monkeypatch)
         result = defs.resolve_implicit_global_asset_job_def().execute_in_process(
             instance=instance,
             partition_key="v1",
             asset_selection=[key("validation")],
         )
     assert result.success
-    (request,), _ = ingest.call_args
+    (request,) = stages.calls["ingest"]
     assert request == IngestRequest(template="validation", version="v1", push=True)
     assert instance.get_materialized_partitions(key("validation")) == {"v1"}

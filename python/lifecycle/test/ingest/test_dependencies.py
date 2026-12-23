@@ -9,6 +9,7 @@ from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.ingest import dependencies, run
 from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
 from dcpy.lifecycle.ingest.dependencies import DependencyError, Template
+from dcpy.lifecycle.launch import IngestRequest
 
 from .shared import TEST_DATA_DIR
 
@@ -190,10 +191,7 @@ def test_child_ingested_at_a_version_reads_the_parent_at_that_version(tmp_path):
             "  file_format: {type: csv}\n"
         )
         run.ingest(
-            "parent",
-            version,
-            push=True,
-            staging_dir=tmp_path / f"staging_{version}",
+            IngestRequest(template="parent", version=version, push=True),
             definition_dir=defs,
         )
     (defs / "child.yml").write_text(
@@ -204,10 +202,10 @@ def test_child_ingested_at_a_version_reads_the_parent_at_that_version(tmp_path):
     assert dependencies.check(defs).parents("child") == ["parent"]
 
     result = run.ingest(
-        "child", "v1", push=True, staging_dir=tmp_path / "child", definition_dir=defs
+        IngestRequest(template="child", version="v1", push=True), definition_dir=defs
     )
 
-    assert [(a.key, a.version) for a in result.archived] == [("child", "v1")]
+    assert [(a.id, a.version) for a in result.archived] == [("child", "v1")]
     root = get_processed_datastore_connector().storage.storage.root_path
     child = pd.read_parquet(root / "child" / "v1" / "child.parquet")
     parent_v1 = pd.read_parquet(root / "parent" / "v1" / "parent.parquet")
@@ -287,10 +285,7 @@ def test_child_reads_its_parent_from_the_store_ingest_archives_to(
     )
     for template in ("parent", "child"):
         run.ingest(
-            template,
-            "v1",
-            push=True,
-            staging_dir=tmp_path / template,
+            IngestRequest(template=template, version="v1", push=True),
             definition_dir=defs,
         )
 
