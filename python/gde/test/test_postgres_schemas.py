@@ -9,8 +9,8 @@ import pytest
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.gde import postgres_schemas
 from dcpy.gde.postgres_schemas import BuildEngine, OpenDrafts
+from dcpy.lifecycle.builds import metadata
 from dcpy.lifecycle.builds.models import Recipe
-from dcpy.lifecycle.builds.run import PlannedBuild
 
 NOW = datetime(2026, 12, 9, 12, 0)
 OLD = "20260801T0900-24Q3"  # well past the grace period
@@ -37,18 +37,23 @@ def _branch_drops(schemas, branches) -> list[str]:
 
 
 ### Builds' schemas
-def test_build_schema_name_matches_planned_build():
-    planned = PlannedBuild(
-        product="db-ceqr",
-        build_id="20261205T1432-26v1",
-        version="26v1",
-        lock_path="x",
-        product_path="y",
-    )
-    assert (
-        postgres_schemas.build_schema_name("db-ceqr", planned.build_id)
-        == planned.schema_name
-    )
+def test_build_schema_name_matches_the_builds():
+    """The schema a build's stages use (BUILD_ENGINE_SCHEMA, run._stage_env)."""
+    build_id = "20261205T1432-26v1"
+    assert postgres_schemas.build_schema_name(
+        "db-ceqr", build_id
+    ) == metadata.build_schema_name("db-ceqr", build_id)
+
+
+def test_registered_as_the_build_databases():
+    from dcpy.gde import registrations
+    from dcpy.lifecycle.builds import engine
+
+    registrations.register_engines()
+    databases = engine.build_databases()
+    assert databases is not None
+    assert databases.database("developments") == "devdb"
+    assert databases.database("cscl") is None
 
 
 def test_keeps_a_live_patch_builds_schema():
