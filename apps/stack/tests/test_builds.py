@@ -158,7 +158,7 @@ for layer in found["gdb_layers"]:
         n, stats = layer_to_parquet(gdb, layer, tmp / f"{layer}.parquet", tmp / f"{layer}.arcs.parquet")
         entry |= {"counts": [n, stats.curved, stats.arcs], "types": types(gdb, layer)}
     found["gdb"][layer] = entry
-for shp in sorted(tmp.glob("*/dataset_files/*.shp.zip")):
+for shp in sorted(tmp.glob("template_curves*/dataset_files/*.shp.zip")):
     with zipfile.ZipFile(shp) as zf:
         [xml] = [n for n in zf.namelist() if n.endswith(".shp.xml")]
         title = Metadata.from_xml(zf.read(xml).decode()).data_id_info.id_citation.res_title
