@@ -208,6 +208,34 @@ dbt_project.yml keeps its `vars:` defaults so a plain `dbt run` works. Planning 
 declared key's default differs from its dbt var, in type or value. dbt vars the recipe doesn't
 declare are ignored. See `dcpy.lifecycle.builds.recipe_config`.
 
+### Building from a build
+
+Package, QA and upload read only a build's folder (`PlannedBuild.build_dir`, `build/`): the
+transform's output with its lock file and `build_metadata.json`. So a build can start from an
+earlier build's folder instead of planning, loading and transforming, and run the same
+`run.package`, `run.qa` and `run.upload` calls (see [Packaging](#packaging)):
+
+```python
+build = run.from_build(BuildRequest(product="template", from_build="20261223T0930-24Q3"))
+# or, from a folder at hand: run.from_build_folder(Path(".../build"))
+package, qa = run.package(build), run.qa(build)
+run.upload(build, build.build_dir, package, qa)
+```
+
+- `BuildRequest.from_build` names the earlier build by id; the request's version is that
+  build's, and it takes no config. `run.from_build` pulls that build's `build/` from the builds
+  store (`artifacts.builds.pull_build_folder`; a missing or failed build raises) and hands it
+  to `run.from_build_folder`.
+- The new build gets a new build id (same version). Its lock file is the earlier one's, which
+  made the output (version, inputs, config, env, exports), with the current recipe's
+  `package` and `stage_config` (`plan.plan_from_build`): packaging and QA run with the current
+  recipe, code and product metadata. A package entry naming a table the earlier build didn't
+  export fails there.
+- Its `build_metadata.json` is the earlier one's load and dbt results, with `from_build` set to
+  the earlier build's id.
+- The Dagster `build` job takes the request's `from_build` branch (apps/dagster/builds/jobs.py):
+  plan, load and transform are skipped.
+
 ### Archiving through ingest: what to check
 
 Library's archives are still in `edm-recipes`, and plenty of consumers read them at pinned versions.

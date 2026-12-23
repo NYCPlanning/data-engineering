@@ -62,7 +62,7 @@ def _execute(product: str):
     return build_job.execute_in_process(
         run_config=run_config("build", BuildRequest(product=product)),
         instance=DagsterInstance.ephemeral(),
-        op_selection=["plan", *STAGES],
+        op_selection=["build_request", "plan", *STAGES],
         raise_on_error=False,
     )
 

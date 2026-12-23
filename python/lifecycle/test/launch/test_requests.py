@@ -134,6 +134,14 @@ def test_request_hash_ignores_spelled_out_defaults():
     )
     assert short == long
     assert short != launch.request_hash("build", {"product": "pluto"})
+    # A build from a build has that build's version, given or not.
+    from_build = {"product": "template", "from_build": "20261205T1432-24Q3"}
+    assert launch.request_hash("build", from_build) == launch.request_hash(
+        "build", {**from_build, "version": "24Q3"}
+    )
+    assert launch.request_hash("build", from_build) != launch.request_hash(
+        "build", {"product": "template", "version": "24Q3"}
+    )
     # A promote's review request is on by default, so spelling it out is the same request.
     promote = {"product": "template", "build_id": "20261205T1432-2025"}
     assert launch.request_hash("promote", promote) == launch.request_hash(
@@ -167,6 +175,7 @@ def test_launch_sends_the_request_and_tags(backend):
         "recipe_file": "recipe",
         "config": {},
         "git_ref": None,
+        "from_build": None,
     }
     assert launched.tags == {
         "request_hash": launch.request_hash("build", {"product": "template"}),

@@ -201,6 +201,12 @@ copies them.
 QA runs after package. Automated checks compare the parquet (CSCL's prod comparison becomes
 parquet to parquet); GIS reviews the packages in the draft.
 
+A build can start from an earlier build instead (`from_build: <build id>`, for a packaging or
+metadata fix, or a faster dev loop): no plan, load or transform; that build's `build/` and lock
+file are pulled, packaged and QA'd with the current recipe's package section and product
+metadata, and uploaded as a new build of the same version, its build_metadata.json naming the
+source. Later, a draft or published version could be the source too.
+
 ### Storage layout
 - Builds are disposable, in their own bucket: `builds/{product}/{timestamp}-{version}/{plan|build|package|qa}/`, deleted after 90 days by the container's lifecycle rule.
 - Drafts and published versions are kept, in `products`: `{product}/{version}/draft/{revision}/`, `{product}/{version}/published/`.
@@ -288,8 +294,6 @@ published versions, but no drafts.
 
 ### Later
 - Holding back a dataset with a line on the approval issue.
-- Repackage: a new build from an existing build's parquet, rerunning package and QA, for a
-  metadata-only fix. When it first hurts.
 - Pin a product-metadata ref per build, to package history (wants product-metadata in its own
   repo).
 

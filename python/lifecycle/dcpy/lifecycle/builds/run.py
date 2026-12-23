@@ -9,12 +9,23 @@ directory, and the build engine schema and dbt's target follow from the build id
     build = run.plan(BuildRequest(product="template"))
     run.load(build)
     output = run.transform(build)
-    run.package(build)
-    run.qa(build)
-    run.upload(build, output)
+    package = run.package(build)
+    qa = run.qa(build)
+    run.upload(build, output, package, qa)
     draft = run.promote(build.product, build.build_id)
     run.request_review(draft, build.build_id)
     run.publish(build.product, build.version)
+
+Package, QA and upload read only the build's folder (`PlannedBuild.build_dir`): the transform's
+output, with the lock file and build_metadata.json. So a build can also start from an earlier
+build's folder instead of planning, loading and transforming (`from_build`, for a
+`BuildRequest.from_build`, or `from_build_folder` for a folder at hand), and the same three
+calls follow:
+
+    build = run.from_build(BuildRequest(product="template", from_build="20261223T0930-24Q3"))
+    package = run.package(build)
+    qa = run.qa(build)
+    run.upload(build, build.build_dir, package, qa)
 """
 
 import os
@@ -27,6 +38,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from dcpy.configuration import PRODUCTS_DIR
+from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle.builds import config as build_config
 from dcpy.lifecycle.builds import dbt_results, metadata, recipe_config
 from dcpy.lifecycle.builds import plan as build_plan
@@ -45,6 +57,14 @@ class PlannedBuild(BaseModel, extra="forbid"):
     version: str
     lock_path: str
     product_path: str
+    # The build whose output this build's folder is a copy of (from_build), if it is one.
+    from_build: str | None = None
+
+    @property
+    def build_dir(self) -> Path:
+        """The build stage's folder: the transform's output, with the lock file in it. Package
+        and QA read only this."""
+        return Path(self.lock_path).parent
 
     @property
     def schema_name(self) -> str:
@@ -62,14 +82,12 @@ def plan(
     version_index: VersionIndex | None = None,
 ) -> PlannedBuild:
     """Resolve the request's recipe into a lock file in the build's output directory."""
-    from dcpy.lifecycle import products
-
-    recipe_path = build_plan.request_recipe_path(request, products_dir)
-    if recipe_path.is_file() and products.is_collected(recipe_path):
+    if request.from_build:
         raise ValueError(
-            f"{request.product} isn't built here: its build collects "
-            "(dcpy.lifecycle.builds.collect, the `collect` job)"
+            "A request with from_build isn't planned: it's built from that build (from_build)"
         )
+    recipe_path = build_plan.request_recipe_path(request, products_dir)
+    _built_here(recipe_path, request.product)
     recipe = build_plan.plan_recipe(
         recipe_path,
         request.version,
@@ -77,18 +95,7 @@ def plan(
         config_overrides=request.config,
     )
     assert recipe.version and recipe.build_name, "planning sets version and build id"
-    # A new build starts from an empty build directory: it's per product and version, so an
-    # earlier build's files would otherwise be uploaded with this one.
-    build_dir = build_config.get_recipe_build_dir(
-        recipe.product, recipe.version, recipe
-    )
-    for folder in {
-        build_config.get_build_root(recipe.product, recipe.version),
-        build_dir,
-    }:
-        if folder.exists():
-            logger.info(f"Clearing {folder}, left by an earlier build")
-            shutil.rmtree(folder)
+    build_dir = _empty_build_dir(recipe)
     lock_path = build_plan.generate_lock_file(
         recipe_path, recipe, output_path=build_dir / LOCK_FILE
     )
@@ -103,6 +110,143 @@ def plan(
     return planned
 
 
+def _built_here(recipe_path: Path, product: str) -> None:
+    from dcpy.lifecycle import products
+
+    if recipe_path.is_file() and products.is_collected(recipe_path):
+        raise ValueError(
+            f"{product} isn't built here: its build collects "
+            "(dcpy.lifecycle.builds.collect, the `collect` job)"
+        )
+
+
+def _empty_build_dir(recipe: Recipe) -> Path:
+    """The build's folder, empty. It's per product and version, so an earlier build's files
+    would otherwise be uploaded with this one."""
+    assert recipe.version
+    build_dir = build_config.get_recipe_build_dir(
+        recipe.product, recipe.version, recipe
+    )
+    for folder in {
+        build_config.get_build_root(recipe.product, recipe.version),
+        build_dir,
+    }:
+        if folder.exists():
+            logger.info(f"Clearing {folder}, left by an earlier build")
+            shutil.rmtree(folder)
+    build_dir.parent.mkdir(parents=True, exist_ok=True)
+    return build_dir
+
+
+def from_build(
+    request: BuildRequest, *, products_dir: Path = PRODUCTS_DIR
+) -> PlannedBuild:
+    """A new build from the build `request.from_build` names, instead of planning, loading and
+    transforming: that build's folder, pulled from the builds store, through
+    `from_build_folder`."""
+    from dcpy.lifecycle.builds.artifacts import builds
+
+    if not request.from_build:
+        raise ValueError("The request names no build to build from (from_build)")
+    with _scratch() as tmp:
+        folder = builds.pull_build_folder(
+            request.product, request.from_build, Path(tmp) / "build"
+        )
+        return _adopt_build_folder(
+            folder,
+            request.recipe_file,
+            products_dir,
+            product=request.product,
+            source_id=request.from_build,
+        )
+
+
+def from_build_folder(
+    folder: Path, recipe_file: str = "recipe", *, products_dir: Path = PRODUCTS_DIR
+) -> PlannedBuild:
+    """A new build whose folder is a copy of `folder`: an earlier build's folder (`build/`), its
+    transform output with its lock file and build_metadata.json. Its lock file is the earlier
+    one's with the current recipe's package section and stage config, and a new build id
+    (plan.plan_from_build); its build_metadata.json is the earlier one's, its load and dbt
+    results included, with `from_build` naming the earlier build. `folder` is left as it was.
+    Package, QA and upload then run on the new build as on any other."""
+    with _scratch() as tmp:
+        # a copy first: `folder` may be in the build's own (to be emptied) local folder
+        copy = Path(tmp) / "build"
+        shutil.copytree(folder, copy)
+        return _adopt_build_folder(copy, recipe_file, products_dir)
+
+
+def _scratch() -> tempfile.TemporaryDirectory:
+    """A temporary folder in the lifecycle data dir, beside the build's: a build's folder can be
+    large, and moves into place from there without a copy."""
+    data_dir = Path(lifecycle_config.CONF["local_data_path"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=data_dir)
+
+
+def _adopt_build_folder(
+    folder: Path,
+    recipe_file: str,
+    products_dir: Path,
+    product: str | None = None,
+    source_id: str | None = None,
+) -> PlannedBuild:
+    """Moves `folder` into place as a new build's folder (see from_build_folder). `product`:
+    the product it must be a build of. `source_id`: the earlier build's id, when it's known
+    from where the folder came from; else its lock file's."""
+    from dcpy.lifecycle.builds.models import BuildMetadata
+
+    source_lock = folder / LOCK_FILE
+    if not source_lock.is_file():
+        raise FileNotFoundError(f"No {LOCK_FILE} in {folder}: not a build's folder")
+    source = build_plan.recipe_from_yaml(source_lock)
+    source_id = source_id or source.build_name
+    if not (source.version and source_id):
+        raise ValueError(f"{source_lock} has no version or build id")
+    if product and source.product != product:
+        raise ValueError(f"{source_lock} is a build of {source.product}, not {product}")
+    recipe_path = products_dir / source.product / f"{recipe_file}.yml"
+    _built_here(recipe_path, source.product)
+    recipe = build_plan.plan_from_build(source, recipe_path)
+    assert recipe.version and recipe.build_name
+    if recipe.build_name == source_id:
+        # build ids are to the minute: the new build would overwrite the one it's from
+        raise ValueError(
+            f"Build {source_id} started this minute, and a build from it would get "
+            "the same id: start it again in a minute"
+        )
+
+    source_metadata = None
+    metadata_path = folder / "build_metadata.json"
+    if metadata_path.is_file():
+        source_metadata = BuildMetadata.model_validate_json(metadata_path.read_text())
+    build_dir = _empty_build_dir(recipe)
+    shutil.move(folder, build_dir)
+    lock_path = build_plan.generate_lock_file(
+        recipe_path, recipe, output_path=build_dir / LOCK_FILE
+    )
+    metadata.write_build_metadata(
+        recipe,
+        build_dir,
+        load_result=source_metadata.load_result if source_metadata else None,
+        dbt_nodes=source_metadata.dbt_nodes if source_metadata else None,
+        from_build=source_id,
+    )
+    planned = PlannedBuild(
+        product=recipe.product,
+        build_id=recipe.build_name,
+        version=recipe.version,
+        lock_path=str(lock_path),
+        product_path=str(recipe_path.parent),
+        from_build=source_id,
+    )
+    logger.info(
+        f"{planned.product} build {planned.build_id}, from build {planned.from_build}"
+    )
+    return planned
+
+
 def stage_env(build: PlannedBuild) -> dict[str, str]:
     """The environment every stage runs in: the recipe's and its build stage's env, its
     resolved config as DBT_VARS (recipe_config.env), the build's schema, its output
@@ -114,10 +258,9 @@ def stage_env(build: PlannedBuild) -> dict[str, str]:
     if stage and stage.env:
         env.update(stage.env)
     env.update(recipe_config.env(recipe))
-    build_dir = Path(build.lock_path).parent
     env.update(
         BUILD_ENGINE_SCHEMA=build.schema_name,
-        BUILD_ENV_OUTPUT_DIR=str(build_dir),
+        BUILD_ENV_OUTPUT_DIR=str(build.build_dir),
         DBT_TARGET_PATH=str(dbt_results.target_dir(build.product, build.build_id)),
     )
     return env

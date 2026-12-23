@@ -437,7 +437,14 @@ def plan_recipe(
             ds.archive_date = archive_dt.date() if archive_dt else None
             ds.url = connector.get_url(ds.id, ds.version)
 
-    # Resolve any unresolved conf values (e.g. from the environment or provided vars)
+    _resolve_stage_config_values(recipe, vars)
+    return recipe
+
+
+def _resolve_stage_config_values(
+    recipe: Recipe, vars: dict[str, str] | None = None
+) -> None:
+    """Resolve any unresolved conf values (e.g. from the environment or provided vars)."""
     for conf in recipe.get_unresolved_stage_config_values():
         if "env" in conf.value_from:
             env_var = conf.value_from["env"]
@@ -451,6 +458,33 @@ def plan_recipe(
                     raise Exception(f"build.plan requires missing env var: {env_var}")
                 conf.value = os.environ[env_var]
 
+
+# What a build from another build's output takes from the current recipe (plan_from_build):
+# how to package, QA and upload. Everything else in its lock file made the output.
+FROM_CURRENT_RECIPE = ("package", "stage_config")
+
+
+def plan_from_build(
+    source: Recipe, recipe_path: Path, build_name: str | None = None
+) -> Recipe:
+    """The lock file of a new build of an earlier build's transform output
+    (dcpy.lifecycle.builds.run.from_build): the earlier build's lock file, which made the output
+    (its version, inputs, config, env and exports), with the current recipe's `package` section
+    and `stage_config` (FROM_CURRENT_RECIPE), and a new build id. A package entry naming a table
+    the earlier build didn't export fails here."""
+    assert source.version, "A lock file has a version"
+    current = recipe_from_yaml(recipe_path, version=source.version)
+    if current.product != source.product:
+        raise ValueError(
+            f"{recipe_path} is {current.product}'s recipe, not {source.product}'s"
+        )
+    _resolve_stage_config_values(current)
+    planned = source.model_dump(mode="json")
+    current_fields = current.model_dump(mode="json", include=set(FROM_CURRENT_RECIPE))
+    planned.update(current_fields)
+    planned["build_name"] = build_name or make_build_id(source.version)
+    recipe = Recipe.model_validate(planned)
+    logger.info(f"Build id: {recipe.build_name}, from build {source.build_name}")
     return recipe
 
 
