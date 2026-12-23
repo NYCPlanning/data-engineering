@@ -185,6 +185,121 @@ won't start without a password. `tests/test_de_tools_postgres_notebook.py` runs
 `notebooks/marimo/postgres.py` headless in `de-tools-marimo` (as `de_build`, through
 `BUILD_ENGINE_SERVER`) and checks that it lists the databases and runs its query.
 
+## Build a real product with real inputs
+
+Azure's storage isn't reachable from a laptop, so a real build here reads its inputs from
+DigitalOcean, read-only, and writes everything else to the stack: the build lands in
+`builds/<product>/<build id>/`, the build engine is the stack's Postgres. One product at a time:
+a real build needs most of the runner's memory.
+
+Turn it on with the `docker-compose.real-inputs.yml` overlay. It sets, on the runner only:
+
+- `DCPY_SETUP_EXTRA=apps.stack.dcpy_setup:setup_real_inputs`: the stack's own setup, then
+  `dcpy.gde.registrations.use_digitalocean_inputs()`, which re-registers the stores recipe
+  inputs read by default (`edm.recipes.datasets`, `edm.recipes.raw_datasets` for CSCL's raw GDBs,
+  `edm.private`) as DigitalOcean's `edm-recipes/datasets/`, `edm-recipes/raw/` and
+  `edm-private/datasets/`. Recipes don't change. Builds, drafts and published versions stay on
+  the gateway.
+- `DO_S3_*`: DigitalOcean's endpoint, buckets and your keys, from your shell.
+- `mem_limit: 8g` (no swap), as Azure's runner; a 3 GiB input cache, as Azure's;
+  `DAGSTER_AUTO_DISTRIBUTE=0`.
+
+Guardrails:
+
+- The input connectors refuse every write (`read_only`: their storage refuses push and delete),
+  so ingest, or anything else, can't write to DigitalOcean through them. Prefer a read-only Spaces
+  key all the same.
+- `DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` stays: only the read-only DigitalOcean
+  connectors are exempt, every other S3 client (the `AWS_*` one, GDAL, product scripts) refuses
+  DigitalOcean.
+- The keys are `DO_S3_*`, never `AWS_*`, and only the runner gets them.
+- `auto_distribute` starts stopped, and the stack has no destination credentials. Don't promote,
+  publish or distribute a real product from the stack; everything those write stays in the stack
+  anyway.
+
+```bash
+export DO_S3_ACCESS_KEY_ID=... DO_S3_SECRET_ACCESS_KEY=...      # DigitalOcean Spaces keys (1Password)
+export STACK_COMPOSE_OVERLAYS=docker-compose.real-inputs.yml    # build_product.sh reads it too
+docker compose -f apps/stack/docker-compose.yml -f apps/stack/docker-compose.real-inputs.yml up -d --wait
+apps/stack/build_product.sh pluto                 # or: apps/stack/build_product.sh pluto 25v4
+```
+
+Docker needs more than 8 GiB of memory for this (the runner's cap plus about 1.2 GiB for the rest).
+
+`build_product.sh <product> [version]` creates the product's build database if it's missing
+(`dcpy postgres-schemas ensure`: the databases in `python/gde/dcpy/gde/postgres_schemas.yml`, with
+PostGIS, dropping nothing), launches the `build` job from the de-tools container through
+`apps/stack/launch.py`, the same launch helper and Dagster backend as de-tools' build page, then
+follows the runner's log (each op's commands: bash, dbt, ...) until the run ends, and exits with
+its status. It prints the run's URL (http://127.0.0.1:3000/runs/...). `RECIPE=recipe-minor` picks
+another recipe file; `STACK_BUILD_TIMEOUT` the seconds to wait (default 4 hours). The build page
+in de-tools (http://127.0.0.1:8501/lifecycle-build) launches the same run; then watch it with
+
+```bash
+docker compose -f apps/stack/docker-compose.yml logs -f --no-log-prefix de-dagster-runner
+```
+
+Then look at the result in Postgres (`psql postgresql://de_build:de_build@127.0.0.1:15432/pluto`,
+schema `pluto_<build id>`) and in `builds/pluto/<build id>/` (see
+[Check what landed](#archives-dagster-didnt-write)). If an op fails, fix the code (the repo is
+mounted: `docker compose ... restart de-dagster-runner`) and re-execute from the failed op in the
+UI.
+
+Known gaps: inputs with `source: edm.publishing.published` (developments, lift, edde) read the
+stack's own published store, which has no real products; product scripts reading S3 themselves
+through the `AWS_*` client (cpdb's `fisa_typc_names.py`) read the stack's `recipes`. With no
+published versions in the stack, planning finds no previous version (`VERSION_PREV`).
+
+Reset:
+
+```bash
+docker compose -f apps/stack/docker-compose.yml exec postgres dropdb -U dagster --force pluto   # a product's build database
+docker compose -f apps/stack/docker-compose.yml -f apps/stack/docker-compose.real-inputs.yml \
+  up -d --force-recreate de-dagster-runner      # the runner's scratch and input cache (/tmp)
+docker compose -f apps/stack/docker-compose.yml down -v                                       # everything
+```
+
+Back to the seed: `up -d --wait` without the overlay (and `unset STACK_COMPOSE_OVERLAYS`); the
+runner is recreated, so its input cache, which may hold DigitalOcean files under the same
+`<id>/<version>`, goes with it. The tests expect the seed: don't run them in this mode.
+
+## Image mode: run from the image's files
+
+The stack mounts the repo over the image's copy, so a file `apps/docker/Dockerfile.dockerignore`
+leaves out of the image still works here and only fails on Azure (root `bash/` did, for PLUTO).
+The `docker-compose.image.yml` overlay drops the repo mounts: the runner, de-dagster, de-tools and
+its proxy run from the image's files. Build the image from your worktree first, and again after
+each change you want to test:
+
+```bash
+apps/stack/build-image.sh                     # de-apps:local, from git-tracked and unignored files
+docker compose -f apps/stack/docker-compose.yml -f apps/stack/docker-compose.image.yml up -d --wait
+```
+
+With real inputs as well:
+
+```bash
+export STACK_COMPOSE_OVERLAYS=docker-compose.image.yml:docker-compose.real-inputs.yml
+docker compose -f apps/stack/docker-compose.yml -f apps/stack/docker-compose.image.yml \
+  -f apps/stack/docker-compose.real-inputs.yml up -d --wait
+apps/stack/build_product.sh pluto
+```
+
+A code change now needs `build-image.sh` and `up -d --wait` again (the services are recreated on
+the new image), not a restart. Back to the mounted repo: `up -d --wait` without the overlay.
+
+A cheap check runs without docker: `apps/dagster/test/test_image_files.py` follows what each
+`products/*/recipe*.yml` runs (its commands: `bash x.sh`, `./x.sh`, `python x.py`,
+`python -m pkg.mod`, `psql --file`, Python commands' modules; what those scripts source or run,
+`source`/`.` and `run_sql_file`, with `$(pwd)`, `$0`'s folder and simple variables resolved, and
+`cd` followed; and the package section's `layout` CSVs), and fails on any file that isn't in the
+repo or isn't copied into the image by the dockerignore's allowlist. It would have caught the
+missing `bash/`. It runs in the `dagster` pytest suite:
+
+```bash
+cd apps/dagster && pytest test/test_image_files.py
+```
+
 ## Services
 
 | Service | Azure counterpart | Notes |
@@ -219,7 +334,9 @@ docker compose -f apps/stack/docker-compose.yml exec de-dagster-runner dcpy doct
 ```
 
 All S3 traffic from the runner goes to `http://de-blob-gateway:7070` with the local keys
-`local` / `local-secret`. Nothing in the stack has DigitalOcean or Azure credentials.
+`local` / `local-secret`. Nothing in the stack has DigitalOcean or Azure credentials, unless you
+turn on [real inputs](#build-a-real-product-with-real-inputs): then the runner reads its inputs
+from DigitalOcean, read-only.
 `DCPY_S3_ENDPOINT_DENYLIST=nyc3.digitaloceanspaces.com` makes dcpy refuse DigitalOcean outright.
 
 The runner uses Azure's buckets and layout: `RECIPES_BUCKET=recipes`, `PUBLISHING_BUCKET=products`,
@@ -291,7 +408,9 @@ early exit on the next tick), `test_catalog.py` (the daily catalog refresh of bo
 stores), `test_live_versions.py` (the Open Data `live_version` checks, against a seeded
 receipt and catalog row), `test_builds.py` (build, promote, approve, publish, distribute),
 `test_de_tools.py` and `test_de_tools_proxy.py` (de-tools; see
-[Launch from de-tools](#launch-from-de-tools)).
+[Launch from de-tools](#launch-from-de-tools)), `test_real_inputs.py` (`postgres-schemas ensure`,
+the read-only DigitalOcean input stores against the seeded stand-in; comprehensive:
+`build_product.sh template`).
 
 Two tiers (see [docs/testing.md](../../docs/testing.md#test-tiers-smoke-and-comprehensive)):
 every new job, sensor or schedule gets a smoke round trip; thorough variants are marked
@@ -323,7 +442,8 @@ the runner and de-tools. `tests/test_collect.py` uploads a version of it to the 
 and publishes it. The runner sets `DAGSTER_INBOX_SETTLE_SECONDS=5`, so an upload is collected
 seconds after its last file, not minutes.
 
-To test an image as built, without the repo mounted (what CI does on main):
+To test an image as built, without the repo mounted (what CI does on main; see
+[Image mode](#image-mode-run-from-the-images-files)):
 
 ```bash
 STACK_COMPOSE_OVERLAYS=docker-compose.image.yml DE_APPS_IMAGE=<image> apps/stack/test.sh

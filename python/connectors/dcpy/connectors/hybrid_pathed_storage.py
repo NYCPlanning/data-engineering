@@ -276,12 +276,15 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
     storage: HybridPathedStorage
 
     base_storage_kwargs: StorageKwargs
+    # Refuse every write (push, delete): for storage this process may only read from.
+    read_only: bool = False
 
     @staticmethod
     def from_storage_kwargs(
         conn_type: str,
         _validate_root_path: bool = True,
         _mkdir: bool = False,
+        read_only: bool = False,
         **storage_kwargs: Unpack[StorageKwargs],
     ) -> "PathedStorageConnector":
         storage = HybridPathedStorage.from_args(**storage_kwargs)
@@ -299,7 +302,14 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
             conn_type=conn_type,
             base_storage_kwargs=storage_kwargs,  # type: ignore
             storage=storage,
+            read_only=read_only,
         )
+
+    def _check_writable(self, key: str) -> None:
+        if self.read_only:
+            raise PermissionError(
+                f"{self.conn_type} is read-only: refusing to write '{key}' in {self.storage}"
+            )
 
     def push(self, key: str, **kwargs) -> dict:
         """Push a local file or directory to `key`.
@@ -307,6 +317,7 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
         Storage is immutable: a push to a key that already exists (a file, or a folder with
         anything in it) raises ObjectExistsError, unless `overwrite=True`. The caller decides
         what may change: ingest's `--overwrite`, and lifecycle's disposable `builds/`."""
+        self._check_writable(key)
         metadata = kwargs.get("metadata", {})
         merge = kwargs.get("merge", False)
         overwrite = kwargs.get("overwrite", False)
@@ -368,6 +379,7 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
     def delete(self, key: str, *, overwrite: bool = False) -> None:
         """Delete the file or folder at `key`. Refused unless `overwrite=True`: only a caller
         that owns disposable keys (whole builds) deletes."""
+        self._check_writable(key)
         if not overwrite:
             raise ObjectExistsError(
                 f"{self.conn_type}: refusing to delete '{key}' in {self.storage}. "

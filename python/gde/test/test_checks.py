@@ -28,7 +28,7 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
     monkeypatch.setenv("AXWAY_SFTP_HOST", "sftp.example.test")
 
     results = {c.name: c.result for c in checks.check_connectors(registry())}
-    assert len(results) == 28
+    assert len(results) == 30
 
     not_implemented = {
         n for n, r in results.items() if r.status is CheckStatus.NOT_IMPLEMENTED

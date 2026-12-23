@@ -525,3 +525,13 @@ def _cli_sync(
     )
     if result.failed:
         raise typer.Exit(1)
+
+
+@app.command("ensure")
+def _cli_ensure(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only log what would change"),
+):
+    """Create missing build databases, with PostGIS. Drops nothing: for a fresh server, e.g.
+    the local stack's, before its first product build."""
+    for database in BuildEngine().ensure(dry_run=dry_run):
+        typer.echo(database)

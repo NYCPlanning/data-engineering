@@ -12,7 +12,7 @@ def test_dcpy_doctor(stack: Stack):
     # covered by the push tests below.
     out = stack.dcpy("doctor", "--verbose").stdout
     assert "[✓] Setup (dcpy.gde + apps.stack.dcpy_setup:setup)" in out
-    assert "[✓] Connectors (30 of 30 build)" in out
+    assert "[✓] Connectors (32 of 32 build)" in out
     assert (
         "stack.blob: dcpy.connectors.s3.S3Connector from apps.stack.dcpy_setup" in out
     )
@@ -32,7 +32,7 @@ def test_generic_cli_sets_up_through_dcpy_setup(stack: Stack):
     # python -m dcpy (what product scripts call) gets DCP's config from DCPY_SETUP
     out = stack.exec(RUNNER, "python", "-m", "dcpy", "doctor").stdout
     assert "[✓] Setup (dcpy.gde via DCPY_SETUP + apps.stack.dcpy_setup:setup)" in out
-    assert "[✓] Connectors (30 of 30 build)" in out
+    assert "[✓] Connectors (32 of 32 build)" in out
 
 
 DO_RECIPE = """

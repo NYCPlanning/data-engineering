@@ -298,10 +298,11 @@ its prefix: `recipes/inbox/<key>` on Azure, `edm-recipes/inbox/<key>` with Digit
 
 ### Reading DigitalOcean's recipes
 
-Builds can read archives that stayed on DigitalOcean (edm-recipes, `datasets/` at the bucket
-root) through one read-only connector, `do.edm.recipes.datasets`. `dcpy.gde.setup()` always
-registers it; it's built on first lookup, so it needs its keys only when it's used. Point an
-input at it:
+Builds can read archives that stayed on DigitalOcean through read-only connectors:
+`do.edm.recipes.datasets` (edm-recipes, `datasets/` at the bucket root),
+`do.edm.recipes.raw_datasets` (its `raw/`) and `do.edm.private` (edm-private, `datasets/`).
+`dcpy.gde.setup()` always registers them; each is built on first lookup, so it needs its keys only
+when it's used. Point an input at one:
 
 ```yaml
 inputs:
@@ -313,15 +314,22 @@ inputs:
 
 | Env var | Default | |
 |---|---|---|
-| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | required | DigitalOcean keys. Never the `AWS_*` ones: looking the connector up without them fails, naming the variable. |
+| `DO_S3_ACCESS_KEY_ID`, `DO_S3_SECRET_ACCESS_KEY` | required | DigitalOcean keys. Never the `AWS_*` ones: looking a connector up without them fails, naming the variable. |
 | `DO_S3_ENDPOINT` | `https://nyc3.digitaloceanspaces.com` | |
 | `DO_RECIPES_BUCKET` | `edm-recipes` | |
+| `DO_PRIVATE_BUCKET` | `edm-private` | |
 
-The connector refuses writes (`read_only=True`), and it's exempt from
-`DCPY_S3_ENDPOINT_DENYLIST` (`s3_denylist_exempt=True` in its kwargs): a process can deny
-DigitalOcean to everything else and still read these archives. The exemption is per connector, set
-where it's registered, and covers only the endpoint the connector names, never `AWS_S3_ENDPOINT`. Any
-ingest-datastore connector can carry it, but that's the only one that should.
+The connectors refuse writes (`read_only=True`: their storage refuses every push and delete), and
+they're exempt from `DCPY_S3_ENDPOINT_DENYLIST` (`s3_denylist_exempt=True` in their kwargs): a
+process can deny DigitalOcean to everything else and still read these archives. The exemption is
+per connector, set where it's registered, and covers only the endpoint the connector names, never
+`AWS_S3_ENDPOINT`. Any S3-backed datastore can carry it, but these are the only ones that should.
+
+`dcpy.gde.registrations.use_digitalocean_inputs()` goes one step further, for a process that
+should build from real inputs but write nowhere real: it re-registers the stores recipe inputs read
+by default (`edm.recipes.datasets`, `edm.recipes.raw_datasets`, `edm.private`) as those
+DigitalOcean connectors, so every recipe reads DigitalOcean unchanged, and ingest into them fails.
+The local stack's real-inputs mode uses it (`apps/stack/README.md`).
 
 ### Storage destinations
 

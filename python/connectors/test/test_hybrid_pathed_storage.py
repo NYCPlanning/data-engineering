@@ -218,6 +218,28 @@ def test_delete_needs_overwrite(tmp_path: Path):
     assert not conn.exists("v1")
 
 
+def test_read_only_refuses_push_and_delete(tmp_path: Path):
+    writable = _local_conn(tmp_path / "store")
+    writable.push("v1", filepath=_src(tmp_path, "1"))
+    conn = PathedStorageConnector.from_storage_kwargs(
+        conn_type="ro",
+        storage_backend=StorageType.LOCAL,
+        local_dir=tmp_path / "store",
+        read_only=True,
+    )
+    with pytest.raises(PermissionError, match="ro is read-only"):
+        conn.push("v2", filepath=_src(tmp_path, "2"))
+    with pytest.raises(PermissionError, match="ro is read-only"):
+        conn.push("v1", filepath=_src(tmp_path, "3"), overwrite=True)
+    with pytest.raises(PermissionError, match="ro is read-only"):
+        conn.delete("v1", overwrite=True)
+    assert not conn.exists("v2")
+    assert (tmp_path / "store/v1/f.txt").read_text() == "1"
+    # reads still work
+    conn.pull("v1", tmp_path / "pulled")
+    assert (tmp_path / "pulled/f.txt").read_text() == "1"
+
+
 def test_s3_push_refuses_an_existing_key(create_buckets, tmp_path: Path):
     from .conftest import TEST_BUCKET
 
