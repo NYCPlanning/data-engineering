@@ -111,7 +111,7 @@ def test_package_job_reports_packages_written(packaged):
 
 
 def test_distribute_job_reports_receipts(monkeypatch):
-    receipt = f"{PRODUCT}/{VERSION}/receipts/template.stack_blob/20261217T000000Z.json"
+    receipt = f"{PRODUCT}/{VERSION}/distribution/receipts/template.stack_blob/20261217T000000Z.json"
     results = [
         DistributeResult(
             product=PRODUCT,

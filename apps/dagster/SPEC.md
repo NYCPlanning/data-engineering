@@ -91,7 +91,7 @@ silent change in outputs fails the test.
 - Two destinations: blob storage and SFTP.
 - Create a partition, then build (through package) → promote → approve → publish → distribute.
 - Pass: every asset materialized, the expected build files are in blob storage, each
-  destination has a receipt and its asset was materialized from it, and each destination's
+  destination has a distribution receipt and its asset was materialized from it, and each destination's
   files pull back through the connector that pushed them.
 
 ### Products we don't build
@@ -161,8 +161,8 @@ parquet to parquet); GIS reviews the packages in the draft.
 - Drafts and published versions are kept, in `products`: `{product}/{version}/draft/{revision}/`, `{product}/{version}/published/`.
 - A build's packages: `{product}/{build id}/package/{dataset}/`; promote and publish copy them
   with the rest: `{product}/{version}/published/package/{dataset}/`.
-- Receipts are kept with their version: `{product}/{version}/receipts/`. Packages made from
-  BYTES (Distribution > Package): `{product}/{version}/packages/{dataset}/`.
+- Distribution receipts are kept with their version:
+  `{product}/{version}/distribution/receipts/`. Packages made from BYTES (Distribution > Package): `{product}/{version}/packages/{dataset}/`.
 - Azure only. DigitalOcean keeps its layout; the migration copy rewrites old paths.
 
 ### Later
@@ -213,9 +213,10 @@ BYTES, SFTP, ...).
 ### Distribute
 - Distribute reads only the package (`published/package/{dataset}/`, or a package made from
   BYTES), never BYTES or the build.
-- Each push writes a receipt: `{product}/{version}/receipts/{dataset}.{destination}/{timestamp}.json`.
-  Receipts are the record of distribution; `builds_mirror` reports them like builds and drafts.
-  Pushing a version again writes another receipt.
+- Each push writes a distribution receipt:
+  `{product}/{version}/distribution/receipts/{dataset}.{destination}/{timestamp}.json`.
+  Distribution receipts are the record of distribution; `builds_mirror` reports them like builds
+  and drafts. Pushing a version again writes another receipt.
 - A sensor launches distribute when a run materializes a package (publish, or packaging from
   BYTES), to each of that dataset's destinations without `auto: false`. It ignores the mirror's
   reports, so a backfill never pushes.
@@ -240,7 +241,7 @@ published versions, but no drafts.
   metadata-only fix. When it first hurts.
 - Pin a product-metadata ref per build, to package history (wants product-metadata in its own
   repo).
-- Comparing receipts with the catalog's Open Data versions, to catch edits made on Socrata by hand.
+- Comparing distribution receipts with the catalog's Open Data versions, to catch edits made on Socrata by hand.
 
 ## Launching runs
 

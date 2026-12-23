@@ -3,7 +3,7 @@ reports it, `promote` makes it a draft and requests its review, an approval thro
 the approvals sensor launch `publish`, `package_datasets` writes the dataset's package from the
 published version and reports it, and the auto_distribute sensor launches `distribute`, which
 pushes the package to the stack's blob storage and SFTP server (template's destinations without
-`auto: false`), leaving a receipt per push. A package the mirror reports isn't distributed.
+`auto: false`), leaving a distribution receipt per push. A package the mirror reports isn't distributed.
 
 template's inputs are in the seed (see apps/stack/README.md). Its recipe pins version 24Q3. Its
 build database, `template`, comes from dcpy/gde/postgres_schemas.yml, not its recipe. The build
@@ -287,7 +287,8 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
     # a receipt per push, each reported by the run as its destination's asset
     for destination in ["stack_blob", "stack_sftp"]:
         receipts = stack.list_blob(
-            PUBLISHING, f"{PRODUCT}/{VERSION}/receipts/{DATASET}.{destination}/"
+            PUBLISHING,
+            f"{PRODUCT}/{VERSION}/distribution/receipts/{DATASET}.{destination}/",
         )
         assert len(receipts) == 1, receipts
         receipt = json.loads(stack.read_blob(PUBLISHING, receipts[0]))

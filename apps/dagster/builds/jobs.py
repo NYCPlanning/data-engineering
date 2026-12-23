@@ -24,7 +24,7 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   a partition (the version) of `<product>/<dataset>.package`; one already there with the same
   files isn't. The auto_distribute sensor distributes what it reports.
 - `distribute` (DistributeRequest): pushes a version's dataset packages to the product
-  metadata's destinations, each push leaving a receipt; each one that succeeds is reported as
+  metadata's destinations, each push leaving a distribution receipt; each one that succeeds is reported as
   a partition (the version) of `<product>/<dataset>.<destination>`, with its receipt.
 - `collect` (CollectRequest): a product we don't build (dcpy.lifecycle.builds.collect). One op
   collects the upload (or its files at a destination, e.g. BYTES) into a build, reported as a
