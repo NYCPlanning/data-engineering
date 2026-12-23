@@ -733,3 +733,74 @@ def test_recipe_template_version_override(tmp_path):
         "nyclion_26d.zip",
         "v26D_Districts.gdb.zip",
     ]
+
+
+_VERSIONED_PACKAGE_RECIPE = """
+name: t
+product: db-test
+version_strategy: first_of_month
+{base}
+inputs:
+  datasets: []
+{package}
+"""
+
+
+def _versioned_package_recipe(tmp_path, name, base="", package=""):
+    path = tmp_path / name
+    path.write_text(_VERSIONED_PACKAGE_RECIPE.format(base=base, package=package))
+    return path
+
+
+def test_plan_renders_package_filenames_with_the_resolved_version(
+    tmp_path, monkeypatch
+):
+    """A recipe without a version: `{{ version }}` renders with the one planning
+    resolves, and the lock keeps it."""
+    monkeypatch.setattr(plan, "resolve_version", lambda recipe: "26v1")
+    path = _versioned_package_recipe(
+        tmp_path,
+        "recipe.yml",
+        package="""package:
+  files:
+  - {dataset: d, input: x.csv, format: copy, filename: "x_{{ version }}.csv"}""",
+    )
+    planned = plan.plan_recipe(path)
+    assert planned.version == "26v1"
+    assert planned.package and planned.package.files[0].output_filename == "x_26v1.csv"
+
+    lock = plan.generate_lock_file(path, planned, output_path=tmp_path / "r.lock.yml")
+    reread = plan.recipe_from_yaml(lock)
+    assert reread.package and reread.package.files[0].output_filename == "x_26v1.csv"
+
+
+def test_plan_derived_recipe_inherits_package(tmp_path, monkeypatch):
+    """A derived recipe without a package section packages as its base; one with its
+    own replaces the base's whole."""
+    monkeypatch.setattr(plan, "resolve_version", lambda recipe: "26v1")
+    _versioned_package_recipe(
+        tmp_path,
+        "base.yml",
+        package="""package:
+  files:
+  - {dataset: d, input: x.csv, format: copy, filename: "x_{{ version }}.csv"}
+  - {dataset: d, input: y.csv, format: copy}""",
+    )
+    inherits = _versioned_package_recipe(
+        tmp_path, "minor.yml", base="base_recipe: base.yml"
+    )
+    planned = plan.plan_recipe(inherits)
+    assert planned.package
+    assert [f.output_filename for f in planned.package.files] == ["x_26v1.csv", "y.csv"]
+
+    own = _versioned_package_recipe(
+        tmp_path,
+        "own.yml",
+        base="base_recipe: base.yml",
+        package="""package:
+  files:
+  - {dataset: e, input: z.csv, format: copy}""",
+    )
+    planned = plan.plan_recipe(own)
+    assert planned.package
+    assert [f.output_filename for f in planned.package.files] == ["z.csv"]

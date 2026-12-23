@@ -130,6 +130,10 @@ package:
     layers: [lion, {input: altnames, name: lion_altnames, layer_options: {...}}]
   - {dataset: lion, input: lion_dat, format: dat, layout: seeds/lion_dat.csv, eof_marker: true}
   - {dataset: template, input: source_data_versions.csv, format: copy}
+  - {dataset: template, input: templatedb.csv, format: copy, file_id: primary_csv,
+     filename: "templatedb_{{ version }}.csv"}  # the build's version
+  - {dataset: tables, input: tables/, format: copy}                    # a folder's files
+  - {dataset: tables, input: "summaries/*.csv", format: copy, folder: summaries}  # a glob's
   - {dataset: template, module: package.py:readme, input: counts, custom: {...}}
 ```
 
@@ -159,7 +163,14 @@ package:
   parquet, csv, dat or copied file into `<filename>.zip`, and `archive: <name>.zip` writes it
   into one zip with the dataset's other entries naming it. A table with arcs is re-curved for
   `fgdb` and written linear for everything else. `crs` applies to a shapefile or FGDB whose
-  parquet declares none.
+  parquet declares none. A `filename` may use `{{ version }}`: planning renders it with the
+  build's version, resolved first when the recipe sets none, so the lock file has the name.
+- **Folder or glob copy**: a `copy` input ending in `/` copies every file in that folder of the
+  build output, and a glob (`*`, `?`, `[`; `**` for any depth) every file it matches, each
+  keeping its path below the folder (for a glob, below its last folder without wildcards), under
+  `dataset_files/` (or `attachments/`) and `folder:` if set. Its files keep their names (no
+  `filename`, `file_id`, `zip` or `archive`); none found fails the stage. edde copies its
+  category folders this way.
 - **Module**: `module: <file>.py[:function]` (default function `package`), in the product
   directory, for what nothing declarative covers: `package(inputs, output, entry)`, with the build
   output folder, the dataset's package folder, and the recipe entry; called once per dataset.
@@ -170,7 +181,21 @@ package:
   layers), and a matched
   `is_metadata` file goes to `attachments/`. A dataset product metadata lists also gets its OTI
   data dictionaries (`oti_data_dictionary` files) and `packaged_metadata.yml`. No match: packaged
-  unstamped. Product metadata is read when the stage runs, so the package has it as of the build.
+  unstamped. Product metadata is read when the stage runs, so the package has it as of the build,
+  rendered with the build's version as the product's current version (`current_version_<product>`,
+  which versioned product-metadata filenames like developments' use).
+- **Where distribute finds a file**: `packaged_metadata.yml` records the path of every file the
+  stage matched (and the data dictionaries) under `custom.package_files: {file_id: path}`.
+  Distribute, package validation and the Open Data connector look a file up there by `file_id`
+  (`dcpy.lifecycle.package_layout.file_path`), so an entry can keep a name of its own (CSCL's
+  `nyclion_26d.zip` for `lion_gdb`, `nyclion.gdb.zip` in product metadata). A file it doesn't
+  record, or a package made from BYTES, is at its product-metadata filename.
+- **Derived recipes**: a recipe with `base_recipe` (pluto's `recipe-minor.yml`) and no `package`
+  section packages as its base; a `package` section of its own replaces the base's whole.
+- **Stale files**: a `copy` entry packages whatever the build output has. The cpdb, developments
+  and facilities scripts don't clear `output/` before writing, so a local build can package a
+  file an earlier run left; builds on the runner start without one. The transform stage doesn't
+  clear it for them (a product's scripts may expect what's there); clear it locally.
 
 The stage is `dcpy.lifecycle.builds.packaging`, run by `run.package` (the Dagster build job's
 `package` op) and `builds export package`. A recipe with a `package` section gets stage dirs

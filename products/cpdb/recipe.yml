@@ -74,6 +74,9 @@ stage_config:
 
 # The transform's scripts write output/; exporting nothing from the engine, this makes
 # that folder the build's output (what's uploaded as build/ and packaged below).
+# bash/05_export.sh doesn't clear output/ first, so a local build can package a file an earlier
+# run wrote. Builds on the runner start from an empty folder; locally, clear output/ before
+# building.
 exports:
   output_folder: output
 

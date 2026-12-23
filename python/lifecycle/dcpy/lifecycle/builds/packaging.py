@@ -5,7 +5,7 @@ dataset(-variant) it names: ``{package dir}/{dataset}/dataset_files/{filename}``
 ``attachments/`` (the entry's ``attachment``, or a matched product-metadata file with
 ``is_metadata``). Inputs are the build's parquet (``exports.tables``, in the build
 output's ``parquet/``, see dcpy.lifecycle.builds.tables), or for ``copy`` a file the
-transform wrote to the build output.
+transform wrote to the build output (or many: a folder, or a glob).
 
 Formats: parquet (the file as exported), csv (geometry as WKT), shapefile, fgdb (one or
 more layers), dat (fixed width, from a layout CSV), and copy. A curved input (one with a
@@ -19,8 +19,12 @@ and that dataset has the entry's ``file_id``, or else exactly one file whose fil
 the entry's. A matched shapefile gets its ``.shp.xml``, and each layer of a matched fgdb
 its Esri layer documentation. A dataset product metadata lists also gets its OTI data
 dictionaries (files of type ``oti_data_dictionary``) in attachments/, and its metadata as
-``packaged_metadata.yml``. Anything unmatched is packaged unstamped. Product metadata is
-read when the stage runs, so a package carries it as it was at build time.
+``packaged_metadata.yml``, which records where each matched file was written
+(``custom.package_files``, see dcpy.lifecycle.package_layout): distribute finds a file by its
+``file_id`` there, whatever the entry named it. Anything unmatched is packaged unstamped.
+Product metadata is read when the stage runs, with the build's version as the product's
+current version (``current_version_<product>``, which versioned filenames use), so a package
+carries it as it was at build time.
 """
 
 from __future__ import annotations
@@ -48,17 +52,23 @@ from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle.builds import config as build_config
 from dcpy.lifecycle.builds import export, plan, tables
 from dcpy.lifecycle.builds.models import PackageFile, PackageFormat, Recipe
+from dcpy.lifecycle.package_layout import (
+    ATTACHMENTS,
+    DATASET_FILES,
+    PACKAGE_FILES_KEY,
+    PACKAGED_METADATA,
+)
 from dcpy.utils import fixed_width
 from dcpy.utils.logging import logger
 
-DATASET_FILES = "dataset_files"
-ATTACHMENTS = "attachments"
-PACKAGED_METADATA = "packaged_metadata.yml"
 OTI_DATA_DICTIONARY = "oti_data_dictionary"  # product-metadata file type
 
 
 class _Metadata:
-    """The recipe's product metadata, loaded once, when first asked for."""
+    """The recipe's product metadata, loaded once, when first asked for. Rendered with the
+    build's version, also as the product's current version: the package is of that
+    version, and product-metadata filenames carrying the version
+    (``nychdb_ctract_{{ current_version_developments }}_csv.zip``) name its files."""
 
     def __init__(self, product: str, version: str | None):
         self.product = product
@@ -71,10 +81,19 @@ class _Metadata:
         if not self._loaded:
             self._loaded = True
             try:
-                self._org = product_metadata.load(version=self.version)
+                self._org = product_metadata.load(**self.template_vars)
             except Exception as e:
                 logger.warning(f"No product metadata ({e}): packaging unstamped")
         return self._org
+
+    @property
+    def template_vars(self) -> dict[str, str]:
+        if self.version is None:
+            return {}
+        return {
+            "version": self.version,
+            f"current_version_{self.product}": self.version,
+        }
 
     def dataset(self, dataset: str):
         """The dataset's product metadata, or None when it has none."""
@@ -332,6 +351,40 @@ def _zip_file(path: Path, target: Path) -> None:
         zf.write(path, path.name)
 
 
+_GLOB_CHARS = "*?["
+
+
+def copy_sources(build: Path, pattern: str) -> list[tuple[Path, Path]]:
+    """(file, its path in the package) for a folder or glob copy: every file in the
+    folder (``pattern`` ending in /), below it; or every file the glob matches (a folder
+    it matches, every file in it), below the glob's last folder without wildcards. None
+    found raises: an entry names files the build writes."""
+    if pattern.endswith("/"):
+        base = build / pattern.rstrip("/")
+        if not base.is_dir():
+            raise FileNotFoundError(f"The build output has no folder {pattern}")
+        matches = [base]
+    else:
+        literal = []
+        for part in Path(pattern).parts:
+            if any(c in part for c in _GLOB_CHARS):
+                break
+            literal.append(part)
+        base = build.joinpath(*literal)
+        matches = sorted(build.glob(pattern))
+    files = sorted(
+        {
+            f
+            for m in matches
+            for f in ([m] if m.is_file() else m.rglob("*"))
+            if f.is_file()
+        }
+    )
+    if not files:
+        raise FileNotFoundError(f"No files in the build output match {pattern}")
+    return [(f, f.relative_to(base)) for f in files]
+
+
 def write_entry(
     entry: PackageFile,
     dataset: str,
@@ -347,6 +400,16 @@ def write_entry(
     if entry.module:
         run_module(entry, build, dataset_dir, product_path)
         return None
+    if entry.copies_many:
+        assert entry.input
+        folder = dataset_dir / (ATTACHMENTS if entry.attachment else DATASET_FILES)
+        folder = folder / (entry.folder or "")
+        sources = copy_sources(build, entry.input)
+        logger.info(f"Packaging {dataset}: {len(sources)} files of {entry.input}")
+        for source, relative in sources:
+            (folder / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, folder / relative)
+        return folder
     assert entry.format and entry.output_filename
     filename = entry.output_filename
     dataset_md = metadata.dataset(dataset)
@@ -371,21 +434,26 @@ def write_entry(
             out = Path(tmp) / filename
         else:
             out = target
-        source = entry.input_names[0]
+        input_name = entry.input_names[0]
         match entry.format:
             case PackageFormat.parquet:
-                shutil.copy(tables.parquet_path(build, source), out)
+                shutil.copy(tables.parquet_path(build, input_name), out)
             case PackageFormat.copy:
-                shutil.copy(build / source, out)
+                if (build / input_name).is_dir():
+                    raise IsADirectoryError(
+                        f"{entry.label}: {input_name} is a folder; write it {input_name}/ to "
+                        "copy its files"
+                    )
+                shutil.copy(build / input_name, out)
             case PackageFormat.csv:
                 _to_csv(
-                    tables.parquet_path(build, source),
+                    tables.parquet_path(build, input_name),
                     out,
                     header=entry.header,
                     eol=entry.eol,
                 )
             case PackageFormat.dat:
-                parquet = tables.parquet_path(build, source)
+                parquet = tables.parquet_path(build, input_name)
                 if entry.layout:
                     layout = fixed_width.load_layout(product_path / entry.layout)
                     fixed_width.parquet_to_dat(
@@ -408,14 +476,36 @@ def write_entry(
     return target
 
 
+def matched_path(
+    entry: PackageFile, dataset: str, metadata: _Metadata
+) -> tuple[str, str] | None:
+    """(file_id, path in the dataset's package) of the product-metadata file an entry
+    wrote in ``dataset``, for distribute to find it by; None for an entry matching none,
+    or one whose file is inside an archive."""
+    if entry.archive or not entry.output_filename:
+        return None
+    file_md = match_file(metadata.dataset(dataset), entry, entry.output_filename)
+    if file_md is None:
+        return None
+    is_attachment = entry.attachment or bool(file_md.file.is_metadata)
+    folder = ATTACHMENTS if is_attachment else DATASET_FILES
+    return file_md.file.id, f"{folder}/{entry.output_filename}"
+
+
 def write_dataset_metadata(
-    dataset: str, package_dir: Path, metadata: _Metadata
+    dataset: str,
+    package_dir: Path,
+    metadata: _Metadata,
+    paths: dict[str, str] | None = None,
 ) -> None:
     """A dataset product metadata lists gets its OTI data dictionaries in attachments/
-    and its metadata as packaged_metadata.yml."""
+    and its metadata as packaged_metadata.yml, with ``paths`` ({file_id: path} of the
+    files the package stage matched, and the data dictionaries) as
+    ``custom.package_files``."""
     dataset_md = metadata.dataset(dataset)
     if dataset_md is None:
         return
+    paths = dict(paths or {})
     from dcpy.product_metadata.writers.oti_xlsx import xlsx_writer
 
     dataset_dir = package_dir / dataset
@@ -430,7 +520,10 @@ def write_dataset_metadata(
                 dataset=dataset,
                 output_path=path,
             )
-    dataset_md.write_to_yaml(dataset_dir / PACKAGED_METADATA)
+            paths[f.file.id] = f"{ATTACHMENTS}/{f.file.filename}"
+    dataset_md.model_copy(
+        update={"custom": {**dataset_md.custom, PACKAGE_FILES_KEY: paths}}
+    ).write_to_yaml(dataset_dir / PACKAGED_METADATA)
 
 
 def stamped_layers(recipe: Recipe, package_dir: Path) -> list[tuple[Path, str]]:
@@ -494,14 +587,23 @@ def package(
     metadata = _Metadata(
         recipe.package.metadata_product or recipe.product, recipe.version
     )
-    datasets: list[str] = []
+    # {dataset: {file_id: path}}: where each matched product-metadata file was written
+    paths: dict[str, dict[str, str]] = {}
     for entry in recipe.package.files:
         for dataset in entry.datasets:
             write_entry(entry, dataset, build, package_dir, product_path, metadata)
-            if dataset not in datasets:
-                datasets.append(dataset)
-    for dataset in datasets:
-        write_dataset_metadata(dataset, package_dir, metadata)
+            dataset_paths = paths.setdefault(dataset, {})
+            matched = matched_path(entry, dataset, metadata)
+            if matched:
+                file_id, path = matched
+                if dataset_paths.get(file_id, path) != path:
+                    raise ValueError(
+                        f"{dataset}: two entries match product-metadata file "
+                        f"{file_id} ({dataset_paths[file_id]}, {path})"
+                    )
+                dataset_paths[file_id] = path
+    for dataset, dataset_paths in paths.items():
+        write_dataset_metadata(dataset, package_dir, metadata, dataset_paths)
 
     if build_config.PACKAGE_STAGE_KEY in recipe.stage_config:
         from dcpy.lifecycle.builds.build import run_build_commands
@@ -514,7 +616,7 @@ def package(
             recipe_lock_path=Path(recipe_lock_path),
             stage_key=build_config.PACKAGE_STAGE_KEY,
         )
-    logger.info(f"Packaged {len(datasets)} datasets into {package_dir}")
+    logger.info(f"Packaged {len(paths)} datasets into {package_dir}")
     return package_dir
 
 

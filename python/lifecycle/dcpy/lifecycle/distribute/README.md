@@ -31,6 +31,14 @@ python -m dcpy lifecycle package datasets pluto bytes --version 25v1
 python -m dcpy lifecycle distribute product pluto --version 25v1 -i socrata
 ```
 
+A destination names its files by product metadata's `file_id`. Distribute finds each in the
+package through `dcpy.lifecycle.package_layout.file_path`: at the path the build's package stage
+recorded for that `file_id` in the package's `packaged_metadata.yml`
+(`custom.package_files`), so a packaged file can keep a name of its own (CSCL's
+`nyclion_26d.zip` for `lion_gdb`); otherwise (a package made from BYTES) at its product-metadata
+filename, in `attachments/` for an `is_metadata` file and `dataset_files/` for the rest. What the
+file is called at the destination is still product metadata's (with the destination's overrides).
+
 The same requests launch as the `package_datasets` and `distribute` jobs
 (`dcpy lifecycle launch schema package_datasets`). `scripts package_and_distribute` still packages
 and pushes in one go, without keeping the package, for the Distribute Datasets GitHub workflow.
