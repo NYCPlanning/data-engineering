@@ -13,18 +13,18 @@ is those calls chained. So the same chain runs as plain Python.
 - **Dagster calls lifecycle and services entry points only**: no connectors, clients,
   environment variables, `chdir` or key-building in an op. An op resolves its inputs, makes
   one call, and reports from the receipt.
-- **A stage takes explicit input locations and its request, and returns its output
-  location.** A location is anything a connector reaches: a local folder during a run, or a
-  key in a store (a build, draft or published version, a dataset version in recipes). A
-  stage never finds its input from the working directory, the environment, a branch name, or
-  wherever the previous stage happened to write. Moving between a folder and a store is
-  itself a call (`pull(key) -> folder`, `push(folder, key) -> key`); upload, promote,
-  publish and distribute are such moves.
+- **A stage's output is a location: a connector and a key.** A stage takes its input
+  locations and its request, pulls what it needs with `connector.pull(key)`, and returns the
+  location it wrote. The connector can be the local filesystem during a run or a store
+  (builds, drafts, published versions, recipes); the stage doesn't care which. It never finds
+  its input from the working directory, the environment, a branch name, or wherever the
+  previous stage happened to write. Upload, promote, publish and distribute are stages whose
+  output location is in a different store from their input.
 - **Stages chain by value**: the location one returns is the next one's input.
-- **A build has a build root**, a first-class folder holding `plan/`, `build/`, `package/`
-  and `qa/`. Lifecycle owns that layout; each stage is handed the exact subpath it reads
-  (package gets the build's raw outputs, not the root) and returns the subpath it wrote, so
-  no stage knows where another stage keeps its files. Upload takes the root.
+- **A build has a build root**, a first-class location holding `plan/`, `build/`,
+  `package/` and `qa/`. Lifecycle owns that layout; each stage is handed the exact location
+  it reads (package gets the build's raw outputs, not the root) and returns the one it wrote,
+  so no stage knows where another stage keeps its files.
 - **Every stage writes a receipt beside its output** (see Receipts and logs); Dagster's
   metadata comes from it.
 - **Requests are the only configuration surface.** Dagster's run config is the request
