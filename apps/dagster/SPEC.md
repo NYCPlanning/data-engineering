@@ -5,6 +5,43 @@ Everything built in Dagster so far is a proof of concept. This spec is what we b
 **Dagster is a super-thin wrapper around dcpy. Logic in Dagster is never GDE-specific, unless
 truly unavoidable.**
 
+## Lifecycle and Dagster
+
+Dagster mirrors dcpy's lifecycle, never the reverse: each op is one lifecycle call, and a job
+is those calls chained. So the same chain runs as plain Python.
+
+- **Dagster calls lifecycle and services entry points only**: no connectors, clients,
+  environment variables, `chdir` or key-building in an op. An op resolves its inputs, makes
+  one call, and reports from the receipt.
+- **A stage takes explicit input locations and its request, and returns its output
+  location.** A location is anything a connector reaches: a local folder during a run, or a
+  key in a store (a build, draft or published version, a dataset version in recipes). A
+  stage never finds its input from the working directory, the environment, a branch name, or
+  wherever the previous stage happened to write. Moving between a folder and a store is
+  itself a call (`pull(key) -> folder`, `push(folder, key) -> key`); upload, promote,
+  publish and distribute are such moves.
+- **Stages chain by value**: the location one returns is the next one's input.
+- **A build has a build root**, a first-class folder holding `plan/`, `build/`, `package/`
+  and `qa/`. Lifecycle owns that layout; each stage is handed the exact subpath it reads
+  (package gets the build's raw outputs, not the root) and returns the subpath it wrote, so
+  no stage knows where another stage keeps its files. Upload takes the root.
+- **Every stage writes a receipt beside its output** (see Receipts and logs); Dagster's
+  metadata comes from it.
+- **Requests are the only configuration surface.** Dagster's run config is the request
+  (`dcpy.lifecycle.launch`), and de-tools builds the same request. An override is a request
+  field that supplies a stage's input location, e.g. a build's raw outputs from an earlier
+  build; nothing skips a stage by flag.
+- **A stage never modifies its inputs.** It writes a new location.
+- **Choices by name, resolved in lifecycle**: engines, connectors and approval sources come
+  from registries that dcpy.gde fills; lifecycle never imports a concrete client.
+
+Smells: an op doing more than resolve, call, report; a stage taking a context object and
+digging its inputs out of it; environment or working directory as the channel between
+stages (product commands may need both, inside the stage that runs them); optional
+fan-in (`upload(output, package=None, qa=None)`); returning None for "nothing to do" instead
+of an empty output with its receipt; reporting that re-reads the store; flags that skip
+stages; the same rule implemented twice; lifecycle naming an orchestrator.
+
 ## Assets
 
 An asset is something that persists: an ingested dataset, a product's builds, drafts and
