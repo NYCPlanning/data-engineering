@@ -312,6 +312,15 @@ class FakeEngine:
     def cast_double(self, expr):
         return f"dbl({expr})"
 
+    def _unused(self, *args, **kwargs):
+        raise NotImplementedError("tables.py doesn't use it")
+
+    # the rest of Engine
+    execute_query = query_to_df = clear_schema = read_table_df = read_table_gdf = (
+        _unused
+    )
+    export_to_csv = export_to_parquet = create_table_from_csv = _unused
+
 
 def test_export_tables_through_an_engine(tmp_path):
     """tables.py works against any Engine: plain tables and arcs through its SQL, spatial
@@ -383,7 +392,7 @@ exports:
     format: csv
 """
     )
-    out = export(lock, duckdb_client=client)
+    out = export(lock, engine=client)
     assert out is not None
     assert (out / "parquet" / "counts.parquet").exists()
     with zipfile.ZipFile(out / "output.zip") as zf:
@@ -396,7 +405,7 @@ exports:
 
 
 def _export_and_package(lock: Path, client, product_path: Path | None = None) -> Path:
-    export(lock, duckdb_client=client)
+    export(lock, engine=client)
     return packaging.package(lock, product_path or lock.parent)
 
 

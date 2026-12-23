@@ -137,3 +137,68 @@ def test_postgres_read_geodataframe_falls_back_to_crs(pg):
     with patch("geopandas.read_postgis", return_value=stamped):
         out = pg.read_geodataframe("SELECT * FROM t", "geom", crs="EPSG:2263")
     assert out.crs.to_epsg() == 4326
+
+
+def test_duckdb_clear_schema(duck):
+    duck.clear_schema()
+    assert not duck.table_exists("plain")
+    duck.conn.execute("CREATE TABLE s.t AS SELECT 1 AS a")  # the schema's there, empty
+
+
+def test_duckdb_export_to_csv_query_and_header(duck, tmp_path):
+    path = tmp_path / "p.csv"
+    duck.export_to_csv("plain", path, include_header=False)
+    assert path.read_text() == "1,x\n"
+    duck.export_to_csv("plain", path, query=f"SELECT b FROM {duck.relation('plain')}")
+    assert path.read_text() == "b\nx\n"
+
+
+def test_duckdb_create_table_from_csv(duck, tmp_path):
+    path = tmp_path / "source_data_versions.csv"
+    path.write_text("schema_name,v\nds,1\n")
+    duck.create_table_from_csv(path)
+    duck.create_table_from_csv(path)  # replaces
+    assert duck.read_table_df("source_data_versions").to_dict("records") == [
+        {"schema_name": "ds", "v": 1}
+    ]
+
+
+def test_postgres_clear_schema(pg):
+    pg.schema_tests = "build__tests"
+    pg.execute_query = MagicMock()  # type: ignore[method-assign]
+    pg.clear_schema()
+    statements = [
+        (c.args[0], str(c.kwargs["schema_name"]))
+        for c in pg.execute_query.call_args_list
+    ]
+    assert statements == [
+        ("DROP SCHEMA IF EXISTS :schema_name CASCADE", "build"),
+        ("DROP SCHEMA IF EXISTS :schema_name CASCADE", "build__tests"),
+        ("CREATE SCHEMA IF NOT EXISTS :schema_name", "build"),
+    ]
+
+
+def test_postgres_clear_schema_leaves_public(pg):
+    pg.schema = "public"
+    pg.execute_query = MagicMock()  # type: ignore[method-assign]
+    pg.clear_schema()
+    pg.execute_query.assert_not_called()
+
+
+def test_postgres_export_to_parquet_writes_wkb_elements_as_hex(pg, tmp_path):
+    from geoalchemy2.elements import WKBElement
+    from shapely import Point
+
+    wkb = WKBElement(Point(1, 2).wkb)
+    pg.read_table_df = MagicMock(  # type: ignore[method-assign]
+        return_value=pd.DataFrame({"id": [1], "geom": [wkb]})
+    )
+    pg.export_to_parquet("t", tmp_path / "t.parquet")
+    pg.read_table_df.assert_called_once_with("t")
+    out = pd.read_parquet(tmp_path / "t.parquet")
+    assert out["geom"].tolist() == [wkb.desc]
+
+    pg.execute_select_query.return_value = pd.DataFrame({"id": [2]})
+    pg.export_to_parquet("t", tmp_path / "q.parquet", query="SELECT 2 AS id")
+    pg.execute_select_query.assert_called_with("SELECT 2 AS id")
+    assert pd.read_parquet(tmp_path / "q.parquet")["id"].tolist() == [2]

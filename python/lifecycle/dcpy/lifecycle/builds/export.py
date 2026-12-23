@@ -6,7 +6,7 @@ import tempfile
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
 import typer
 
@@ -27,62 +27,61 @@ from dcpy.product_metadata.models.metadata.org import (
     EsriSystemField,
     EsriSystemFields,
 )
-from dcpy.utils import datastores, postgres
-from dcpy.utils import duckdb as duckdb_utils
+from dcpy.utils import datastores
 from dcpy.utils.engines import Engine
 from dcpy.utils.logging import logger
 
 
-def export_dataset_from_postgres(
+def export_dataset(
     table_name: str,
     file_path: Path,
     format: ExportFormat,
-    pg_client: postgres.PostgresClient,
+    engine: Engine,
     *,
     header: bool = True,
     line_endings: Literal["lf", "crlf"] = "lf",
+    order_by: str | None = None,
     **kwargs,  # this is a little sloppy - but need to ignore other custom things like 'formatting'
 ) -> None:
-    """Export a table from postgres in the specified format."""
+    """Export a table from the build's engine in the specified format.
+
+    order_by: optional SQL ORDER BY clause (without the keywords) for the row order of a
+    csv, dat or parquet file. Without it, rows come out in whatever order the engine
+    scans the table, which isn't guaranteed to be the same from one build to the next.
+    """
     logger.info(f"Exporting table {table_name} to {file_path} in format {format}")
     if file_path.exists():
         file_path.unlink()
+    query = (
+        f"SELECT * FROM {engine.relation(table_name)} ORDER BY {order_by}"
+        if order_by
+        else None
+    )
     match format:
         case ExportFormat.csv:
-            pg_client.export_to_csv(
-                table_name=table_name,
-                output_path=file_path,
-                include_header=header,
+            engine.export_to_csv(
+                table_name, file_path, query=query, include_header=header
             )
         case ExportFormat.dat:
-            pg_client.export_to_csv(
-                table_name=table_name,
-                output_path=file_path,
-                include_header=False,
+            engine.export_to_csv(
+                table_name, file_path, query=query, include_header=False
             )
-
             line_endings = "crlf"
         case ExportFormat.parquet:
-            df = pg_client.read_table_df(table_name)
-            # Convert geometry columns (WKBElement) to WKT strings for parquet compatibility
-            from geoalchemy2.elements import WKBElement
-
-            for col in df.columns:
-                if len(df) > 0 and isinstance(df[col].iloc[0], WKBElement):
-                    # Convert WKBElement to WKT string
-                    df[col] = df[col].apply(lambda x: x.desc if x is not None else None)
-            df.to_parquet(file_path, index=False)
+            engine.export_to_parquet(table_name, file_path, query=query)
         case (
             ExportFormat.shapefile
             | ExportFormat.gdb
             | ExportFormat.geopackage
             | ExportFormat.geoparquet
         ):
-            export_geodataset_from_postgres(
+            if order_by:
+                raise ValueError(f"order_by isn't supported for {format} exports")
+            export_geodataset(
                 table_name=table_name,
                 file_path=file_path,
                 format=format,
-                pg_client=pg_client,
+                engine=engine,
                 **kwargs,
             )
         case _:
@@ -97,96 +96,22 @@ def export_dataset_from_postgres(
             f.write(content)
 
 
-def export_dataset_from_duckdb(
+def export_geodataset(
     table_name: str,
     file_path: Path,
     format: ExportFormat,
-    duckdb_client: duckdb_utils.DuckDBClient,
-    *,
-    header: bool = True,
-    line_endings: Literal["lf", "crlf"] = "lf",
-    order_by: str | None = None,
-    **kwargs,  # ignore other custom things like 'formatting', matching the postgres path
-) -> None:
-    """Export a table from DuckDB in the specified format.
-
-    order_by: optional SQL ORDER BY clause (without the keywords) for the row order of a
-    csv, dat or parquet file. Without it, rows come out in whatever order DuckDB scans
-    the table, which isn't guaranteed to be the same from one build to the next.
-    """
-    logger.info(
-        f"Exporting table {table_name} from DuckDB to {file_path} in format {format}"
-    )
-    if file_path.exists():
-        file_path.unlink()
-    query = (
-        f"SELECT * FROM {duckdb_client.schema}.{table_name} ORDER BY {order_by}"
-        if order_by
-        else None
-    )
-    match format:
-        case ExportFormat.csv:
-            duckdb_client.export_to_csv(
-                table_name=table_name,
-                output_path=file_path,
-                query=query,
-                include_header=header,
-            )
-        case ExportFormat.dat:
-            duckdb_client.export_to_csv(
-                table_name=table_name,
-                output_path=file_path,
-                query=query,
-                include_header=False,
-            )
-            line_endings = "crlf"
-        case ExportFormat.parquet:
-            duckdb_client.export_to_parquet(
-                table_name=table_name, output_path=file_path, query=query
-            )
-        case (
-            ExportFormat.shapefile
-            | ExportFormat.gdb
-            | ExportFormat.geopackage
-            | ExportFormat.geoparquet
-        ):
-            if order_by:
-                raise ValueError(f"order_by isn't supported for {format} exports")
-            duckdb_utils.export_geodataset_from_duckdb(
-                table_name=table_name,
-                file_path=file_path,
-                format=format,
-                duckdb_client=duckdb_client,
-                **kwargs,
-            )
-        case _:
-            raise NotImplementedError(
-                f"Export of dataset format {format} from DuckDB not implemented yet"
-            )
-
-    if line_endings == "crlf":
-        with open(file_path, "rb") as f_in:
-            content = f_in.read().replace(b"\n", b"\r\n")
-        with open(file_path, "wb") as f:
-            f.write(content)
-
-
-def export_geodataset_from_postgres(
-    table_name: str,
-    file_path: Path,
-    format: ExportFormat,
-    pg_client: postgres.PostgresClient,
+    engine: Engine,
     *,
     geom_column: str = "geom",
-    geometry_type: str | None = None,  # "points" | "polygons" | None (no filter)
+    geometry_type: str | None = None,  # "points" | "polygons" | "lines" | None
     layer: str | None = None,
 ) -> None:
-    """Export a geospatial table from postgres as a zipped shapefile or FGDB, a
-    GeoPackage, or GeoParquet."""
+    """Export a geospatial table as a zipped shapefile or FGDB, a GeoPackage, or
+    GeoParquet."""
     logger.info(
         f"Exporting geospatial table {table_name} to {file_path} in format {format}"
     )
-    gdf = _read_filtered_gdf(table_name, pg_client, geom_column, geometry_type)
+    gdf = _read_filtered_gdf(table_name, engine, geom_column, geometry_type)
 
     if format == ExportFormat.geopackage:
         datastores.write_gpkg([(layer or table_name, gdf)], file_path)
@@ -204,11 +129,11 @@ def export_geodataset_from_postgres(
 
 def _read_filtered_gdf(
     table_name: str,
-    client: postgres.PostgresClient | duckdb_utils.DuckDBClient,
+    engine: Engine,
     geom_column: str = "geom",
     geometry_type: str | None = None,
 ):
-    gdf = client.read_table_gdf(table_name, geom_column=geom_column)
+    gdf = engine.read_table_gdf(table_name, geom_column=geom_column)
     return datastores.filter_geometry_type(gdf, geometry_type, table_name)
 
 
@@ -292,34 +217,20 @@ def _copy_build_artifacts(recipe_lock_path: Path, output_folder: Path) -> None:
             logger.debug(f"Artifact directory {dirname} does not exist in build output")
 
 
-def export(
-    recipe_lock_path: Path,
-    pg_client: postgres.PostgresClient | None = None,
-    duckdb_client: duckdb_utils.DuckDBClient | None = None,
-) -> Path | None:
+def export(recipe_lock_path: Path, engine: Engine | None = None) -> Path | None:
+    """Export the recipe's datasets and tables from the build's engine (by default the
+    one dcpy.lifecycle.builds.engine resolves for the recipe)."""
     recipe = plan.recipe_from_yaml(Path(recipe_lock_path))
 
     if not recipe.exports:
         logger.info("No exports defined in recipe, skipping export step")
         return None
 
-    # A recipe's export backend follows where its input datasets actually landed. The
-    # build's engine comes from the engine registry; the per-format exports below are
-    # still written against the concrete clients, hence the casts.
-    if build_engine.is_duckdb(recipe):
-        duckdb_client = duckdb_client or cast(
-            duckdb_utils.DuckDBClient, build_engine.for_recipe(recipe)
-        )
-        logger.info(
-            f"Exporting build outputs for {recipe.name} from DuckDB schema {duckdb_client.schema}"
-        )
-    else:
-        pg_client = pg_client or cast(
-            postgres.PostgresClient, build_engine.for_recipe(recipe)
-        )
-        logger.info(
-            f"Exporting build outputs for {recipe.name} from schema {pg_client.schema}"
-        )
+    if engine is None:
+        engine = build_engine.for_recipe(recipe)
+    logger.info(
+        f"Exporting build outputs for {recipe.name} from schema {engine.schema}"
+    )
 
     if recipe.exports and recipe.exports.output_folder:
         output_folder = recipe.exports.output_folder
@@ -349,29 +260,18 @@ def export(
         filename = str(output.output_path)
         (dataset_files_folder / filename).parent.mkdir(parents=True, exist_ok=True)
         if output.format in LAYERED_EXPORT_FORMATS:
-            # Grouped below, regardless of backend.
+            # Grouped below
             layered_groups[(output.format, filename)].append(output)
-        elif duckdb_client is not None:
-            export_dataset_from_duckdb(
-                table_name=output.name,
-                file_path=dataset_files_folder / filename,
-                duckdb_client=duckdb_client,
-                format=output.format,
-                **output.custom or {},
-            )
         else:
-            assert pg_client is not None
-            export_dataset_from_postgres(
+            export_dataset(
                 table_name=output.name,
                 file_path=dataset_files_folder / filename,
-                pg_client=pg_client,
+                engine=engine,
                 format=output.format,
                 **output.custom or {},
             )
 
-    geo_client = duckdb_client if duckdb_client is not None else pg_client
     for (format, filename), entries in layered_groups.items():
-        assert geo_client is not None
         layers = []
         allow_empty: set[str] = set()
         for output in entries:
@@ -383,7 +283,7 @@ def export(
             if custom.get("spatial", True):
                 gdf = _read_filtered_gdf(
                     output.name,
-                    geo_client,
+                    engine,
                     geom_column=custom.get("geom_column", "geom"),
                     geometry_type=custom.get("geometry_type"),
                 )
@@ -392,7 +292,7 @@ def export(
                     f"'{output.name}' sets both spatial: false and geometry_type"
                 )
             else:
-                gdf = geo_client.read_table_df(output.name)
+                gdf = engine.read_table_df(output.name)
             layers.append((layer_name, gdf))
             if custom.get("allow_empty"):
                 allow_empty.add(layer_name)
@@ -406,11 +306,7 @@ def export(
 
     # exports.tables: the package stage's parquet, in the build output's parquet/
     if recipe.exports.tables:
-        table_engine: Engine | None = (
-            duckdb_client if duckdb_client is not None else pg_client
-        )
-        assert table_engine is not None
-        tables.export_tables(recipe.exports, output_folder, table_engine)
+        tables.export_tables(recipe.exports, output_folder, engine)
 
     if recipe.exports.zip_name:
         # the parquet is the package stage's input, not a deliverable

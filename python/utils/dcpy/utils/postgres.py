@@ -392,6 +392,37 @@ class PostgresClient:
     def cast_double(self, expr: str) -> str:
         return f"{expr}::double precision"
 
+    def query_to_df(self, query: str) -> pd.DataFrame:
+        return self.execute_select_query(query)
+
+    def clear_schema(self) -> None:
+        """Drop the schema and its dbt tests schema, and create it empty. Leaves `public`
+        alone."""
+        if self.schema != DEFAULT_POSTGRES_SCHEMA:
+            self.drop_schema()
+            self.drop_schema(self.schema_tests)
+            self.create_schema()
+
+    def export_to_parquet(
+        self, table_name: str, output_path: Path, *, query: str | None = None
+    ) -> None:
+        """Write a table (or a query's rows) to a Parquet file, through a DataFrame.
+        Geometry read as a WKBElement (geoalchemy2) is written as its hex WKB."""
+        df = (
+            self.execute_select_query(query)
+            if query
+            else self.read_table_df(table_name)
+        )
+        try:
+            from geoalchemy2.elements import WKBElement
+        except ImportError:  # without geoalchemy2, nothing is read as a WKBElement
+            WKBElement = None  # type: ignore[assignment,misc]
+        if WKBElement is not None:
+            for col in df.columns:
+                if len(df) > 0 and isinstance(df[col].iloc[0], WKBElement):
+                    df[col] = df[col].apply(lambda x: x.desc if x is not None else None)
+        df.to_parquet(output_path, index=False)
+
     def add_pk(self, table: str, id_column: str = "id"):
         self.execute_query(
             'ALTER TABLE ":schema".":table" ADD COLUMN ":id_column" SERIAL CONSTRAINT ":constraint" PRIMARY KEY;',

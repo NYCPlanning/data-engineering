@@ -6,7 +6,7 @@ import duckdb  # type: ignore
 import pandas as pd
 import pyarrow as pa
 
-from dcpy.utils import datastores, s3
+from dcpy.utils import s3
 from dcpy.utils.logging import logger
 
 
@@ -99,6 +99,11 @@ class DuckDBClient:
         """Drop schema (and everything in it) if it exists."""
         self.conn.execute(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
         logger.info(f"Dropped schema: {self.schema}")
+
+    def clear_schema(self) -> None:
+        """Drop the schema (and everything in it), and create it empty."""
+        self.drop_schema()
+        self.create_schema()
 
     def execute_query(self, query: str) -> None:
         """Execute a SQL query."""
@@ -518,46 +523,13 @@ class DuckDBClient:
             f"SELECT * FROM {self.relation(table_name)}", geom_column, "EPSG:2263"
         )
 
+    def create_table_from_csv(self, file_path: Path) -> None:
+        """Replace table ``<file name stem>`` with a CSV file's rows."""
+        self.conn.execute(
+            f"CREATE OR REPLACE TABLE {self.relation(file_path.stem)} AS "
+            f"SELECT * FROM read_csv('{file_path}')"
+        )
+
     def close(self) -> None:
         """Close the database connection."""
         self.conn.close()
-
-
-def export_geodataset_from_duckdb(
-    table_name: str,
-    file_path: Path,
-    format: str,
-    duckdb_client: DuckDBClient,
-    *,
-    geom_column: str = "geom",
-    geometry_type: str
-    | None = None,  # "points" | "polygons" | "lines" | None (no filter)
-    layer: str | None = None,
-) -> None:
-    """Export a geospatial table from duckdb as a zipped shapefile or FGDB, a
-    GeoPackage, or GeoParquet.
-
-    `format` takes a plain string ("shp", "gdb", "gpkg", or "geoparquet") rather than
-    dcpy.lifecycle.builds.models.ExportFormat -- utils can't import from lifecycle -- but
-    ExportFormat is a StrEnum, so callers can pass its members here directly.
-    """
-    import tempfile
-
-    logger.info(
-        f"Exporting geospatial table {table_name} to {file_path} in format {format}"
-    )
-    gdf = duckdb_client.read_table_gdf(table_name, geom_column=geom_column)
-    gdf = datastores.filter_geometry_type(gdf, geometry_type, table_name)
-
-    if format == "gpkg":
-        datastores.write_gpkg([(layer or table_name, gdf)], file_path)
-        return
-    if format == "geoparquet":
-        datastores.write_geoparquet(gdf, table_name, file_path)
-        return
-    with tempfile.TemporaryDirectory() as tmp_str:
-        tmp_dir = Path(tmp_str)
-        if format == "shp":
-            datastores.write_shapefile_zip(gdf, table_name, file_path, tmp_dir)
-        elif format == "gdb":
-            datastores.write_gdb_zip([(layer or table_name, gdf)], file_path, tmp_dir)
