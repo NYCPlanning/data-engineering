@@ -65,3 +65,20 @@ exports:
     filename: cbbr_submissions_pts_shapefile.shp.zip
     format: shp
     custom: { geometry_type: points }
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. CBBR has no product metadata: the
+# submissions in cbbr, the inputs and the submissions still needing geometries in qaqc.
+package:
+  files:
+  - {dataset: cbbr, input: dataset_files/cbbr_export.csv, format: copy}
+  - {dataset: cbbr, input: dataset_files/cbbr_submissions_poly.csv, format: copy}
+  - {dataset: cbbr, input: dataset_files/cbbr_submissions_pts.csv, format: copy}
+  - {dataset: cbbr, input: dataset_files/cbbr_submissions_poly_shapefile.shp.zip, format: copy}
+  - {dataset: cbbr, input: dataset_files/cbbr_submissions_pts_shapefile.shp.zip, format: copy}
+  - {dataset: qaqc, input: dataset_files/cbbr_submissions_input.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cbbr_submissions_build.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cbbr_submissions_needgeoms.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cbbr_submissions_needgeoms_a.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cbbr_submissions_needgeoms_b.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cbbr_submissions_needgeoms_c.csv, format: copy}

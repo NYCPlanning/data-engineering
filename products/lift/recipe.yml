@@ -121,3 +121,13 @@ stage_config:
         dbt build --select product &&
         dbt test --select assert_ahft_cds_in_lift
     destination: edm.publishing.builds
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. LIFT has no product metadata:
+# every file in lift.
+package:
+  files:
+  - {dataset: lift, input: dataset_files/lift_supplemented.csv, format: copy}
+  - {dataset: lift, input: dataset_files/lift.gdb.zip, format: copy}
+  - {dataset: lift, input: dataset_files/lift_supplemented_map.parquet, format: copy}
+  - {dataset: lift, input: dataset_files/community_districts_map.parquet, format: copy}

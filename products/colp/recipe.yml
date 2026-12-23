@@ -78,3 +78,27 @@ stage_config:
         run: python3 -m build_scripts.transform
         command_type: shell
     destination: edm.publishing.builds
+
+# The build's package stage: each file as the transform exported it (format: copy), by
+# dataset, into package/{dataset}/. Files matched to product metadata take its filename
+# (file_id); the QA tables, which have no product metadata, go in qaqc.
+package:
+  files:
+  - {dataset: colp, input: dataset_files/colp.csv, format: copy, file_id: primary_csv}
+  - {dataset: colp, input: dataset_files/colp.shp.zip, format: copy, file_id: primary_shapefile, filename: colp_shp.zip}
+  - {dataset: colp, input: dataset_files/colp.gdb.zip, format: copy, file_id: primary_file_geodatabase}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_unmapped.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_colp_geoerrors.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_sname_errors.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_hnum_errors.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_bbl_errors.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_cd_errors.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_modified_hnums.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/ipis_modified_names.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/usetype_changes.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/modifications_applied.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/modifications_not_applied.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/geospatial_check.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/records_by_agency.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/records_by_usetype.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/qaqc/records_by_agency_usetype.csv, format: copy}

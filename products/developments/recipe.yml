@@ -79,3 +79,56 @@ stage_config:
         run: ./bash/05_export.sh
         command_type: shell
     destination: edm.publishing.builds
+
+# The transform's scripts write output/; exporting nothing from the engine, this makes
+# that folder the build's output (what's uploaded as build/ and packaged below).
+exports:
+  output_folder: output
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. Each file in its product-metadata
+# dataset; matched by file_id only where product metadata's filename is the build's (most
+# of its filenames carry the version, so these go unmatched). The internal project-level
+# files in project_level_internal, the rest of the deliverables in developments, QA in
+# qaqc.
+package:
+  files:
+  - {dataset: housing_database, input: housing.csv, format: copy}
+  - {dataset: housing_database, input: housing.shp.zip, format: copy}
+  - {dataset: housing_database_by_2020_census_block, input: unit_change_summary/HousingDB_by_2020_CensusBlock.csv, format: copy}
+  - {dataset: housing_database_by_2020_census_block, input: unit_change_summary/HousingDB_by_2020_CensusBlock.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: housing_database_by_2020_census_tract, input: unit_change_summary/HousingDB_by_2020_CensusTract.csv, format: copy}
+  - {dataset: housing_database_by_2020_census_tract, input: unit_change_summary/HousingDB_by_2020_CensusTract.shp.zip, format: copy}
+  - {dataset: housing_database_by_2020_nta, input: unit_change_summary/HousingDB_by_2020_NTA.csv, format: copy}
+  - {dataset: housing_database_by_2020_nta, input: unit_change_summary/HousingDB_by_2020_NTA.shp.zip, format: copy}
+  - {dataset: housing_database_by_2020_cdta, input: unit_change_summary/HousingDB_by_2020_CDTA.csv, format: copy}
+  - {dataset: housing_database_by_2020_cdta, input: unit_change_summary/HousingDB_by_2020_CDTA.shp.zip, format: copy}
+  - {dataset: housing_database_by_2024_city_council, input: unit_change_summary/HousingDB_by_2024_CityCouncilDistrict.csv, format: copy}
+  - {dataset: housing_database_by_2024_city_council, input: unit_change_summary/HousingDB_by_2024_CityCouncilDistrict.shp.zip, format: copy}
+  - {dataset: housing_database_by_community_district, input: unit_change_summary/HousingDB_by_CommunityDistrict.csv, format: copy}
+  - {dataset: housing_database_by_community_district, input: unit_change_summary/HousingDB_by_CommunityDistrict.shp.zip, format: copy}
+  - {dataset: housing_database_project_level_files, input: project_level_external/HousingDB_post2010.csv, format: copy}
+  - {dataset: housing_database_project_level_files, input: project_level_external/HousingDB_post2010.shp.zip, format: copy}
+  - {dataset: housing_database_project_level_files, input: project_level_external/HousingDB_post2010_inactive_included.csv, format: copy}
+  - {dataset: housing_database_project_level_files, input: project_level_external/HousingDB_post2010_inactive_included.shp.zip, format: copy}
+  - {dataset: project_level_internal, input: project_level_internal/HousingDB_post2010.csv, format: copy}
+  - {dataset: project_level_internal, input: project_level_internal/HousingDB_post2010.shp.zip, format: copy}
+  - {dataset: project_level_internal, input: project_level_internal/HousingDB_post2010_inactive_included.csv, format: copy}
+  - {dataset: project_level_internal, input: project_level_internal/HousingDB_post2010_inactive_included.shp.zip, format: copy}
+  - {dataset: developments, input: devdb.csv, format: copy}
+  - {dataset: developments, input: devdb.shp.zip, format: copy}
+  - {dataset: developments, input: HNY_devdb_lookup.csv, format: copy}
+  - {dataset: developments, input: EXPORT_A2_devdb.csv, format: copy}
+  - {dataset: developments, input: version.txt, format: copy}
+  - {dataset: qaqc, input: FINAL_qaqc.csv, format: copy}
+  - {dataset: qaqc, input: HNY_no_match.csv, format: copy}
+  - {dataset: qaqc, input: qaqc_app.csv, format: copy}
+  - {dataset: qaqc, input: qaqc_field_distribution.csv, format: copy}
+  - {dataset: qaqc, input: qaqc_quarter_check.csv, format: copy}
+  - {dataset: qaqc, input: qaqc_historic.csv, format: copy}
+  - {dataset: qaqc, input: qaqc_historic.sql, format: copy}
+  - {dataset: qaqc, input: hny_corrections.csv, format: copy}
+  - {dataset: qaqc, input: corrections_applied.csv, format: copy}
+  - {dataset: qaqc, input: corrections_not_applied.csv, format: copy}
+  - {dataset: qaqc, input: corrections_reference.csv, format: copy}
+  - {dataset: qaqc, input: manual_corrections.csv, format: copy}

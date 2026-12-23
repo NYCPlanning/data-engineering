@@ -116,3 +116,30 @@ stage_config:
         run: bash pluto_build/07_custom_qaqc.sh
         command_type: shell
     destination: edm.publishing.builds
+
+# The transform's scripts write pluto_build/output/; exporting nothing from the engine,
+# this makes that folder the build's output (what's uploaded as build/ and packaged
+# below).
+exports:
+  output_folder: pluto_build/output
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. Files matched to product metadata
+# by file_id; the DOF subset in dof, the QA tables in qaqc.
+package:
+  files:
+  - {dataset: pluto, input: mappluto_gdb.gdb/mappluto_gdb.gdb.zip, format: copy, file_id: mappluto_gdb}
+  - {dataset: pluto, input: mappluto_unclipped_gdb.gdb/mappluto_unclipped_gdb.gdb.zip, format: copy, file_id: mappluto_unclipped_gdb}
+  - {dataset: pluto, input: mappluto/mappluto.shp.zip, format: copy, file_id: mappluto_shp}
+  - {dataset: pluto, input: mappluto_unclipped/mappluto_unclipped.shp.zip, format: copy, file_id: mappluto_unclipped_shp}
+  - {dataset: pluto, input: pluto/pluto.zip, format: copy}
+  - {dataset: pluto, input: version.txt, format: copy}
+  - {dataset: change_file, input: pluto_changes.zip, format: copy}
+  - {dataset: dof, input: dof/pluto.csv, format: copy}
+  - {dataset: dof, input: dof/version.txt, format: copy}
+  - {dataset: qaqc, input: qaqc/qaqc_aggregate.csv, format: copy}
+  - {dataset: qaqc, input: qaqc/qaqc_expected.csv, format: copy}
+  - {dataset: qaqc, input: qaqc/qaqc_mismatch.csv, format: copy}
+  - {dataset: qaqc, input: qaqc/qaqc_null.csv, format: copy}
+  - {dataset: qaqc, input: qaqc/qaqc_outlier.csv, format: copy}
+  - {dataset: qaqc, input: qaqc/qaqc_bbl_diffs.csv, format: copy}
