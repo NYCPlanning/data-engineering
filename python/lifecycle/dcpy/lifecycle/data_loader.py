@@ -158,6 +158,44 @@ def _load_parquet_chunked(
         pg_client.add_pk(ds_table_name, "ogc_fid")
 
 
+def _load_gdb_curves_into_pg(
+    ds: InputDataset,
+    pg_client: postgres.PostgresClient,
+    gdb_path: Path,
+    table_name: str,
+) -> None:
+    """``load_engine: curves`` into Postgres, as into DuckDB: one GDB layer through the
+    curve library, as a linear table plus its arcs in ``<table>_arcs``. Both keep the
+    curve library's ``ogc_fid`` (the layer's row number), so arcs join back to their
+    feature; the geometry column is ``geom`` and column names are lowercase, as ogr2ogr
+    loads a GDB. Reads each file whole, so it's for small layers (template's); large
+    curved inputs build on DuckDB (CSCL)."""
+    layer_name = (ds.custom or {}).get("layer_name")
+    if not layer_name:
+        raise Exception(f"GDB dataset {ds.id} ({table_name}) needs custom.layer_name")
+    with tempfile.TemporaryDirectory() as tmp:
+        linear, arcs = Path(tmp) / "linear.parquet", Path(tmp) / "arcs.parquet"
+        n_rows, stats = layer_to_parquet(gdb_path, layer_name, linear, arcs)
+        if not n_rows:
+            raise Exception(f"{ds.id} layer {layer_name} is empty: nothing to load")
+        import geopandas as gpd
+
+        gdf = gpd.GeoDataFrame(geoparquet.read_df(linear))
+        if gdf.geometry.name != "geom":
+            gdf = gdf.rename_geometry("geom")
+        gdf = gdf.rename(columns=str.lower)
+        arcs_df = pd.read_parquet(arcs)
+    pg_client.insert_dataframe(gdf, table_name)
+    pg_client.execute_query(
+        f'ALTER TABLE "{pg_client.schema}"."{table_name}" ADD PRIMARY KEY (ogc_fid)'
+    )
+    pg_client.insert_dataframe(arcs_df, f"{table_name}_arcs")
+    logger.info(
+        f"Loaded {layer_name} into {table_name} ({n_rows} rows, {stats.curved} curved) "
+        f"and its {stats.arcs} arcs into {table_name}_arcs"
+    )
+
+
 def load_dataset_into_pg(
     ds: InputDataset,
     pg_client: postgres.PostgresClient,
@@ -183,6 +221,10 @@ def load_dataset_into_pg(
         )
 
     match engine, ds.file_type:
+        case "curves", DatasetType.geodatabase:
+            _load_gdb_curves_into_pg(
+                ds, pg_client, _unzipped_gdb(local_dataset_path), ds_table_name
+            )
         case _, DatasetType.pg_dump:
             logger.info(f"DatasetType pg_dump specified, ignoring engine '{engine}'")
             if has_preprocessor:
