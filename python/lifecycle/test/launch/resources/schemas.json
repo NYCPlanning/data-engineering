@@ -74,7 +74,7 @@
   },
   "build": {
     "additionalProperties": false,
-    "description": "Build one product: plan, load, transform, export.",
+    "description": "Build one product: plan, load, transform (and export), package, QA. With `from_build`,\na new build from an earlier build's transform output: package and QA only\n(dcpy.lifecycle.builds.run.from_build).",
     "properties": {
       "product": {
         "description": "Product, e.g. pluto",
@@ -134,6 +134,19 @@
         "description": "Branch or SHA to build from. Not supported yet.",
         "readOnly": true,
         "title": "Git Ref"
+      },
+      "from_build": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Build id (`{timestamp}-{version}`) of an earlier build of this product to build from: its transform output, packaged and QA'd again with the current recipe's package section and product metadata, as a new build. No plan, load or transform: the version, inputs and config are the earlier build's.",
+        "title": "From Build"
       }
     },
     "required": [

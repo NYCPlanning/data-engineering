@@ -332,15 +332,20 @@ def build_dir(recipe: Recipe) -> Path:
     )
 
 
-def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
+def package(
+    recipe_lock_path: Path,
+    product_path: Path | None = None,
+    build_folder: Path | None = None,
+) -> Path:
     """Write the recipe's `package` section into the package dir
-    ({build root}/package/{dataset}/), then run its packaging commands (stage_config
-    builds.package; they see BUILD_DIR / PACKAGE_DIR / QA_DIR). Returns the package dir."""
+    ({build root}/package/{dataset}/), from `build_folder` (default: build_dir), then run
+    its packaging commands (stage_config builds.package; they see BUILD_DIR / PACKAGE_DIR /
+    QA_DIR). Returns the package dir."""
     recipe = plan.recipe_from_yaml(Path(recipe_lock_path))
     assert recipe.package, "No package section in recipe"
     assert recipe.version, "Recipe version must be set for packaging"
     product_path = product_path or Path.cwd()
-    build = build_dir(recipe)
+    build = build_folder or build_dir(recipe)
     package_dir = build_config.get_package_output_dir(recipe.product, recipe.version)
     if package_dir.exists():
         shutil.rmtree(package_dir)
@@ -361,7 +366,9 @@ def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
     if build_config.PACKAGE_STAGE_KEY in recipe.stage_config:
         from dcpy.lifecycle.builds.build import run_build_commands
 
-        os.environ.update(build_config.stage_dirs_env(recipe.product, recipe.version))
+        os.environ.update(
+            build_config.stage_dirs_env(recipe.product, recipe.version, build)
+        )
         run_build_commands(
             product_path=product_path,
             recipe_lock_path=Path(recipe_lock_path),
@@ -372,15 +379,17 @@ def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
 
 
 def package_stage(
-    recipe_lock_path: Path, product_path: Path | None = None
+    recipe_lock_path: Path,
+    product_path: Path | None = None,
+    build_folder: Path | None = None,
 ) -> Path | None:
     """The build's package stage: the recipe's `package` section, or for a recipe without
     one, the parquet-first `exports.package_from_parquet` packaging (export.package) of
     recipes with stage dirs. None for the rest, whose export is their package."""
     recipe = plan.recipe_from_yaml(Path(recipe_lock_path))
     if recipe.package:
-        return package(recipe_lock_path, product_path)
+        return package(recipe_lock_path, product_path, build_folder)
     if recipe.exports and build_config.uses_stage_dirs(recipe):
-        return export.package(recipe_lock_path, product_path)
+        return export.package(recipe_lock_path, product_path, build_folder)
     logger.info(f"{recipe.product} has no package stage")
     return None

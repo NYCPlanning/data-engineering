@@ -814,7 +814,11 @@ def write_documented_shapefile(
     )
 
 
-def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
+def package(
+    recipe_lock_path: Path,
+    product_path: Path | None = None,
+    build_folder: Path | None = None,
+) -> Path:
     """Assemble a `package_from_parquet` export's deliverables in the package dir
     ({DCPY_LIFECYCLE_DATA_DIR}/package/<product>/<version>): copy the build artifacts
     into attachments/, then from the build dir's raw_exports/ (per its manifest) copy
@@ -823,12 +827,17 @@ def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
     product-metadata dataset), all into dataset_files/, plus a shapefile of each layer
     whose entry names one (custom.product_metadata.shapefile). Then run the recipe's packaging
     commands (stage_config builds.package; they see BUILD_DIR / PACKAGE_DIR / QA_DIR)
-    and zip the outputs if the recipe names a zip."""
+    and zip the outputs if the recipe names a zip. `build_folder`: the build output to
+    package (default: the recipe's)."""
     recipe = plan.recipe_from_yaml(Path(recipe_lock_path))
     assert recipe.exports, "No exports defined in recipe"
     assert recipe.version, "Recipe version must be set for packaging"
-    build_folder = recipe.exports.output_folder or build_config.get_build_output_dir(
-        recipe.product, recipe.version, staged=True
+    build_folder = (
+        build_folder
+        or recipe.exports.output_folder
+        or build_config.get_build_output_dir(
+            recipe.product, recipe.version, staged=True
+        )
     )
     package_folder = build_config.get_package_output_dir(recipe.product, recipe.version)
     package_folder.mkdir(parents=True, exist_ok=True)
@@ -895,7 +904,9 @@ def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
     if build_config.PACKAGE_STAGE_KEY in recipe.stage_config:
         from dcpy.lifecycle.builds.build import run_build_commands
 
-        os.environ.update(build_config.stage_dirs_env(recipe.product, recipe.version))
+        os.environ.update(
+            build_config.stage_dirs_env(recipe.product, recipe.version, build_folder)
+        )
         run_build_commands(
             product_path=product_path or Path.cwd(),
             recipe_lock_path=Path(recipe_lock_path),

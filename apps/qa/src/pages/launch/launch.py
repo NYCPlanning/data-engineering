@@ -189,6 +189,17 @@ def _form_tab(job: str, client) -> None:
         fields = [
             replace(f, default=current) if f.name == "version" else f for f in fields
         ]
+    # A build from an earlier build has its version: picked further down, read ahead here.
+    from_build = (
+        st.session_state.get(f"{KEY}_{job}_from_build_{subject_value}")
+        if job == "build" and subject_value
+        else None
+    )
+    if from_build:
+        try:
+            fields = helpers.from_build_fields(fields, from_build)
+        except ValueError:  # not a build id: the request's validation says so
+            pass
     for f in fields:
         if f.name == subject_field:
             continue
@@ -203,6 +214,10 @@ def _form_tab(job: str, client) -> None:
             grid or (current and job not in helpers.DISTRIBUTION_JOBS)
         ):
             key += f"_{subject_value}"  # each starts at its template's or product's default
+        if f.name == "version" and from_build:
+            key += f"_from_{from_build}"  # shows that build's version
+        if f.name == "from_build":
+            key += f"_{subject_value}"  # each product's own builds
         label = f.label + ("" if f.required else " (optional)")
         if f.kind == "bool":
             entered[f.name] = st.checkbox(
@@ -241,13 +256,15 @@ def _form_tab(job: str, client) -> None:
             )
 
     # A version typed (or picked) outside the scheme the template or product declares: what
-    # archiving, planning and publishing would refuse. A dry run doesn't check it.
+    # archiving, planning and publishing would refuse. A dry run doesn't check it, nor a build
+    # from a build, whose version is that build's.
     version_error = None
     if (
         job in helpers.CHECKED_VERSION_JOBS
         and subject_value
         and (entered.get("version") or "").strip()
         and not entered.get("dry_run")
+        and not from_build
     ):
         version_error = _version_error(job, subject_value, entered["version"].strip())
         if version_error:
@@ -257,7 +274,13 @@ def _form_tab(job: str, client) -> None:
         _resolved_destinations(subject_value, entered)
 
     config: dict = {}
-    if job == "build" and subject_value:
+    if job == "build" and subject_value and from_build:
+        st.caption(
+            f"Built from {from_build}: its transform output, inputs and config, packaged and "
+            "QA'd again with the current recipe's package section and product metadata, as "
+            "a new build. No plan, load or transform."
+        )
+    elif job == "build" and subject_value:
         config = _config_section(subject_value, entered.get("recipe_file") or "recipe")
 
     request = None
@@ -302,7 +325,12 @@ def _form_tab(job: str, client) -> None:
     ):
         st.caption(f"Not launchable yet: {error}")
 
-    if job == "build" and subject_value and _has_config(subject_value, entered):
+    if (
+        job == "build"
+        and subject_value
+        and not from_build
+        and _has_config(subject_value, entered)
+    ):
         st.markdown(f"**Config:** {helpers.config_summary(config)}")
 
     if st.button(

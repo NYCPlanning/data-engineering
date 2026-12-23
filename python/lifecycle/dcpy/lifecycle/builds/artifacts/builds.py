@@ -239,6 +239,22 @@ def list_builds(product: str) -> list[str]:
     return get_builds_default_connector().list_versions(product, sort_desc=True)
 
 
+def pull_build_folder(product: str, build: str, destination: Path) -> Path:
+    """Download a build's `build/` folder (its transform output, with its lock file and
+    build_metadata.json) into `destination`. Raises for a build that isn't there, or that
+    failed."""
+    conn = get_builds_default_connector()
+    if not build_exists(product, build):
+        raise FileNotFoundError(f"{product} has no build {build}")
+    if conn.resource_exists(product, build, "failed"):
+        raise ValueError(f"Build {product} {build} failed: there's no output to use")
+    conn.pull_versioned(
+        key=product, version=build, destination_path=destination, stage="build"
+    )
+    logger.info(f"Pulled {product} build {build}'s build/ into {destination}")
+    return destination
+
+
 def read_csv(product: str, build: str, filepath: str, **kwargs) -> pd.DataFrame:
     """Read CSV file from a build.
 

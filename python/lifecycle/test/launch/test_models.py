@@ -42,6 +42,29 @@ def test_build_git_ref_not_supported():
     assert BuildRequest(product="template").recipe_file == "recipe"
 
 
+def test_build_from_build_takes_its_version():
+    request = BuildRequest(product="template", from_build="20261223T0930-24Q3")
+    assert request.version == "24Q3"
+    # the version repeated is the same request
+    assert request == BuildRequest(
+        product="template", from_build="20261223T0930-24Q3", version="24Q3"
+    )
+    assert BuildRequest(product="template").from_build is None
+
+
+def test_build_from_build_rejects():
+    with pytest.raises(ValidationError, match="should be '{timestamp}-{version}'"):
+        BuildRequest(product="template", from_build="24Q3")
+    with pytest.raises(ValidationError, match="is version 24Q3, not 24Q4"):
+        BuildRequest(
+            product="template", from_build="20261223T0930-24Q3", version="24Q4"
+        )
+    with pytest.raises(ValidationError, match="leave config empty"):
+        BuildRequest(
+            product="template", from_build="20261223T0930-24Q3", config={"fix": True}
+        )
+
+
 def test_publish_rejects_acl_and_bad_revision():
     # Nothing is published public any more, so acl isn't a field.
     with pytest.raises(ValidationError):

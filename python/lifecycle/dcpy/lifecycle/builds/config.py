@@ -134,12 +134,14 @@ def get_qa_output_dir(product: str, version: str) -> Path:
     return get_build_root(product, version) / "qa"
 
 
-def stage_dirs_env(product: str, version: str) -> dict[str, str]:
-    """BUILD_DIR / PACKAGE_DIR / QA_DIR, for a stage-dirs recipe's stage commands."""
+def stage_dirs_env(
+    product: str, version: str, build_dir: Path | None = None
+) -> dict[str, str]:
+    """BUILD_DIR / PACKAGE_DIR / QA_DIR, for a stage-dirs recipe's stage commands.
+    `build_dir`: the build folder the stage was given (default: the build's own)."""
+    build_dir = build_dir or get_build_output_dir(product, version, staged=True)
     return {
-        "BUILD_DIR": str(
-            get_build_output_dir(product, version, staged=True).absolute()
-        ),
+        "BUILD_DIR": str(build_dir.absolute()),
         "PACKAGE_DIR": str(get_package_output_dir(product, version).absolute()),
         "QA_DIR": str(get_qa_output_dir(product, version).absolute()),
     }

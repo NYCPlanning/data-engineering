@@ -279,7 +279,7 @@ def test_build_promote_approve_publish_distribute(cleared: Stack):
 
     # build: every stage, uploaded to the builds bucket (at its root, nothing in products) and
     # reported as a partition of template/builds
-    build_run = _execute(stack, "build", "plan", {"product": PRODUCT})
+    build_run = _execute(stack, "build", "build_request", {"product": PRODUCT})
     builds = {k.split("/")[1] for k in stack.list_blob(BUILDS, f"{PRODUCT}/")}
     assert not stack.list_blob(PUBLISHING, f"builds/{PRODUCT}/")
     assert len(builds) == 1, builds

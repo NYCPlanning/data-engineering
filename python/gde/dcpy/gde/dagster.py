@@ -29,7 +29,7 @@ REPOSITORY = "__repository__"
 # job -> the op whose config takes the request. Mirrors the jobs in apps/dagster.
 JOB_OPS = {
     "ingest": "run_ingest",
-    "build": "plan",
+    "build": "build_request",
     "promote": "promote_build",
     "publish": "publish_draft",
     "package_datasets": "package_version",

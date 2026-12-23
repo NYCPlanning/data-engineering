@@ -79,14 +79,20 @@ def check_gdb_metadata(recipe: Recipe) -> None:
     logger.info("FGDB layer metadata matches the packaged layers' fields")
 
 
-def run_qa(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
+def run_qa(
+    recipe_lock_path: Path,
+    product_path: Path | None = None,
+    build_folder: Path | None = None,
+) -> Path:
+    """The recipe's QA commands, with BUILD_DIR the build output QA'd (`build_folder`,
+    default: the build's own). Returns the QA dir."""
     recipe = plan.recipe_from_yaml(Path(recipe_lock_path))
     assert recipe.version, "Recipe version must be set for QA"
     if build_config.QA_STAGE_KEY not in recipe.stage_config:
         raise ValueError(
             f"Recipe has no stage_config.{build_config.QA_STAGE_KEY}.commands to run"
         )
-    dirs = build_config.stage_dirs_env(recipe.product, recipe.version)
+    dirs = build_config.stage_dirs_env(recipe.product, recipe.version, build_folder)
     Path(dirs["QA_DIR"]).mkdir(parents=True, exist_ok=True)
     os.environ.update(dirs)
     logger.info(f"Running QA for {recipe.product} {recipe.version}: {dirs}")
