@@ -10,11 +10,17 @@ reviewers find it where they approve it. A source that takes no requests ignores
 that fails raises: promote checks first (`check_review_requests`), so a source missing its
 configuration fails before anything is promoted.
 
+An approved draft of a version not yet published publishes as that version. One of a version
+already published publishes as its next patch when it's newer than every draft that version
+and its patches were published from, and not from a build one of them was (`to_publish`).
+
     dcpy lifecycle approvals list template
     dcpy lifecycle approvals approve template 24Q3 1 --approver me
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 
 import typer
@@ -129,6 +135,118 @@ def approval_for(product: str, version: str, revision: str) -> Approval | None:
         if a.product == product and a.version == version and a.revision == revision
     ]
     return min(found, key=lambda a: a.time) if found else None
+
+
+@dataclass(frozen=True)
+class PublishedFrom:
+    """The draft a published version came from, as its build_metadata.json records it."""
+
+    version: str
+    revision: str | None  # the draft revision's label; None when it isn't recorded
+    build_id: str | None
+
+
+@dataclass(frozen=True)
+class ToPublish:
+    """What an approval publishes: `version` (the draft's own, or its next patch), or nothing
+    (None), and why."""
+
+    version: str | None
+    is_patch: bool
+    reason: str
+
+
+def _revision_num(label: str) -> int:
+    from dcpy.lifecycle import versions
+
+    return versions.parse_draft_version(label).revision_num
+
+
+def to_publish(
+    approval: Approval,
+    published_versions: list[str],
+    published_from: Callable[[str], PublishedFrom],
+    draft_build_id: Callable[[], str | None],
+) -> ToPublish:
+    """What an approved draft revision R of version V publishes as, given the product's
+    published versions:
+
+    - V isn't published: V.
+    - R, or the build R was promoted from, is already published as V or one of its patches:
+      nothing. So an approval publishes at most once.
+    - R is older than the newest draft revision V or a patch of it was published from:
+      nothing.
+    - None of them records its draft revision (published before that was recorded): nothing,
+      since there's no telling; publish a patch by hand.
+    - Otherwise R is newer: V's next patch (26v2.1 -> 26v2.1.1, 26v2.1.1 -> 26v2.1.2).
+
+    `published_from` reads what a published version came from, and `draft_build_id` the
+    build R was promoted from; both are called only when V is published."""
+    from dcpy.lifecycle import versions
+
+    version, revision = approval.version, approval.revision
+    assert revision, f"{approval.product} {version}'s approval isn't a draft's"
+    if version not in published_versions:
+        return ToPublish(version, False, f"{version} isn't published")
+    num = _revision_num(revision)
+    records = [
+        published_from(v) for v in versions.release_of(version, published_versions)
+    ]
+    known = [r for r in records if r.revision]
+    for r in known:
+        if _revision_num(r.revision) == num:  # type: ignore[arg-type]
+            return ToPublish(
+                None, False, f"draft {revision} is published as {r.version}"
+            )
+    if not known:
+        return ToPublish(
+            None,
+            False,
+            f"no published {version} records its draft revision: publish a patch by hand",
+        )
+    newest = max(known, key=lambda r: _revision_num(r.revision))  # type: ignore[arg-type]
+    if num < _revision_num(newest.revision):  # type: ignore[arg-type]
+        return ToPublish(
+            None,
+            False,
+            f"draft {revision} is older than draft {newest.revision}, published as "
+            f"{newest.version}",
+        )
+    build_id = draft_build_id()
+    for r in records:
+        if build_id and r.build_id == build_id:
+            return ToPublish(
+                None,
+                False,
+                f"draft {revision}'s build {build_id} is published as {r.version}",
+            )
+    return ToPublish(
+        versions.next_patch(version, published_versions),
+        True,
+        f"draft {revision} is newer than draft {newest.revision}, published as "
+        f"{newest.version}",
+    )
+
+
+def published_from(product: str, version: str) -> PublishedFrom:
+    """What a published version came from: its build_metadata.json's draft revision (or its
+    approval's, for one published before the revision was recorded) and build id."""
+    from dcpy.lifecycle.builds.artifacts import published
+
+    md = published.get_metadata(product, version)
+    revision = md.draft_revision_name or (md.approval and md.approval.revision)
+    return PublishedFrom(version, revision or None, md.build_id)
+
+
+def draft_build_id(product: str, version: str, revision: str) -> str | None:
+    """The build a draft revision was promoted from, or None when it isn't recorded or the
+    draft is gone."""
+    from dcpy.lifecycle.builds.artifacts import drafts
+
+    try:
+        return drafts.get_metadata(product, f"{version}.{revision}").build_id
+    except FileNotFoundError:
+        return None
 
 
 app = typer.Typer(add_completion=False)

@@ -130,3 +130,98 @@ def test_request_review_goes_to_the_source(source: _Source, monkeypatch):
     assert approvals.request_review(request) == "link"
     assert seen == [request]
     assert request.draft == "26v1/2-fixes"
+
+
+# to_publish: what an approved draft publishes as
+
+V = "26v2.1"
+
+
+def _published(records: dict[str, tuple[str | None, str | None]]):
+    """{version: (draft revision, build id)} -> a published_from that records what it read."""
+    read: list[str] = []
+
+    def published_from(version: str) -> approvals.PublishedFrom:
+        read.append(version)
+        revision, build_id = records[version]
+        return approvals.PublishedFrom(version, revision, build_id)
+
+    published_from.read = read  # type: ignore[attr-defined]
+    return published_from
+
+
+def _to_publish(revision: str, records: dict, build_id: str | None = "b-new"):
+    def draft_build_id():
+        return build_id
+
+    return approvals.to_publish(
+        _approval(version=V, revision=revision),
+        ["26v1", "26v2", *records],
+        published_from=_published(records),
+        draft_build_id=draft_build_id,
+    )
+
+
+def test_unpublished_version_publishes_as_itself():
+    def no_reads(_):
+        raise AssertionError("nothing to read")
+
+    target = approvals.to_publish(
+        _approval(version=V, revision="1"),
+        ["26v1", "26v2"],
+        published_from=no_reads,
+        draft_build_id=no_reads,  # type: ignore[arg-type]
+    )
+    assert (target.version, target.is_patch) == (V, False)
+
+
+def test_newer_revision_publishes_the_next_patch():
+    target = _to_publish("2-fixes", {V: ("1", "b-1")})
+    assert (target.version, target.is_patch) == ("26v2.1.1", True)
+    assert "newer than draft 1" in target.reason
+
+
+def test_patch_of_a_patch():
+    target = _to_publish("3", {V: ("1", "b-1"), "26v2.1.1": ("2-fixes", "b-2")})
+    assert (target.version, target.is_patch) == ("26v2.1.2", True)
+
+
+def test_same_revision_is_skipped():
+    target = _to_publish("1", {V: ("1", "b-1")})
+    assert target.version is None
+    assert "published as 26v2.1" in target.reason
+
+
+def test_same_revision_published_as_a_patch_is_skipped():
+    target = _to_publish("2-fixes", {V: ("1", "b-1"), "26v2.1.1": ("2-fixes", "b-2")})
+    assert target.version is None
+    assert "published as 26v2.1.1" in target.reason
+
+
+def test_older_revision_is_skipped():
+    target = _to_publish("2", {V: ("1", "b-1"), "26v2.1.1": ("3", "b-3")})
+    assert target.version is None
+    assert "older than draft 3" in target.reason
+
+
+def test_a_revision_of_a_published_build_is_skipped():
+    target = _to_publish("2", {V: ("1", "b-1")}, build_id="b-1")
+    assert target.version is None
+    assert "build b-1" in target.reason
+
+
+def test_unrecorded_revisions_are_skipped():
+    target = _to_publish("2", {V: (None, None)})
+    assert target.version is None
+    assert "by hand" in target.reason
+
+
+def test_reads_only_the_versions_release():
+    published_from = _published({V: ("1", "b-1"), "26v2.1.1": ("2", "b-2")})
+    approvals.to_publish(
+        _approval(version=V, revision="3"),
+        ["26v2", V, "26v2.1.1", "26v2.2", "not-a-version"],
+        published_from=published_from,
+        draft_build_id=lambda: None,
+    )
+    assert published_from.read == [V, "26v2.1.1"]  # type: ignore[attr-defined]

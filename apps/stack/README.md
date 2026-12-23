@@ -100,8 +100,11 @@ issue is `stack-destination/reviews/template/24Q3/1.json`. The approval is a mar
 draft's GitHub QA issue, `dcpy lifecycle approvals list` lists them). Within a few seconds the
 sensor launches a `publish` run (Runs, tag `approver`), which writes
 `products/template/24Q3/published/` with the approval in its `build_metadata.json`, and
-reports partition `24Q3` of `template/published`. Published versions are immutable: to publish
-24Q3 again, clear `template/24Q3/` first, as the test does.
+reports partition `24Q3` of `template/published`. Published versions are immutable: approve a
+newer draft (promote another build, as draft 2) and the sensor publishes it as the patch
+`24Q3.1`, its `build_metadata.json` naming draft 2, its build and the approval
+(`tests/test_builds.py::test_an_approved_newer_draft_publishes_a_patch`). To publish 24Q3 itself
+again, clear `template/24Q3/` first, as the tests do.
 
 Publish copies the build's packages with the rest, into
 `products/template/24Q3/published/package/{dataset}/`, and reports each as partition `24Q3` of
