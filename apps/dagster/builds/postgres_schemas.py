@@ -10,6 +10,7 @@ from dagster import (
     Failure,
     Field,
     MaterializeResult,
+    Noneable,
     ScheduleDefinition,
     asset,
     define_asset_job,
@@ -30,14 +31,25 @@ from dagster import (
             default_value=7,
             description="Keep builds' schemas younger than this, uploaded or not",
         ),
+        "keep_days": Field(
+            Noneable(int),
+            default_value=None,
+            description=(
+                "Drop a build's schema this many days after its build started, unless it "
+                "backs an open draft. Unset: DCPY_BUILD_SCHEMA_KEEP_DAYS, or 14"
+            ),
+        ),
     },
 )
 def postgres_schemas(context: AssetExecutionContext) -> MaterializeResult:
     from dcpy.gde import postgres_schemas as gde_postgres_schemas
 
     config = context.op_config
+    keep_days = config["keep_days"]
     result = gde_postgres_schemas.sync(
-        dry_run=config["dry_run"], grace=timedelta(days=config["grace_days"])
+        dry_run=config["dry_run"],
+        grace=timedelta(days=config["grace_days"]),
+        keep=timedelta(days=keep_days) if keep_days is not None else None,
     )
     created, dropped = (
         ("Would create", "Would drop") if result.dry_run else ("Created", "Dropped")

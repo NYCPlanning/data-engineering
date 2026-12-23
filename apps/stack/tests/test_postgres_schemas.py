@@ -1,7 +1,8 @@
 """The `postgres_schemas` asset: materializing it creates an expected build database
 (`template`, in dcpy/gde/postgres_schemas.yml) when it's missing, and drops a build's schema
 whose build is gone from the builds store, keeping one whose build is there and a schema of
-neither kind. The schemas are in that database, where template's builds go.
+neither kind. The schemas are in that database, where template's builds go. `keep_days` is set
+far out so that only the builds store decides (the unit tests cover open drafts).
 
 Branch-named schemas are left alone: the runner has no GHP_TOKEN."""
 
@@ -17,12 +18,20 @@ STALE = "template_20200101t0000_24q3"
 LIVE = "template_20200102t0000_24q3"
 OTHER = "stack_postgres_schemas_test"
 SEEDED = {STALE, f"{STALE}__tests", LIVE, OTHER}
+# Longer than the seeded builds are old, so their age alone drops neither.
+KEEP_DAYS = 100 * 365
 
 
 def _materialize(stack: Stack, *, dry_run: bool = False) -> None:
     stack.materialize(
         "postgres_schemas",
-        {"ops": {"postgres_schemas": {"config": {"dry_run": dry_run}}}},
+        {
+            "ops": {
+                "postgres_schemas": {
+                    "config": {"dry_run": dry_run, "keep_days": KEEP_DAYS}
+                }
+            }
+        },
     )
 
 
