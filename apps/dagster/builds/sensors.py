@@ -1,6 +1,8 @@
 """Sensors on the publishing stores and on approvals.
 
-- `builds_mirror`: builds, drafts, published versions, packages and distribution receipts
+- `builds_mirror`: builds, drafts, published versions, packages (a published version's
+  `package/{dataset}/` folders and the packages made from BYTES;
+  dcpy.lifecycle.stores.packages) and distribution receipts
   written outside Dagster (GitHub Actions, the dcpy CLI, a bulk copy) become partitions and
   materializations of the product assets, a receipt of its destination's asset. dcpy lists a
   batch of products per tick, round-robin (dcpy.lifecycle.builds.artifacts.listing.listed_since). What has no asset
@@ -13,13 +15,14 @@
   upload has settled (no file newer than DAGSTER_INBOX_SETTLE_SECONDS) and unless the version is
   published. The upload is the approval. The run key is the upload and its newest file's time,
   so an upload that failed to collect launches again once it's replaced.
-- `auto_distribute`: when a `package_datasets` run finishes, launch `distribute` for each package
-  it reported, to that dataset's destinations without `auto: false`. It reads the package runs,
-  not the assets, so packages the mirror reports (a backfill, a copy) are never pushed. The run
-  key is (product, version, dataset), so each package launches distribute once; re-pushes are
-  launched by hand. Stopped by default (DAGSTER_AUTO_DISTRIBUTE turns it on; the stack sets
-  it): turning it on is the switch for pushing to Open Data from here. Its pushes publish
-  Socrata's revision (`publish`).
+- `auto_distribute`: when a `publish` run (packages built in the build, published with the
+  version) or a `package_datasets` run (packages made from BYTES) finishes, launch `distribute`
+  for each package it reported, to that dataset's destinations without `auto: false`. It reads
+  those runs, not the assets, so packages the mirror reports (a backfill, a copy) are never
+  pushed. The run key is (product, version, dataset), so each package launches distribute
+  once; re-pushes are launched by hand. Stopped by default (DAGSTER_AUTO_DISTRIBUTE turns it
+  on; the stack sets it): turning it on is the switch for pushing to Open Data from here. Its
+  pushes publish Socrata's revision (`publish`).
 
 No sensor watches what's live on a destination: the `live_version` asset checks (checks.py)
 compare it with the receipts, on a schedule.
@@ -223,6 +226,11 @@ def make_inbox_sensor(product_names: list[str]):
     return inbox_uploads
 
 
+# The jobs whose runs report packages: publish (packages built in the build, published with
+# the version) and package_datasets (packages made from BYTES).
+PACKAGING_JOBS = (publish_job.name, package_job.name)
+
+
 def distribute_run_key(product: str, version: str, dataset: str) -> str:
     return f"distribute:{product}/{version}/{dataset}"
 
@@ -258,47 +266,59 @@ def make_auto_distribute_sensor(product_names: list[str]):
         default_status=DefaultSensorStatus.RUNNING
         if auto_distribute_on()
         else DefaultSensorStatus.STOPPED,
-        description="Launches distribute for each package a package_datasets run reports, to "
-        "its dataset's destinations without `auto: false`, once.",
+        description="Launches distribute for each package a publish or package_datasets run "
+        "reports, to its dataset's destinations without `auto: false`, once.",
     )
     def auto_distribute(context: SensorEvaluationContext):
         from dcpy.lifecycle import product_metadata
         from dcpy.lifecycle.launch import DistributeRequest
 
-        # The cursor is the last package run seen, by when it finished. The first tick starts
-        # from the latest one, so turning the sensor on pushes nothing packaged before.
-        finished = RunsFilter(job_name=package_job.name, statuses=_FINISHED)
+        # The cursor is the last packaging run seen (publish or package_datasets), by when it
+        # finished. The first tick starts from the latest one, so turning the sensor on
+        # pushes nothing packaged before.
         if context.cursor is None:
-            latest = context.instance.get_run_records(
-                finished, limit=1, order_by="update_timestamp"
-            )
-            after = latest[0].update_timestamp.timestamp() if latest else 0.0
-            context.update_cursor(str(after))
+            latest = [
+                r.update_timestamp.timestamp()
+                for job in PACKAGING_JOBS
+                for r in context.instance.get_run_records(
+                    RunsFilter(job_name=job, statuses=_FINISHED),
+                    limit=1,
+                    order_by="update_timestamp",
+                )
+            ]
+            context.update_cursor(str(max(latest, default=0.0)))
             return SkipReason(
                 "Started: distributing packages from runs finished from now on"
             )
 
-        after = float(context.cursor)
-        records = context.instance.get_run_records(
-            RunsFilter(
-                job_name=package_job.name,
-                statuses=_FINISHED,
-                updated_after=datetime.fromtimestamp(after, tz=timezone.utc),
+        after = datetime.fromtimestamp(float(context.cursor), tz=timezone.utc)
+        records = sorted(
+            (
+                r
+                for job in PACKAGING_JOBS
+                for r in context.instance.get_run_records(
+                    RunsFilter(job_name=job, statuses=_FINISHED, updated_after=after),
+                    order_by="update_timestamp",
+                    ascending=True,
+                )
             ),
-            order_by="update_timestamp",
-            ascending=True,
+            key=lambda r: r.update_timestamp,
         )
         if not records:
-            return SkipReason("No package runs finished")
+            return SkipReason("No publish or package runs finished")
         context.update_cursor(str(records[-1].update_timestamp.timestamp()))
 
         org_md = None
         requests = []
+        # A package reported twice (e.g. published, then a package run) launches once.
+        seen: set[str] = set()
         for record in records:
             run_id = record.dagster_run.run_id
             for product, version, dataset in packaged_by_run(context.instance, run_id):
-                if product not in known:
+                run_key = distribute_run_key(product, version, dataset)
+                if product not in known or run_key in seen:
                     continue
+                seen.add(run_key)
                 org_md = org_md or product_metadata.load()
                 paths = org_md.query_auto_destinations(
                     product_ids={product}, dataset_ids={dataset}
@@ -317,13 +337,15 @@ def make_auto_distribute_sensor(product_names: list[str]):
                 )
                 requests.append(
                     RunRequest(
-                        run_key=distribute_run_key(product, version, dataset),
+                        run_key=run_key,
                         run_config=run_config("distribute", request),
                         tags={"product": product, "package_run": run_id},
                     )
                 )
         if not requests:
-            return SkipReason(f"{len(records)} package run(s), nothing to distribute")
+            return SkipReason(
+                f"{len(records)} publish or package run(s), nothing to distribute"
+            )
         return requests
 
     return auto_distribute

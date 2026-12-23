@@ -24,15 +24,20 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
 - `promote` (PromoteRequest): an uploaded build to a new draft revision, reported as a
   partition of `<product>/drafts`, then (unless `request_review` is off) a review of it
   requested from the approvals source, in its own op.
-- `publish` (PublishRequest): a draft to its published version, reported as a partition of
-  `<product>/published`, with the approval dcpy recorded.
-- `package_datasets` (PackageRequest): writes a version's dataset packages to the published store,
-  assembled from a source in product metadata (e.g. BYTES). Each package written is reported as
-  a partition (the version) of `<product>/<dataset>.package`; one already there with the same
-  files isn't. The auto_distribute sensor distributes what it reports.
-- `distribute` (DistributeRequest): pushes a version's dataset packages to the product
-  metadata's destinations, each push leaving a distribution receipt; each one that succeeds is reported as
-  a partition (the version) of `<product>/<dataset>.<destination>`, with its receipt.
+- `publish` (PublishRequest): a draft to its published version (every stage folder, the
+  build's packages among them), reported as a partition of `<product>/published`, with the
+  approval dcpy recorded, and each package published with it (each `published/package/{dataset}/`
+  folder) as a partition (the version) of `<product>/<dataset>.package`. The auto_distribute sensor distributes what it reports.
+- `package_datasets` (PackageRequest): the stopgap for products packaged from BYTES: writes a
+  version's dataset packages to the published store's `packages/`, assembled from a source in
+  product metadata. Refuses a dataset the version was published with. Each package written is
+  reported as a partition (the version) of `<product>/<dataset>.package`; one already there
+  with the same files isn't. The auto_distribute sensor distributes what it reports.
+- `distribute` (DistributeRequest): pushes a version's dataset packages
+  (dcpy.lifecycle.stores.packages.package_key: the published package, or the one made from
+  BYTES) to the product metadata's destinations, each push leaving a distribution receipt;
+  each one that succeeds is reported as a partition (the version) of
+  `<product>/<dataset>.<destination>`, with its receipt.
 - `collect` (CollectRequest): a product we don't build (dcpy.lifecycle.builds.collect). One op
   collects the upload (or its files at a destination, e.g. BYTES) into a build, reported as a
   partition of `<product>/builds`; the next publishes that build with no draft, reported as a
@@ -394,6 +399,7 @@ def publish_op(context: OpExecutionContext) -> None:
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
     from dcpy.lifecycle.builds.artifacts import published
+    from dcpy.lifecycle.stores import packages
 
     request = _request(context, PublishRequest)
     key = run.publish(
@@ -404,6 +410,11 @@ def publish_op(context: OpExecutionContext) -> None:
     )
     approval = published.get_metadata(request.product, key.version).approval
     context.log.info(f"Published {key}")
+    # The packages the build made, published with the version: the auto_distribute sensor
+    # distributes what this reports.
+    found = packages.published_packages(request.product, key.version)
+    for dataset, path in sorted(found.items()):
+        context.log.info(f"Package of {request.product}.{dataset}: {path}")
     reporting.report(
         context,
         [
@@ -413,7 +424,11 @@ def publish_op(context: OpExecutionContext) -> None:
                 path=key.path,
                 draft_revision=request.draft_revision_num or "latest",
                 **_approval_metadata(approval),
-            )
+            ),
+            *(
+                reporting.packaged(request.product, dataset, key.version, package=path)
+                for dataset, path in sorted(found.items())
+            ),
         ],
     )
 

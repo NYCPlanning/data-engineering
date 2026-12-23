@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from dcpy.lifecycle import products
 from dcpy.lifecycle.builds import connector
+from dcpy.lifecycle.stores import packages
 from dcpy.lifecycle.stores.models import LAYOUT
 
 
@@ -47,7 +48,7 @@ def list_product(product: str) -> ProductArtifacts:
         builds=sorted(LAYOUT.list_builds(name, builds.storage)),
         drafts=sorted(LAYOUT.list_drafts(name, drafts.storage)),
         published=list_published(product),
-        packages=sorted(LAYOUT.list_packages(name, published.storage)),
+        packages=sorted(packages.list_packages(product, published.storage)),
         receipts=sorted(LAYOUT.list_receipts(name, published.storage)),
     )
 

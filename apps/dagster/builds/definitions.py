@@ -28,7 +28,11 @@ _products = assets.buildable_products()
 # Products we don't build: no drafts, and the inbox sensor collects their uploads.
 _collected = assets.collected_products()
 _destinations = assets.destinations(_products)
-_distribution = assets.distribution_specs(_destinations)
+# Package assets: datasets packaged in the build (recipes' package sections) and datasets
+# with destinations.
+_distribution = assets.distribution_specs(
+    _destinations, assets.packaged_in_build(_products)
+)
 
 _defs = Definitions(
     assets=[
