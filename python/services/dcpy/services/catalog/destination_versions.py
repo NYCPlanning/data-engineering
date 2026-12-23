@@ -16,6 +16,9 @@ has `stated_latest_version(key)` and that returns a listed version (Bytes: the p
 Release"); else the newest by the product's version scheme (dcpy.lifecycle.versions,
 product_versions), never the one seen last; none is latest when the scheme can't tell. A listing that comes back empty (e.g. an Open Data description without a
 version) clears latest; one that fails leaves the rows alone.
+
+`live` reads back what's recorded live on destinations, for comparing with their newest
+distribution receipts (dcpy.lifecycle.distribute.live).
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from typing import Any
 from dcpy.lifecycle import product_metadata, product_versions, versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.destination_versions import VersionRef, published_store
+from dcpy.lifecycle.distribute.live import Live
 from dcpy.product_metadata.models.metadata.product import STORAGE_DESTINATION_TYPE
 from dcpy.utils.logging import logger
 
@@ -318,6 +322,35 @@ class CatalogDestinationIndex:
             logger.warning(f"Catalog unavailable, listing {store} instead: {e}")
             return [None] * len(refs)
         return latest_from_rows(rows, refs)
+
+
+def live(
+    store: str, keys: Iterable[str], *, conn_url: str | None = None
+) -> dict[str, Live]:
+    """{destination key: what the catalog last recorded live there} for `keys` in `store`.
+    A key the catalog has no rows for is left out; one whose last listing was empty has
+    version None. Raises when the catalog can't be queried."""
+    wanted = set(keys)
+    if not wanted:
+        return {}
+    rows = [
+        r
+        for r in db.query(
+            DESTINATION, store=store, keys=sorted(wanted), conn_url=conn_url
+        )
+        if r.key in wanted
+    ]
+    found: dict[str, Live] = {}
+    for key in sorted({r.key for r in rows}):
+        of_key = [r for r in rows if r.key == key]
+        latest = next((r for r in of_key if r.is_latest), None)
+        row = latest or of_key[0]  # every row of a key has the same details
+        found[key] = Live(
+            version=latest.version if latest else None,
+            url=row.details.get(URL),
+            as_of=max((r.refreshed_at for r in of_key if r.refreshed_at), default=None),
+        )
+    return found
 
 
 # The `dcpy.lifecycle.destination_version_indexes` entry point.

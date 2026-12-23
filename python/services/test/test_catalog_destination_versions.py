@@ -10,6 +10,7 @@ import pytest
 from dcpy.lifecycle import destination_versions as lifecycle_dv
 from dcpy.lifecycle import events
 from dcpy.lifecycle.destination_versions import VersionRef
+from dcpy.lifecycle.distribute.live import Live
 from dcpy.services.catalog import db, lifecycle_events
 from dcpy.services.catalog import destination_versions as dv
 
@@ -328,3 +329,25 @@ def test_version_published_event_relists_the_product(table, stores):
     )
     assert stores[PUBLISHED_STORE].asked == ["pluto"]
     assert table.latest(PUBLISHED_STORE, "pluto") == ["26v1"]
+
+
+def test_live_reads_back_what_was_recorded(table, stores):
+    dv.refresh()
+    stores["open_data"].live["pluto.pluto.socrata"] = "25v4"
+    stores["open_data"].live["pluto.mappluto.socrata"] = ""  # no version stated
+    dv.refresh()
+    found = dv.live(
+        "open_data",
+        ["pluto.pluto.socrata", "pluto.mappluto.socrata", "lion.lion.socrata"],
+    )
+    assert found == {
+        "pluto.pluto.socrata": Live("25v4"),
+        "pluto.mappluto.socrata": Live(None),
+    }
+    assert dv.live("open_data", []) == {}
+
+
+def test_live_raises_when_the_catalog_does(monkeypatch):
+    monkeypatch.setattr(db, "query", mock.Mock(side_effect=OSError("db down")))
+    with pytest.raises(OSError):
+        dv.live("open_data", ["pluto.pluto.socrata"])

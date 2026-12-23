@@ -1,6 +1,7 @@
 from dagster import Definitions
 
 from . import assets
+from .checks import live_version_definitions
 from .jobs import (
     build_job,
     collect_job,
@@ -26,9 +27,10 @@ from .sensors import (
 _products = assets.buildable_products()
 # Products we don't build: no drafts, and the inbox sensor collects their uploads.
 _collected = assets.collected_products()
-_distribution = assets.distribution_specs(assets.destinations(_products))
+_destinations = assets.destinations(_products)
+_distribution = assets.distribution_specs(_destinations)
 
-defs = Definitions(
+_defs = Definitions(
     assets=[
         *(
             spec
@@ -56,3 +58,6 @@ defs = Definitions(
     ],
     schedules=[published_grid_daily, postgres_schemas_daily],
 )
+
+# Whether each destination that states its live version (Open Data) has the one last pushed.
+defs = Definitions.merge(_defs, live_version_definitions(_destinations))

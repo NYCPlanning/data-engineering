@@ -284,7 +284,8 @@ daemon wait for its ticks (`Stack.wait_for_ticks`), not fixed sleeps.
 (ingest, the mirror sensor; comprehensive: v2 then v1, the early exit),
 `test_ingest_schedule.py` (an ingest group's schedule: a run per template; comprehensive: the
 early exit on the next tick), `test_catalog.py` (the daily catalog refresh of both recipes
-stores), `test_builds.py` (build, promote, approve, publish, distribute),
+stores), `test_live_versions.py` (the Open Data `live_version` checks, against a seeded
+receipt and catalog row), `test_builds.py` (build, promote, approve, publish, distribute),
 `test_de_tools.py` and `test_de_tools_proxy.py` (de-tools; see
 [Launch from de-tools](#launch-from-de-tools)).
 
