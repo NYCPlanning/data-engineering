@@ -1,10 +1,12 @@
-"""A product version's dataset packages, kept in the published store at
-`{product}/{version}/packages/{dataset}/` (dcpy.lifecycle.stores.packages). Distribute pushes
-them from there.
+"""The stopgap: a product version's dataset packages made from BYTES after publish, kept in the
+published store at `{product}/{version}/packages/{dataset}/` (dcpy.lifecycle.stores.packages).
+Distribute pushes them from there.
 
 Each package is assembled from a source: a destination in the dataset's product metadata
 whose files are pulled through the connector of its type (e.g. BYTES, where GIS edits our
-published files by hand). Later, packages will be generated from the published version."""
+published files by hand). A product whose recipe has a `package` section packages in its build
+instead, and its packages are published with the version; this refuses it. The path goes once
+GIS's steps move into package sections."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,6 +83,11 @@ def request_datasets(request: PackageRequest, org_md=None) -> list[str]:
 
 
 def run_request(request: PackageRequest) -> list[PackageAssembleResult]:
+    if packages.packages_in_build(request.product):
+        raise ValueError(
+            f"{request.product} packages in its build (its recipe's package section): "
+            "its packages are published with each version, not made from a source"
+        )
     org_md = product_metadata.load()
     datasets = request_datasets(request, org_md)
     assert datasets, (

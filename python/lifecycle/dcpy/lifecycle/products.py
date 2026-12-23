@@ -70,6 +70,26 @@ def is_collected(recipe_path: Path) -> bool:
     return recipe.get("collect") is True
 
 
+def recipe_package_datasets(recipe_path: Path) -> list[str]:
+    """The datasets(-variants) a recipe's `package` section packages in the build, sorted;
+    none without one. Read as plain YAML, like is_collected: only the entries' `dataset`."""
+    recipe = yaml.safe_load(recipe_path.read_text()) or {}
+    files = (recipe.get("package") or {}).get("files") or []
+    found: set[str] = set()
+    for entry in files:
+        dataset = entry.get("dataset") if isinstance(entry, dict) else None
+        found.update([dataset] if isinstance(dataset, str) else dataset or [])
+    return sorted(found)
+
+
+def package_datasets(product: str, products_dir: Path | None = None) -> list[str]:
+    """The datasets `product`'s build packages, from its recipe's `package` section: their
+    packages are published with each version. Empty for a product without a recipe or a
+    package section, whose packages (if any) are made from BYTES after publish."""
+    recipe = (products_dir or PRODUCTS_DIR) / product_name(product) / RECIPE_FILE
+    return recipe_package_datasets(recipe) if recipe.is_file() else []
+
+
 def publishing_name(product: str) -> str:
     """A product's prefix in the publishing store. A publishing name passes through."""
     return _PUBLISHING_NAMES.get(product, product)

@@ -103,17 +103,14 @@ sensor launches a `publish` run (Runs, tag `approver`), which writes
 reports partition `24Q3` of `template/published`. Published versions are immutable: to publish
 24Q3 again, clear `template/24Q3/` first, as the test does.
 
-Then package it: the dataset's files, pulled from its published files (the `published` source
-in template's product metadata), land in `products/template/24Q3/packages/template/`, reported
-as partition `24Q3` of `template/template.package` (group `product_template_distribution`):
+Publish copies the build's packages with the rest, into
+`products/template/24Q3/published/package/{dataset}/`, and reports each as partition `24Q3` of
+its dataset's package asset (`template/template.package`, `template/template_by_borough.package`,
+..., group `product_template_distribution`). Nothing is packaged after publish: `package_datasets`
+is for products packaged from BYTES, and refuses template.
 
-```bash
-python apps/stack/launch.py package_datasets '{"product": "template", "source": "published",
-  "version": "24Q3"}'
-```
-
-Within a few seconds the `auto_distribute` sensor (running in the stack; `DAGSTER_AUTO_DISTRIBUTE`)
-launches a `distribute` run (Runs, run key `distribute:template/24Q3/template`) to template's
+Within a few seconds of the publish, the `auto_distribute` sensor (running in the stack;
+`DAGSTER_AUTO_DISTRIBUTE`) launches a `distribute` run (Runs, run key `distribute:template/24Q3/template`) to template's
 destinations without `auto: false`, the stack's two: `stack_blob` and `stack_sftp`. To push
 again, launch it by hand:
 

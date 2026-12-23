@@ -21,7 +21,10 @@ from dcpy.connectors.ingest_datastore import DatasetType
 # The publishing bucket (PUBLISHING_BUCKET; Azure's `products`):
 #   {product}/{version}/draft/{revision}/{stage}/          kept: a copy of the whole build
 #   {product}/{version}/published/{stage}/                 kept
-#   {product}/{version}/packages/{dataset}/                kept: a dataset's package
+#   {product}/{version}/published/package/{dataset}/       kept: a dataset's package, built
+#                                                          in-build and published with it
+#   {product}/{version}/packages/{dataset}/                kept: a dataset's package made
+#                                                          from BYTES (the stopgap)
 #   {product}/{version}/distribution/receipts/{dataset}.{destination}/{timestamp}.json
 #                                                          kept: a distribution receipt, a push
 # With BUILDS_BUCKET unset, builds share the publishing bucket under `builds/` (DigitalOcean's
@@ -185,6 +188,8 @@ def _subfolders(storage: Lister, prefix: str) -> list[str]:
 class PublishingLayout:
     # The stage of a draft or published version that readers read by default.
     CONTENT_STAGE: BuildStage = "build"
+    # The stage holding a build's packages, a folder per dataset(-variant).
+    PACKAGE_STAGE: BuildStage = "package"
 
     @property
     def builds_folder(self) -> str:
@@ -205,7 +210,15 @@ class PublishingLayout:
         return f"{self.version_root(product, version)}/draft"
 
     def package_path(self, product: str, version: str, dataset: str) -> str:
+        """A dataset's package made from BYTES after publish (the stopgap)."""
         return f"{self.version_root(product, version)}/packages/{dataset}"
+
+    def published_packages_root(self, product: str, version: str) -> str:
+        """A published version's packages: its build's package stage, copied with it."""
+        return self.files_path(PublishKey(product, version), self.PACKAGE_STAGE)
+
+    def published_package_path(self, product: str, version: str, dataset: str) -> str:
+        return f"{self.published_packages_root(product, version)}/{dataset}"
 
     def receipts_root(self, product: str, version: str) -> str:
         return f"{self.version_root(product, version)}/{RECEIPTS_FOLDER}"
@@ -277,12 +290,25 @@ class PublishingLayout:
         ]
 
     def list_packages(self, product: str, storage: Lister) -> list[tuple[str, str]]:
-        """(version, dataset) of every package."""
+        """(version, dataset) of every package made from BYTES."""
         return [
             (version, dataset)
             for version in self._versions_with(product, "packages", storage)
             for dataset in storage.get_subfolders(
                 f"{self.version_root(product, version)}/packages"
+            )
+        ]
+
+    def list_published_packages(
+        self, product: str, storage: Lister
+    ) -> list[tuple[str, str]]:
+        """(version, dataset) of every package published with its version."""
+        return [
+            (version, dataset)
+            for version in self.list_published(product, storage)
+            if version != "latest"
+            for dataset in _subfolders(
+                storage, self.published_packages_root(product, version)
             )
         ]
 
