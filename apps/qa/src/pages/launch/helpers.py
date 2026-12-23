@@ -40,6 +40,8 @@ SUMMARY_MAX = 50  # PromoteRequest.summary's max_length
 
 # How many of a product's builds the promote page lists, newest first.
 PROMOTE_BUILDS_SHOWN = 10
+# How many of a product's builds a build's `from_build` offers, newest first.
+FROM_BUILDS_SHOWN = 20
 
 # Fields only shown when they have choices: a template's preprocessing mode, when it has any.
 HIDDEN_WITHOUT_CHOICES = {("ingest", "mode")}
@@ -128,6 +130,8 @@ def _options(job: str, name: str, subject: str | None) -> list[str] | None:
         return None
     if name == "recipe_file":
         return choices.recipe_files(product)
+    if job == "build" and name == "from_build":
+        return latest_builds(product, FROM_BUILDS_SHOWN)
     if job == "distribute" and name == "destination_ids":
         return choices.destinations(product)
     if job in DISTRIBUTION_JOBS and name == "datasets":
@@ -194,6 +198,26 @@ def form_fields(
             )
         )
     return fields
+
+
+def from_build_fields(fields: list[FormField], from_build: str) -> list[FormField]:
+    """A build's fields once `from_build` is picked: the version is that build's (the request
+    fills it in), so it's shown, not asked for."""
+    from dcpy.lifecycle.stores.models import parse_build_id
+
+    _, version = parse_build_id(from_build)
+    return [
+        replace(
+            f,
+            kind="text",
+            default=version,
+            disabled=True,
+            help=f"The version of build {from_build}, which this build is from.",
+        )
+        if f.name == "version"
+        else f
+        for f in fields
+    ]
 
 
 def request_values(fields: list[FormField], entered: dict) -> dict:
