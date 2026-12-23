@@ -270,3 +270,11 @@ stage_config:
         run: dbt build
         command_type: shell
     destination: edm.publishing.builds
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. Green Fast Track has no product
+# metadata: both files in green_fast_track.
+package:
+  files:
+  - {dataset: green_fast_track, input: dataset_files/green_fast_track.gdb.zip, format: copy}
+  - {dataset: green_fast_track, input: dataset_files/all_flags.csv, format: copy}
