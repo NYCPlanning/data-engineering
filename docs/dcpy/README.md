@@ -84,7 +84,7 @@ Lifecycle's registries (connectors, version schemes, ingest groups) start empty,
 defaults, and are filled in Python by a setup function. DCP's is `dcpy.gde.setup()` (dcpy-gde,
 `python/gde/dcpy/gde/registrations.py`): the `edm.*` stores, `do.edm.recipes.datasets` (below),
 sources (`socrata`, `file_download`, the scrapers, ...), SFTP hosts (`ginger`, `axway`), the
-version schemes and the ingest groups. Every entry point that needs DCP's config calls it:
+version schemes, the ingest groups and the build engines. Every entry point that needs DCP's config calls it:
 
 | Entry point | |
 |---|---|
@@ -190,6 +190,26 @@ before downloading anything when every dataset has it archived already.
 A group has `templates`, an optional `cron` and a `timezone` (default America/New_York).
 `dcpy lifecycle launch choices` lists them.
 
+### Build engines
+
+The databases builds load into and export from: `postgres` and `duckdb`, the names a recipe
+input's `destination` uses. The database code is in dcpy-utils: `dcpy.utils.engines.Engine`, a
+protocol (`relation`, `table_exists`, `geometry_columns`, `read_geodataframe`,
+`query_to_parquet`, `cast_double`) that `PostgresClient` and `DuckDBClient` implement.
+Lifecycle holds only a registry of them (`dcpy.lifecycle.builds.engine`) and never constructs a
+client: a setup registers a factory per name, and lifecycle looks up the build's engine by name,
+passing the build's schema and, for `duckdb`, its DuckDB file.
+
+```python
+from dcpy.lifecycle.builds import engine
+engine.register_engine("duckdb", lambda *, schema, path: MyEngine(path, schema), origin="me")
+engine.for_recipe(recipe)  # "duckdb" when every input loads into DuckDB, else "postgres"
+```
+
+`dcpy.gde.setup()` registers both; its `postgres` reads `BUILD_ENGINE_SERVER` and
+`BUILD_ENGINE_DB` when it's built, failing with the variable's name when one is unset. Export
+gets the build's engine from the registry; load still constructs its own clients.
+
 ### `dcpy doctor`
 
 Checks this process's config, one line per section, like `flutter doctor`:
@@ -212,6 +232,8 @@ $ dcpy doctor
   env var.
 - **Version schemes**: the registered schemes in the order `parse` tries them, and the setup
   that registered each (`-v`).
+- **Build engines**: the registered engines and who registered each, without building them
+  (building one connects); a `[!]` for `postgres` or `duckdb` unregistered.
 - **Version health**: only with `--versions`, which lists the recipes store: datasets whose
   `latest`/`freshest` skip versions, recipe inputs first. `[✗]` for an unpinned recipe input
   with no eligible version, `[!]` for one with skipped versions.

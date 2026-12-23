@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import typer
 
@@ -430,14 +430,20 @@ def export(
         logger.info("No exports defined in recipe, skipping export step")
         return None
 
-    # A recipe's export backend follows where its input datasets actually landed
+    # A recipe's export backend follows where its input datasets actually landed. The
+    # build's engine comes from the engine registry; the per-format exports below are
+    # still written against the concrete clients, hence the casts.
     if build_engine.is_duckdb(recipe):
-        duckdb_client = duckdb_client or build_engine.duckdb_client(recipe)
+        duckdb_client = duckdb_client or cast(
+            duckdb_utils.DuckDBClient, build_engine.for_recipe(recipe)
+        )
         logger.info(
             f"Exporting build outputs for {recipe.name} from DuckDB schema {duckdb_client.schema}"
         )
     else:
-        pg_client = pg_client or build_engine.postgres_client()
+        pg_client = pg_client or cast(
+            postgres.PostgresClient, build_engine.for_recipe(recipe)
+        )
         logger.info(
             f"Exporting build outputs for {recipe.name} from schema {pg_client.schema}"
         )

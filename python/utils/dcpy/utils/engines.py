@@ -4,7 +4,8 @@ needs it.
 ``Engine`` is a protocol. ``postgres.PostgresClient`` and ``duckdb.DuckDBClient`` both
 implement it, so code that writes a build's tables somewhere (e.g.
 ``dcpy.lifecycle.builds.tables``) takes an ``Engine`` and never asks which one it has.
-Which engine a build uses is lifecycle's call (``dcpy.lifecycle.builds.engine``).
+Which engine a build uses, and how it's built, is configured above this package: lifecycle
+keeps a registry of engine factories by name (``dcpy.lifecycle.builds.engine``).
 
 Names passed in are bare table names in the client's schema; ``relation`` qualifies one
 for SQL. Queries are plain SELECTs in the engine's dialect, built from ``relation`` and

@@ -208,3 +208,21 @@ def test_storage_destinations_with_products(monkeypatch):
 def test_version_schemes_section_lists_products_schemes():
     text = doctor.version_schemes_section().render(verbose=True)
     assert "product pluto: major_minor, 4 a year, 2 minors each" in text
+
+
+def test_build_engines_section(monkeypatch):
+    from dcpy.lifecycle.builds import engine
+
+    monkeypatch.setattr(engine, "_engines", {})
+    section = doctor.build_engines_section()
+    assert section.summary == "none"
+    assert "! postgres isn't registered" in section.render(verbose=True)
+
+    def factory(*, schema, path):
+        raise AssertionError("doctor doesn't build engines")
+
+    engine.register_engine("postgres", factory, origin="here")
+    engine.register_engine("duckdb", factory, origin="here")
+    rendered = doctor.build_engines_section().render(verbose=True)
+    assert "[✓] Build engines (postgres, duckdb)" in rendered
+    assert "test_build_engines_section.<locals>.factory (here)" in rendered
