@@ -13,10 +13,10 @@ The GDBs, their layers and the version are resolved from recipe.yml. By default:
 Both sides are linear, by the same code: our parquet holds the build's linear geometry,
 and prod's layers are read through dcpy.geospatial.curves as the build reads its sources
 (and build_prod_snapshot.py prod's layers), so a geometry difference is a real one
-rather than two linearizers disagreeing. The FGDB's own Shape_Length / Shape_Area, which
-the parquet doesn't have, are computed from the dev geometry (compared within
-dcpy.geospatial.gdb.compare's float tolerance), and our parquet's values are read as
-the FGDB stores them (see _as_fgdb).
+rather than two linearizers disagreeing. Shape_Length / Shape_Area come from the gdb_*
+models (computed from the dev geometry for a table without them), compared within
+dcpy.geospatial.gdb.compare's float tolerance, and our parquet's values are read as the
+FGDB stores them (see _as_fgdb).
 
 For local iteration without S3 access, pass a local prod copy with --prod
 (e.g. --prod ../../.task-pipeline/nyclion_26a.zip).
@@ -176,7 +176,8 @@ def _as_fgdb(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _geometry_last(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    gdf = gdf.rename_geometry("geometry")
+    if gdf.geometry.name != "geometry":
+        gdf = gdf.rename_geometry("geometry")
     return gdf[[c for c in gdf.columns if c != "geometry"] + ["geometry"]]
 
 
@@ -187,9 +188,14 @@ def _read_dev(path: Path) -> pd.DataFrame:
     if geometry_type is None:
         return _as_fgdb(pd.read_parquet(path))
     gdf = _as_fgdb(gpd.read_parquet(path))
-    if "LineString" in geometry_type or "Polygon" in geometry_type:
+    # the gdb_* models carry them (SHAPE_Length, SHAPE_Area): only a table without
+    # them gets the FGDB's own
+    have = {c.lower() for c in gdf.columns}
+    if "shape_length" not in have and (
+        "LineString" in geometry_type or "Polygon" in geometry_type
+    ):
         gdf["Shape_Length"] = gdf.geometry.length
-    if "Polygon" in geometry_type:
+    if "shape_area" not in have and "Polygon" in geometry_type:
         gdf["Shape_Area"] = gdf.geometry.area
     return _geometry_last(gdf)
 
