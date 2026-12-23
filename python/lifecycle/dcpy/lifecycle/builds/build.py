@@ -10,13 +10,12 @@ from tempfile import TemporaryDirectory
 import typer
 
 from dcpy.configuration import PRODUCTS_DIR
+from dcpy.lifecycle.builds import engine as build_engine
 from dcpy.lifecycle.builds import plan, recipe_config
 from dcpy.lifecycle.builds.config import (
     BUILD_STAGE_KEY,
-    get_duckdb_path,
     uses_stage_dirs,
 )
-from dcpy.lifecycle.builds.models import InputDatasetDestination
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils.logging import logger
 
@@ -65,14 +64,9 @@ def upload_build(
     return result
 
 
-def _uses_duckdb(recipe: "plan.Recipe") -> bool:
-    destinations = {ds.destination for ds in recipe.inputs.datasets}
-    return InputDatasetDestination.duckdb in destinations and bool(recipe.version)
-
-
 def _set_duckdb_path(recipe: "plan.Recipe") -> None:
     """Point dbt at the duckdb file load created, since commands run as separate processes."""
-    if not _uses_duckdb(recipe):
+    if not build_engine.has_duckdb(recipe):
         return
     duckdb_path = recipe_duckdb_path(recipe)
     os.environ["DUCKDB_PATH"] = str(duckdb_path)
@@ -91,10 +85,7 @@ def _set_config_env(recipe: "plan.Recipe") -> None:
 
 
 def recipe_duckdb_path(recipe: "plan.Recipe") -> Path:
-    assert recipe.version
-    return get_duckdb_path(
-        recipe.product, recipe.version, recipe.duckdb_filename, uses_stage_dirs(recipe)
-    )
+    return build_engine.duckdb_path(recipe)
 
 
 def size_report(duckdb_path: Path) -> str:
@@ -134,7 +125,7 @@ def report_size(recipe_lock_path: Path, label: str) -> None:
     # stage's own error.
     try:
         recipe = plan.recipe_from_yaml(recipe_lock_path)
-        if not _uses_duckdb(recipe):
+        if not build_engine.has_duckdb(recipe):
             return
         report = f"{label}: {size_report(recipe_duckdb_path(recipe))}"
     except Exception as e:

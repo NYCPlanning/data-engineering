@@ -154,16 +154,19 @@ def transform(build: PlannedBuild) -> Path:
 
 
 def package(build: PlannedBuild) -> Path | None:
-    """Packaging, for recipes with stage directories (builds.config.uses_stage_dirs); None
-    for the rest, whose export is their package."""
-    from dcpy.lifecycle.builds import export
+    """The package stage (builds.packaging.package_stage): the recipe's `package` section,
+    or the parquet-first packaging of recipes with stage directories; None for the rest,
+    whose export is their package."""
+    from dcpy.lifecycle.builds import packaging
 
     recipe = build.recipe()
-    if not (recipe.exports and build_config.uses_stage_dirs(recipe)):
+    if not (
+        recipe.package or (recipe.exports and build_config.uses_stage_dirs(recipe))
+    ):
         logger.info(f"{build.product} has no package stage")
         return None
     with _in_build(build):
-        return export.package(Path(build.lock_path), Path(build.product_path))
+        return packaging.package_stage(Path(build.lock_path), Path(build.product_path))
 
 
 def qa(build: PlannedBuild) -> Path | None:

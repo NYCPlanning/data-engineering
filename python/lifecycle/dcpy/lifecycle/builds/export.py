@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import typer
 
@@ -24,14 +24,14 @@ from dcpy.geospatial.shapefile_write import (
 )
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle.builds import config as build_config
-from dcpy.lifecycle.builds import metadata, plan
+from dcpy.lifecycle.builds import engine as build_engine
+from dcpy.lifecycle.builds import plan, tables
 from dcpy.lifecycle.builds.build import report_size
 from dcpy.lifecycle.builds.models import (
     LAYERED_EXPORT_FORMATS,
     BuildExports,
     ExportDataset,
     ExportFormat,
-    InputDatasetDestination,
 )
 from dcpy.product_metadata.models.metadata.org import (
     EsriSystemField,
@@ -39,6 +39,7 @@ from dcpy.product_metadata.models.metadata.org import (
 )
 from dcpy.utils import datastores, fixed_width, postgres
 from dcpy.utils import duckdb as duckdb_utils
+from dcpy.utils.engines import Engine
 from dcpy.utils.logging import logger
 
 
@@ -361,7 +362,9 @@ def _copy_entry(filename: str) -> dict:
     return {"filename": filename, "format": "copy", "path": f"{LAYERS_DIR}/{filename}"}
 
 
-def _zip_outputs(output_folder: Path, zip_name: str) -> None:
+def _zip_outputs(
+    output_folder: Path, zip_name: str, exclude: tuple[str, ...] = ()
+) -> None:
     # Resolve to absolute first: the zip subprocess below runs with cwd=output_folder,
     # so a relative zip_path (output_folder is often just "output", per recipe.yml)
     # would get re-resolved against that cwd by the zip command itself, landing at
@@ -372,22 +375,19 @@ def _zip_outputs(output_folder: Path, zip_name: str) -> None:
     # alongside these artifacts (see build_config.get_duckdb_path) but isn't a
     # deliverable, and the intermediate parquet layers.
     subprocess.call(
-        ["zip", "-r", str(zip_path), ".", "-x", "*.duckdb", f"{LAYERS_DIR}/*"],
+        [
+            "zip",
+            "-r",
+            str(zip_path),
+            ".",
+            "-x",
+            "*.duckdb",
+            f"{LAYERS_DIR}/*",
+            *exclude,
+        ],
         cwd=output_folder,
     )
     logger.info(f"Zipped export folder to {zip_path}")
-
-
-def _default_duckdb_client(recipe) -> duckdb_utils.DuckDBClient:
-    if not recipe.version:
-        raise ValueError("Recipe version must be set for export")
-    duckdb_path = build_config.get_duckdb_path(
-        recipe.product,
-        recipe.version,
-        recipe.duckdb_filename,
-        build_config.uses_stage_dirs(recipe),
-    )
-    return duckdb_utils.DuckDBClient(db_path=duckdb_path, schema=metadata.build_name())
 
 
 def _copy_build_artifacts(recipe_lock_path: Path, output_folder: Path) -> None:
@@ -454,20 +454,20 @@ def export(
         logger.info("No exports defined in recipe, skipping export step")
         return None
 
-    # A recipe's export backend follows where its input datasets actually landed. Mixed
-    # postgres+duckdb recipes fall back to postgres (the long-standing default) since
-    # mixed-backend exports aren't supported.
-    destinations = {ds.destination for ds in recipe.inputs.datasets}
-    uses_duckdb = InputDatasetDestination.duckdb in destinations
-    uses_postgres = InputDatasetDestination.postgres in destinations
-
-    if uses_duckdb and not uses_postgres:
-        duckdb_client = duckdb_client or _default_duckdb_client(recipe)
+    # A recipe's export backend follows where its input datasets actually landed. The
+    # build's engine comes from the engine registry; the per-format exports below are
+    # still written against the concrete clients, hence the casts.
+    if build_engine.is_duckdb(recipe):
+        duckdb_client = duckdb_client or cast(
+            duckdb_utils.DuckDBClient, build_engine.for_recipe(recipe)
+        )
         logger.info(
             f"Exporting build outputs for {recipe.name} from DuckDB schema {duckdb_client.schema}"
         )
     else:
-        pg_client = pg_client or postgres.PostgresClient(schema=metadata.build_name())
+        pg_client = pg_client or cast(
+            postgres.PostgresClient, build_engine.for_recipe(recipe)
+        )
         logger.info(
             f"Exporting build outputs for {recipe.name} from schema {pg_client.schema}"
         )
@@ -620,6 +620,14 @@ def export(
                     layer_options=geometry_names or None,
                 )
 
+    # exports.tables: the package stage's parquet, in the build output's parquet/
+    if recipe.exports.tables:
+        table_engine: Engine | None = (
+            duckdb_client if duckdb_client is not None else pg_client
+        )
+        assert table_engine is not None
+        tables.export_tables(recipe.exports, output_folder, table_engine)
+
     if from_parquet:
         manifest_dir = output_folder / LAYERS_DIR
         manifest_dir.mkdir(parents=True, exist_ok=True)
@@ -629,7 +637,9 @@ def export(
             "`builds export package` folds them into their FGDBs (and zips the outputs)"
         )
     elif recipe.exports.zip_name:
-        _zip_outputs(output_folder, recipe.exports.zip_name)
+        # the parquet is the package stage's input, not a deliverable
+        exclude = (f"{tables.PARQUET_DIR}/*",) if recipe.exports.tables else ()
+        _zip_outputs(output_folder, recipe.exports.zip_name, exclude)
 
     return output_folder
 
@@ -736,11 +746,7 @@ def _write_layer_shapefile(
     layer (``fgdb_field_names``), not the shapefile file's column ``name``s: those are
     also its Socrata display names (lowercased, or longer than a shapefile allows).
     Columns the shapefile file omits (matched by id through the gdb layer's metadata)
-    are dropped. The .shp.xml is the shapefile file's metadata, with its attrs named,
-    ordered and typed as the fields written (the Esri type ArcGIS reads each DBF field
-    as, not the column's declared data_type)."""
-    import pyarrow.parquet as pq
-
+    are dropped. See ``write_documented_shapefile`` for the .shp.xml."""
     ds_md = org_md.product(spec["product"]).dataset(spec["dataset"])
     shp_file_id = spec["shapefile"]
     filename = ds_md.get_file_and_overrides(shp_file_id).file.filename
@@ -751,17 +757,55 @@ def _write_layer_shapefile(
             file_id=spec["file_id"], layer=layer
         ).columns
     }
-    shp_md = ds_md.calculate_file_dataset_metadata(file_id=shp_file_id)
-    shp_columns = {c.id: c for c in shp_md.columns}
+    target = dataset_files / SHAPEFILE_GROUP / filename
+    n = write_documented_shapefile(
+        parquet,
+        target,
+        name=stem,
+        shp_md=ds_md.calculate_file_dataset_metadata(file_id=shp_file_id),
+        column_ids=layer_ids,
+        field_names=fgdb_field_names,
+        system_fields=_leading_system_fields(org_md.esri_system_fields.shapefile),
+        zip_folder=f"{stem}_{version.lower()}",
+    )
+    logger.info(f"Packaged {n} features from layer {layer} into {target.name}")
+    return target
 
+
+def write_documented_shapefile(
+    parquet: Path,
+    target: Path,
+    *,
+    name: str,
+    shp_md,
+    column_ids: dict[str, str],
+    field_names: Callable[[list[str]], dict[str, str]],
+    system_fields: list[EsriSystemField],
+    zip_folder: str | None = None,
+    crs: str | None = None,
+    encoding: Literal["ascii", "utf-8"] = "ascii",
+) -> int:
+    """Write a GeoParquet as zipped shapefile ``name`` with its Esri metadata
+    (``<name>.shp.xml``) from product metadata ``shp_md`` (the shapefile file's dataset
+    metadata). Returns the feature count.
+
+    ``field_names`` names the fields from the parquet's columns. ``column_ids`` maps a
+    lowercased column name to its product-metadata column id: a column whose id
+    ``shp_md`` doesn't list is dropped, one with no id is written undocumented. The
+    .shp.xml documents the fields written, named, ordered and typed as written (the Esri
+    type ArcGIS reads each DBF field as, not the column's declared data_type)."""
+    import pyarrow.parquet as pq
+
+    filename = target.name
+    shp_columns = {c.id: c for c in shp_md.columns}
     parquet_file = pq.ParquetFile(str(parquet))
     geo = (parquet_file.metadata.metadata or {})[b"geo"]
     geom_col = json.loads(geo)["primary_column"]
     columns = [f.name for f in parquet_file.schema_arrow if f.name != geom_col]
-    field_names: dict[str, str] = {}
+    names: dict[str, str] = {}
     md_columns = []
-    for column, field_name in fgdb_field_names(columns).items():
-        column_id = layer_ids.get(column.lower())
+    for column, field_name in field_names(columns).items():
+        column_id = column_ids.get(column.lower())
         if column_id is None:
             logger.warning(f"{filename}: field {column} has no product-metadata column")
         elif column_id not in shp_columns:
@@ -777,34 +821,31 @@ def _write_layer_shapefile(
             md_columns.append(
                 shp_columns[column_id].model_copy(update={"name": field_name})
             )
-        field_names[column] = field_name
+        names[column] = field_name
 
     layer_md = shp_md.model_copy(update={"columns": md_columns})
-
-    system_fields = _leading_system_fields(org_md.esri_system_fields.shapefile)
 
     def xml(field_types: dict[str, str]) -> str:
         return esri_metadata.metadata_xml(
             esri_metadata.build_layer_metadata(
                 layer_md,
-                f"{stem}.shp",
+                f"{name}.shp",
                 "shp_data_type",
                 field_types,
                 system_fields=system_fields,
             )
         )
 
-    target = dataset_files / SHAPEFILE_GROUP / filename
-    n = write_shapefile_from_parquet(
+    return write_shapefile_from_parquet(
         parquet,
         target,
-        name=stem,
-        field_names=field_names,
-        zip_folder=f"{stem}_{version.lower()}",
+        name=name,
+        field_names=names,
+        zip_folder=zip_folder,
         metadata_xml=xml,
+        crs=crs,
+        encoding=encoding,
     )
-    logger.info(f"Packaged {n} features from layer {layer} into {target.name}")
-    return target
 
 
 def package(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
@@ -948,11 +989,14 @@ def _package(
         help="Path of recipe lock file to use",
     ),
 ):
-    """Fold a parquet-first export's layers into its FGDBs."""
+    """The build's package stage: the recipe's `package` section, or a parquet-first
+    export's packaging (folding its layers into its FGDBs)."""
+    from dcpy.lifecycle.builds import packaging
+
     recipe_lock_path = recipe_lock_path or (
         Path(plan.DEFAULT_RECIPE).parent / "recipe.lock.yml"
     )
-    typer.echo(f"Packaged: {package(recipe_lock_path)}")
+    typer.echo(f"Packaged: {packaging.package_stage(recipe_lock_path)}")
 
 
 @app.command("zip-groups")

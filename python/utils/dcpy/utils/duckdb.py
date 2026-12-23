@@ -48,7 +48,8 @@ def sanitize_name(name: str) -> str:
 
 
 class DuckDBClient:
-    """Client for managing DuckDB databases with schema support."""
+    """Client for managing DuckDB databases with schema support. A build engine
+    (dcpy.utils.engines.Engine)."""
 
     def __init__(self, db_path: Path, schema: str, clear_schema: bool = False):
         """Initialize DuckDB client.
@@ -113,6 +114,49 @@ class DuckDBClient:
             [self.schema, sanitize_name(table_name)],
         ).fetchone()
         return result[0] > 0 if result else False
+
+    # --- dcpy.utils.engines.Engine
+
+    def relation(self, name: str) -> str:
+        """A table in this schema, for SQL."""
+        return f"{self.schema}.{sanitize_name(name)}"
+
+    def geometry_columns(self, table: str) -> list[str]:
+        """The GEOMETRY columns of a table in this schema, sorted."""
+        rows = self.conn.execute(
+            f"SELECT column_name FROM (DESCRIBE SELECT * FROM {self.relation(table)}) "
+            "WHERE column_type LIKE 'GEOMETRY%'"
+        ).fetchall()
+        return sorted(r[0] for r in rows)
+
+    def read_geodataframe(self, query: str, geom_column: str, crs: str | None = None):
+        """A query's rows as a GeoDataFrame. Its CRS is the geometry's own (ST_CRS),
+        else ``crs``. DuckDB's GEOMETRY doesn't convert to shapely through .df(), so
+        this goes through WKB."""
+        import geopandas as gpd
+        import shapely
+
+        row = self.conn.execute(
+            f"SELECT ST_CRS({geom_column}) FROM ({query}) "
+            f"WHERE {geom_column} IS NOT NULL LIMIT 1"
+        ).fetchone()
+        df = self.conn.execute(
+            f"SELECT * EXCLUDE ({geom_column}), ST_AsWKB({geom_column}) AS {geom_column} "
+            f"FROM ({query})"
+        ).df()
+        df[geom_column] = shapely.from_wkb(
+            [bytes(w) if pd.notna(w) else None for w in df[geom_column]]
+        )
+        return gpd.GeoDataFrame(
+            df, geometry=geom_column, crs=(row[0] if row and row[0] else None) or crs
+        )
+
+    def query_to_parquet(self, query: str, path: Path) -> None:
+        """Write a query's rows to a Parquet file, streamed by DuckDB's COPY."""
+        self.conn.execute(f"COPY ({query}) TO '{path}' (FORMAT PARQUET)")
+
+    def cast_double(self, expr: str) -> str:
+        return f"{expr}::DOUBLE"
 
     def load_csv(
         self,
@@ -409,8 +453,9 @@ class DuckDBClient:
             output_path: Path to write the Parquet file to
             query: Optional SQL query to export instead of the full table
         """
-        select = query or f"SELECT * FROM {self.schema}.{sanitize_name(table_name)}"
-        self.conn.execute(f"COPY ({select}) TO '{output_path}' (FORMAT PARQUET)")
+        self.query_to_parquet(
+            query or f"SELECT * FROM {self.relation(table_name)}", output_path
+        )
         logger.info(f"Exported {table_name} to {output_path}")
 
     def add_table_column(
@@ -497,36 +542,11 @@ class DuckDBClient:
         return dtypes
 
     def read_table_gdf(self, table_name: str, geom_column: str = "geom"):
-        """Read a table into a GeoDataFrame. Mirrors postgres.PostgresClient.read_table_gdf.
-
-        Duckdb's spatial GEOMETRY type doesn't convert to shapely via .df() the way
-        postgis geometry does through geopandas' read_postgis, so this goes through WKB
-        explicitly instead.
-        """
-        import geopandas as gpd
-        import shapely.wkb
-
-        sanitized_table = sanitize_name(table_name)
-        full_table_name = f"{self.schema}.{sanitized_table}"
-
-        crs_row = self.conn.execute(
-            f"""
-            SELECT ST_CRS({geom_column}) FROM {full_table_name}
-            WHERE {geom_column} IS NOT NULL LIMIT 1
-            """
-        ).fetchone()
-        crs = crs_row[0] if crs_row and crs_row[0] else "EPSG:2263"
-
-        df = self.conn.execute(
-            f"""
-            SELECT * EXCLUDE ({geom_column}), ST_AsWKB({geom_column}) AS {geom_column}
-            FROM {full_table_name}
-            """
-        ).df()
-        df[geom_column] = df[geom_column].apply(
-            lambda wkb: shapely.wkb.loads(bytes(wkb)) if pd.notna(wkb) else None
+        """Read a table into a GeoDataFrame, in its geometry's CRS, else EPSG:2263.
+        Mirrors postgres.PostgresClient.read_table_gdf."""
+        return self.read_geodataframe(
+            f"SELECT * FROM {self.relation(table_name)}", geom_column, "EPSG:2263"
         )
-        return gpd.GeoDataFrame(df, geometry=geom_column, crs=crs)
 
     def close(self) -> None:
         """Close the database connection."""
