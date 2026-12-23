@@ -85,6 +85,45 @@ def get(name: str, *, schema: str, path: Path | None = None) -> Engine:
     return registration.factory(schema=schema, path=path)
 
 
+# --- a product's build database
+
+
+class BuildDatabases(Protocol):
+    """Which database a product builds in, on the Postgres engine (BUILD_ENGINE_DB). A house
+    package registers one (DCP's: dcpy.gde.postgres_schemas); without one, builds use the
+    environment's BUILD_ENGINE_DB."""
+
+    def database(self, product: str) -> str | None:
+        """The build database of `product` (its folder under products/); None for a product
+        that doesn't build on Postgres. Raises a ValueError when it should have one."""
+        ...
+
+    def check_recipe(self, recipe: Recipe, database: str | None) -> None:
+        """Raises a ValueError when the recipe sets BUILD_ENGINE_DB itself, to anything but
+        `database`."""
+        ...
+
+
+_build_databases: list[BuildDatabases] = []
+
+
+def register_build_databases(databases: BuildDatabases) -> None:
+    """Register what decides products' build databases, replacing what was registered."""
+    with _lock:
+        _build_databases[:] = [databases]
+
+
+def unregister_build_databases() -> None:
+    with _lock:
+        _build_databases.clear()
+
+
+def build_databases() -> BuildDatabases | None:
+    """What decides products' build databases, or None when nothing was registered."""
+    setup.ensure()
+    return _build_databases[0] if _build_databases else None
+
+
 # --- the recipe's engine
 
 

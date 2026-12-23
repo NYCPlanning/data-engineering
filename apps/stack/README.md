@@ -71,7 +71,7 @@ and list `template/` in the `builds` bucket as in [Check what landed](#archives-
 ## Build, promote, approve, publish and distribute template through Dagster
 
 With the stack up, launch template's `build` job (one op per stage: plan, load, transform,
-package, qa, upload) and watch it in the UI:
+package, qa, each pushing its output to the builds bucket) and watch it in the UI:
 
 ```bash
 python apps/stack/launch.py build '{"product": "template"}'

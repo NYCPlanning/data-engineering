@@ -7,6 +7,9 @@ This module provides connectors for different stages of the EDM publishing pipel
 - PlanConnector: For planned recipes
 """
 
+import os
+import shutil
+import uuid
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Callable, Unpack
@@ -649,6 +652,54 @@ class _BuildsConnector(EdmConnector):
         )
         return asdict(result)
 
+    ### A build's stage folders, cached on this machine
+    # Every build stage ends by pushing its output folder here (push_stage), and the next
+    # stage pulls it (pull_stage). On one runner that pull reads nothing from the store: a push
+    # leaves its files in a local cache under their key, hard-linked (copied across
+    # filesystems), and a pull of a key that isn't cached downloads it there. The cache is in
+    # the lifecycle data dir (`store_cache/`), so it goes with a run's data dir. A cached folder
+    # is complete (a marker is written last) and read-only: nothing writes into it, and a
+    # pushed file mustn't be rewritten in place afterwards (write a new file instead).
+    def cache_path(self, product: str, build_id: str, stage: str) -> Path:
+        """Where the stage folder's cached copy is, whether or not it's there."""
+        from dcpy.lifecycle import config as lifecycle_config
+
+        key = self._key(product, build_id, {"stage": stage})
+        return (
+            Path(lifecycle_config.CONF["local_data_path"])
+            / "store_cache"
+            / self.conn_type
+            / self._path(key)
+        )
+
+    def push_stage(
+        self, product: str, build_id: str, stage: str, source: Path
+    ) -> BuildKey:
+        """Push the local folder `source` as the build's `stage` folder, replacing what's there,
+        and cache it."""
+        key = self._upload_build(source, product, build_name=build_id, stage=stage)
+        cached = self.cache_path(product, build_id, stage)
+        _cache_folder(cached, lambda tmp: link_tree(source, tmp))
+        return key
+
+    def pull_stage(self, product: str, build_id: str, stage: str) -> Path:
+        """The build's `stage` folder, local and read-only: the cached copy, downloaded into
+        the cache first when this machine hasn't pushed or pulled it."""
+        cached = self.cache_path(product, build_id, stage)
+        if _cache_marker(cached).exists():
+            logger.info(f"Using cached {product} {build_id} {stage}/: {cached}")
+            return cached
+        key = self._key(product, build_id, {"stage": stage})
+        path = self._path(key)
+        if not self.storage.exists(path):
+            raise FileNotFoundError(f"{product} build {build_id} has no {stage}/")
+
+        def download(tmp: Path) -> None:
+            self.storage.pull(key=path, destination_path=tmp)
+
+        _cache_folder(cached, download)
+        return cached
+
     def delete_build(self, product: str, build_id: str) -> None:
         """Delete a whole build, every stage. Builds are deleted whole, never in part."""
         parse_build_id(build_id)  # a whole build id, never a prefix of several
@@ -660,6 +711,50 @@ class _BuildsConnector(EdmConnector):
     def data_local_sub_path(self, key: str, *, version: str, **kwargs) -> Path:
         # Builds use "builds" (plural) in the path
         return Path("edm") / "builds" / "datasets" / key / version
+
+
+def _cache_marker(folder: Path) -> Path:
+    return folder.with_name(f"{folder.name}.complete")
+
+
+def _cache_folder(folder: Path, fill: Callable[[Path], None]) -> None:
+    """(Re)make the cached `folder`: `fill` a fresh folder beside it, then move it into place
+    and mark it complete. An interrupted fill leaves no marker, so it's never read."""
+    marker = _cache_marker(folder)
+    marker.unlink(missing_ok=True)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    tmp = folder.with_name(f".{folder.name}.{uuid.uuid4().hex[:8]}")
+    try:
+        fill(tmp)
+        tmp.mkdir(parents=True, exist_ok=True)  # an empty stage folder
+        shutil.rmtree(folder, ignore_errors=True)
+        tmp.rename(folder)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    marker.touch()
+
+
+def link_tree(
+    source: Path,
+    target: Path,
+    *,
+    skip: frozenset[str] | set[str] = frozenset(),
+    only: set[str] | None = None,
+) -> None:
+    """`source`'s files at the same paths under `target`: hard links, or copies where a link
+    can't be made (another filesystem). `skip`, `only`: paths relative to `source`."""
+    for path in Path(source).rglob("*"):
+        relative = path.relative_to(source)
+        if path.is_dir() or str(relative) in skip:
+            continue
+        if only is not None and str(relative) not in only:
+            continue
+        dest = target / relative
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(path.resolve(), dest)
+        except OSError:
+            shutil.copy2(path, dest)
 
 
 class _PlanConnector(EdmConnector):

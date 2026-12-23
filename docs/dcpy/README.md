@@ -60,7 +60,7 @@ gateway, and Postgres):
   versions, for other teams, packaging, and distribution; holds the full product "package"
   (multiple datasets, multiple formats) per version. Kept.
 - **`builds`** (`BUILDS_BUCKET`; `edm-publishing/builds/` on DigitalOcean) — every build and its
-  plan, as uploaded. Disposable: a container lifecycle rule deletes them after 90 days.
+  plan, as each of its stages pushes it. Disposable: a container lifecycle rule deletes them after 90 days.
 - **The build engine** — a PostgreSQL server used as the **build/transform engine**, not for
   persistence (`edm-data` on DigitalOcean). A build loads source data from the recipes bucket
   into it, runs transforms (mostly PostGIS SQL), then exports results back to the publishing
@@ -368,7 +368,7 @@ immutable.
 
 A build id is `{timestamp}-{version}`, e.g. `20261205T1432-26v1` (`models.make_build_id`), and
 nothing else: it's the version string the builds and plan connectors take. Planning assigns
-it and writes it to the lock file's `build_name`, which upload and the build directory read. Branch, SHA and
+it and writes it to the lock file's `build_name`, which the stages and the build directory read. Branch, SHA and
 launcher go in the build's metadata, not its path.
 
 Promoting a build copies the whole build, stage folders and all, into the draft, and publishing

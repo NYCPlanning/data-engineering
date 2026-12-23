@@ -26,6 +26,7 @@ from dcpy.lifecycle.builds.connector import (
     get_drafts_default_connector,
 )
 from dcpy.lifecycle.builds.models import BuildMetadata
+from dcpy.lifecycle.stores.locations import Location
 from dcpy.lifecycle.stores.models import LAYOUT, BuildKey, DraftKey
 from dcpy.utils import s3_metadata
 from dcpy.utils.logging import logger
@@ -239,20 +240,20 @@ def list_builds(product: str) -> list[str]:
     return get_builds_default_connector().list_versions(product, sort_desc=True)
 
 
-def pull_build_folder(product: str, build: str, destination: Path) -> Path:
-    """Download a build's `build/` folder (its transform output, with its lock file and
-    build_metadata.json) into `destination`. Raises for a build that isn't there, or that
-    failed."""
+def build_location(product: str, build: str) -> Location:
+    """A build's output (its `build/` folder: the transform's output, with its lock file and
+    build_metadata.json) in the builds store, as a stage location (stores.locations). Raises
+    for a build that isn't there, or that failed."""
+    from dcpy.lifecycle import config as lifecycle_config
+    from dcpy.lifecycle.stores import locations
+
     conn = get_builds_default_connector()
     if not build_exists(product, build):
         raise FileNotFoundError(f"{product} has no build {build}")
     if conn.resource_exists(product, build, "failed"):
         raise ValueError(f"Build {product} {build} failed: there's no output to use")
-    conn.pull_versioned(
-        key=product, version=build, destination_path=destination, stage="build"
-    )
-    logger.info(f"Pulled {product} build {build}'s build/ into {destination}")
-    return destination
+    name = lifecycle_config.connector_name("builds", "default_builds_connector")
+    return locations.location(name, product, build, "build")
 
 
 def read_csv(product: str, build: str, filepath: str, **kwargs) -> pd.DataFrame:

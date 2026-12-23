@@ -1,7 +1,7 @@
 """A build from an earlier build, per apps/dagster/SPEC.md (Product builds): template's `build`
 job, launched with `from_build: <build id>`, starts from that build's folder in the builds
 bucket instead of planning, loading and transforming. Its package and QA run again with the
-current recipe and product metadata, and it uploads and reports as a new build of the same
+current recipe and product metadata, and it's pushed and reported as a new build of the same
 version, its build_metadata.json naming the build it's from.
 
 Builds template once, then again from that build. Leaves other template builds alone: it
@@ -39,7 +39,7 @@ REWRITTEN = {"build_metadata.json", "recipe.lock.yml"}
 
 
 def _build(stack: Stack, request: dict) -> tuple[str, str]:
-    """Runs the build job for the request; (run id, the build id it uploaded)."""
+    """Runs the build job for the request; (run id, the build id it pushed)."""
     before = _builds(stack)
     config = {"ops": {"build_request": {"config": {"request": request}}}}
     run_id = stack.execute_job("build", config, tags={"product": PRODUCT})
@@ -100,7 +100,7 @@ def test_build_from_a_build(stack: Stack):
     assert {s: steps[s] for s in ("plan", "load", "transform")} == {
         s: "STEP_SKIPPED" for s in ("plan", "load", "transform")
     }
-    for step in ("build_request", "from_build", "package", "qa", "upload"):
+    for step in ("build_request", "from_build", "package", "qa"):
         assert steps[step] == "STEP_SUCCESS", step
     # nothing loaded: the build has no schema in template's build database
     schema = f"{PRODUCT}_{build_id}".lower().replace("-", "_")

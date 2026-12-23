@@ -2,8 +2,9 @@
 # that builds on Postgres. Each is created, with PostGIS, when it's missing. Products on DuckDB
 # (cscl, green_fast_track, lift, melissa) and on neither (edde, factfinder) aren't listed.
 #
-# This is where a product's build database is decided: Dagster's build job sets BUILD_ENGINE_DB
-# from it (postgres_schemas.build_database), and fails a build whose dbt profile targets Postgres
+# This is where a product's build database is decided: a build's stages set BUILD_ENGINE_DB
+# from it (postgres_schemas.build_database, registered with lifecycle by dcpy.gde.setup), and
+# planning fails a build whose dbt profile targets Postgres
 # without an entry here, or whose recipe sets BUILD_ENGINE_DB itself. `product` is the product's
 # folder under products/.
 #

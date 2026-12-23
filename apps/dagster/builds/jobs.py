@@ -6,21 +6,24 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
         config:
           request: {product: template}
 
-- `build` (BuildRequest): one op per stage, each a dcpy.lifecycle.builds.run call: plan, load,
-  transform (dbt runs here), package, qa, then upload, which reports the build as a partition
-  of `<product>/builds`. Re-executing from a failed op picks up from the stages before it,
-  while the failed run's lifecycle data dir is kept (run_data: DCPY_LIFECYCLE_RUNS_DIR,
-  DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS).
+- `build` (BuildRequest): one op per stage, each one dcpy.lifecycle.builds.run call: plan, load,
+  transform (dbt runs here), package, qa. Each stage pushes its own output to the builds store
+  (`{product}/{build id}/{stage}/`) and returns a receipt naming that location; ops pass the
+  receipts on, and the next stage pulls the location it reads (free on the runner: the builds
+  connector caches what it pushed). qa, the last, reports the build as a partition of
+  `<product>/builds` from the receipts. Re-executing from a failed op picks up from the stages
+  before it.
   The first op, `build_request`, takes the request and sends it down one of two branches: plan
-  → load → transform, or, for a request with `from_build`, the `from_build` op, which starts
-  the build from that earlier build's folder (run.from_build): its transform output, with the
-  current recipe's package section. The branch not taken is skipped (an optional output that
-  isn't yielded), and package takes the build from whichever ran (a fan-in of the two), so
-  package, qa and upload are the same ops either way. A build from a build is a new build id
-  of the same version, its build_metadata.json naming the build it's from.
-  Each stage runs with BUILD_ENGINE_DB set to the product's build database, from
-  dcpy/gde/postgres_schemas.yml (none for a product that isn't on Postgres); plan fails a
-  Postgres product that isn't listed there, or a recipe that sets BUILD_ENGINE_DB itself.
+  → load → transform, or, for a request with `from_build`, the `from_build` op, which writes a
+  new build's plan/ and build/ from that earlier build's (run.from_build) with the current
+  recipe's package section. The branch not taken is skipped (an optional output that isn't
+  yielded), and package and qa take the build from whichever ran (a fan-in of the two). A build
+  from a build is a new build id of the same version, its build_metadata.json naming the build
+  it's from.
+  The product's build database (BUILD_ENGINE_DB) is lifecycle's business: its stages set it for
+  the commands they run (dcpy.lifecycle.builds.engine.build_databases; DCP's from
+  dcpy/gde/postgres_schemas.yml), and plan fails a Postgres product that isn't listed, or a
+  recipe that sets BUILD_ENGINE_DB itself.
 - `promote` (PromoteRequest): an uploaded build to a new draft revision, reported as a
   partition of `<product>/drafts`, then (unless `request_review` is off) a review of it
   requested from the approvals source, in its own op.
@@ -51,7 +54,6 @@ per product.
 """
 
 import os
-from pathlib import Path
 from typing import Callable
 
 from run_data import use_run_dir
@@ -109,36 +111,8 @@ def _request(context: OpExecutionContext, model):
 
 
 ### build
-def _planned(build: dict):
-    """The PlannedBuild, with the build's BUILD_ENGINE_DB set for the stage about to run."""
-    from dcpy.lifecycle.builds.run import PlannedBuild
-
-    return PlannedBuild.model_validate(_build_engine_env(build))
-
-
-def _build_database(product_folder: str) -> str | None:
-    """The product's build database (dcpy.gde.postgres_schemas.yml), as a Failure when its dbt
-    profile targets Postgres without one."""
-    from dcpy.gde import postgres_schemas
-
-    try:
-        return postgres_schemas.build_database(product_folder)
-    except postgres_schemas.BuildDatabaseError as e:
-        raise Failure(str(e)) from e
-
-
-def _build_engine_env(build: dict) -> dict:
-    """Sets BUILD_ENGINE_DB to the product's build database, or unsets it for a product that
-    doesn't build on Postgres, before a stage runs. Each op runs in its own process, so every
-    stage sets it. Returns `build`."""
-    database = _build_database(Path(build["product_path"]).name)
-    if database:
-        os.environ["BUILD_ENGINE_DB"] = database
-    else:
-        os.environ.pop("BUILD_ENGINE_DB", None)
-    return build
-
-
+# Each op is one dcpy.lifecycle.builds.run call. Ops pass the receipts the stages return (as
+# JSON), each naming the location its stage wrote; the next op hands that location on.
 @op(
     name="build_request",
     config_schema=REQUEST_CONFIG,
@@ -149,7 +123,7 @@ def _build_engine_env(build: dict) -> dict:
 )
 def build_request_op(context: OpExecutionContext):
     """The request, validated, down the branch it takes: `plan` (plan, load, transform), or
-    `from_build` for a build from an earlier build's folder. The other branch is skipped."""
+    `from_build` for a build from an earlier build's output. The other branch is skipped."""
     request = _request(context, BuildRequest)
     branch = "from_build" if request.from_build else "plan"
     yield Output(request.model_dump(mode="json"), branch)
@@ -158,132 +132,137 @@ def build_request_op(context: OpExecutionContext):
 @op(name="plan", out=Out(dict))
 def plan_op(context: OpExecutionContext, request: dict) -> dict:
     use_run_dir(context)
-    from dcpy.gde import postgres_schemas
-    from dcpy.lifecycle.builds import recipe_config, run
+    from dcpy.lifecycle.builds import run
     from dcpy.lifecycle.launch import CONFIG_TAG
 
-    request = BuildRequest.model_validate(request)
-    # Before planning: a Postgres product without a build database fails here, not in load.
-    database = _build_database(request.product)
-    build = run.plan(request)
-    context.log.info(f"Build id {build.build_id}, lock file {build.lock_path}")
-    try:
-        postgres_schemas.check_recipe_env(build.recipe(), database)
-    except postgres_schemas.BuildDatabaseError as e:
-        raise Failure(str(e)) from e
-    context.log.info(f"Build database: {database or 'none (not on Postgres)'}")
-    custom = recipe_config.custom(build.recipe())
-    if custom:
+    planned = run.plan(BuildRequest.model_validate(request))
+    context.log.info(f"Build id {planned.build_id}, plan {planned.location}")
+    context.log.info(f"Build database: {planned.database or 'none (not on Postgres)'}")
+    if planned.config:
         # Launchers tag it up front; this covers runs started some other way.
-        context.log.info(f"Non-default build config: {custom}")
+        context.log.info(f"Non-default build config: {planned.config}")
         context.instance.add_run_tags(context.run_id, dict([CONFIG_TAG]))
     context.add_output_metadata(
         {
-            "build_id": build.build_id,
-            "version": build.version,
-            "schema": build.schema_name,
-            "database": database or "",
-            "config": custom,
+            "build_id": planned.build_id,
+            "version": planned.version,
+            "schema": planned.schema_name,
+            "database": planned.database or "",
+            "config": planned.config,
+            "plan": str(planned.location),
         }
     )
-    return build.model_dump()
+    return planned.model_dump(mode="json")
 
 
 @op(name="load", out=Out(dict))
-def load_op(context: OpExecutionContext, build: dict) -> dict:
+def load_op(context: OpExecutionContext, planned: dict) -> dict:
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
-    result = run.load(_planned(build))
-    context.add_output_metadata({"datasets": len(result.datasets)})
-    return build
+    loaded = run.load(run.Planned.model_validate(planned).location)
+    context.add_output_metadata(
+        {
+            "datasets": len(loaded.result.datasets),
+            "engine": loaded.engine,
+            "schema": loaded.schema_name,
+        }
+    )
+    return loaded.model_dump(mode="json")
 
 
 @op(name="transform", out=Out(dict))
-def transform_op(context: OpExecutionContext, build: dict) -> dict:
+def transform_op(context: OpExecutionContext, planned: dict, loaded: dict) -> dict:
     """The recipe's build commands (dbt among them), the export and the build metadata."""
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
-    output = run.transform(_planned(build))
-    context.add_output_metadata({"output": str(output)})
-    return {**build, "output": str(output)}
+    built = run.transform(
+        run.Planned.model_validate(planned).location, run.Loaded.model_validate(loaded)
+    )
+    context.add_output_metadata({"build": str(built.location)})
+    return built.model_dump(mode="json")
 
 
 @op(name="from_build", out=Out(dict))
 def from_build_op(context: OpExecutionContext, request: dict) -> dict:
-    """A new build from an earlier build's folder (run.from_build), pulled from the builds
-    store: in place of plan, load and transform."""
+    """A new build from an earlier build's output (run.from_build), in place of plan, load
+    and transform."""
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
-    request = BuildRequest.model_validate(request)
-    build = run.from_build(request)
+    built = run.from_build(BuildRequest.model_validate(request))
     context.log.info(
-        f"Build id {build.build_id}, from build {build.from_build}, lock file "
-        f"{build.lock_path}"
+        f"Build id {built.location.build_id}, from build {built.from_build}: "
+        f"{built.location}"
     )
     context.add_output_metadata(
         {
-            "build_id": build.build_id,
-            "version": build.version,
-            "from_build": build.from_build or "",
+            "build_id": built.location.build_id,
+            "version": built.metadata.version,
+            "from_build": built.from_build or "",
+            "build": str(built.location),
         }
     )
-    return {**build.model_dump(), "output": str(build.build_dir)}
+    return built.model_dump(mode="json")
+
+
+def _built(builds: list[dict]):
+    """The build from whichever branch ran: transform's, or from_build's."""
+    from dcpy.lifecycle.builds import run
+
+    [built] = builds
+    return run.Built.model_validate(built)
 
 
 @op(name="package", out=Out(dict))
 def package_op(context: OpExecutionContext, builds: list[dict]) -> dict:
-    """The package stage, on the build from whichever branch ran: transform's, or
-    from_build's."""
+    """The package stage, on the build output from whichever branch ran."""
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
-    [build] = builds
-    path = run.package(_planned(_stage_free(build)), Path(build["output"]))
-    return {**build, "package": str(path) if path else None}
-
-
-@op(name="qa", out=Out(dict))
-def qa_op(context: OpExecutionContext, build: dict) -> dict:
-    use_run_dir(context)
-    from dcpy.lifecycle.builds import run
-
-    path = run.qa(_planned(_stage_free(build)), Path(build["output"]))
-    return {**build, "qa": str(path) if path else None}
-
-
-@op(name="upload")
-def upload_op(context: OpExecutionContext, build: dict) -> None:
-    """Upload every stage, then report the build as a partition of `<product>/builds`."""
-    use_run_dir(context)
-    from dcpy.lifecycle.builds import run
-    from dcpy.lifecycle.builds.artifacts import builds as build_artifacts
-
-    planned = _planned(_stage_free(build))
-    uploaded = run.upload(
-        planned,
-        Path(build["output"]),
-        Path(build["package"]) if build.get("package") else None,
-        Path(build["qa"]) if build.get("qa") else None,
+    packaged = run.package(_built(builds).location)
+    context.add_output_metadata(
+        {
+            "package": str(packaged.location),
+            "datasets": sorted(packaged.datasets),
+            **({"note": packaged.note} if packaged.note else {}),
+        }
     )
-    md = build_artifacts.get_build_metadata(planned.product, planned.build_id)
-    nodes = md.dbt_nodes or []
+    return packaged.model_dump(mode="json")
+
+
+@op(name="qa")
+def qa_op(context: OpExecutionContext, builds: list[dict], packaged: dict) -> None:
+    """The QA stage, then the build reported as a partition of `<product>/builds`, from the
+    stages' receipts."""
+    use_run_dir(context)
+    from dcpy.lifecycle.builds import run
+
+    built = _built(builds)
+    package = run.Packaged.model_validate(packaged)
+    qaed = run.qa(built.location, package.location)
+    if qaed.note:
+        context.log.info(qaed.note)
+    location = built.location
+    stages = ["build", "plan"] + [
+        o.stage for o in (package.location, qaed.location) if not o.empty
+    ]
+    nodes = built.metadata.dbt_nodes or []
     reporting.report(
         context,
         [
             reporting.build(
-                planned.product,
-                planned.build_id,
-                version=planned.version,
-                stages=sorted(uploaded),
-                path=build_artifacts.build_path(planned.product, planned.build_id),
+                location.product,
+                location.build_id,
+                version=built.metadata.version,
+                stages=sorted(stages),
+                path=location.key,
                 dbt_nodes=len(nodes),
                 dbt_failed=[n.unique_id for n in nodes if n.status not in _DBT_OK],
                 dbt_seconds=round(sum(n.seconds or 0 for n in nodes), 1),
-                # a build from another build's folder: which
-                **({"from_build": planned.from_build} if planned.from_build else {}),
+                # a build from another build's output: which
+                **({"from_build": built.from_build} if built.from_build else {}),
             )
         ],
     )
@@ -292,21 +271,18 @@ def upload_op(context: OpExecutionContext, build: dict) -> None:
 _DBT_OK = {"success", "pass", "skipped", "warn"}
 
 
-def _stage_free(build: dict) -> dict:
-    """The PlannedBuild's fields, without the stage outputs carried alongside."""
-    return {k: v for k, v in build.items() if k not in {"output", "package", "qa"}}
-
-
 @job(
     name="build",
     description="Build one product (dcpy.lifecycle.launch.BuildRequest in build_request's "
-    "config): plan, load, transform, package, qa, upload. With from_build: from_build (an "
-    "earlier build's folder), package, qa, upload.",
+    "config): plan, load, transform, package, qa, each pushing its output to the builds "
+    "store. With from_build: from_build (an earlier build's output), package, qa.",
 )
 def build_job():
     request = build_request_op()
-    transformed = transform_op(load_op(plan_op(request.plan)))
-    upload_op(qa_op(package_op([transformed, from_build_op(request.from_build)])))
+    planned = plan_op(request.plan)
+    transformed = transform_op(planned, load_op(planned))
+    builds = [transformed, from_build_op(request.from_build)]
+    qa_op(builds, package_op(builds))
 
 
 ### promote

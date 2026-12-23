@@ -1,19 +1,27 @@
-"""dcpy.lifecycle.builds.run: a build's stages, one call each."""
+"""dcpy.lifecycle.builds.run: a build's stages, one call each. Each takes the locations it reads
+and returns a receipt naming the one it wrote, in a builds store on the local filesystem."""
 
+import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
 
+from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle.builds import config as build_config
-from dcpy.lifecycle.builds import run
+from dcpy.lifecycle.builds import engine, run
 from dcpy.lifecycle.launch import BuildRequest
+from dcpy.lifecycle.stores import locations
+
+PRODUCT = "test_product"
+BUILDS = "edm.publishing.builds"
 
 RECIPE = """
 name: Test Product
 product: test_product
 version: 24v1
 env:
-  BUILD_ENGINE_DB: db-test
   VERSION_PREV: 23v4
 inputs:
   datasets: []
@@ -23,87 +31,270 @@ stage_config:
       STAGE_VAR: stage
     commands:
     - name: transform
-      run: echo hi
+      run: env > "$BUILD_ENV_OUTPUT_DIR/env.txt" && pwd > "$BUILD_ENV_OUTPUT_DIR/cwd.txt"
       command_type: shell
     destination: edm.publishing.builds
 """
 
 
+class FakeDatabases:
+    """Build databases, as a house package registers them (engine.build_databases)."""
+
+    def __init__(self, databases: dict[str, str | None]):
+        self.databases = databases
+
+    def database(self, product: str) -> str | None:
+        if product not in self.databases:
+            raise ValueError(f"{product} has no build database")
+        return self.databases[product]
+
+    def check_recipe(self, recipe, database) -> None:
+        if (recipe.env or {}).get("BUILD_ENGINE_DB", database) != database:
+            raise ValueError("the recipe sets BUILD_ENGINE_DB")
+
+
 @pytest.fixture(autouse=True)
-def build_env(monkeypatch):
-    """Other tests' loads leave these set; a planned build derives its directories."""
-    for var in ("BUILD_ENV_OUTPUT_DIR", "BUILD_ENV_ROOT_DIR"):
+def build_env(monkeypatch, tmp_path):
+    """Other tests' loads leave these set; a build derives its directories. Its lifecycle data
+    (the build's folder, the store's cache) goes in the test's own dir."""
+    for var in ("BUILD_ENV_OUTPUT_DIR", "BUILD_ENV_ROOT_DIR", "BUILD_ENGINE_DB"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setitem(
+        lifecycle_config.CONF, "local_data_path", str(tmp_path / "data")
+    )
+    yield
+    engine.unregister_build_databases()
+
+
+@pytest.fixture
+def builds_store(tmp_path, monkeypatch) -> Path:
+    """The builds store, a folder: the connector the recipe's stages push to. Returns where
+    builds are in it."""
+    from dcpy.connectors.hybrid_pathed_storage import (
+        PathedStorageConnector,
+        StorageType,
+    )
+    from dcpy.lifecycle import connector_registry
+    from dcpy.lifecycle.stores import connectors
+
+    root = tmp_path / "store"
+    builds = connectors.create_builds_connector(
+        conn_type=BUILDS,
+        storage=PathedStorageConnector.from_storage_kwargs(
+            conn_type=BUILDS,
+            storage_backend=StorageType.LOCAL,
+            local_dir=root,
+            _mkdir=True,
+        ),
+    )
+    connector_registry.connectors.register(builds, conn_type=BUILDS)
+    monkeypatch.setenv("DCPY_BUILDS_CONNECTOR", BUILDS)
+    return root / "builds"
 
 
 @pytest.fixture
 def products_dir(tmp_path: Path) -> Path:
-    (tmp_path / "test_product").mkdir()
-    (tmp_path / "test_product" / "recipe.yml").write_text(RECIPE)
+    (tmp_path / PRODUCT).mkdir()
+    (tmp_path / PRODUCT / "recipe.yml").write_text(RECIPE)
     return tmp_path
 
 
-@pytest.fixture
-def planned(products_dir: Path) -> run.PlannedBuild:
+def _plan(products_dir: Path, **request) -> run.Planned:
     return run.plan(
-        BuildRequest(product="test_product", version=None, recipe_file="recipe"),
+        BuildRequest(product=PRODUCT, version=None, recipe_file="recipe", **request),
         products_dir=products_dir,
     )
 
 
-def test_plan_writes_the_lock_file_to_the_build_dir(planned: run.PlannedBuild):
-    recipe = planned.recipe()
+def _built(products_dir: Path) -> tuple[run.Planned, run.Built]:
+    planned = _plan(products_dir)
+    loaded = run.load(planned.location, products_dir=products_dir)
+    return planned, run.transform(planned.location, loaded, products_dir=products_dir)
+
+
+def _files(folder: Path) -> set[str]:
+    return {str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file()}
+
+
+def _locked(location) -> run.Recipe:
+    return run.build_plan.recipe_from_yaml(locations.pull(location) / "recipe.lock.yml")
+
+
+def test_plan_pushes_the_lock_file(products_dir: Path, builds_store: Path):
+    planned = _plan(products_dir)
     assert planned.version == "24v1"
     assert planned.build_id.endswith("-24v1")
-    assert recipe.build_name == planned.build_id
-    assert Path(planned.lock_path) == (
-        build_config.get_recipe_build_dir("test_product", "24v1", recipe)
-        / "recipe.lock.yml"
+    assert planned.location == locations.location(
+        BUILDS, PRODUCT, planned.build_id, "plan"
     )
-    assert Path(planned.lock_path).is_file()
-
-
-def test_planned_build_round_trips(planned: run.PlannedBuild):
-    """It's what an orchestrator passes between steps."""
-    assert run.PlannedBuild.model_validate(planned.model_dump()) == planned
-
-
-def test_stage_env(planned: run.PlannedBuild):
-    env = run.stage_env(planned)
-    build_dir = Path(planned.lock_path).parent
-    assert env["BUILD_ENGINE_DB"] == "db-test"
-    assert env["STAGE_VAR"] == "stage"
-    assert env["BUILD_ENGINE_SCHEMA"] == planned.schema_name
-    assert planned.schema_name == f"test_product_{planned.build_id.lower()}".replace(
+    assert planned.location.key == f"builds/{PRODUCT}/{planned.build_id}/plan"
+    assert _files(builds_store / PRODUCT / planned.build_id) == {"plan/recipe.lock.yml"}
+    assert planned.schema_name == f"{PRODUCT}_{planned.build_id.lower()}".replace(
         "-", "_"
     )
-    assert env["BUILD_ENV_OUTPUT_DIR"] == str(build_dir)
-    assert not Path(env["DBT_TARGET_PATH"]).is_relative_to(build_dir)
+    assert planned.database is None
+    # the build's local folder has it too, for the product's commands
+    recipe = _locked(planned.location)
+    assert recipe.build_name == planned.build_id
+    local = build_config.get_recipe_build_dir(PRODUCT, "24v1", recipe)
+    assert (local / "recipe.lock.yml").read_bytes() == (
+        locations.pull(planned.location) / "recipe.lock.yml"
+    ).read_bytes()
 
 
-def test_package_and_qa_skip_recipes_without_them(planned: run.PlannedBuild):
-    assert run.package(planned, planned.build_dir) is None
-    assert run.qa(planned, planned.build_dir) is None
+def test_planned_round_trips(products_dir: Path, builds_store: Path):
+    """It's what an orchestrator passes between steps."""
+    planned = _plan(products_dir)
+    assert run.Planned.model_validate(planned.model_dump(mode="json")) == planned
 
 
-def test_plan_starts_from_an_empty_build_dir(products_dir: Path):
-    request = BuildRequest(product="test_product", version=None, recipe_file="recipe")
-    first = run.plan(request, products_dir=products_dir)
-    stale = Path(first.lock_path).parent / "target" / "stale.txt"
-    stale.parent.mkdir(parents=True)
+def test_load_and_transform(products_dir: Path, builds_store: Path, monkeypatch):
+    engine.register_build_databases(FakeDatabases({PRODUCT: "db-test"}))
+    monkeypatch.setenv("BUILD_ENGINE_DB", "from-the-runner")
+    cwd = Path.cwd()
+
+    planned = _plan(products_dir)
+    assert planned.database == "db-test"
+    loaded = run.load(planned.location, products_dir=products_dir)
+    assert loaded.plan == planned.location
+    assert loaded.schema_name == planned.schema_name
+    assert loaded.engine == engine.POSTGRES
+    assert loaded.database == "db-test"
+    built = run.transform(planned.location, loaded, products_dir=products_dir)
+
+    assert built.location == locations.location(
+        BUILDS, PRODUCT, planned.build_id, "build"
+    )
+    assert built.plan == planned.location
+    pushed = builds_store / PRODUCT / planned.build_id / "build"
+    assert {
+        "recipe.lock.yml",
+        "build_metadata.json",
+        "source_data_versions.csv",
+        "env.txt",
+        "cwd.txt",
+    } <= _files(pushed)
+    # the build's environment and directory, for its commands only
+    env = dict(
+        line.split("=", 1)
+        for line in (pushed / "env.txt").read_text().splitlines()
+        if "=" in line
+    )
+    assert env["BUILD_ENGINE_DB"] == "db-test"
+    assert env["STAGE_VAR"] == "stage"
+    assert env["VERSION_PREV"] == "23v4"
+    assert env["BUILD_ENGINE_SCHEMA"] == planned.schema_name
+    assert not Path(env["DBT_TARGET_PATH"]).is_relative_to(env["BUILD_ENV_OUTPUT_DIR"])
+    assert Path((pushed / "cwd.txt").read_text().strip()).resolve() == (
+        (products_dir / PRODUCT).resolve()
+    )
+    assert os.environ["BUILD_ENGINE_DB"] == "from-the-runner"
+    assert "STAGE_VAR" not in os.environ
+    assert Path.cwd() == cwd
+    # its receipt: build_metadata.json, with load's
+    assert built.metadata.version == "24v1"
+    assert built.metadata.recipe.build_name == planned.build_id
+    assert built.metadata.load_result == loaded.result
+    assert json.loads((pushed / "build_metadata.json").read_text())["load_result"]
+    assert run.Built.model_validate(built.model_dump(mode="json")) == built
+
+
+def test_a_product_not_on_postgres_runs_without_a_database(
+    products_dir: Path, builds_store: Path, monkeypatch
+):
+    engine.register_build_databases(FakeDatabases({PRODUCT: None}))
+    monkeypatch.setenv("BUILD_ENGINE_DB", "from-the-runner")
+    _, built = _built(products_dir)
+    env = (locations.pull(built.location) / "env.txt").read_text()
+    assert "BUILD_ENGINE_DB=" not in env
+
+
+def test_plan_fails_a_product_without_its_database(
+    products_dir: Path, builds_store: Path
+):
+    engine.register_build_databases(FakeDatabases({}))
+    with pytest.raises(ValueError, match="no build database"):
+        _plan(products_dir)
+    assert not builds_store.exists()
+
+
+def test_plan_fails_a_recipe_setting_another_database(
+    products_dir: Path, builds_store: Path
+):
+    engine.register_build_databases(FakeDatabases({PRODUCT: "db-test"}))
+    (products_dir / PRODUCT / "recipe.yml").write_text(
+        RECIPE.replace("  VERSION_PREV", "  BUILD_ENGINE_DB: other\n  VERSION_PREV")
+    )
+    with pytest.raises(ValueError, match="sets BUILD_ENGINE_DB"):
+        _plan(products_dir)
+    assert not builds_store.exists()
+
+
+def test_transform_takes_the_plan_it_loaded(products_dir: Path, builds_store: Path):
+    planned = _plan(products_dir)
+    loaded = run.load(planned.location, products_dir=products_dir)
+    other = planned.location.model_copy(update={"build_id": "20200101T0000-24v1"})
+    with pytest.raises(ValueError, match="was loaded"):
+        run.transform(other, loaded, products_dir=products_dir)
+
+
+def test_package_and_qa_are_empty_for_recipes_without_them(
+    products_dir: Path, builds_store: Path
+):
+    planned, built = _built(products_dir)
+    packaged = run.package(built.location, products_dir=products_dir)
+    assert packaged.location.empty and packaged.location.stage == "package"
+    assert packaged.build == built.location
+    assert packaged.datasets == {}
+    assert "no package section" in packaged.note
+    qaed = run.qa(built.location, packaged.location, products_dir=products_dir)
+    assert qaed.location.empty and "no QA stage" in qaed.note
+    assert _files(locations.pull(qaed.location)) == set()
+    # nothing pushed for them
+    build_root = builds_store / PRODUCT / planned.build_id
+    assert sorted(p.name for p in build_root.iterdir()) == ["build", "plan"]
+
+
+def test_a_pull_reads_the_cache_where_it_was_pushed(
+    products_dir: Path, builds_store: Path, tmp_path: Path
+):
+    planned = _plan(products_dir)
+    in_store = builds_store / PRODUCT / planned.build_id / "plan"
+    cached = locations.pull(planned.location)
+    assert not cached.is_relative_to(builds_store)
+    lock = (in_store / "recipe.lock.yml").read_bytes()
+    shutil.rmtree(in_store)
+    # still there: pushed from this machine
+    assert _files(locations.pull(planned.location)) == {"recipe.lock.yml"}
+
+    # another machine (another data dir) downloads it
+    in_store.mkdir()
+    (in_store / "recipe.lock.yml").write_bytes(lock)
+    lifecycle_config.CONF["local_data_path"] = str(tmp_path / "elsewhere")
+    pulled = locations.pull(planned.location)
+    assert pulled.is_relative_to(tmp_path / "elsewhere")
+    assert (pulled / "recipe.lock.yml").read_bytes() == lock
+
+
+def test_pulling_a_missing_stage(products_dir: Path, builds_store: Path):
+    planned = _plan(products_dir)
+    missing = planned.location.model_copy(update={"stage": "qa"})
+    with pytest.raises(FileNotFoundError, match="has no qa/"):
+        locations.pull(missing)
+
+
+def test_plan_starts_from_an_empty_build_dir(products_dir: Path, builds_store: Path):
+    recipe = _locked(_plan(products_dir).location)
+    stale = build_config.get_recipe_build_dir(PRODUCT, "24v1", recipe) / "stale.txt"
     stale.write_text("from an earlier build")
-    second = run.plan(request, products_dir=products_dir)
-    assert Path(second.lock_path).is_file()
+    _plan(products_dir)
     assert not stale.exists()
 
 
-def test_plan_applies_the_requests_config(products_dir: Path):
-    import json
-
+def test_plan_applies_the_requests_config(products_dir: Path, builds_store: Path):
     from dcpy.lifecycle.builds import recipe_config
 
-    recipe = products_dir / "test_product" / "recipe.yml"
-    recipe.write_text(
+    (products_dir / PRODUCT / "recipe.yml").write_text(
         RECIPE
         + """
 config:
@@ -111,74 +302,19 @@ config:
   n: {type: int, default: 1, description: How many}
 """
     )
-    planned = run.plan(
-        BuildRequest(
-            product="test_product",
-            version=None,
-            recipe_file="recipe",
-            config={"fix": True},
-        ),
-        products_dir=products_dir,
-    )
-    locked = planned.recipe()
+    planned = _plan(products_dir, config={"fix": True})
+    assert planned.config == {"fix": True}
+    locked = _locked(planned.location)
     assert locked.resolved_config == {"fix": True, "n": 1}
-    assert recipe_config.custom(locked) == {"fix": True}
-    assert json.loads(run.stage_env(planned)["DBT_VARS"]) == {"fix": True, "n": 1}
+    assert json.loads(run._stage_env(locked, PRODUCT)["DBT_VARS"] or "") == {
+        "fix": True,
+        "n": 1,
+    }
 
     with pytest.raises(recipe_config.ConfigError, match="'n' must be a int"):
-        run.plan(
-            BuildRequest(
-                product="test_product",
-                version=None,
-                recipe_file="recipe",
-                config={"n": "2"},
-            ),
-            products_dir=products_dir,
-        )
+        _plan(products_dir, config={"n": "2"})
 
 
-def test_upload_pushes_every_stage_and_the_plan(
-    planned: run.PlannedBuild, create_buckets, tmp_path: Path, monkeypatch
-):
-    """The plan (the lock file) goes to the build's plan/ in the builds store, beside
-    build/, package/ and qa/."""
-    from dcpy.lifecycle import connector_registry
-    from dcpy.lifecycle.stores import connectors
-    from dcpy.lifecycle.stores.models import LAYOUT
-    from dcpy.utils import s3
-
-    bucket = "run-upload-builds"
-    s3.client().create_bucket(Bucket=bucket)
-    builds = connectors.create_builds_connector(
-        conn_type="edm.publishing.builds", s3_bucket=bucket
-    )
-    connector_registry.connectors.register(builds, conn_type=builds.conn_type)
-    monkeypatch.setenv("DCPY_BUILDS_CONNECTOR", builds.conn_type)
-
-    output = Path(planned.lock_path).parent
-    (output / "build_metadata.json").write_text("{}")
-    stage_dirs = {}
-    for stage in ("package", "qa"):
-        stage_dirs[stage] = tmp_path / f"local_{stage}"
-        stage_dirs[stage].mkdir()
-        (stage_dirs[stage] / f"{stage}.txt").write_text(stage)
-
-    uploaded = run.upload(planned, output, stage_dirs["package"], stage_dirs["qa"])
-
-    assert sorted(uploaded) == ["build", "package", "plan", "qa"]
-    root = f"{LAYOUT.build_root('test_product', planned.build_id)}/"
-    listed = s3.client().list_objects_v2(Bucket=bucket, Prefix=root)
-    keys = {o["Key"].removeprefix(root) for o in listed.get("Contents", [])}
-    assert {
-        "plan/recipe.lock.yml",
-        "build/recipe.lock.yml",
-        "build/build_metadata.json",
-        "package/package.txt",
-        "qa/qa.txt",
-    } <= keys
-    assert not any(k.startswith("build/plan/") for k in keys)
-    plan = s3.client().get_object(Bucket=bucket, Key=f"{root}plan/recipe.lock.yml")
-    assert plan["Body"].read().decode() == Path(planned.lock_path).read_text()
-    # the build's id is still the only thing listed under the product
-    assert LAYOUT.list_builds("test_product", builds.storage) == [planned.build_id]
-    assert LAYOUT.list_plans("test_product", builds.storage) == [planned.build_id]
+def test_plan_refuses_a_request_from_a_build(products_dir: Path, builds_store: Path):
+    with pytest.raises(ValueError, match="from_build"):
+        _plan(products_dir, from_build="20200101T0000-24v1")
