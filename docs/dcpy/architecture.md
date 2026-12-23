@@ -134,8 +134,12 @@ package:
   - {dataset: template, module: package.py:readme, input: counts, custom: {...}}
 ```
 
-- **Tables**: `exports.tables` works for Postgres and DuckDB builds
-  (`dcpy.lifecycle.builds.tables`). Options: `as`, `geom_column` (default: the table's one
+- **Tables**: `exports.tables` (`dcpy.lifecycle.builds.tables`) reads from the build's engine,
+  a `dcpy.utils.engines.Engine`: `relation`, `table_exists`, `geometry_columns`,
+  `read_geodataframe`, `query_to_parquet` and `cast_double`, implemented by both
+  `PostgresClient` and `DuckDBClient`. `dcpy.lifecycle.builds.engine` picks it from the recipe
+  (DuckDB when every input loads into DuckDB, else Postgres); `tables` never asks which it has.
+  Options: `as`, `geom_column` (default: the table's one
   geometry column), `geometry_type` (`points`/`polygons`/`lines`), `order_by`, `arcs`. Within a
   geometry family a file holds one type (Polygon + MultiPolygon becomes MultiPolygon). A table
   with a `<table>_arcs` companion (what `load_engine: curves` loads) also writes

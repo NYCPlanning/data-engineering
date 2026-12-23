@@ -110,6 +110,8 @@ def execute_file_via_shell(engine_uri: str, path: Path, **kwargs) -> None:
 
 
 class PostgresClient:
+    """A Postgres database, in one schema. A build engine (dcpy.utils.engines.Engine)."""
+
     def __init__(
         self,
         *,
@@ -357,6 +359,38 @@ class PostgresClient:
             table_name=AsIs(table_name),
         )
         return set(columns["column_name"])
+
+    # --- dcpy.utils.engines.Engine
+
+    def relation(self, name: str) -> str:
+        """A table in this schema, for SQL."""
+        return f'"{self.schema}"."{name}"'
+
+    def table_exists(self, name: str) -> bool:
+        return self.table_or_view_exists(name)
+
+    def geometry_columns(self, table: str) -> list[str]:
+        return sorted(self.get_geometry_columns(table))
+
+    def read_geodataframe(
+        self, query: str, geom_column: str, crs: str | None = None
+    ) -> gpd.GeoDataFrame:
+        """A query's rows as a GeoDataFrame. Its CRS is the geometry's SRID, else
+        ``crs``."""
+        import geopandas as gpd
+
+        with self.engine.connect() as conn:
+            gdf = gpd.read_postgis(text(query), conn, geom_col=geom_column)
+        if gdf.crs is None and crs:
+            gdf = gdf.set_crs(crs)
+        return gdf
+
+    def query_to_parquet(self, query: str, path: Path) -> None:
+        """Write a query's rows to a Parquet file, through a DataFrame (not streamed)."""
+        self.execute_select_query(query).to_parquet(path, index=False)
+
+    def cast_double(self, expr: str) -> str:
+        return f"{expr}::double precision"
 
     def add_pk(self, table: str, id_column: str = "id"):
         self.execute_query(

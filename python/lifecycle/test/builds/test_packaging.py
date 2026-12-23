@@ -280,31 +280,85 @@ def test_export_tables_explicit_arcs(client, tmp_path):
     assert pq.read_table(tmp_path / "parquet" / "places.arcs.parquet").num_rows == 2
 
 
-def test_export_tables_postgres_queries(tmp_path):
-    """The same from Postgres: plain tables and arcs through SQL, quoted by schema."""
-    import pandas as pd
+class FakeEngine:
+    """An Engine with its own dialect: tables.py builds its SQL from relation and
+    cast_double, and leaves reading and writing to the engine."""
 
-    from dcpy.utils import postgres
+    schema = "fake"
 
-    pg = MagicMock(spec=postgres.PostgresClient)
-    pg.schema = "build"
-    pg.get_geometry_columns.return_value = set()
-    pg.get_schema_tables.return_value = ["counts", "counts_arcs"]
-    pg.execute_select_query.side_effect = lambda q: (
-        pd.DataFrame({c: [1.0] for c in ARC_COLUMNS})
-        if "x0" in q
-        else pd.DataFrame({"borough": ["BX"], "n": [2]})
+    def __init__(self, geometry=None, tables=(), gdf=None):
+        self.geometry = geometry or {}
+        self.tables = set(tables)
+        self.gdf = gdf
+        self.queries: list[str] = []
+        self.reads: list[tuple[str, str, str | None]] = []
+
+    def relation(self, name):
+        return f"<{name}>"
+
+    def table_exists(self, name):
+        return name in self.tables
+
+    def geometry_columns(self, table):
+        return self.geometry.get(table, [])
+
+    def read_geodataframe(self, query, geom_column, crs=None):
+        self.reads.append((query, geom_column, crs))
+        return self.gdf
+
+    def query_to_parquet(self, query, path):
+        import pandas as pd
+
+        self.queries.append(query)
+        pd.DataFrame({"q": [query]}).to_parquet(path)
+
+    def cast_double(self, expr):
+        return f"dbl({expr})"
+
+
+def test_export_tables_through_an_engine(tmp_path):
+    """tables.py works against any Engine: plain tables and arcs through its SQL, spatial
+    tables through its GeoDataFrame, with geometry filtering and multi promotion its own."""
+    import geopandas as gpd
+    from shapely import MultiPolygon, Point, Polygon
+
+    from dcpy.utils.engines import Engine
+
+    square = Polygon([(0, 0), (1, 0), (1, 1)])
+    engine = FakeEngine(
+        geometry={"places": ["geom"]},
+        tables={"counts_arcs"},
+        gdf=gpd.GeoDataFrame(
+            {"id": [1, 2, 3]},
+            geometry=[square, MultiPolygon([square]), Point(0, 0)],
+        ),
     )
+    assert isinstance(engine, Engine)
     exports = BuildExports.model_validate(
-        {"tables": [{"table": "counts", "order_by": "n"}]}
+        {
+            "crs": "EPSG:2263",
+            "tables": [
+                {"table": "counts", "order_by": "n"},
+                {"table": "places", "geometry_type": "polygons"},
+            ],
+        }
     )
-    tables.export_tables(exports, tmp_path, pg)
-    queries = [c.args[0] for c in pg.execute_select_query.call_args_list]
-    assert queries[0] == 'SELECT * FROM "build"."counts" ORDER BY n'
-    assert "x0::double precision AS x0" in queries[1]
-    assert 'FROM "build"."counts_arcs"' in queries[1]
-    assert (tmp_path / "parquet" / "counts.parquet").exists()
+    tables.export_tables(exports, tmp_path, engine)
+    assert engine.queries[0] == "SELECT * FROM <counts> ORDER BY n"
+    assert "dbl(x0) AS x0" in engine.queries[1]
+    assert "FROM <counts_arcs>" in engine.queries[1]
+    assert engine.reads == [("SELECT * FROM <places>", "geom", "EPSG:2263")]
+    places = gpd.read_parquet(tmp_path / "parquet" / "places.parquet")
+    assert list(places.geom_type) == ["MultiPolygon", "MultiPolygon"]
     assert (tmp_path / "parquet" / "counts.arcs.parquet").exists()
+    assert not (tmp_path / "parquet" / "places.arcs.parquet").exists()
+
+
+def test_export_tables_needs_one_geometry_column(tmp_path):
+    engine = FakeEngine(geometry={"t": ["a", "b"]})
+    exports = BuildExports.model_validate({"tables": ["t"]})
+    with pytest.raises(ValueError, match="set its geom_column"):
+        tables.export_tables(exports, tmp_path, engine)
 
 
 def test_export_writes_tables_outside_the_zip(client, tmp_path, build_env):

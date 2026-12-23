@@ -24,14 +24,14 @@ from dcpy.geospatial.shapefile_write import (
 )
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle.builds import config as build_config
-from dcpy.lifecycle.builds import metadata, plan, tables
+from dcpy.lifecycle.builds import engine as build_engine
+from dcpy.lifecycle.builds import plan, tables
 from dcpy.lifecycle.builds.build import report_size
 from dcpy.lifecycle.builds.models import (
     LAYERED_EXPORT_FORMATS,
     BuildExports,
     ExportDataset,
     ExportFormat,
-    InputDatasetDestination,
 )
 from dcpy.product_metadata.models.metadata.org import (
     EsriSystemField,
@@ -39,6 +39,7 @@ from dcpy.product_metadata.models.metadata.org import (
 )
 from dcpy.utils import datastores, fixed_width, postgres
 from dcpy.utils import duckdb as duckdb_utils
+from dcpy.utils.engines import Engine
 from dcpy.utils.logging import logger
 
 
@@ -365,18 +366,6 @@ def _zip_outputs(
     logger.info(f"Zipped export folder to {zip_path}")
 
 
-def _default_duckdb_client(recipe) -> duckdb_utils.DuckDBClient:
-    if not recipe.version:
-        raise ValueError("Recipe version must be set for export")
-    duckdb_path = build_config.get_duckdb_path(
-        recipe.product,
-        recipe.version,
-        recipe.duckdb_filename,
-        build_config.uses_stage_dirs(recipe),
-    )
-    return duckdb_utils.DuckDBClient(db_path=duckdb_path, schema=metadata.build_name())
-
-
 def _copy_build_artifacts(recipe_lock_path: Path, output_folder: Path) -> None:
     """Copy the build's artifacts (source_data_versions.csv into attachments/, build
     metadata, the dbt target as diagnostics/dbt.zip) next to the deliverables."""
@@ -441,20 +430,14 @@ def export(
         logger.info("No exports defined in recipe, skipping export step")
         return None
 
-    # A recipe's export backend follows where its input datasets actually landed. Mixed
-    # postgres+duckdb recipes fall back to postgres (the long-standing default) since
-    # mixed-backend exports aren't supported.
-    destinations = {ds.destination for ds in recipe.inputs.datasets}
-    uses_duckdb = InputDatasetDestination.duckdb in destinations
-    uses_postgres = InputDatasetDestination.postgres in destinations
-
-    if uses_duckdb and not uses_postgres:
-        duckdb_client = duckdb_client or _default_duckdb_client(recipe)
+    # A recipe's export backend follows where its input datasets actually landed
+    if build_engine.is_duckdb(recipe):
+        duckdb_client = duckdb_client or build_engine.duckdb_client(recipe)
         logger.info(
             f"Exporting build outputs for {recipe.name} from DuckDB schema {duckdb_client.schema}"
         )
     else:
-        pg_client = pg_client or postgres.PostgresClient(schema=metadata.build_name())
+        pg_client = pg_client or build_engine.postgres_client()
         logger.info(
             f"Exporting build outputs for {recipe.name} from schema {pg_client.schema}"
         )
@@ -599,9 +582,11 @@ def export(
 
     # exports.tables: the package stage's parquet, in the build output's parquet/
     if recipe.exports.tables:
-        table_client = duckdb_client if duckdb_client is not None else pg_client
-        assert table_client is not None
-        tables.export_tables(recipe.exports, output_folder, table_client)
+        table_engine: Engine | None = (
+            duckdb_client if duckdb_client is not None else pg_client
+        )
+        assert table_engine is not None
+        tables.export_tables(recipe.exports, output_folder, table_engine)
 
     if from_parquet:
         manifest_dir = output_folder / LAYERS_DIR

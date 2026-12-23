@@ -598,7 +598,7 @@ exports:
     assert os.environ["DUCKDB_PATH"] == str(expected)
 
     with (
-        patch("dcpy.lifecycle.builds.export.duckdb_utils.DuckDBClient") as mock_client,
+        patch("dcpy.lifecycle.builds.engine.duckdb_utils.DuckDBClient") as mock_client,
         patch("dcpy.lifecycle.builds.export.export_dataset_from_duckdb"),
     ):
         export(recipe_path)
