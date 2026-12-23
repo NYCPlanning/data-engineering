@@ -8,8 +8,12 @@
   batch of products per tick, round-robin (dcpy.lifecycle.builds.artifacts.listing.listed_since). What has no asset
   (e.g. a receipt for a destination no longer in product metadata) is left out.
 - `approved_drafts`: when dcpy reports a draft as approved (dcpy.lifecycle.approvals), launch
-  `publish` for it. The run key is the draft, so each approval launches publish once. Drafts
-  whose version is already published are skipped: a patch is a new version.
+  `publish` for it. dcpy decides what it publishes as (approvals.to_publish): its version when
+  that isn't published; the version's next patch when the draft is newer than the ones the
+  version and its patches were published from; otherwise nothing (that draft, or a newer one,
+  is published). "Published" is the `<product>/published` partitions. The run key is the
+  draft, so each approval launches publish at most once. An approval of a version with a
+  publish run in flight waits for it, one launch per version per tick.
 - `inbox_uploads`: for products we don't build (dcpy.lifecycle.builds.collect), launch
   `collect` for each version uploaded to the inbox, `published/<product>/<version>/`, once the
   upload has settled (no file newer than DAGSTER_INBOX_SETTLE_SECONDS) and unless the version is
@@ -46,7 +50,14 @@ from dagster import (
 from dagster_utils import auto_distribute_on, sensor_interval_seconds
 
 from . import assets, reporting
-from .jobs import collect_job, distribute_job, package_job, publish_job, run_config
+from .jobs import (
+    FIRST_OPS,
+    collect_job,
+    distribute_job,
+    package_job,
+    publish_job,
+    run_config,
+)
 
 MIRROR_SENSOR = "builds_mirror"
 APPROVALS_SENSOR = "approved_drafts"
@@ -114,15 +125,51 @@ def publish_run_key(product: str, version: str, revision: str) -> str:
     return f"publish:{product}/{version}/{revision}"
 
 
+# Publish runs not finished: an approval of a version with one waits for it.
+_IN_FLIGHT = [
+    DagsterRunStatus.QUEUED,
+    DagsterRunStatus.NOT_STARTED,
+    DagsterRunStatus.STARTING,
+    DagsterRunStatus.STARTED,
+]
+RUN_KEY_TAG = "dagster/run_key"
+
+
+def _launched_publish_keys(instance) -> set[str]:
+    """The run keys of every publish run launched with one: this sensor's."""
+    return {
+        value
+        for _, values in instance.get_run_tags([RUN_KEY_TAG], value_prefix="publish:")
+        for value in values
+    }
+
+
+def _publishing(instance) -> set[tuple[str, str]]:
+    """(product, version) of each publish run not finished, however it was launched."""
+    op_name, _ = FIRST_OPS["publish"]
+    found = set()
+    for record in instance.get_run_records(
+        RunsFilter(job_name=publish_job.name, statuses=_IN_FLIGHT)
+    ):
+        ops = (record.dagster_run.run_config or {}).get("ops", {})
+        request = ops.get(op_name, {}).get("config", {}).get("request", {})
+        found.add((request.get("product"), request.get("version")))
+    return found
+
+
 def make_approvals_sensor(product_names: list[str]):
     known = set(product_names)
+    # (product, version) -> the draft a published version came from. Published versions are
+    # immutable, so each is read once per process.
+    came_from: dict[tuple[str, str], object] = {}
 
     @sensor(
         name=APPROVALS_SENSOR,
         job=publish_job,
         minimum_interval_seconds=sensor_interval_seconds(),
         default_status=DefaultSensorStatus.RUNNING,
-        description="Launches publish for each draft dcpy reports as approved, once.",
+        description="Launches publish for each draft dcpy reports as approved, once: as its "
+        "version, or as the version's next patch when that's published from an older draft.",
     )
     def approved_drafts(context: SensorEvaluationContext):
         from dcpy.connectors.registry import ConnectorConfigError
@@ -135,29 +182,64 @@ def make_approvals_sensor(product_names: list[str]):
             return SkipReason(
                 f"No approvals connector ({approvals.source_name()}): {e}"
             )
-        found = [a for a in source.approvals() if a.product in known]
-        published: dict[str, set[str]] = {}
+        found = [a for a in source.approvals() if a.product in known and a.revision]
+        launched = _launched_publish_keys(context.instance)
+        # One publish of a version at a time: what an approval publishes as depends on what
+        # the one before published.
+        busy = _publishing(context.instance)
+        published: dict[str, list[str]] = {}
         requests = []
         for a in sorted(found, key=lambda a: a.time):
+            run_key = publish_run_key(a.product, a.version, a.revision)
+            if run_key in launched or (a.product, a.version) in busy:
+                continue
             if a.product not in published:
-                published[a.product] = set(
+                published[a.product] = list(
                     context.instance.get_materialized_partitions(
                         assets.asset_key(a.product, assets.PUBLISHED)
                     )
                 )
-            if a.version in published[a.product]:
+
+            def _from(version: str, product: str = a.product):
+                if (product, version) not in came_from:
+                    came_from[(product, version)] = approvals.published_from(
+                        product, version
+                    )
+                return came_from[(product, version)]
+
+            try:
+                target = approvals.to_publish(
+                    a,
+                    published[a.product],
+                    published_from=_from,
+                    draft_build_id=lambda a=a: approvals.draft_build_id(
+                        a.product, a.version, a.revision
+                    ),
+                )
+            except Exception as e:
+                context.log.warning(f"{a.product} {a.draft}: can't tell ({e!r})")
                 continue
+            if target.version is None:
+                context.log.debug(f"{a.product} {a.draft}: skipped, {target.reason}")
+                continue
+            context.log.info(
+                f"{a.product} {a.draft}: publishing as {target.version}, {target.reason}"
+            )
+            busy.add((a.product, a.version))
             request = PublishRequest(
                 product=a.product,
                 version=a.version,
                 draft_revision_num=a.revision_num,
+                is_patch=target.is_patch,
             )
             requests.append(
                 RunRequest(
-                    run_key=publish_run_key(a.product, a.version, a.revision),
+                    run_key=run_key,
                     run_config=run_config("publish", request),
                     tags={
                         "product": a.product,
+                        "version": a.version,
+                        "publish_as": target.version,
                         "approver": a.approver,
                         "approval_link": a.link or "",
                     },

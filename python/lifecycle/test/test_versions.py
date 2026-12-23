@@ -476,3 +476,16 @@ class TestSchoolYear:
     def test_invalid_month_isnt_a_date(self):
         assert versions.Date.try_parse("2019-20") is None
         assert versions.Date.try_parse("2024-13-01") is None
+
+
+def test_release_of_and_next_patch():
+    published = ["26v2", "26v2.1.10", "26v2.1", "26v2.1.9", "26v2.2", "junk"]
+    assert versions.release_of("26v2.1", published) == [
+        "26v2.1",
+        "26v2.1.9",
+        "26v2.1.10",
+    ]
+    assert versions.release_of("26v2.1.9", published)[0] == "26v2.1"
+    assert versions.next_patch("26v2.1", published) == "26v2.1.11"
+    assert versions.next_patch("26v2", published) == "26v2.0.1"
+    assert versions.next_patch("24Q3", ["24Q3", "24Q3.1"]) == "24Q3.2"

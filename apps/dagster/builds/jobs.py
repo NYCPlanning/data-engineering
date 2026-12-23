@@ -384,7 +384,7 @@ def publish_op(context: OpExecutionContext) -> None:
         draft_revision_num=request.draft_revision_num,
         is_patch=request.is_patch,
     )
-    approval = published.get_metadata(request.product, key.version).approval
+    md = published.get_metadata(request.product, key.version)
     context.log.info(f"Published {key}")
     # The packages the build made, published with the version: the auto_distribute sensor
     # distributes what this reports.
@@ -398,8 +398,9 @@ def publish_op(context: OpExecutionContext) -> None:
                 request.product,
                 key.version,
                 path=key.path,
-                draft_revision=request.draft_revision_num or "latest",
-                **_approval_metadata(approval),
+                draft_revision=md.draft_revision_name or "",
+                build_id=md.build_id or "",
+                **_approval_metadata(md.approval),
             ),
             *(
                 reporting.packaged(request.product, dataset, key.version, package=path)
