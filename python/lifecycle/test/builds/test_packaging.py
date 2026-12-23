@@ -166,7 +166,17 @@ def test_package_defaults_and_filenames():
         ({"dataset": "d", "input": "t"}, "one of `format` or `module`"),
         ({"dataset": "d", "input": "t", "format": "csv", "module": "p.py"}, "one of"),
         ({"dataset": "d", "inputs": ["t", "u"], "format": "csv"}, "takes one input"),
-        ({"dataset": "d", "input": "t", "format": "dat"}, "needs a `layout`"),
+        (
+            {
+                "dataset": "d",
+                "input": "t",
+                "format": "csv",
+                "zip": True,
+                "archive": "a.zip",
+            },
+            "only one of `zip` and `archive`",
+        ),
+        ({"dataset": "d", "input": "t", "format": "csv", "archive": "a"}, "a .zip"),
         ({"dataset": "d", "format": "fgdb"}, "needs inputs or layers"),
         ({"dataset": "d", "input": "t", "format": "csv", "layers": ["t"]}, "only one"),
     ],
@@ -206,19 +216,6 @@ def test_recipe_package_inputs_must_be_tables():
             }
         )
     )
-
-
-def test_recipe_package_excludes_package_from_parquet():
-    with pytest.raises(ValueError, match="package_from_parquet"):
-        Recipe.model_validate(
-            _recipe(
-                exports={"package_from_parquet": True},
-                package={"files": []},
-            )
-        )
-
-
-# --- exports.tables
 
 
 def test_export_tables_names_and_arcs(client, tmp_path):
@@ -454,11 +451,11 @@ files:
     assert (places / "places.parquet").read_bytes() == (
         tmp_path / "build" / "parquet" / "places.parquet"
     ).read_bytes()
-    # csv: geometry as WKT
+    # csv: geometry as WKT, values quoted only when they need it
     csv = (places / "places.csv").read_text().splitlines()
-    assert csv[0] == '"id","place_name","geom"'
-    assert csv[1] == '1,"Park","MULTIPOLYGON (((0 0, 1 0, 1 1, 0 1, 0 0)))"'
-    assert csv[4] == '4,"None",'
+    assert csv[0] == "id,place_name,geom"
+    assert csv[1] == '1,Park,"MULTIPOLYGON (((0 0, 1 0, 1 1, 0 1, 0 0)))"'
+    assert csv[4] == "4,None,"
     # zipped: the file under its own name
     with zipfile.ZipFile(places / "counts.csv.zip") as zf:
         assert zf.namelist() == ["counts.csv"]
@@ -671,16 +668,12 @@ def test_package_stamps_fgdb_layers(client, tmp_path, build_env, monkeypatch):
 
 
 def test_package_stage_dispatch(tmp_path, monkeypatch):
-    """package_stage: a `package` section, else parquet-first packaging, else nothing."""
+    """package_stage: a `package` section, else nothing."""
     calls = []
     monkeypatch.setattr(packaging, "package", lambda *a: calls.append("package"))
-    monkeypatch.setattr(
-        packaging.export, "package", lambda *a: calls.append("export.package")
-    )
     lock = tmp_path / "recipe.lock.yml"
     for recipe, expected in [
         ({"package": {"files": []}}, ["package"]),
-        ({"exports": {"package_from_parquet": True}}, ["export.package"]),
         ({"exports": {"datasets": []}}, []),
     ]:
         calls.clear()
@@ -693,3 +686,285 @@ def test_package_stage_dispatch(tmp_path, monkeypatch):
 
 def test_export_table_model_default_name():
     assert ExportTable.model_validate("x").name == "x"
+
+
+# --- options CSCL's packaging needs: rows by table, text files as written, one zip of
+# many files, shapefile zip folders, FGDBs of many datasets' layers
+
+
+def test_export_table_where(client, tmp_path):
+    exports = BuildExports.model_validate(
+        {
+            "tables": [
+                {"table": "counts", "as": "bx", "where": "borough = 'BX'"},
+                {
+                    "table": "counts",
+                    "as": "rest",
+                    "where": "borough <> 'BX'",
+                    "order_by": "borough DESC",
+                },  # fmt: skip
+            ]
+        }
+    )
+    tables.export_tables(exports, tmp_path, client)
+    assert pq.read_table(tables.parquet_path(tmp_path, "bx")).to_pylist() == [
+        {"borough": "BX", "n": 2}
+    ]
+    assert pq.read_table(tables.parquet_path(tmp_path, "rest")).column(
+        "borough"
+    ).to_pylist() == ["MN", "BK"]
+
+
+def test_package_text_options(client, tmp_path, build_env, monkeypatch):
+    """csv: no header, CRLF; dat without a layout: its one column's lines, as they are."""
+    _no_metadata(monkeypatch)
+    client.conn.execute(
+        "CREATE TABLE s.lines AS SELECT * FROM (VALUES "
+        "(1, 'A  1'), (2, 'it''s, \"quoted\"'), (3, NULL)) t (i, dat_column)"
+    )
+    client.conn.execute("CREATE VIEW s.lines_text AS SELECT dat_column FROM s.lines")
+    lock = _write_recipe(
+        tmp_path,
+        """
+- {table: counts, order_by: borough}
+- {table: lines_text, order_by: dat_column NULLS LAST}
+- {table: lines, as: two_columns}
+""",
+        """
+files:
+- {dataset: d, input: counts, format: csv, header: false, line_endings: crlf}
+- {dataset: d, input: counts, format: csv, filename: counts_lf.csv}
+- {dataset: d, input: lines_text, format: dat}
+- {dataset: d, input: lines_text, format: dat, filename: lf.dat, line_endings: lf}
+""",
+    )
+    package_dir = _export_and_package(lock, client)
+    files = package_dir / "d" / "dataset_files"
+    assert (files / "counts.csv").read_bytes() == b"BK,\r\nBX,2\r\nMN,10\r\n"
+    assert (files / "counts_lf.csv").read_bytes() == b"borough,n\nBK,\nBX,2\nMN,10\n"
+    assert (files / "lines_text.dat").read_bytes() == (
+        b'A  1\r\nit\'s, "quoted"\r\n\r\n'
+    )
+    assert (files / "lf.dat").read_bytes() == b'A  1\nit\'s, "quoted"\n\n'
+
+    entry = PackageFile.model_validate(
+        {"dataset": "d", "input": "two_columns", "format": "dat"}
+    )
+    with pytest.raises(ValueError, match="needs one column"):
+        packaging.write_entry(
+            entry, "d", tmp_path / "build", package_dir, tmp_path, MagicMock()
+        )
+
+
+def test_package_archive(client, tmp_path, build_env, monkeypatch):
+    """Entries naming one archive are written into that zip, under their filenames."""
+    _no_metadata(monkeypatch)
+    (tmp_path / "layout.csv").write_text(
+        "field_name,field_length,justify_and_fill,blank_if_none\n"
+        "borough,3,LJSF,FALSE\nn,4,RJZF,TRUE\n"
+    )
+    lock = _write_recipe(
+        tmp_path,
+        "- {table: counts, order_by: borough}",
+        """
+files:
+- {dataset: d, archive: text.zip, input: counts, format: csv, filename: Counts.csv}
+- {dataset: d, archive: text.zip, input: counts, format: dat, layout: layout.csv,
+   filename: Counts.txt}
+- {dataset: d, input: counts, format: csv}
+""",
+    )
+    package_dir = _export_and_package(lock, client)
+    files = package_dir / "d" / "dataset_files"
+    assert sorted(p.name for p in files.iterdir()) == ["counts.csv", "text.zip"]
+    with zipfile.ZipFile(files / "text.zip") as zf:
+        assert zf.namelist() == ["Counts.csv", "Counts.txt"]
+        assert zf.read("Counts.csv") == (files / "counts.csv").read_bytes()
+        assert zf.read("Counts.txt") == b"BK     \r\nBX 0002\r\nMN 0010\r\n"
+
+
+def test_package_archive_collisions():
+    entry = {"dataset": "d", "input": "t", "format": "csv"}
+    with pytest.raises(ValueError, match="more than once"):
+        PackageSection.model_validate(
+            {"files": [{**entry, "archive": "a.zip"}, {**entry, "archive": "a.zip"}]}
+        )
+    with pytest.raises(ValueError, match="more than once"):
+        PackageSection.model_validate(
+            {"files": [{**entry, "archive": "t.csv.zip"}, {**entry, "zip": True}]}
+        )
+    # one file in two archives, or in an archive and loose: fine
+    PackageSection.model_validate(
+        {
+            "files": [
+                {**entry, "archive": "a.zip"},
+                {**entry, "archive": "b.zip"},
+                entry,
+            ]
+        }
+    )
+
+
+def test_package_shapefile_zip_folder(client, tmp_path, build_env, monkeypatch):
+    _no_metadata(monkeypatch)
+    lock = _write_recipe(
+        tmp_path,
+        "- {table: places, as: place_points, geometry_type: points}",
+        """
+files:
+- {dataset: d, input: place_points, format: shapefile, filename: pts.zip,
+   zip_folder: pts_26c, encoding: ascii}
+""",
+    )
+    package_dir = _export_and_package(lock, client)
+    with zipfile.ZipFile(package_dir / "d" / "dataset_files" / "pts.zip") as zf:
+        assert sorted(zf.namelist()) == [
+            "pts_26c/pts.dbf",
+            "pts_26c/pts.prj",
+            "pts_26c/pts.shp",
+            "pts_26c/pts.shx",
+        ]
+
+
+def test_package_fgdb_layers_stamped_from_their_own_datasets(
+    client, tmp_path, build_env, monkeypatch
+):
+    """A layer naming metadata_dataset is stamped from that product-metadata dataset's
+    file (the entry's file_id), whatever dataset the FGDB is packaged in; an empty layer
+    takes the geometry_type it's given. QA checks exactly the stamped layers."""
+    from dcpy.lifecycle.builds import qa
+    from dcpy.product_metadata.models.metadata.product import (
+        Dataset,
+        DatasetAttributes,
+        DatasetColumn,
+    )
+
+    def dataset_md(title: str, columns: list[str]):
+        md = MagicMock()
+        md.files = []
+        gdb_file = MagicMock()
+        gdb_file.file.id = "things_gdb"
+        md.get_file_and_overrides.return_value = gdb_file
+        md.calculate_layer_dataset_metadata.return_value = Dataset(
+            attributes=DatasetAttributes(
+                display_name=title, description="d", each_row_is_a="x"
+            ),
+            columns=[DatasetColumn(id=c, name=c, data_type="text") for c in columns],
+        )
+        return md
+
+    by_dataset = {
+        "counts_md": dataset_md("Counts", ["borough", "n"]),
+        "empty_md": dataset_md("Empty", ["id"]),
+    }
+    org_md = MagicMock()
+    org_md.esri_system_fields.table = []
+    org_md.esri_system_fields.feature_class = []
+    monkeypatch.setattr(packaging._Metadata, "org", lambda self: org_md)
+    monkeypatch.setattr(
+        packaging._Metadata, "dataset", lambda self, d: by_dataset.get(d)
+    )
+    monkeypatch.setattr(packaging, "write_dataset_metadata", lambda *a: None)
+    client.conn.execute(
+        "CREATE TABLE s.empty AS SELECT id, geom FROM s.places WHERE false"
+    )
+    lock = _write_recipe(
+        tmp_path,
+        "- counts\n- {table: empty, geometry_type: polygons}\n- {table: places, as: pts, geometry_type: points}",
+        """
+files:
+- dataset: all
+  format: fgdb
+  filename: things.gdb.zip
+  file_id: things_gdb
+  layers:
+  - {input: counts, metadata_dataset: counts_md}
+  - {input: empty, metadata_dataset: empty_md, geometry_type: MultiPolygon}
+  - pts
+""",
+    )
+    package_dir = _export_and_package(lock, client)
+    by_dataset["counts_md"].get_file_and_overrides.assert_called_with("things_gdb")
+    gdb = (
+        f"/vsizip/{package_dir / 'all' / 'dataset_files' / 'things.gdb.zip'}/things.gdb"
+    )
+    assert pyogrio.list_layers(gdb).tolist() == [
+        ["counts", None],
+        ["empty", "MultiPolygon"],
+        ["pts", "Point"],
+    ]
+    titles = {}
+    for layer in ("counts", "empty", "pts"):
+        xml = pyogrio.read_dataframe(gdb, sql=f"GetLayerMetadata {layer}").iloc[0, 0]
+        titles[layer] = xml and _metadata_title(xml)
+    # pts names no metadata dataset, and "all" has none: unstamped
+    assert titles == {"counts": "Counts", "empty": "Empty", "pts": ""}
+
+    recipe = packaging.plan.recipe_from_yaml(lock)
+    assert packaging.stamped_layers(recipe, package_dir) == [
+        (package_dir / "all" / "dataset_files" / "things.gdb.zip", "counts"),
+        (package_dir / "all" / "dataset_files" / "things.gdb.zip", "empty"),
+    ]
+    assert qa.gdb_metadata_drift(recipe) == []
+
+
+def _metadata_title(xml: str) -> str:
+    from dcpy.geospatial.shapefile_metadata import Metadata
+
+    return Metadata.from_xml(xml).data_id_info.id_citation.res_title
+
+
+def test_package_shapefile_fgdb_field_names_documented(
+    client, tmp_path, build_env, monkeypatch
+):
+    """field_names: fgdb names fields as ArcGIS exports an FGDB layer (SHAPE_Length as
+    Shape_Leng, last); a column whose own name product metadata doesn't know is
+    documented by its field's name."""
+    from dcpy.product_metadata.models.metadata.product import (
+        Dataset,
+        DatasetAttributes,
+        DatasetColumn,
+    )
+
+    shp_file = MagicMock()
+    shp_file.file.id = "shapefile"
+    shp_file.file.filename = "lens.zip"
+    shp_file.file.is_metadata = False
+    dataset_md = MagicMock()
+    dataset_md.files = [shp_file]
+    dataset_md.calculate_file_dataset_metadata.return_value = Dataset(
+        attributes=DatasetAttributes(
+            display_name="Lens", description="d", each_row_is_a="x"
+        ),
+        columns=[
+            DatasetColumn(id="borough", name="borough", data_type="text"),
+            DatasetColumn(id="shape_leng", name="Shape_Leng", data_type="number"),
+        ],
+    )
+    org_md = MagicMock()
+    org_md.esri_system_fields.shapefile = []
+    monkeypatch.setattr(packaging._Metadata, "org", lambda self: org_md)
+    monkeypatch.setattr(packaging._Metadata, "dataset", lambda self, d: dataset_md)
+    monkeypatch.setattr(packaging, "write_dataset_metadata", lambda *a: None)
+    client.conn.execute(
+        "CREATE TABLE s.lens AS SELECT 2.5 AS \"SHAPE_Length\", 'BX' AS borough, "
+        "ST_GeomFromText('LINESTRING(0 0, 1 1)') AS geom"
+    )
+    lock = _write_recipe(
+        tmp_path,
+        "- lens",
+        "files:\n- {dataset: d, input: lens, format: shapefile, filename: lens.zip, "
+        "field_names: fgdb}",
+    )
+    package_dir = _export_and_package(lock, client)
+    shp = package_dir / "d" / "dataset_files" / "lens.zip"
+    assert list(pyogrio.read_info(f"/vsizip/{shp}/lens.shp")["fields"]) == [
+        "borough",
+        "Shape_Leng",
+    ]
+    with zipfile.ZipFile(shp) as zf:
+        xml = zf.read("lens.shp.xml").decode()
+    from dcpy.geospatial.shapefile_metadata import Metadata
+
+    attrs = [a.attrlabl.value for a in Metadata.from_xml(xml).eainfo.detailed.attr]
+    assert attrs == ["borough", "Shape_Leng"]

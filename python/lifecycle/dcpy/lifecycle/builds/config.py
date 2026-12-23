@@ -68,19 +68,13 @@ def get_build_metadata_path(product_path: Path) -> Path:
 
 def uses_stage_dirs(recipe: "Recipe") -> bool:
     """Whether a recipe opts into separate build/, package/ and qa/ stage dirs, by using
-    a feature that needs them: a `package` section, parquet-first packaging, export
-    groups, or packaging / QA stage commands. Other recipes keep a single build dir
+    a feature that needs them: a `package` section, export groups, or packaging / QA
+    stage commands. Other recipes keep a single build dir
     holding every output."""
     exports = recipe.exports
     return bool(
         recipe.package
-        or (
-            exports
-            and (
-                exports.package_from_parquet
-                or any(dataset.group for dataset in exports.datasets)
-            )
-        )
+        or (exports and any(dataset.group for dataset in exports.datasets))
         or PACKAGE_STAGE_KEY in recipe.stage_config
         or QA_STAGE_KEY in recipe.stage_config
     )

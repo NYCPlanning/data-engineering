@@ -9,6 +9,6 @@ PRODUCT = Path(__file__).parent.parent
 
 def test_qa_rpl_order_uses_the_export_order_by():
     recipe = yaml.safe_load((PRODUCT / "recipe.yml").read_text())
-    (rpl,) = [d for d in recipe["exports"]["datasets"] if d["name"] == "rpl"]
+    (rpl,) = [t for t in recipe["exports"]["tables"] if t.get("as") == "rpl"]
     project = yaml.safe_load((PRODUCT / "dbt_project.yml").read_text())
-    assert rpl["custom"]["order_by"] == project["vars"]["rpl_file_order_by"]
+    assert rpl["order_by"] == project["vars"]["rpl_file_order_by"]

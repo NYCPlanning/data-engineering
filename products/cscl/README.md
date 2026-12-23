@@ -36,12 +36,12 @@ Basically, for a new file output, you must
   - put said "prod" files in `edm-private/cscl-etl/{version}/`.
   - create a "dat" formatting csv in `./seeds/text_formatting`.
     - if this is not a "dat" file with formatting rules for fields, strict field lengths, etc, you might need to make a tweak to `./poc_validation/prod_data_loader.py`. Look at cases like "enders", "last_word" in both `recipe.yml` and how they're handled (based on file format, and formatting) in prod_data_loader.
-  - add them as an export in `recipe.yml`. See others as examples. The custom formatting field should point to the formatting csv seed (and is not actually used by dcpy export utilities).
+  - add them to `recipe.yml`: the table in `exports.tables` (with its `where`/`order_by`), and the file in the `package` section's `flat_files` entries (`archive: flat_files.zip`). See others as examples. The entry's `custom.formatting` names the formatting csv seed prod's file is parsed with (QA reads it; packaging formats with `layout`).
   - rebuild the prod snapshot: run the "CSCL - Prod snapshot" workflow for `{version}` with `overwrite` checked (or `python poc_validation/build_prod_snapshot.py build -v {version} --upload --overwrite`). It parses every prod output into the `production_outputs.zip` parquet bundle that the build loads (recipe input `dcp_cscl_production_outputs`) into schema `production_outputs`.
 - [transform](#write-the-actual-transformations)
   - add any new source layers to `recipe.yml` if needed.
   - add staging and int tables as needed to actually perform transformations as required by the etl docs.
-  - add product tables. the final product table must match the name of the entry in `recipe.yml` for this output for dcpy export utils to work. For "dat" files, typically we have both a
+  - add product tables. The table an output is packaged from is its `exports.tables` entry in `recipe.yml` (named by `as`, which is also the `production_outputs` table QA compares it with). For "dat" files, typically we have both a
     - `{file}_by_field` model which calls the `apply_text_formatting_from_seed` macro to format individual fields.
     - `{file}` which calls the `select_rows_as_text` macro to create a densely-formatted text column to export.
 - [validate](#validate-new-outputs): compare outputs to production. See section for more details.
@@ -83,9 +83,9 @@ Our main guidance for this is the design doc. However, in some cases it is helpf
 Main requirements outside of the actual business logic are
 - add any new source layers to `recipe.yml` if needed (and sources.yml)
   - add staging and int tables as needed to actually perform transformations as required by the etl docs.
-- the product tables. the final product table must match the name of the entry in `recipe.yml` for this output for dcpy export utils to work. For "dat" files, typically we have both a
+- the product tables. The table an output is packaged from is its `exports.tables` entry in `recipe.yml` (named by `as`). For "dat" files, typically we have both a
   - `{file}_by_field` model which calls the `apply_text_formatting_from_seed` macro to format individual fields.
-  - `{file}` which calls the `select_rows_as_text` macro to create a densely-formatted text column to export (and should match `recipe.yml`)
+  - `{file}` which calls the `select_rows_as_text` macro to create a densely-formatted text column to export (and should match `recipe.yml`), or `{file}_fields`, the unformatted rows packaging formats with the entry's `layout`
 
 ### Validate new outputs
 
@@ -147,7 +147,7 @@ The numbers go into `validation_summary.csv`, the lines themselves into `file_or
 
 Feature class and field names follow **appendix D**, which is stale in places but was confirmed against the shapefiles DCP publishes on BYTES — those use appendix D's names exactly (`AssemDist`, `BoroCD`, `HCentDist`, `SchoolDist`, `StSenDist`). The `name` values in `product-metadata/products/cscl/*` are friendly display names, not field names; don't build from them.
 
-38 of the layers also ship as shapefiles (`dataset_files/shapefiles/<layer>.zip`, BYTES and Open Data), written by packaging from the same linear parquet layers. Each gdb entry names its shapefile file in `custom.product_metadata.shapefile`. Field names are the layer's, cut to 10 characters the way ArcGIS exports an FGDB layer (`CENSUSBLOCK_2000_SUFFIX` -> `CENSUSBL_1`, `SHAPE_Length` -> `Shape_Leng`, shape fields last). That matches every prod 26c shapefile's names and order. Field widths don't match prod: ours are GDAL's defaults (String 80, Integer 9, Real 24.15), prod's are String(gdb width), Integer(5) and Real(19.11).
+38 of the layers also ship as shapefiles (`package/<dataset>/dataset_files/<layer>.zip`, in the layer's product-metadata dataset; BYTES and Open Data), written by packaging from the same linear parquet layers and stamped from that dataset's shapefile file of the same filename. Field names are the layer's, cut to 10 characters the way ArcGIS exports an FGDB layer (`CENSUSBLOCK_2000_SUFFIX` -> `CENSUSBL_1`, `SHAPE_Length` -> `Shape_Leng`, shape fields last). That matches every prod 26c shapefile's names and order. Field widths don't match prod: ours are GDAL's defaults (String 80, Integer 9, Real 24.15), prod's are String(gdb width), Integer(5) and Real(19.11).
 
 Two places where the 2009 doc and the real product disagree, both settled empirically against the published shapefiles:
 
@@ -169,7 +169,7 @@ Prod archives the geodatabase alongside the flat files, so this is a direct dev/
 python3 poc_validation/compare_gdb.py
 ```
 
-This script covers every gdb export in `recipe.yml` (the LION gdb and the district gdb alike), not just this one. It reports per-layer column set and row count for all of them, and additionally total area for polygon layers (per `geometry_type: polygons` in each export's `recipe.yml` entry) — that covers every district layer. Output is one CSV per gdb, e.g. `output/validation_output/v26B_Districts_comparison.csv`, plus a whitelist (`KNOWN_STRUCTURAL_DIFFS` in the script) for already-understood structural diffs like `nyura` below.
+This script covers every FGDB in `recipe.yml`'s package section (the LION gdb and the district gdb alike), not just this one. It reads our side from each layer's parquet (the build's `parquet/`, what packaging writes into the FGDB) and prod's FGDB through the same linearizer. It reports per-layer column set and row count for all of them, and additionally total area for polygon layers (per `geometry_type: polygons` on the layer's `exports.tables` entry) — that covers every district layer. Output is one CSV per gdb, e.g. `<QA_DIR>/validation_output/v26B_Districts_comparison.csv`, plus a whitelist (`KNOWN_STRUCTURAL_DIFFS` in the script) for already-understood structural diffs like `nyura` below.
 
 Prod quirks worth knowing before reading a diff:
 
@@ -529,14 +529,14 @@ The stages, with times from a recent run (about 27 min in total):
 | Check prod snapshot | fails here, with instructions, if step 2 wasn't run for this version | <1 min |
 | Dataloading | sources into DuckDB (curved layers as linear tables + `<table>_arcs`) | ~2 min |
 | Build | the recipe's `builds.build` commands: dbt deps, seed, run, test | ~3 min |
-| Export | parquet-first: flat files plus one GeoParquet per FGDB layer | <1 min |
-| Package | FGDBs (re-curved, metadata stamped), zips, generated docs | ~4 min |
+| Export | `exports.tables`: one parquet per table (GeoParquet for FGDB layers) | <1 min |
+| Package | the `package` section: `flat_files.zip`, FGDBs (re-curved, metadata stamped), shapefiles, generated docs | ~4 min |
 | QA | the recipe's `builds.qa` commands (see step 5) | ~15 min |
 | Upload | package + `validation_output/` to `edm-publishing` `db-cscl/build/<build_name>/` | ~1 min |
 
 **Good**: every step is green. The step summary has the timings,
 `validation_summary.csv`, the diffs report table (with deltas against main) and the
-source freshness report. Check `attachments/source_data_versions.csv` in the build
+source freshness report. Check `flat_files/attachments/source_data_versions.csv` in the package
 folder: `dcp_cscl_gdb` should be the timestamp of your step 1 ingest, and
 `dcp_cscl_production_outputs` should be `<v>`.
 
@@ -567,9 +567,8 @@ QA** page reads it, including the per-file diff rows.
   probably source vintage, not our bugs; prod 26c mixed vintages. If it warns, ask GR which
   extract they used before chasing those diffs.
 - **FGDB metadata drift check**: runs first in `builds qa run` (also
-  `python -m dcpy lifecycle builds qa gdb-metadata -r recipe.lock.yml`). For every gdb
-  export with `custom.product_metadata`, the layer's stamped Esri metadata attrs must equal
-  its fields, and it **fails the QA step** if they don't. Fix it in `product-metadata/` or
+  `python -m dcpy lifecycle builds qa gdb-metadata -r recipe.lock.yml`). For every FGDB
+  layer the package section stamps, the layer's Esri metadata attrs must equal its fields, and it **fails the QA step** if they don't. Fix it in `product-metadata/` or
   the model, whichever is wrong.
 - **`district_review.gdb.zip`**: every district layer next to prod's, for review by another
   team. For each layer `<L>` there's `<L>_new` (ours, with metrics and `class`: `identical`,

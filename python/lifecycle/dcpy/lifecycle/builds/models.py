@@ -184,6 +184,8 @@ class ExportTable(
     # Keep one geometry family ("points" | "polygons" | "lines"), e.g. to split a table
     # of mixed geometry into files a shapefile or FGDB layer can hold
     geometry_type: str | None = None
+    # SQL WHERE (without the keyword): only the rows it keeps, e.g. one borough's
+    where: str | None = None
     # SQL ORDER BY (without the keywords) for the file's row order
     order_by: str | None = None
     # The relation(s) holding the arcs (x0..y2) its linear geometry is re-curved from;
@@ -207,15 +209,8 @@ class BuildExports(BaseModel, extra="forbid"):
     output_folder: Path | None = None
     zip_name: str | None = None
     datasets: list[ExportDataset] = []
-    # Parquet-first: gdb entries are exported as one (Geo)Parquet file per layer (plus a
-    # manifest) instead of written straight to the FGDB; `builds export package` then
-    # folds them into the FGDBs the entries name.
-    package_from_parquet: bool = False
     # CRS stamped on exported GeoParquet whose geometry carries none (e.g. "EPSG:2263")
     crs: str | None = None
-    # OpenFileGDB layer creation options for every gdb layer (e.g. one xy grid: XORIGIN,
-    # YORIGIN, XYSCALE, XYTOLERANCE); an entry's custom.layer_options overrides per key
-    gdb_layer_options: dict[str, str] = {}
 
     @model_validator(mode="after")
     def _check_filename_collisions(self) -> Self:
@@ -287,6 +282,14 @@ class PackageLayer(BaseModel, extra="forbid"):
     name: str | None = None  # default: the input's name
     # OpenFileGDB layer creation options, over the entry's layer_options per key
     layer_options: dict[str, str] = {}
+    # The product-metadata dataset and file the layer's documentation comes from, when
+    # not the package dataset's own: e.g. an FGDB of many datasets' layers, each stamped
+    # from its own dataset. file_id defaults to the entry's.
+    metadata_dataset: str | None = None
+    file_id: str | None = None
+    # GDAL layer type, e.g. "MultiPolygon"; default: from the parquet (needed for an
+    # empty layer, whose parquet names no geometry type)
+    geometry_type: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -323,6 +326,15 @@ class PackageFile(BaseModel, extra="forbid"):
     # Zip a parquet, csv, dat or copied file into <filename>.zip (shapefiles and file
     # geodatabases are always zipped)
     zip: bool = False
+    # Write the file into this zip in the dataset's folder instead, with every other
+    # entry of the dataset that names it (e.g. flat_files.zip of many text files)
+    archive: str | None = None
+    # shapefile: the folder inside its zip holding the parts (default: none, the root)
+    zip_folder: str | None = None
+    # shapefile field names from the columns: "esri", cut to 10 characters as ArcGIS
+    # does; "fgdb", as ArcGIS exports an FGDB layer (also SHAPE_Length / SHAPE_Area as
+    # Shape_Leng / Shape_Area, last)
+    field_names: Literal["esri", "fgdb"] = "esri"
     # CRS for a shapefile or FGDB whose input parquet declares none (e.g. "EPSG:2263")
     crs: str | None = None
     # shapefile text: "utf-8" (with a .cpg), or "ascii" (refuses anything else, no .cpg)
@@ -331,8 +343,13 @@ class PackageFile(BaseModel, extra="forbid"):
     layers: list[PackageLayer] = []
     # fgdb: OpenFileGDB layer creation options for every layer
     layer_options: dict[str, str] = {}
+    # csv: write a header row
+    header: bool = True
+    # csv and dat line endings; default: lf for csv, crlf for dat
+    line_endings: Literal["lf", "crlf"] | None = None
     # dat: the column layout CSV (relative to the product directory), in the
-    # text_formatting seed format (dcpy.utils.fixed_width.load_layout)
+    # text_formatting seed format (dcpy.utils.fixed_width.load_layout). Without one, the
+    # input has one text column of already formatted lines, written as they are.
     layout: str | None = None
     # dat: end the file with a DOS end-of-file byte (0x1A)
     eof_marker: bool = False
@@ -353,9 +370,17 @@ class PackageFile(BaseModel, extra="forbid"):
                 raise ValueError(f"{self.label}: {self.format} takes one input")
         if self.format == PackageFormat.fgdb and not self.input_names:
             raise ValueError(f"{self.label}: fgdb needs inputs or layers")
-        if self.format == PackageFormat.dat and not self.layout:
-            raise ValueError(f"{self.label}: dat needs a `layout`")
+        if self.archive and self.zip:
+            raise ValueError(f"{self.label}: set only one of `zip` and `archive`")
+        if self.archive and not self.archive.endswith(".zip"):
+            raise ValueError(f"{self.label}: an archive is a .zip ({self.archive})")
         return self
+
+    @property
+    def eol(self) -> str:
+        """The line ending a csv or dat file is written with."""
+        default = "crlf" if self.format == PackageFormat.dat else "lf"
+        return "\r\n" if (self.line_endings or default) == "crlf" else "\n"
 
     @property
     def label(self) -> str:
@@ -416,6 +441,9 @@ PACKAGE_DEFAULT_KEYS = {
     "layer_options",
     "eof_marker",
     "attachment",
+    "archive",
+    "line_endings",
+    "field_names",
 }
 
 
@@ -458,12 +486,17 @@ class PackageSection(BaseModel, extra="forbid"):
     @model_validator(mode="after")
     def _check_collisions(self) -> Self:
         seen: dict[tuple[str, str], int] = {}
+        archives = {(d, e.archive) for e in self.files if e.archive for d in e.datasets}
         for entry in self.files:
             name = entry.output_filename
             if name is None:
                 continue
+            if entry.archive:
+                name = f"{entry.archive}/{name}"
             for dataset in entry.datasets:
                 seen[(dataset, name)] = seen.get((dataset, name), 0) + 1
+                if not entry.archive and (dataset, name) in archives:
+                    seen[(dataset, name)] += 1
         duplicates = sorted(f"{d}/{n}" for (d, n), count in seen.items() if count > 1)
         if duplicates:
             raise ValueError(
@@ -661,14 +694,9 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
 
     @model_validator(mode="after")
     def _check_package(self) -> Self:
-        """A `package` section packages from `exports.tables`; it replaces the older
-        parquet-first `exports.package_from_parquet`, so a recipe has one or the other."""
+        """A `package` section packages from `exports.tables`."""
         if not self.package:
             return self
-        if self.exports and self.exports.package_from_parquet:
-            raise ValueError(
-                "A recipe with a `package` section can't set exports.package_from_parquet"
-            )
         tables = {t.name for t in self.exports.tables} if self.exports else set()
         missing = sorted(
             {

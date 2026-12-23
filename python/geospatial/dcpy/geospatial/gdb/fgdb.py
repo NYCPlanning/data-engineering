@@ -221,7 +221,7 @@ def _rewrite_with_documentation(gdb: Path, documentation: dict[str, str]) -> Non
         raise ValueError(
             f"Can't stamp metadata after the fact on {gdb}: layers {curved} have "
             "curved geometry, which doesn't survive a rewrite. Stamp at build time "
-            "instead (custom.product_metadata on the recipe's gdb export)."
+            "instead (the recipe's package section)."
         )
     with tempfile.TemporaryDirectory() as tmp_dir:
         out = Path(tmp_dir) / gdb.name
