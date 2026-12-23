@@ -21,6 +21,12 @@ is those calls chained. So the same chain runs as plain Python.
   previous stage happened to write. Promote, publish and distribute are stages whose output location is in
   a different store from their input.
 - **Stages chain by value**: the location one returns is the next one's input.
+- **Stages always pull; connectors make it cheap.** A stage never skips `connector.pull` on
+  the assumption that its input is already on the machine. When stages run on the same
+  runner, the connector avoids the transfer itself: a push can leave its local copy cached
+  under the key, so the next stage's pull is free (as the recipes connector's input cache
+  already does for versions it pulled). Caching is each connector's business, never a
+  stage's.
 - **A stage can fan out**: it returns one location per item it made, and each feeds the next
   stage on its own. Package returns one per dataset-variant (`package/{dataset}/`);
   distribute takes one dataset-variant's package and returns one receipt per destination.
