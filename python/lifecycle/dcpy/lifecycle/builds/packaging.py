@@ -26,6 +26,7 @@ read when the stage runs, so a package carries it as it was at build time.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import tempfile
@@ -40,6 +41,7 @@ from dcpy.geospatial.gdb.write import (
 )
 from dcpy.geospatial.shapefile_write import (
     esri_field_names,
+    fgdb_field_names,
     write_shapefile_from_parquet,
 )
 from dcpy.lifecycle import product_metadata
@@ -128,12 +130,31 @@ def run_module(
     getattr(module, function or "package")(inputs=inputs, output=output, entry=entry)
 
 
-def _to_csv(parquet: Path, target: Path, batch_size: int = 10_000) -> int:
-    """Stream a (Geo)Parquet file to CSV, with its geometry as WKT."""
+def _rewrite_eol(path: Path, eol: str, chunk: int = 1 << 20) -> None:
+    """Replace every LF in a file with ``eol``."""
+    if eol == "\n":
+        return
+    tmp = path.with_name(path.name + ".eol")
+    with open(path, "rb") as src, open(tmp, "wb") as dst:
+        while block := src.read(chunk):
+            dst.write(block.replace(b"\n", eol.encode()))
+    tmp.replace(path)
+
+
+def _to_csv(
+    parquet: Path,
+    target: Path,
+    *,
+    header: bool = True,
+    eol: str = "\n",
+    batch_size: int = 10_000,
+) -> int:
+    """Stream a (Geo)Parquet file to CSV, with its geometry as WKT. DuckDB writes it:
+    values quoted only when they need it, numbers as DuckDB prints them."""
     import json
 
+    import duckdb
     import pyarrow as pa
-    import pyarrow.csv as pa_csv
     import pyarrow.parquet as pq
     import shapely
 
@@ -146,8 +167,8 @@ def _to_csv(parquet: Path, target: Path, batch_size: int = 10_000) -> int:
         else f.remove_metadata()
         for f in source.schema_arrow
     )
-    n = 0
-    with pa_csv.CSVWriter(str(target), schema) as writer:
+
+    def batches():
         for batch in source.iter_batches(batch_size):
             columns = []
             for f in schema:
@@ -156,49 +177,128 @@ def _to_csv(parquet: Path, target: Path, batch_size: int = 10_000) -> int:
                     wkt = shapely.to_wkt(shapely.from_wkb(column.to_pylist()))
                     column = pa.array(wkt, pa.string())
                 columns.append(column.cast(f.type))
-            writer.write_batch(pa.RecordBatch.from_arrays(columns, schema=schema))
-            n += batch.num_rows
+            yield pa.RecordBatch.from_arrays(columns, schema=schema)
+
+    con = duckdb.connect()
+    try:
+        con.register("csv_rows", pa.RecordBatchReader.from_batches(schema, batches()))
+        path = str(target).replace("'", "''")
+        con.execute(
+            f"COPY (SELECT * FROM csv_rows) TO '{path}' "
+            f"(FORMAT CSV, HEADER {'true' if header else 'false'})"
+        )
+    finally:
+        con.close()
+    _rewrite_eol(target, eol)
+    return source.metadata.num_rows
+
+
+def _lines_to_dat(parquet: Path, target: Path, eol: str) -> int:
+    """A dat without a layout: the input's one text column, a line per row (NULL is an
+    empty line)."""
+    import pyarrow.parquet as pq
+
+    source = pq.ParquetFile(str(parquet))
+    names = source.schema_arrow.names
+    if len(names) != 1:
+        raise ValueError(
+            f"{parquet.name}: a dat without a layout needs one column, not {names}"
+        )
+    n = 0
+    with open(target, "w", newline="") as out:
+        for batch in source.iter_batches(10_000):
+            for value in batch.column(0).to_pylist():
+                out.write(("" if value is None else str(value)) + eol)
+                n += 1
     return n
 
 
 def _write_shapefile(
     entry: PackageFile, build: Path, target: Path, dataset_md, file_md, org_md
 ) -> int:
+    import pyarrow.parquet as pq
+
     parquet = tables.parquet_path(build, entry.input_names[0])
     name = target.name.removesuffix(".zip").removesuffix(".shp")
+    field_names = fgdb_field_names if entry.field_names == "fgdb" else esri_field_names
+    schema = pq.read_schema(parquet)
+    geom = json.loads(schema.metadata[b"geo"])["primary_column"]
+    names = field_names([c for c in schema.names if c != geom])
     if file_md is None:
         return write_shapefile_from_parquet(
-            parquet, target, name=name, crs=entry.crs, encoding=entry.encoding
+            parquet,
+            target,
+            name=name,
+            field_names=names,
+            zip_folder=entry.zip_folder,
+            crs=entry.crs,
+            encoding=entry.encoding,
         )
     shp_md = dataset_md.calculate_file_dataset_metadata(file_id=file_md.file.id)
-    # a column is documented by the product-metadata column of its id (or name)
+    # a column is documented by the product-metadata column of its id or name, or
+    # failing those, of its shapefile field's name (e.g. SHAPE_Length's Shape_Leng)
     column_ids = {c.name.lower(): c.id for c in shp_md.columns} | {
         c.id.lower(): c.id for c in shp_md.columns
     }
+    for column, field in names.items():
+        if column.lower() not in column_ids and field.lower() in column_ids:
+            column_ids[column.lower()] = column_ids[field.lower()]
     return export.write_documented_shapefile(
         parquet,
         target,
         name=name,
         shp_md=shp_md,
         column_ids=column_ids,
-        field_names=esri_field_names,
+        field_names=field_names,
         system_fields=export._leading_system_fields(
             org_md.esri_system_fields.shapefile
         ),
+        zip_folder=entry.zip_folder,
         crs=entry.crs,
         encoding=entry.encoding,
     )
 
 
+def _layer_documentation(
+    entry: PackageFile, layer, dataset: str, file_md, metadata: _Metadata, is_table
+) -> str | None:
+    """A layer's Esri documentation: from its own product-metadata dataset and file when
+    it names one (metadata_dataset, file_id), else the entry's matched file. None when
+    there's nothing to stamp it from."""
+    if layer.metadata_dataset or layer.file_id:
+        dataset_md = metadata.dataset(layer.metadata_dataset or dataset)
+        file_id = layer.file_id or entry.file_id
+        if dataset_md is None or file_id is None:
+            return None
+        file_md = dataset_md.get_file_and_overrides(file_id)
+    else:
+        dataset_md = metadata.dataset(dataset)
+    if file_md is None:
+        return None
+    return export._layer_documentation(
+        dataset_md.calculate_layer_dataset_metadata(
+            file_id=file_md.file.id, layer=layer.layer_name
+        ),
+        layer.layer_name,
+        metadata.org().esri_system_fields,
+        is_table,
+    )
+
+
 def _write_fgdb(
-    entry: PackageFile, build: Path, target: Path, dataset_md, file_md, org_md
+    entry: PackageFile,
+    build: Path,
+    target: Path,
+    dataset: str,
+    file_md,
+    metadata: _Metadata,
 ) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         layers = []
         for layer in entry.gdb_layers:
             linear = tables.parquet_path(build, layer.input)
             # a re-curved file declares no geometry type: take the linear one's
-            geometry_type = layer_geometry_type(linear)
+            geometry_type = layer.geometry_type or layer_geometry_type(linear)
             path = linear
             arcs = tables.arcs_path(build, layer.input)
             if arcs.exists():
@@ -208,16 +308,9 @@ def _write_fgdb(
                     f"Re-curved layer {layer.layer_name}: {stats.curved} of "
                     f"{stats.geometries} features curved, {stats.arcs} arcs"
                 )
-            documentation = None
-            if file_md is not None:
-                documentation = export._layer_documentation(
-                    dataset_md.calculate_layer_dataset_metadata(
-                        file_id=file_md.file.id, layer=layer.layer_name
-                    ),
-                    layer.layer_name,
-                    org_md.esri_system_fields,
-                    geometry_type is None,
-                )
+            documentation = _layer_documentation(
+                entry, layer, dataset, file_md, metadata, geometry_type is None
+            )
             layers.append(
                 ParquetLayer(
                     name=layer.layer_name,
@@ -259,10 +352,12 @@ def write_entry(
     dataset_md = metadata.dataset(dataset)
     file_md = match_file(dataset_md, entry, filename)
     is_attachment = entry.attachment or bool(file_md and file_md.file.is_metadata)
-    target = dataset_dir / (ATTACHMENTS if is_attachment else DATASET_FILES) / filename
+    folder = dataset_dir / (ATTACHMENTS if is_attachment else DATASET_FILES)
+    target = folder / (entry.archive or filename)
     target.parent.mkdir(parents=True, exist_ok=True)
     stamped = "" if file_md is None else f", stamped from {file_md.file.id}"
-    logger.info(f"Packaging {dataset}/{filename} ({entry.format}{stamped})")
+    into = f" into {entry.archive}" if entry.archive else ""
+    logger.info(f"Packaging {dataset}/{filename}{into} ({entry.format}{stamped})")
 
     zipped = entry.zip and entry.format not in (
         PackageFormat.shapefile,
@@ -270,7 +365,12 @@ def write_entry(
     )
     with tempfile.TemporaryDirectory() as tmp:
         # a file to zip is written under its own name, then zipped into the target
-        out = Path(tmp) / filename.removesuffix(".zip") if zipped else target
+        if zipped:
+            out = Path(tmp) / filename.removesuffix(".zip")
+        elif entry.archive:
+            out = Path(tmp) / filename
+        else:
+            out = target
         source = entry.input_names[0]
         match entry.format:
             case PackageFormat.parquet:
@@ -278,22 +378,33 @@ def write_entry(
             case PackageFormat.copy:
                 shutil.copy(build / source, out)
             case PackageFormat.csv:
-                _to_csv(tables.parquet_path(build, source), out)
-            case PackageFormat.dat:
-                assert entry.layout
-                layout = fixed_width.load_layout(product_path / entry.layout)
-                fixed_width.parquet_to_dat(
-                    tables.parquet_path(build, source), layout, out
+                _to_csv(
+                    tables.parquet_path(build, source),
+                    out,
+                    header=entry.header,
+                    eol=entry.eol,
                 )
+            case PackageFormat.dat:
+                parquet = tables.parquet_path(build, source)
+                if entry.layout:
+                    layout = fixed_width.load_layout(product_path / entry.layout)
+                    fixed_width.parquet_to_dat(
+                        parquet, layout, out, line_ending=entry.eol
+                    )
+                else:
+                    _lines_to_dat(parquet, out, entry.eol)
                 if entry.eof_marker:
                     with open(out, "ab") as f:
                         f.write(b"\x1a")
             case PackageFormat.shapefile:
                 _write_shapefile(entry, build, out, dataset_md, file_md, metadata.org())
             case PackageFormat.fgdb:
-                _write_fgdb(entry, build, out, dataset_md, file_md, metadata.org())
+                _write_fgdb(entry, build, out, dataset, file_md, metadata)
         if zipped:
             _zip_file(out, target)
+        elif entry.archive:
+            with zipfile.ZipFile(target, "a", zipfile.ZIP_DEFLATED) as zf:
+                zf.write(out, out.name)
     return target
 
 
@@ -320,6 +431,35 @@ def write_dataset_metadata(
                 output_path=path,
             )
     dataset_md.write_to_yaml(dataset_dir / PACKAGED_METADATA)
+
+
+def stamped_layers(recipe: Recipe, package_dir: Path) -> list[tuple[Path, str]]:
+    """(packaged FGDB, layer) for every layer the package section stamps with Esri
+    documentation: the layers QA checks against their fields (qa.gdb_metadata_drift)."""
+    if not recipe.package:
+        return []
+    metadata = _Metadata(
+        recipe.package.metadata_product or recipe.product, recipe.version
+    )
+    stamped = []
+    for entry in recipe.package.files:
+        if entry.format != PackageFormat.fgdb or not entry.output_filename:
+            continue
+        for dataset in entry.datasets:
+            file_md = match_file(
+                metadata.dataset(dataset), entry, entry.output_filename
+            )
+            folder = ATTACHMENTS if entry.attachment else DATASET_FILES
+            path = package_dir / dataset / folder / entry.output_filename
+            for layer in entry.gdb_layers:
+                if layer.metadata_dataset or layer.file_id:
+                    md = metadata.dataset(layer.metadata_dataset or dataset)
+                    if md is None or not (layer.file_id or entry.file_id):
+                        continue
+                elif file_md is None:
+                    continue
+                stamped.append((path, layer.layer_name))
+    return stamped
 
 
 def build_dir(recipe: Recipe) -> Path:
@@ -383,13 +523,10 @@ def package_stage(
     product_path: Path | None = None,
     build_folder: Path | None = None,
 ) -> Path | None:
-    """The build's package stage: the recipe's `package` section, or for a recipe without
-    one, the parquet-first `exports.package_from_parquet` packaging (export.package) of
-    recipes with stage dirs. None for the rest, whose export is their package."""
+    """The build's package stage: the recipe's `package` section. None for a recipe
+    without one, whose export is its package."""
     recipe = plan.recipe_from_yaml(Path(recipe_lock_path))
     if recipe.package:
         return package(recipe_lock_path, product_path, build_folder)
-    if recipe.exports and build_config.uses_stage_dirs(recipe):
-        return export.package(recipe_lock_path, product_path, build_folder)
     logger.info(f"{recipe.product} has no package stage")
     return None

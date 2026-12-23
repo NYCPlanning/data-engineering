@@ -91,9 +91,8 @@ import between them the way [Enforcement](#enforcement) does at the package leve
 ### File metadata
 
 Stamp Esri metadata on a file geodatabase layer when the build writes it: a recipe's `package`
-section stamps the files it matches in product metadata (see [Packaging](#packaging)); the older
-parquet-first exports name the layer's product-metadata dataset in `custom.product_metadata` on
-the recipe's gdb export. Either way, packaging passes it as the layer's `DOCUMENTATION`.
+section stamps the files it matches in product metadata (see [Packaging](#packaging)), passing
+it as the layer's `DOCUMENTATION`.
 
 `dcpy.geospatial.gdb.fgdb.write_metadata` (and `dcpy lifecycle package esri write_metadata`) can
 stamp an existing gdb, but OpenFileGDB only takes `DOCUMENTATION` when a layer is created, so it
@@ -140,7 +139,8 @@ package:
   `PostgresClient` and `DuckDBClient`. Lifecycle gets it by name from its engine registry
   (`dcpy.lifecycle.builds.engine`, filled by `dcpy.gde.setup()`; see
   [Build engines](./README.md#build-engines)); `tables` never asks which it has. Options: `as`, `geom_column` (default: the table's one
-  geometry column), `geometry_type` (`points`/`polygons`/`lines`), `order_by`, `arcs`. Within a
+  geometry column), `geometry_type` (`points`/`polygons`/`lines`), `where` and `order_by`
+  (SQL for the rows and their order, e.g. one borough's file), `arcs`. Within a
   geometry family a file holds one type (Polygon + MultiPolygon becomes MultiPolygon). A table
   with a `<table>_arcs` companion (what `load_engine: curves` loads) also writes
   `<name>.arcs.parquet`, its arcs; `arcs:` names other relations. The parquet is left out of
@@ -148,28 +148,35 @@ package:
   whole (fine for template's small curved input; large ones, CSCL's, build on DuckDB).
 - **Files**: each entry is one file in `package/{dataset}/dataset_files/` (or `attachments/`),
   for each dataset it names. `input`/`inputs` are `exports.tables` names; for `copy`, a path in
-  the build output. Formats: `parquet` (as exported), `csv` (geometry as WKT), `shapefile`
-  (UTF-8 with a `.cpg`, or `encoding: ascii`), `fgdb` (`inputs`, or `layers` to rename; many to
+  the build output. Formats: `parquet` (as exported), `csv` (written by DuckDB, geometry as WKT;
+  `header: false`, `line_endings: crlf`), `shapefile` (UTF-8 with a `.cpg`, or
+  `encoding: ascii`; `zip_folder` puts the parts in a folder of the zip; `field_names: fgdb`
+  names fields as ArcGIS exports an FGDB layer), `fgdb` (`inputs`, or `layers` to rename; many to
   one), `dat` (fixed width from a `layout` CSV in the product directory, in the
-  `text_formatting` seed format), `copy`. Filenames default from the input: `<input>.csv`,
-  `<input>.shp.zip`, `<input>.gdb.zip`, ...; `zip: true` zips a parquet, csv, dat or copied file
-  into `<filename>.zip`. A table with arcs is re-curved for `fgdb` and written linear for
-  everything else. `crs` applies to a shapefile or FGDB whose parquet declares none.
+  `text_formatting` seed format; without one, the table's one text column line by line; CRLF
+  unless `line_endings: lf`; `eof_marker` ends it with 0x1A), `copy`. Filenames default from
+  the input: `<input>.csv`, `<input>.shp.zip`, `<input>.gdb.zip`, ...; `zip: true` zips a
+  parquet, csv, dat or copied file into `<filename>.zip`, and `archive: <name>.zip` writes it
+  into one zip with the dataset's other entries naming it. A table with arcs is re-curved for
+  `fgdb` and written linear for everything else. `crs` applies to a shapefile or FGDB whose
+  parquet declares none.
 - **Module**: `module: <file>.py[:function]` (default function `package`), in the product
   directory, for what nothing declarative covers: `package(inputs, output, entry)`, with the build
   output folder, the dataset's package folder, and the recipe entry; called once per dataset.
 - **Product metadata** (optional): an entry is matched when the product lists the dataset, by its
   `file_id`, else by the one file whose `filename` is the entry's. A matched shapefile gets its
-  `.shp.xml`, each layer of a matched FGDB its Esri documentation (`DOCUMENTATION`), and a matched
+  `.shp.xml`, each layer of a matched FGDB its Esri documentation (`DOCUMENTATION`; a layer naming
+  `metadata_dataset` is stamped from that dataset's file instead, for an FGDB of many datasets'
+  layers), and a matched
   `is_metadata` file goes to `attachments/`. A dataset product metadata lists also gets its OTI
   data dictionaries (`oti_data_dictionary` files) and `packaged_metadata.yml`. No match: packaged
   unstamped. Product metadata is read when the stage runs, so the package has it as of the build.
 
 The stage is `dcpy.lifecycle.builds.packaging`, run by `run.package` (the Dagster build job's
 `package` op) and `builds export package`. A recipe with a `package` section gets stage dirs
-(`build/`, `package/`, `qa/`); it can't also set `exports.package_from_parquet`, CSCL's older
-parquet-first packaging, which still runs for recipes without one. Stage commands under
-`stage_config: builds.package` run after it. products/template's recipe uses every format,
+(`build/`, `package/`, `qa/`). Stage commands under `stage_config: builds.package` run after it;
+the QA stage first checks every FGDB layer it stamped against the layer's fields
+(`qa.gdb_metadata_drift`). products/template's recipe uses every format,
 including curves: its `template_curves` input (a tiny checked-in FGDB of circular arcs) is
 packaged re-curved in an FGDB beside a plain layer and linear in shapefiles, in two variants
 (`template_curves`, `template_curves_linear`), stamped from its product metadata
