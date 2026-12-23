@@ -20,6 +20,9 @@
   launched by hand. Stopped by default (DAGSTER_AUTO_DISTRIBUTE turns it on; the stack sets
   it): turning it on is the switch for pushing to Open Data from here. Its pushes publish
   Socrata's revision (`publish`).
+
+No sensor watches what's live on a destination: the `live_version` asset checks (checks.py)
+compare it with the receipts, on a schedule.
 """
 
 import os

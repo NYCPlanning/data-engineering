@@ -230,6 +230,12 @@ BYTES, SFTP, ...).
   reports, so a backfill never pushes.
 - Product metadata sets `auto: false` per destination; BYTES has it by default. Those, and
   re-pushes, are launched from de-tools.
+- A destination asset keeps every version pushed; a `live_version` asset check on each Open Data
+  destination says whether the version live there (the version catalog's `destination` rows) is
+  the newest receipt's that published. Another version live warns: an edit or publish made on
+  Socrata by hand, or a push that half-failed. No receipt, or no live version known (catalog
+  unset or unreachable), passes with a note. Run daily after the catalog's nightly refresh, and
+  on demand. Other destination types join once their live version can be read.
 
 ### Products we don't build
 Some products are made by other teams, e.g. MIH areas, drawn by GIS. They have builds and
@@ -249,7 +255,6 @@ published versions, but no drafts.
   metadata-only fix. When it first hurts.
 - Pin a product-metadata ref per build, to package history (wants product-metadata in its own
   repo).
-- Comparing distribution receipts with the catalog's Open Data versions, to catch edits made on Socrata by hand.
 
 ## Launching runs
 

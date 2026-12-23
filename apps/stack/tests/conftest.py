@@ -365,6 +365,7 @@ FILE_SECONDS: dict[str, float] = {
     "test_migration.py": 20,
     "test_ingest_schedule.py": 12,
     "test_catalog.py": 10,
+    "test_live_versions.py": 15,
     "test_postgres_schemas.py": 10,
     "test_de_tools_postgres_notebook.py": 10,
 }
