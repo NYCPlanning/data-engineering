@@ -1146,3 +1146,35 @@ files:
     assert package_layout.file_path(template, csv) == (
         template / "dataset_files" / "templatedb.csv"
     )
+
+
+def test_archive_entry_not_matched_by_name(tmp_path):
+    """A file written into an archive stays there, even when its name is a
+    product-metadata file's that is packaged as an attachment."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    (tmp_path / "build" / "parquet").mkdir(parents=True)
+    pd.DataFrame({"bbl": ["1"]}).to_parquet(
+        tmp_path / "build" / "parquet" / "removed.parquet"
+    )
+    readme = SimpleNamespace(
+        file=SimpleNamespace(id="removed", filename="removed.csv", is_metadata=True)
+    )
+    metadata = MagicMock()
+    metadata.dataset.return_value = SimpleNamespace(files=[readme])
+    entry = PackageFile.model_validate(
+        {
+            "dataset": "changes",
+            "input": "removed",
+            "format": "csv",
+            "archive": "changes.zip",
+        }
+    )
+    target = packaging.write_entry(
+        entry, "changes", tmp_path / "build", tmp_path / "package", tmp_path, metadata
+    )
+    assert target == tmp_path / "package" / "changes" / "dataset_files" / "changes.zip"
+    with zipfile.ZipFile(target) as zf:
+        assert zf.namelist() == ["removed.csv"]

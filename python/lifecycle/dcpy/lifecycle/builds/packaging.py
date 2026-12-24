@@ -413,7 +413,13 @@ def write_entry(
     assert entry.format and entry.output_filename
     filename = entry.output_filename
     dataset_md = metadata.dataset(dataset)
-    file_md = match_file(dataset_md, entry, filename)
+    # a file written into an archive is matched only by its file_id: its own name can be a
+    # product-metadata file's that is packaged on its own (e.g. an attachment)
+    file_md = (
+        None
+        if entry.archive and not entry.file_id
+        else match_file(dataset_md, entry, filename)
+    )
     is_attachment = entry.attachment or bool(file_md and file_md.file.is_metadata)
     folder = dataset_dir / (ATTACHMENTS if is_attachment else DATASET_FILES)
     target = folder / (entry.archive or filename)
