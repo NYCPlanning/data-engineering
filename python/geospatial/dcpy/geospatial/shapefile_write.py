@@ -28,7 +28,13 @@ from pyogrio.raw import write_arrow
 
 from dcpy.geospatial.convert import SHAPEFILE_NAME_LIMIT, SHAPEFILE_PARTS
 from dcpy.geospatial.curves.wkb import CurveStats, split_curve_wkb
-from dcpy.geospatial.gdb.write import _crs_wkt, _geo_metadata, _layer_type, gdal_field
+from dcpy.geospatial.gdb.write import (
+    _crs_wkt,
+    _geo_metadata,
+    _layer_type,
+    gdal_array,
+    gdal_field,
+)
 
 # ISO WKB curve type codes (2D, Z, M and ZM variants share the last two digits)
 _CURVE_CODES = {8, 9, 10, 11, 12}
@@ -239,7 +245,7 @@ def write_shapefile_from_parquet(
                 geoms = _linearize(geoms, stats)
             yield pa.RecordBatch.from_arrays(
                 [
-                    batch.column(c).cast(schema.field(field_names[c]).type)
+                    gdal_array(batch.column(c), schema.field(field_names[c]))
                     for c in field_names
                 ]
                 + [geoms],

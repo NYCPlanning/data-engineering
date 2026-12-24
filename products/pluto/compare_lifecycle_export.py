@@ -51,6 +51,7 @@ FILES = {
 }
 
 SAMPLES = 3
+KEY = "BBL"  # what aligns the rows of a layer read in another order
 
 
 def report(label: str, problems: list[str]) -> bool:
@@ -115,17 +116,52 @@ def arrow_fields(path: str, layer: str) -> list[tuple[str, str, bool, str | None
         ]
 
 
-def _batches(path: str, layer: str):
-    with open_arrow(
-        path, layer=layer, use_pyarrow=True, batch_size=20_000, return_fids=False
-    ) as (meta, reader):
-        for batch in reader:
-            geom = meta["geometry_name"] or "wkb_geometry"
-            yield (geom if geom in batch.schema.names else None), batch
+def _batches(path: str, layer: str, ranges=((0, 0),)):
+    """The layer's rows in batches: each (skip, count) range in turn (count 0: the rest)."""
+    for skip, count in ranges:
+        with open_arrow(
+            path,
+            layer=layer,
+            use_pyarrow=True,
+            batch_size=20_000,
+            return_fids=False,
+            skip_features=skip,
+        ) as (meta, reader):
+            left = count or None
+            for batch in reader:
+                if left is not None:
+                    if left <= 0:
+                        break
+                    batch = batch.slice(0, left)
+                    left -= len(batch)
+                geom = meta["geometry_name"] or "wkb_geometry"
+                yield (geom if geom in batch.schema.names else None), batch
 
 
-def compare_values(before: str, after: str, layer_b: str, layer_a: str, tolerance):
-    """Attribute values and geometry, batch by batch in file order."""
+def rotation(before: str, after: str, layer_b: str, layer_a: str, key: str):
+    """Where the after file's rows start in the before file's order, when they're the same
+    rows in the same cyclic order (an unordered scan that started mid-table): 0 when
+    they're in the same order, None when they aren't a rotation."""
+    from pyogrio.raw import read_arrow
+
+    def keys(path, layer):
+        _, table = read_arrow(path, layer=layer, columns=[key], read_geometry=False)
+        return table[key].cast(pa.string()).to_pylist()
+
+    kb, ka = keys(before, layer_b), keys(after, layer_a)
+    if kb == ka:
+        return 0
+    if len(kb) != len(ka) or not kb or kb[0] not in ka:
+        return None
+    i = ka.index(kb[0])
+    return i if ka[i:] + ka[:i] == kb else None
+
+
+def compare_values(
+    before: str, after: str, layer_b: str, layer_a: str, tolerance, offset: int = 0
+):
+    """Attribute values and geometry, batch by batch in file order (the after file's from
+    row ``offset``, then from its start)."""
     problems: list[str] = []
     differing: Counter[str] = Counter()
     samples: dict[str, str] = {}
@@ -134,7 +170,8 @@ def compare_values(before: str, after: str, layer_b: str, layer_a: str, toleranc
     rows = 0
     pending_b: list[pa.RecordBatch] = []
     pending_a: list[pa.RecordBatch] = []
-    it_b, it_a = _batches(before, layer_b), _batches(after, layer_a)
+    it_b = _batches(before, layer_b)
+    it_a = _batches(after, layer_a, ((offset, 0), (0, offset)) if offset else ((0, 0),))
 
     def take(it, pending, n):
         """n rows (or fewer at the end), as one table."""
@@ -239,7 +276,19 @@ def compare_layer(before: str, after: str, layer_b: str, layer_a: str, tolerance
             problems.append(f"{key}: {info_b[key]} vs {info_a[key]}")
     if (info_b["crs"] or "") != (info_a["crs"] or ""):
         problems.append(f"crs: {info_b['crs']} vs {info_a['crs']}")
-    problems += compare_values(before, after, layer_b, layer_a, tolerance)
+    offset = 0
+    names = read_info(before, layer=layer_b)["fields"]
+    if KEY in names and info_b["features"] == info_a["features"]:
+        offset = rotation(before, after, layer_b, layer_a, KEY)
+        if offset is None:
+            problems.append(f"rows in another order (by {KEY})")
+            offset = 0
+        elif offset:
+            print(
+                f"       same rows in the same cyclic order, starting at row {offset} "
+                "(an unordered scan that began mid-table)"
+            )
+    problems += compare_values(before, after, layer_b, layer_a, tolerance, offset)
     return problems
 
 

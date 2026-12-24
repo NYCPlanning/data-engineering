@@ -96,3 +96,23 @@ def test_field_widths_and_not_null_from_parquet(tmp_path: Path):
     assert written["Borough"].metadata == {b"GDAL:OGR:width": b"2"}
     assert not written["Borough"].nullable
     assert written["Lot"].type == pa.int16()
+
+
+def test_decimals_as_the_nearest_double(tmp_path: Path):
+    """A decimal is written as the double its text parses to (23.92, not GDAL's or
+    Arrow's 23.919999999999998), as ogr2ogr writes a Postgres numeric."""
+    from decimal import Decimal
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from pyogrio.raw import read_arrow
+
+    values = [Decimal("23.92"), Decimal("102223293"), Decimal("0.33"), None]
+    pq.write_table(
+        pa.table({"x": pa.array(values, pa.decimal128(19, 7))}), tmp_path / "t.parquet"
+    )
+    out = write_gdb_from_parquet(
+        [ParquetLayer("t", tmp_path / "t.parquet")], tmp_path / "t.gdb.zip"
+    )
+    _, table = read_arrow(f"/vsizip/{out}/t.gdb", layer="t")
+    assert table["x"].to_pylist() == [23.92, 102223293.0, 0.33, None]
