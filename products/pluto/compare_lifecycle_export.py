@@ -1,7 +1,7 @@
 """Compare a package of recipe-lifecycle-export.yml with 06_export.sh's files of the same
 build (e.g. a draft's build/ folder), file by file:
 
-- zips: member names, in order
+- zips: member names, in order (an FGDB's in any order: zip -r's is the filesystem's)
 - csvs: bytes; else row count, header, and the rows only one side has
 - shapefiles and FGDB layers: feature count, fields (name, type, width, NOT NULL),
   attribute values column by column, geometry (WKB bytes equal, else equal within
@@ -119,9 +119,9 @@ def _batches(path: str, layer: str):
     with open_arrow(
         path, layer=layer, use_pyarrow=True, batch_size=20_000, return_fids=False
     ) as (meta, reader):
-        geom = meta["geometry_name"] or "wkb_geometry"
         for batch in reader:
-            yield geom, batch
+            geom = meta["geometry_name"] or "wkb_geometry"
+            yield (geom if geom in batch.schema.names else None), batch
 
 
 def compare_values(before: str, after: str, layer_b: str, layer_a: str, tolerance):
@@ -255,7 +255,7 @@ def compare_zip(name: str, before: Path, after: Path, tolerance) -> bool:
             problems.append(
                 f"members only after: {sorted(set(members_a) - set(members_b))}"
             )
-        elif members_b != members_a:
+        elif members_b != members_a and not name.endswith(".gdb.zip"):
             problems.append(f"member order: {members_b} vs {members_a}")
         ok &= report(f"{name}: zip members", problems)
         if name.endswith(".gdb.zip") or name.endswith(".shp.zip"):
