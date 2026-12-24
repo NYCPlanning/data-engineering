@@ -92,7 +92,7 @@ def test_field_widths_and_not_null_from_parquet(tmp_path: Path):
         [ParquetLayer("lots", tmp_path / "t.parquet")], tmp_path / "lots.gdb.zip"
     )
     with open_arrow(f"/vsizip/{out}/lots.gdb", use_pyarrow=True) as (_, reader):
-        fields = {f.name: f for f in reader.schema}
-    assert fields["Borough"].metadata == {b"GDAL:OGR:width": b"2"}
-    assert not fields["Borough"].nullable
-    assert fields["Lot"].type == pa.int16()
+        written = {f.name: f for f in reader.schema}
+    assert written["Borough"].metadata == {b"GDAL:OGR:width": b"2"}
+    assert not written["Borough"].nullable
+    assert written["Lot"].type == pa.int16()
