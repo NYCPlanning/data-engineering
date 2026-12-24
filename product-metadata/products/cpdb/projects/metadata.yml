@@ -18,19 +18,12 @@ attributes:
   - budget
   - omb
 
-assembly:
-- id: csv_package
-  filename: cpdb.zip
-  type: zip
-  contents:
-  - id: projects_csv
-    filename: cpdb_projects_{{ current_version_cpdb }}.csv
-
 custom: {}
 
 destinations:
 - id: socrata_csv
   type: open_data
+  auto: false
   files:
   - id: projects_csv
     dataset_overrides:
@@ -62,6 +55,7 @@ destinations:
     four_four: fi59-268w
 - id: socrata_points
   type: open_data
+  auto: false
   files:
   - id: projects_points
     dataset_overrides:
@@ -75,6 +69,7 @@ destinations:
     four_four: h2ic-zdws
 - id: socrata_polygons
   type: open_data
+  auto: false
   files:
   - id: projects_polygons
     dataset_overrides:
@@ -91,10 +86,13 @@ destinations:
     four_four: 9jkp-n57r
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: csv_package
+  - id: projects_csv
     custom:
+      file_id: csv_package
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_{{ current_version_cpdb }}.zip
+      unzip: cpdb_projects_{{ current_version_cpdb }}.csv
   - id: projects_points
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_projects_pts_{{ current_version_cpdb }}.zip

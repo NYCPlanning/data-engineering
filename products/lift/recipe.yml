@@ -1,16 +1,14 @@
 name: LIFT
 product: lift
-# Some inputs are private datasets.
-acl: private
 version: 26v1
 
 inputs:
   dataset_defaults:
     destination: duckdb
     file_type: parquet
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
-    # Private CSV file from edm-private bucket
+    # Private CSV file (edm.private)
     - name: dcas_lift
       source: edm.private
       file_type: csv
@@ -28,7 +26,7 @@ inputs:
     # Community district boundaries (shoreline-clipped), for the map's AHFT layer
     - name: dcp_cdboundaries
 
-    # DRI subindices and indicators from edm-private
+    # DRI subindices and indicators (edm.private)
     - name: dcp_dri_subindices_indicators
       source: edm.private
       file_type: csv
@@ -36,7 +34,7 @@ inputs:
       custom:
         filename: dcp_dri_subindices_indicators.csv
 
-    # HPD Limited Affordability Areas from edm-private
+    # HPD Limited Affordability Areas (edm.private)
     - name: hpd_limited_affordability_areas
       source: edm.private
       file_type: shapefile
@@ -44,7 +42,7 @@ inputs:
       custom:
         filename: hpd_limited_affordability_areas.shp
 
-    # HPD Points of Agreement (POA) commitments tracker, by bbl, from edm-private
+    # HPD Points of Agreement (POA) commitments tracker, by bbl (edm.private)
     - name: hpd_poa_commitments
       source: edm.private
       file_type: csv
@@ -53,7 +51,7 @@ inputs:
         filename: hpd_poa_commitments.csv
 
     # DCP's Affordable Housing Fair Share (AHFT) tracker - housing production stats
-    # and rank by community district, from edm-private
+    # and rank by community district (edm.private)
     - name: dcp_housing_ahft
       source: edm.private
       file_type: csv
@@ -62,7 +60,7 @@ inputs:
         filename: dcp_housing_ahft.csv
 
     # City Hall's "Public Sites for Housing" tracker - redevelopment strategy/priority/
-    # cost fields for LIFT sites, from edm-private
+    # cost fields for LIFT sites (edm.private)
     - name: cityhall_public_sites_for_housing
       source: edm.private
       file_type: csv
@@ -71,16 +69,16 @@ inputs:
         filename: cityhall_public_sites_for_housing.csv
 
     # Capital Projects Database - specify single file from directory
-    - name: db-cpdb
+    - name: cpdb
       source: edm.publishing.published
-      version: latest
+      version: freshest
       file_type: shapefile
       import_as: cpdb_projects_poly
       custom:
         filename: cpdb_projects_poly.shp.zip
-    - name: db-cpdb
+    - name: cpdb
       source: edm.publishing.published
-      version: latest
+      version: freshest
       file_type: shapefile
       import_as: cpdb_projects_points
       custom:
@@ -111,7 +109,7 @@ stage_config:
     commands:
     - name: dbt_deps
       command_type: shell
-      run: dbt deps
+      run: "[ -d dbt_packages ] || dbt deps"  # installed in the image
     - name: dbt_build
       command_type: shell
       run: >-
@@ -123,7 +121,13 @@ stage_config:
         dbt build --select product &&
         dbt test --select assert_ahft_cds_in_lift
     destination: edm.publishing.builds
-    connector_args:
-    - name: build_note
-      value_from:
-        env: BUILD_NAME
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. LIFT has no product metadata:
+# every file in lift.
+package:
+  files:
+  - {dataset: lift, input: dataset_files/lift_supplemented.csv, format: copy}
+  - {dataset: lift, input: dataset_files/lift.gdb.zip, format: copy}
+  - {dataset: lift, input: dataset_files/lift_supplemented_map.parquet, format: copy}
+  - {dataset: lift, input: dataset_files/community_districts_map.parquet, format: copy}

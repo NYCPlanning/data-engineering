@@ -3,7 +3,8 @@ source ../../bash/utils.sh
 set_error_traps
 
 echo "Setup dbt"
-dbt deps
+# dbt packages are installed in the image; install them only when they're missing (local dev).
+[ -d dbt_packages ] || dbt deps
 dbt debug
 
 echo "Build seed tables"

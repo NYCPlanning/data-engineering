@@ -20,8 +20,6 @@ attributes:
     - Label
     - Centroid
 
-assembly: []
-
 custom: {}
 
 destinations:

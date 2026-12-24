@@ -56,12 +56,13 @@ dcpy-geospatial = { workspace = true }
 dcpy-geosupport = { workspace = true }
 dcpy-data = { workspace = true }
 
-[project.scripts]
-dcpy = "dcpy.__main__:cli"
-
 [dependency-groups]
 dev = [
     "pytest",
+    "hypothesis",
+    # launch request properties check dumps against the models' JSON schemas
+    "jsonschema",
+    "types-jsonschema",
     "moto",
     "faker",
     "pandas-stubs",

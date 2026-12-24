@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import string
 import unicodedata
-from typing import Any, List
+from typing import Any, ClassVar, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from tabulate import tabulate  # type: ignore
 
 from dcpy.utils.collections import deep_merge_dict as merge
@@ -140,25 +141,6 @@ class File(CustomizableBase):
         )
 
 
-# PACKAGE / ASSEMBLY
-class PackageFile(CustomizableBase):
-    """File found in a Package, e.g. a Zip. `filename` here refers to it's name
-    in the package
-    """
-
-    id: str
-    filename: str | None = None
-
-
-class Package(CustomizableBase):
-    """Container for lists of files. Used as assembly instructions."""
-
-    id: str
-    type: str = "zip"
-    filename: str
-    contents: List[PackageFile]
-
-
 class DatasetOrgProductAttributesOverride(CustomizableBase):
     """Fields that might be set as a default at the Product/Org level."""
 
@@ -248,10 +230,73 @@ class Destination(CustomizableBase):
     type: str
     tags: list[str] = []
     current_version: str = ""
+    # Whether a newly packaged version is distributed here automatically. Unset, it falls back
+    # to the org's `destination_type_defaults` for this type, then to True.
+    auto: bool | None = None
+
+    @property
+    def is_auto(self) -> bool:
+        return self.auto is not False
+
+
+class DestinationTypeDefaults(SortedSerializedBase, extra="forbid"):
+    """Org-level defaults for every destination of one type."""
+
+    auto: bool | None = None
 
 
 class DestinationWithFiles(Destination):
     files: List[DestinationFile] = []
+
+
+STORAGE_DESTINATION_TYPE = "storage"
+
+
+class StorageDestination(BaseModel, extra="forbid"):
+    """The `custom` block of a `type: storage` destination: write the package's files through
+    the registered storage connector named `connector`, under `path`.
+
+    `path` may use {product}, {dataset}, {version} and {destination_id}."""
+
+    PATH_FIELDS: ClassVar[set[str]] = {
+        "product",
+        "dataset",
+        "version",
+        "destination_id",
+    }
+
+    connector: str
+    path: str = "{product}/{version}/{dataset}"
+
+    @field_validator("path")
+    @classmethod
+    def _known_fields(cls, path: str) -> str:
+        try:
+            fields = {
+                f for _, f, _, _ in string.Formatter().parse(path) if f is not None
+            }
+        except ValueError as e:
+            raise ValueError(f"can't parse path {path!r}: {e}") from e
+        unknown = fields - cls.PATH_FIELDS
+        if unknown:
+            raise ValueError(
+                f"path {path!r} uses {sorted(unknown)}; allowed: {sorted(cls.PATH_FIELDS)}"
+            )
+        if not path.strip("/"):
+            raise ValueError("path can't be empty")
+        return path
+
+    @classmethod
+    def from_destination(cls, destination: Destination) -> StorageDestination:
+        if destination.type != STORAGE_DESTINATION_TYPE:
+            raise ValueError(
+                f"destination {destination.id} is type {destination.type!r}, not {STORAGE_DESTINATION_TYPE!r}"
+            )
+        return cls.model_validate(destination.custom)
+
+    def render_path(self, **fields: str) -> str:
+        """The target folder, without a trailing slash."""
+        return self.path.format(**fields).rstrip("/")
 
 
 class FileAndOverrides(SortedSerializedBase):
@@ -280,13 +325,12 @@ class DestinationPackageMetadata(SortedSerializedBase, YamlWriter):
 
     dataset: Dataset
     destination: Destination
-    files: List[File | Package]
+    files: List[File]
 
 
 class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
     id: str
     attributes: DatasetAttributes
-    assembly: List[Package] = []
     columns: List[DatasetColumn] = []
     files: List[FileAndOverrides] = []
     destinations: List[DestinationWithFiles] = []
@@ -305,13 +349,7 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
             attributes=self.attributes, columns=self.columns, revisions=self.revisions
         )
 
-    def get_package(self, id: str) -> Package:
-        packages = [p for p in self.assembly if p.id == id]
-        if len(packages) != 1:
-            raise Exception(f"There should exist one package with id: {id}")
-        return packages[0]
-
-    def query_destinations(self, *, ids=None, types=None, tags=None):
+    def query_destinations(self, *, ids=None, types=None, tags=None, auto=None):
         return [
             d.id
             for d in self.destinations
@@ -319,7 +357,17 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
             and (not types or d.type in types)
             # if there's any overlap in the tags
             and (not tags or set(d.tags) & tags)
+            and (auto is None or d.is_auto == auto)
         ]
+
+    def apply_destination_type_defaults(
+        self, defaults: dict[str, DestinationTypeDefaults]
+    ) -> None:
+        """Fill each destination's unset `auto` from its type's defaults, else True."""
+        for d in self.destinations:
+            if d.auto is None:
+                type_auto = defaults[d.type].auto if d.type in defaults else None
+                d.auto = True if type_auto is None else type_auto
 
     def get_destination(self, id: str) -> DestinationWithFiles:
         dests = [d for d in self.destinations if d.id == id]
@@ -410,9 +458,7 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
         errors = []
 
         column_ids = {c.id for c in self.columns}
-        dataset_files_and_zip_ids = {f.id for f in self.assembly} | {
-            f.file.id for f in self.files
-        }
+        file_ids = {f.file.id for f in self.files}
 
         # files
         for fo in self.files:
@@ -446,7 +492,7 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
         # destinations
         for d in self.destinations:
             for df in d.files:
-                if df.id not in dataset_files_and_zip_ids:
+                if df.id not in file_ids:
                     errors.append(
                         f"MISSING FILE: destination {d.id} references undefined file {df.id}"
                     )
@@ -461,12 +507,16 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
                             f"{ERROR_MISSING_COLUMN}: destination {d.id} references undefined column {c.id}"
                         )
 
-        # assemblies
-        for a in self.assembly:
-            for df in a.contents:
-                if df.id not in dataset_files_and_zip_ids:
+            if d.type == STORAGE_DESTINATION_TYPE:
+                try:
+                    StorageDestination.from_destination(d)
+                except ValidationError as e:
+                    problems = "; ".join(
+                        f"{'.'.join(map(str, err['loc'])) or 'custom'}: {err['msg']}"
+                        for err in e.errors()
+                    )
                     errors.append(
-                        f"MISSING FILE: zip {df.id} references undefined file {df.id}"
+                        f"INVALID STORAGE DESTINATION: destination {d.id}: {problems}"
                     )
 
         for c in self.columns:

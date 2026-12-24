@@ -22,15 +22,6 @@ attributes:
   - Zoning Change Index
   - Rezoning
 
-assembly:
-- id: dcm_multilayer
-  filename: nyc_zoning_features_shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: zoning_map_amendments
-
 custom: {}
 
 destinations:
@@ -49,9 +40,11 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: dcm_multilayer
+  - id: shapefile
     custom:
+      file_id: dcm_multilayer
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyc_zoning_features_shp.zip
+      shapefile_layer: zoning_map_amendments
   - id: oti_data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/excel/data-tools/bytes/zoning_map_amendments.xlsx

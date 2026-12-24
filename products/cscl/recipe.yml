@@ -1,6 +1,5 @@
 name: CSCL
-product: db-cscl
-acl: public-read
+product: cscl
 version: 26d  # set once: export filenames derive from it ({{ version }})
 duckdb_filename: cscl.duckdb
 
@@ -11,15 +10,113 @@ duckdb_filename: cscl.duckdb
 # needs no --vars flag and no script to translate it into one, unlike the old
 # scripts/ldf_vars.py mechanism this replaced.
 
+# Build config: flags a build can override (dcpy.lifecycle.builds.recipe_config). Every
+# boolean var in dbt_project.yml, with the same default; planning fails if they drift. The
+# build passes the resolved values to dbt as --vars "$DBT_VARS". Each flag's full story is
+# its comment in dbt_project.yml.
+config:
+  fix_security_level_3_commonplaces:
+    type: bool
+    default: false
+    description: "CSCL-LION-21: leave G/N/X CommonPlaces with SECURITY_LEVEL 3 out of the LION gdb's SAF replicant rows, Join_IDs and SegCount, as the spec and prod's SAF extract do (prod's gdb writes them)"
+  fix_boe_lgc_pointer:
+    type: bool
+    default: false
+    description: "CSCL-LION-04: write the BOE-preferred LGC's position among the segment's LGCs (LION L10, gdb BOE_LGC), where prod writes 1 when the LGC value is above 9"
+  fix_single_arc_curve_flag:
+    type: bool
+    default: false
+    description: "CSCL-LION-03: set curve flag I (LION L49, gdb CurveFlag) on a non-centerline segment that is one circular arc, which prod leaves blank"
+  fix_nonstreet_proto_zip:
+    type: bool
+    default: false
+    description: "CSCL-LION-02: give a proto-segment of a shoreline or non-street parent a zip on each side (LION L24/L33, gdb LZip/RZip), which prod leaves blank"
+  zero_f_segment_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-24: zero LION gdb house numbers on SegmentTyp F segments, as the legacy tool's rule does (prod keeps them)"
+  fix_ldf_journal_delete_scope:
+    type: bool
+    default: false
+    description: "CSCL-LDF-01: drop an LDF G or P record only when its ID is deleted on the same node pair, not when deleted anywhere in the release's journal as prod does"
+  fix_reversed_proto_pairs:
+    type: bool
+    default: false
+    description: "CSCL-LION-01: reverse each proto-segment by its own FROM_TO_INDICATOR, where prod leaves the second of two reversed protos on a segment unreversed"
+  fix_ramp_proto_special_address:
+    type: bool
+    default: false
+    description: "CSCL-LION-19: leave the special address flag (LION L48) blank on ramp proto-segments, where prod copies its centerline's"
+  fix_featurename_face_code_protos:
+    type: bool
+    default: false
+    description: "CSCL-LION-22: write centerline proto-segments whose face code is only in FeatureName (logging LION-15), which prod drops from the LION .dat and gdb"
+  fill_nta_county_fips_from_borough:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-09: fill nynta2010 CountyFIPS from the NTA's borough where prod leaves it blank"
+  zero_generic_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-15: zero LION gdb house numbers on generic (SegmentTyp G) segments, as the spec does (prod keeps the source's)"
+  zero_feature_type_house_numbers:
+    type: bool
+    default: false
+    description: "CSCL-LION-29: zero LION gdb house numbers on segments of FeatureTyp other than 0, 6 or W, as the legacy rule does (prod keeps them)"
+  make_valid_district_polygons:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-04: publish valid polygons for nybid, nyhez and nycdwi features whose source polygon is invalid, where prod publishes them as stored"
+  key_tracts_by_borough:
+    type: bool
+    default: false
+    description: "CSCL-DISTRICTS-10: key nyct2010 and nyct2010wi tracts (BoroCT2010, NTACode, NTAName) by borough and tract, where prod copies the source's BOROCT"
+  fix_reversed_proto_census_fields:
+    type: bool
+    default: false
+    description: "CSCL-LION-26: write LION gdb census and community district fields of reversed proto-segments for the record's own sides, as the .dat does"
+  fix_hyphen_r_high_house_number:
+    type: bool
+    default: false
+    description: "CSCL-LION-25: write HOUSE_NUMBER_RANGE as the high house number on LION gdb S and V replicants of hyphen-type R address points, which prod leaves out"
+  fix_blank_type_altsegmentdata:
+    type: bool
+    default: false
+    description: "CSCL-SAF-03: leave AltSegmentData rows with a blank ALT_SEGDATA_TYPE out of the SAF files and LION gdb, as the spec says (prod includes them)"
+  pad_lion_join_id:
+    type: bool
+    default: false
+    description: "CSCL-LION-10: keep the two trailing spaces on the LION gdb lion layer's non-SAF Join_ID, as the spec says (prod strips them)"
+  fix_coincident_seg_count:
+    type: bool
+    default: false
+    description: "CSCL-LION-14: count subway or rail within 1 ft of a centerline's midpoint for LION L57, never below 1, instead of prod's shape match that can write 0"
+  fix_rpl_roadbed_order:
+    type: bool
+    default: false
+    description: "CSCL-RPL-02: order roadbeds within a generic in RPL.txt as the spec does (R, its side's inner roadbeds, L, the other side's), not prod's order"
+  fix_seg_loc_status_2020_tract:
+    type: bool
+    default: false
+    description: "CSCL-LION-11: set locational status X (LION L41, gdb LocStatus) by comparing 2020 census tracts, as the spec says, not 2010 ones as prod does"
+  fix_lion_lr_from_topology:
+    type: bool
+    default: false
+    description: "CSCL-LION-16: take LION left/right AtomicPolygons from the AP topology edge a segment runs along, falling back to prod's 2 ft offset probe"
+  qa_gdb_lion_diffs:
+    type: bool
+    default: false
+    description: "QA: build qa__diffs_gdb_lion, a full-row diff of the LION gdb lion layer against prod (slow, about 8 min)"
+
 inputs:
   dataset_defaults:
     destination: duckdb
     file_type: gdb
     source: edm.recipes.raw_datasets
     load_engine: gdal
-  missing_versions_strategy: find_latest # TODO - they should all match
+  missing_versions_strategy: find_freshest # TODO - they should all match
   # dcp_cscl_gdb is pinned to the 26D ETL Working GDB on every entry below: the production
-  # edm-recipes ingest from qa_app/inbox/dcp_cscl_gdb/26D/ (version 26D, tagged latest);
+  # ingest from the inbox's qa_app/inbox/dcp_cscl_gdb/26D/ (version 26D, tagged latest);
   # 26c was 2026-09-17T14:26:25.600024-04:00. Repin all of them together each release.
   datasets:
   # segment source layers - backbone
@@ -81,7 +178,7 @@ inputs:
       layer_name: Node
   # node -> intersecting-segment lookup and virtual-intersection flags, used together to
   # derive gdb_node's VIntersect (see the legacy Create_Node_Shape script). No 26c archive
-  # yet (last archived 26a) - missing_versions_strategy: find_latest picks that up instead.
+  # yet (last archived 26a) - missing_versions_strategy: find_freshest picks that up instead.
   - name: dcp_cscl_gdb
     version: "2026-11-06T13:03:25.754366-05:00"
     import_as: dcp_cscl_streetshaveintersections
@@ -437,1013 +534,380 @@ inputs:
     import_as: production_outputs
     custom:
       filename: production_outputs.zip
-  missing_versions_strategy: find_latest # TODO - they should all match
+  missing_versions_strategy: find_freshest # TODO - they should all match
 
 
 exports:
-  zip_name: output
-  # parquet-first: export writes raw_exports/ (parquet layers + unformatted fixed-width
-  # rows); `builds export package` formats and assembles the deliverables
-  package_from_parquet: true
   crs: EPSG:2263
-  # every FGDB layer on one xy grid: the source ETL Working GDB's (prod mixes grids per
-  # layer). Source vertices round-trip exactly; computed ones (e.g. linearized arc points)
-  # snap to the 1e-4 ft grid, as FGDB coordinates are integers.
-  gdb_layer_options:
-    XORIGIN: "-450359962737.04999"
-    YORIGIN: "-450359962737.04999"
-    XYSCALE: "10000"
-    XYTOLERANCE: "0.00020000000000000001"
-  groups:
-    # shipped as dataset_files/flat_files.zip (output.zip already holds the loose files)
-    flat_files:
-      zip: true
-  datasets:
-  # GeoSupport LION
-  - name: manhattan_lion_dat
-    group: flat_files
-    filename: ManhattanLION.dat
-    format: dat
-    custom:
-      qa_group: "GeoSupport LION"
-      formatting: lion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__lion_dat.csv
-      layout_source: lion_dat_fields
-      where: "boroughcode = '1'"
-      # prod's record order: feature class (Centerline, NonStreetFeature, Rail, Shoreline,
-      # Subway), then source OBJECTID; protosegments right after their segment
-      order_by: source_class_rank, source_objectid, proto_objectid NULLS FIRST
-  - name: bronx_lion_dat
-    group: flat_files
-    filename: BronxLION.dat
-    format: dat
-    custom:
-      qa_group: "GeoSupport LION"
-      formatting: lion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__lion_dat.csv
-      layout_source: lion_dat_fields
-      where: "boroughcode = '2'"
-      # prod's record order: feature class (Centerline, NonStreetFeature, Rail, Shoreline,
-      # Subway), then source OBJECTID; protosegments right after their segment
-      order_by: source_class_rank, source_objectid, proto_objectid NULLS FIRST
-  - name: brooklyn_lion_dat
-    group: flat_files
-    filename: BrooklynLION.dat
-    format: dat
-    custom:
-      qa_group: "GeoSupport LION"
-      formatting: lion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__lion_dat.csv
-      layout_source: lion_dat_fields
-      where: "boroughcode = '3'"
-      # prod's record order: feature class (Centerline, NonStreetFeature, Rail, Shoreline,
-      # Subway), then source OBJECTID; protosegments right after their segment
-      order_by: source_class_rank, source_objectid, proto_objectid NULLS FIRST
-  - name: queens_lion_dat
-    group: flat_files
-    filename: QueensLION.dat
-    format: dat
-    custom:
-      qa_group: "GeoSupport LION"
-      formatting: lion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__lion_dat.csv
-      layout_source: lion_dat_fields
-      where: "boroughcode = '4'"
-      # prod's record order: feature class (Centerline, NonStreetFeature, Rail, Shoreline,
-      # Subway), then source OBJECTID; protosegments right after their segment
-      order_by: source_class_rank, source_objectid, proto_objectid NULLS FIRST
-  - name: staten_island_lion_dat
-    group: flat_files
-    filename: StatenIslandLION.dat
-    format: dat
-    custom:
-      qa_group: "GeoSupport LION"
-      formatting: lion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__lion_dat.csv
-      layout_source: lion_dat_fields
-      where: "boroughcode = '5'"
-      # prod's record order: feature class (Centerline, NonStreetFeature, Rail, Shoreline,
-      # Subway), then source OBJECTID; protosegments right after their segment
-      order_by: source_class_rank, source_objectid, proto_objectid NULLS FIRST
+  # The build's tables, written to its output's parquet/ (GeoParquet when spatial): what
+  # the package section below packages, and what QA compares with prod's. `as` names the
+  # file (default: the table's name); `where` and `order_by` pick the rows and their order.
+  tables:
+  # GeoSupport LION. Prod's record order: feature class (Centerline, NonStreetFeature, Rail,
+  # Shoreline, Subway), then source OBJECTID; protosegments right after their segment
+  - {table: lion_dat_fields, as: manhattan_lion_dat, where: boroughcode = '1', order_by: 'source_class_rank, source_objectid, proto_objectid NULLS FIRST'}
+  - {table: lion_dat_fields, as: bronx_lion_dat, where: boroughcode = '2', order_by: 'source_class_rank, source_objectid, proto_objectid NULLS FIRST'}
+  - {table: lion_dat_fields, as: brooklyn_lion_dat, where: boroughcode = '3', order_by: 'source_class_rank, source_objectid, proto_objectid NULLS FIRST'}
+  - {table: lion_dat_fields, as: queens_lion_dat, where: boroughcode = '4', order_by: 'source_class_rank, source_objectid, proto_objectid NULLS FIRST'}
+  - {table: lion_dat_fields, as: staten_island_lion_dat, where: boroughcode = '5', order_by: 'source_class_rank, source_objectid, proto_objectid NULLS FIRST'}
+  # LDF - formatting is applied inside the models, since the record file mixes layouts.
+  # by the cumulative record number (positions 91-100), so the file's order and its
+  # numbering can't disagree
+  - {table: ldf_base, order_by: 'substring(dat_column, 91, 10)'}
+  - {table: ldf_header}
+  # SAF. Prod's record order: each source table in OBJECTID order, block by block; a
+  # record's RPL generic copy right after it
+  - {table: saf_abcegnpx_generic_fields, as: saf_abcegnpx_generic, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_abcegnpx_roadbed_fields, as: saf_abcegnpx_roadbed, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_d_generic_fields, as: saf_d_generic, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_d_roadbed_fields, as: saf_d_roadbed, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_i_fields, as: saf_i, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_ov_generic_fields, as: saf_ov_generic, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_ov_roadbed_fields, as: saf_ov_roadbed, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_s_generic_fields, as: saf_s_generic, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  - {table: saf_s_roadbed_fields, as: saf_s_roadbed, order_by: 'saf_block, saf_source_objectid, rpl_flag'}
+  # SEDAT. Prod's record order: source OBJECTID
+  - {table: sedat_fields, as: sedat, order_by: source_objectid}
+  - {table: special_sedat_fields, as: special_sedat, order_by: source_objectid}
+  # SND, Geosupport Normalizing Tables
+  # prod's record order: borough, then the 32-character (blank-padded) name as .NET's
+  # culture-aware compare sorts it: apostrophes and hyphens ignored, and of names equal
+  # without them, the higher one in byte order first
+  - table: snd_fields
+    as: snd
+    order_by: >-
+      boroughcode,
+      replace(replace(rpad(place_name, 32, ' '), '''', ''), '-', ''),
+      rpad(place_name, 32, ' ') DESC,
+      place_name
+  # prod's record order: the name as .NET's culture-aware compare sorts it (see snd; here
+  # the name isn't padded)
+  - table: exception
+    order_by: replace(replace(dat_column, '''', ''), '-', ''), dat_column DESC
+  - {table: universal_word, order_by: full_name}
+  - {table: last_word, order_by: full_name}
+  - {table: enders_fields, as: enders, order_by: ALL}  # every column in turn: deterministic
+  # Face Code
+  - {table: face_code_fields, as: manhattan_face_code, where: boroughcode = '1', order_by: face_code}
+  - {table: face_code_fields, as: bronx_face_code, where: boroughcode = '2', order_by: face_code}
+  - {table: face_code_fields, as: brooklyn_face_code, where: boroughcode = '3', order_by: face_code}
+  - {table: face_code_fields, as: queens_face_code, where: boroughcode = '4', order_by: face_code}
+  - {table: face_code_fields, as: staten_island_face_code, where: boroughcode = '5', order_by: face_code}
+  # Other. RPL: roadbed order within each generic (prod's by default, the spec's with
+  # fix_rpl_roadbed_order on, see int__rpl), not ORDER BY ALL, which would sort roadbeds by
+  # SEGMENTID. qa__rpl_order checks rpl_fields in this same order (var rpl_file_order_by).
+  - {table: rpl_fields, as: rpl, order_by: 'generic_segmentid, group_order_id'}
+  # Log file
+  - {table: log}
+  - {table: log_face_code_missing}
+  - {table: log_altnames_sname_cut}
+  - {table: log_boe_lgc_pointer}
+  - {table: log_lion_lr_topology}
+  - {table: log_name_table_warnings}
+  # Thin LION
+  # prod's record order: the borough files one after another in file-name order (Bronx,
+  # Brooklyn, Manhattan, Queens, Staten Island), each in its own order
+  - table: thinlion_fields
+    as: thinlion_all
+    order_by: >-
+      CASE borough WHEN '2' THEN 1 WHEN '3' THEN 2 WHEN '1' THEN 3 WHEN '4' THEN 4 WHEN '5' THEN 5 END,
+      censustract_2020_basic, censustract_2020_suffix, dynamic_block
+  - {table: thinlion_fields, as: thinlion_bronx, where: borough = '2', order_by: 'censustract_2020_basic, censustract_2020_suffix, dynamic_block'}
+  - {table: thinlion_fields, as: thinlion_brooklyn, where: borough = '3', order_by: 'censustract_2020_basic, censustract_2020_suffix, dynamic_block'}
+  - {table: thinlion_fields, as: thinlion_manhattan, where: borough = '1', order_by: 'censustract_2020_basic, censustract_2020_suffix, dynamic_block'}
+  - {table: thinlion_fields, as: thinlion_queens, where: borough = '4', order_by: 'censustract_2020_basic, censustract_2020_suffix, dynamic_block'}
+  - {table: thinlion_fields, as: thinlion_statenisland, where: borough = '5', order_by: 'censustract_2020_basic, censustract_2020_suffix, dynamic_block'}
+  # Thin Fire. Prod's record order: FireCompany OBJECTID
+  - {table: thinfire_fields, as: thinfire_bronx, where: borough = '2', order_by: source_objectid}
+  - {table: thinfire_fields, as: thinfire_brooklyn, where: borough = '3', order_by: source_objectid}
+  - {table: thinfire_fields, as: thinfire_manhattan, where: borough = '1', order_by: source_objectid}
+  - {table: thinfire_fields, as: thinfire_queens, where: borough = '4', order_by: source_objectid}
+  - {table: thinfire_fields, as: thinfire_statenisland, where: borough = '5', order_by: source_objectid}
+  # Thin Election District
+  # prod's record order: the whole record, byte order (the header records sort first).
+  # thined.txt hasn't changed since 26A1, so each cscl_etl/<version>/ carries a copy
+  - {table: thined_dat, order_by: dat_column}
+  # CDTA 2020
+  - {table: cdta2020_fields, as: cdta2020_dat, order_by: cdta_code}
+  - {table: cdta2020_csv, order_by: cdta_code}
+  # NTA 2020
+  - {table: nta2020_fields, as: nta2020_dat, order_by: nta_code}
+  - {table: nta2020_csv, order_by: nta_code}
+  # NTA 2010
+  - {table: nta2010_csv, order_by: 'borough, censustract'}
+  - {table: nta2010_fields, as: nta2010_txt, order_by: 'borough, censustract'}
+  # LION gdb layers. `arcs`: the arcs (x0..y2 control points) a layer's linear geometry is
+  # re-curved from in packaging, so its FGDB features carry true curves like prod's: lion's
+  # from the sources LION segments come from
+  - {table: gdb_lion, geometry_type: lines, arcs: [dcp_cscl_centerline_arcs, dcp_cscl_shoreline_arcs, dcp_cscl_rail_arcs, dcp_cscl_subway_arcs, dcp_cscl_nonstreetfeatures_arcs]}
+  - {table: gdb_node, geometry_type: points}
+  - {table: gdb_node_stname}
+  - {table: gdb_altnames}
+  # District gdb layers (ETL spec ch. 10, table 39). Topology-built layers are re-curved
+  # from the topology's arcs, pass-through layers from their source's (nyhd, nyzip and
+  # nyura sources have none)
+  - {table: gdb_nyad, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyadwi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyap, geometry_type: polygons, arcs: dcp_cscl_atomicpolygons_arcs}
+  - {table: gdb_nybb, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nybbwi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nybid, geometry_type: polygons, arcs: dcp_cscl_businessimprovementdistrict_arcs}
+  - {table: gdb_nycb2010, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycb2010wi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycb2020, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycb2020wi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycc, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyccwi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycd, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycdta2020, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycdwi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycg, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nycgwi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyct2010, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyct2010wi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyct2020, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyct2020wi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyed, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyedwi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyfb, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyfc, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyfd, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyha, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyhc, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyhd, geometry_type: polygons}
+  - {table: gdb_nyhez, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nymc, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nymcea, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nymcwi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nynta2010, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nynta2020, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nypp, geometry_type: polygons, arcs: [int__topology__arcs, dcp_cscl_nypdprecinct_arcs]}
+  - {table: gdb_nypuma2010, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nypuma2020, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nysd, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyss, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nysswi, geometry_type: polygons, arcs: int__topology__arcs}
+  - {table: gdb_nyura, geometry_type: polygons}
+  - {table: gdb_nyzip, geometry_type: polygons}
 
+# The build's package stage: each file, by dataset, from the parquet above, into
+# package/{dataset}/dataset_files/ (attachments/ for `attachment`). Datasets are CSCL's
+# product-metadata datasets (each district dataset's shapefiles), plus flat_files,
+# lion and districts for the deliverables that hold many datasets.
+package:
+  defaults:
+    crs: EPSG:2263
+    encoding: ascii  # shapefile text as prod's: ASCII, no .cpg
+    # shapefile fields named as ArcGIS exports an FGDB layer, as prod's (SHAPE_Length as
+    # Shape_Leng, last)
+    field_names: fgdb
+    # every FGDB layer on one xy grid: the source ETL Working GDB's (prod mixes grids per
+    # layer). Source vertices round-trip exactly; computed ones (e.g. linearized arc
+    # points) snap to the 1e-4 ft grid, as FGDB coordinates are integers.
+    layer_options:
+      XORIGIN: "-450359962737.04999"
+      YORIGIN: "-450359962737.04999"
+      XYSCALE: "10000"
+      XYTOLERANCE: "0.00020000000000000001"
+  files:
+  # flat_files: the Geosupport flat files and the build's logs, for GR and GSS, in one zip
+  # (no product metadata: unstamped). custom: what QA reads (poc_validation/exports.py):
+  # qa_group, formatting (the text_formatting layout prod's file is parsed with) and
+  # compare_file (false: no prod file to diff against).
+  # GeoSupport LION
+  - {dataset: flat_files, archive: flat_files.zip, input: manhattan_lion_dat, format: dat, filename: ManhattanLION.dat, layout: seeds/text_formatting/text_formatting__lion_dat.csv, custom: {qa_group: GeoSupport LION, formatting: lion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: bronx_lion_dat, format: dat, filename: BronxLION.dat, layout: seeds/text_formatting/text_formatting__lion_dat.csv, custom: {qa_group: GeoSupport LION, formatting: lion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: brooklyn_lion_dat, format: dat, filename: BrooklynLION.dat, layout: seeds/text_formatting/text_formatting__lion_dat.csv, custom: {qa_group: GeoSupport LION, formatting: lion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: queens_lion_dat, format: dat, filename: QueensLION.dat, layout: seeds/text_formatting/text_formatting__lion_dat.csv, custom: {qa_group: GeoSupport LION, formatting: lion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: staten_island_lion_dat, format: dat, filename: StatenIslandLION.dat, layout: seeds/text_formatting/text_formatting__lion_dat.csv, custom: {qa_group: GeoSupport LION, formatting: lion_dat}}
   # LDF - formatting is applied inside the models, since the record file mixes layouts.
   # compare_file is off because positions 91-100 carry a cumulative record number that
   # diverges from prod's (record order differs, and with fix_ldf_journal_delete_scope on
   # CSCL-LDF-01's extra records shift it; CSCL-LDF-03), so a whole-line file diff reports
   # every record after the first divergence. qa__ldf_summary compares positions 1-90.
-  - name: ldf_base
-    group: flat_files
-    filename: LDF.dat
-    format: dat
-    custom:
-      qa_group: "LDF - formatting is applied inside the models, since the record file mixes layouts."
-      compare_file: false
-      # the cumulative record number (positions 91-100), so the file's order and its
-      # numbering can't disagree
-      order_by: substring(dat_column, 91, 10)
-  - name: ldf_header
-    group: flat_files
-    filename: LDF.header
-    format: dat
-    custom: { qa_group: "LDF - formatting is applied inside the models, since the record file mixes layouts.", compare_file: false }
-
+  - {dataset: flat_files, archive: flat_files.zip, input: ldf_base, format: dat, filename: LDF.dat, custom: {qa_group: 'LDF - formatting is applied inside the models, since the record file mixes layouts.', compare_file: false}}
+  - {dataset: flat_files, archive: flat_files.zip, input: ldf_header, format: dat, filename: LDF.header, custom: {qa_group: 'LDF - formatting is applied inside the models, since the record file mixes layouts.', compare_file: false}}
   # SAF
-  - name: saf_abcegnpx_generic
-    group: flat_files
-    filename: GenericABCEGNPX.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_a
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_a.csv
-      layout_source: saf_abcegnpx_generic_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_abcegnpx_roadbed
-    group: flat_files
-    filename: RoadbedABCEGNPX.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_a
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_a.csv
-      layout_source: saf_abcegnpx_roadbed_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_d_generic
-    group: flat_files
-    filename: GenericD.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_d
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_d.csv
-      layout_source: saf_d_generic_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_d_roadbed
-    group: flat_files
-    filename: RoadbedD.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_d
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_d.csv
-      layout_source: saf_d_roadbed_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_i
-    group: flat_files
-    filename: Intersection.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_i
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_i.csv
-      layout_source: saf_i_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_ov_generic
-    group: flat_files
-    filename: GenericOV.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_v
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_v.csv
-      layout_source: saf_ov_generic_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_ov_roadbed
-    group: flat_files
-    filename: RoadbedOV.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_v
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_v.csv
-      layout_source: saf_ov_roadbed_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_s_generic
-    group: flat_files
-    filename: GenericS.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_s
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_s.csv
-      layout_source: saf_s_generic_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-  - name: saf_s_roadbed
-    group: flat_files
-    filename: RoadbedS.txt
-    format: dat
-    custom:
-      qa_group: "SAF"
-      formatting: saf_s
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__saf_s.csv
-      layout_source: saf_s_roadbed_fields
-      # prod's record order: each source table in OBJECTID order, block by block; a
-      # record's RPL generic copy right after it
-      order_by: saf_block, saf_source_objectid, rpl_flag
-
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_abcegnpx_generic, format: dat, filename: GenericABCEGNPX.txt, layout: seeds/text_formatting/text_formatting__saf_a.csv, custom: {qa_group: SAF, formatting: saf_a}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_abcegnpx_roadbed, format: dat, filename: RoadbedABCEGNPX.txt, layout: seeds/text_formatting/text_formatting__saf_a.csv, custom: {qa_group: SAF, formatting: saf_a}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_d_generic, format: dat, filename: GenericD.txt, layout: seeds/text_formatting/text_formatting__saf_d.csv, custom: {qa_group: SAF, formatting: saf_d}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_d_roadbed, format: dat, filename: RoadbedD.txt, layout: seeds/text_formatting/text_formatting__saf_d.csv, custom: {qa_group: SAF, formatting: saf_d}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_i, format: dat, filename: Intersection.txt, layout: seeds/text_formatting/text_formatting__saf_i.csv, custom: {qa_group: SAF, formatting: saf_i}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_ov_generic, format: dat, filename: GenericOV.txt, layout: seeds/text_formatting/text_formatting__saf_v.csv, custom: {qa_group: SAF, formatting: saf_v}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_ov_roadbed, format: dat, filename: RoadbedOV.txt, layout: seeds/text_formatting/text_formatting__saf_v.csv, custom: {qa_group: SAF, formatting: saf_v}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_s_generic, format: dat, filename: GenericS.txt, layout: seeds/text_formatting/text_formatting__saf_s.csv, custom: {qa_group: SAF, formatting: saf_s}}
+  - {dataset: flat_files, archive: flat_files.zip, input: saf_s_roadbed, format: dat, filename: RoadbedS.txt, layout: seeds/text_formatting/text_formatting__saf_s.csv, custom: {qa_group: SAF, formatting: saf_s}}
   # SEDAT
-  - name: sedat
-    group: flat_files
-    filename: SEDAT.txt
-    format: dat
-    custom:
-      qa_group: "SEDAT"
-      formatting: sedat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__sedat.csv
-      layout_source: sedat_fields
-      # prod's record order: source OBJECTID
-      order_by: source_objectid
-  - name: special_sedat
-    group: flat_files
-    filename: SpecialSEDAT.txt
-    format: dat
-    custom:
-      qa_group: "SEDAT"
-      formatting: sedat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__sedat.csv
-      layout_source: special_sedat_fields
-      # prod's record order: source OBJECTID
-      order_by: source_objectid
-
+  - {dataset: flat_files, archive: flat_files.zip, input: sedat, format: dat, filename: SEDAT.txt, layout: seeds/text_formatting/text_formatting__sedat.csv, custom: {qa_group: SEDAT, formatting: sedat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: special_sedat, format: dat, filename: SpecialSEDAT.txt, layout: seeds/text_formatting/text_formatting__sedat.csv, custom: {qa_group: SEDAT, formatting: sedat}}
   # SND, Geosupport Normalizing Tables
-  - name: snd
-    group: flat_files
-    filename: SND.txt
-    format: dat
-    custom:
-      qa_group: "SND, Geosupport Normalizing Tables"
-      formatting: snd
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__snd.csv
-      layout_source: snd_fields
-      # prod's record order: borough, then the 32-character (blank-padded) name as .NET's
-      # culture-aware compare sorts it: apostrophes and hyphens ignored, and of names
-      # equal without them, the higher one in byte order first
-      order_by: >-
-        boroughcode,
-        replace(replace(rpad(place_name, 32, ' '), '''', ''), '-', ''),
-        rpad(place_name, 32, ' ') DESC,
-        place_name
-  - name: exception
-    custom:
-      qa_group: "SND, Geosupport Normalizing Tables"
-      # prod's record order: the name as .NET's culture-aware compare sorts it (see snd;
-      # here the name isn't padded)
-      order_by: replace(replace(dat_column, '''', ''), '-', ''), dat_column DESC
-    group: flat_files
-    filename: Exception.txt
-    format: dat
-  - name: universal_word
-    group: flat_files
-    filename: Universal.txt
-    format: csv
-    custom:
-      qa_group: "SND, Geosupport Normalizing Tables"
-      header: False
-      line_endings: crlf
-      order_by: full_name
-  - name: last_word
-    group: flat_files
-    filename: LastWord.txt
-    format: csv
-    custom:
-      qa_group: "SND, Geosupport Normalizing Tables"
-      header: False
-      line_endings: crlf
-      order_by: full_name
-  - name: enders
-    group: flat_files
-    filename: Enders.txt
-    format: dat
-    custom:
-      qa_group: "SND, Geosupport Normalizing Tables"
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__enders.csv
-      layout_source: enders_fields
-
+  - {dataset: flat_files, archive: flat_files.zip, input: snd, format: dat, filename: SND.txt, layout: seeds/text_formatting/text_formatting__snd.csv, custom: {qa_group: 'SND, Geosupport Normalizing Tables', formatting: snd}}
+  - {dataset: flat_files, archive: flat_files.zip, input: exception, format: dat, filename: Exception.txt, custom: {qa_group: 'SND, Geosupport Normalizing Tables'}}
+  - {dataset: flat_files, archive: flat_files.zip, input: universal_word, format: csv, filename: Universal.txt, header: false, line_endings: crlf, custom: {qa_group: 'SND, Geosupport Normalizing Tables'}}
+  - {dataset: flat_files, archive: flat_files.zip, input: last_word, format: csv, filename: LastWord.txt, header: false, line_endings: crlf, custom: {qa_group: 'SND, Geosupport Normalizing Tables'}}
+  - {dataset: flat_files, archive: flat_files.zip, input: enders, format: dat, filename: Enders.txt, layout: seeds/text_formatting/text_formatting__enders.csv, custom: {qa_group: 'SND, Geosupport Normalizing Tables'}}
   # Face Code
-  - name: manhattan_face_code
-    group: flat_files
-    filename: ManhattanFace.txt
-    format: dat
-    custom:
-      qa_group: "Face Code"
-      formatting: face_code
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__face_code.csv
-      layout_source: face_code_fields
-      where: "boroughcode = '1'"
-      order_by: face_code
-  - name: bronx_face_code
-    group: flat_files
-    filename: BronxFace.txt
-    format: dat
-    custom:
-      qa_group: "Face Code"
-      formatting: face_code
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__face_code.csv
-      layout_source: face_code_fields
-      where: "boroughcode = '2'"
-      order_by: face_code
-  - name: brooklyn_face_code
-    group: flat_files
-    filename: BrooklynFace.txt
-    format: dat
-    custom:
-      qa_group: "Face Code"
-      formatting: face_code
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__face_code.csv
-      layout_source: face_code_fields
-      where: "boroughcode = '3'"
-      order_by: face_code
-  - name: queens_face_code
-    group: flat_files
-    filename: QueensFace.txt
-    format: dat
-    custom:
-      qa_group: "Face Code"
-      formatting: face_code
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__face_code.csv
-      layout_source: face_code_fields
-      where: "boroughcode = '4'"
-      order_by: face_code
-  - name: staten_island_face_code
-    group: flat_files
-    filename: StatenIslandFace.txt
-    format: dat
-    custom:
-      qa_group: "Face Code"
-      formatting: face_code
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__face_code.csv
-      layout_source: face_code_fields
-      where: "boroughcode = '5'"
-      order_by: face_code
-
+  - {dataset: flat_files, archive: flat_files.zip, input: manhattan_face_code, format: dat, filename: ManhattanFace.txt, layout: seeds/text_formatting/text_formatting__face_code.csv, custom: {qa_group: Face Code, formatting: face_code}}
+  - {dataset: flat_files, archive: flat_files.zip, input: bronx_face_code, format: dat, filename: BronxFace.txt, layout: seeds/text_formatting/text_formatting__face_code.csv, custom: {qa_group: Face Code, formatting: face_code}}
+  - {dataset: flat_files, archive: flat_files.zip, input: brooklyn_face_code, format: dat, filename: BrooklynFace.txt, layout: seeds/text_formatting/text_formatting__face_code.csv, custom: {qa_group: Face Code, formatting: face_code}}
+  - {dataset: flat_files, archive: flat_files.zip, input: queens_face_code, format: dat, filename: QueensFace.txt, layout: seeds/text_formatting/text_formatting__face_code.csv, custom: {qa_group: Face Code, formatting: face_code}}
+  - {dataset: flat_files, archive: flat_files.zip, input: staten_island_face_code, format: dat, filename: StatenIslandFace.txt, layout: seeds/text_formatting/text_formatting__face_code.csv, custom: {qa_group: Face Code, formatting: face_code}}
   # Other
-  - name: rpl
-    group: flat_files
-    filename: RPL.txt
-    format: dat
-    custom:
-      qa_group: "Other"
-      formatting: rpl
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__rpl.csv
-      layout_source: rpl_fields
-      # roadbed order within each generic (prod's by default, the spec's with
-      # fix_rpl_roadbed_order on, see int__rpl), not the default ORDER BY ALL, which would
-      # sort roadbeds by SEGMENTID. qa__rpl_order checks rpl_fields in this same order.
-      order_by: generic_segmentid, group_order_id
-
+  - {dataset: flat_files, archive: flat_files.zip, input: rpl, format: dat, filename: RPL.txt, layout: seeds/text_formatting/text_formatting__rpl.csv, custom: {qa_group: Other, formatting: rpl}}
   # Log file
-  - name: log
-    custom:
-      qa_group: "Log file"
-    group: flat_files
-    filename: log.csv
-    format: csv
-  # log.csv's attachment: the per-record list behind its per-borough FC-01 counts
-  - name: log_face_code_missing
-    custom:
-      qa_group: "Log file"
-      compare_file: false  # prod logs these records in its log, not a file of their own
-    group: flat_files
-    filename: log_face_code_missing.csv
-    format: csv
-  # log.csv's attachment: the per-record list behind its per-borough BYTES-06 counts
-  - name: log_altnames_sname_cut
-    custom:
-      qa_group: "Log file"
-      compare_file: false  # prod logs these records in its log, not a file of their own
-    group: flat_files
-    filename: log_altnames_sname_cut.csv
-    format: csv
-  # log.csv's attachment: the per-record list behind its CSCL-LOG-OURS-06 count (the LION
-  # records the BOE LGC pointer fix changes)
-  - name: log_boe_lgc_pointer
-    custom:
-      qa_group: "Log file"
-      compare_file: false  # prod has no such log
-    group: flat_files
-    filename: log_boe_lgc_pointer.csv
-    format: csv
-  # log.csv's attachment: the per-record list behind its CSCL-LOG-OURS-08 count (the LION
-  # records whose side AtomicPolygon differs between the AP topology and prod's 2 ft probe)
-  - name: log_lion_lr_topology
-    custom:
-      qa_group: "Log file"
-      compare_file: false  # prod has no such log
-    group: flat_files
-    filename: log_lion_lr_topology.csv
-    format: csv
-  # log.csv's attachment: the per-record list behind its per-name name-table warning counts
-  - name: log_name_table_warnings
-    custom:
-      qa_group: "Log file"
-      compare_file: false  # prod logs these records in its log, not a file of their own
-    group: flat_files
-    filename: log_name_table_warnings.csv
-    format: csv
-
-  # Thin LION
-  - name: thinlion_all
-    group: flat_files
-    filename: nyc.thinlion
-    format: dat
-    custom:
-      qa_group: "Thin LION"
-      formatting: thinlion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinlion_dat.csv
-      layout_source: thinlion_fields
-      # prod's record order: the borough files one after another in file-name order
-      # (Bronx, Brooklyn, Manhattan, Queens, Staten Island), each in its own order
-      order_by: >-
-        CASE borough WHEN '2' THEN 1 WHEN '3' THEN 2 WHEN '1' THEN 3 WHEN '4' THEN 4 WHEN '5' THEN 5 END,
-        censustract_2020_basic, censustract_2020_suffix, dynamic_block
-      # prod's nyc.thinlion ends with a DOS end-of-file byte (0x1A) after the last line;
-      # no other prod flat file does
-      eof_marker: true
-  - name: thinlion_bronx
-    group: flat_files
-    filename: BronxThinLION.txt
-    format: dat
-    custom:
-      qa_group: "Thin LION"
-      formatting: thinlion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinlion_dat.csv
-      layout_source: thinlion_fields
-      where: "borough = '2'"
-      # the spec's order (TL2, TL3), then dynamic block. Prod's isn't reproducible: it
-      # reads AtomicPolygons through an unsorted spatial query on the source database
-      order_by: censustract_2020_basic, censustract_2020_suffix, dynamic_block
-  - name: thinlion_brooklyn
-    group: flat_files
-    filename: BrooklynThinLION.txt
-    format: dat
-    custom:
-      qa_group: "Thin LION"
-      formatting: thinlion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinlion_dat.csv
-      layout_source: thinlion_fields
-      where: "borough = '3'"
-      # the spec's order (TL2, TL3), then dynamic block. Prod's isn't reproducible: it
-      # reads AtomicPolygons through an unsorted spatial query on the source database
-      order_by: censustract_2020_basic, censustract_2020_suffix, dynamic_block
-  - name: thinlion_manhattan
-    group: flat_files
-    filename: ManhattanThinLION.txt
-    format: dat
-    custom:
-      qa_group: "Thin LION"
-      formatting: thinlion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinlion_dat.csv
-      layout_source: thinlion_fields
-      where: "borough = '1'"
-      # the spec's order (TL2, TL3), then dynamic block. Prod's isn't reproducible: it
-      # reads AtomicPolygons through an unsorted spatial query on the source database
-      order_by: censustract_2020_basic, censustract_2020_suffix, dynamic_block
-  - name: thinlion_queens
-    group: flat_files
-    filename: QueensThinLION.txt
-    format: dat
-    custom:
-      qa_group: "Thin LION"
-      formatting: thinlion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinlion_dat.csv
-      layout_source: thinlion_fields
-      where: "borough = '4'"
-      # the spec's order (TL2, TL3), then dynamic block. Prod's isn't reproducible: it
-      # reads AtomicPolygons through an unsorted spatial query on the source database
-      order_by: censustract_2020_basic, censustract_2020_suffix, dynamic_block
-  - name: thinlion_statenisland
-    group: flat_files
-    filename: StatenIslandThinLION.txt
-    format: dat
-    custom:
-      qa_group: "Thin LION"
-      formatting: thinlion_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinlion_dat.csv
-      layout_source: thinlion_fields
-      where: "borough = '5'"
-      # the spec's order (TL2, TL3), then dynamic block. Prod's isn't reproducible: it
-      # reads AtomicPolygons through an unsorted spatial query on the source database
-      order_by: censustract_2020_basic, censustract_2020_suffix, dynamic_block
-
+  - {dataset: flat_files, archive: flat_files.zip, input: log, format: csv, filename: log.csv, custom: {qa_group: Log file}}
+  - {dataset: flat_files, archive: flat_files.zip, input: log_face_code_missing, format: csv, filename: log_face_code_missing.csv, custom: {qa_group: Log file, compare_file: false}}
+  - {dataset: flat_files, archive: flat_files.zip, input: log_altnames_sname_cut, format: csv, filename: log_altnames_sname_cut.csv, custom: {qa_group: Log file, compare_file: false}}
+  - {dataset: flat_files, archive: flat_files.zip, input: log_boe_lgc_pointer, format: csv, filename: log_boe_lgc_pointer.csv, custom: {qa_group: Log file, compare_file: false}}
+  - {dataset: flat_files, archive: flat_files.zip, input: log_lion_lr_topology, format: csv, filename: log_lion_lr_topology.csv, custom: {qa_group: Log file, compare_file: false}}
+  - {dataset: flat_files, archive: flat_files.zip, input: log_name_table_warnings, format: csv, filename: log_name_table_warnings.csv, custom: {qa_group: Log file, compare_file: false}}
+  # Thin LION. Prod's nyc.thinlion ends with a DOS end-of-file byte (0x1A) after the last
+  # line; no other prod flat file does
+  - {dataset: flat_files, archive: flat_files.zip, input: thinlion_all, format: dat, filename: nyc.thinlion, layout: seeds/text_formatting/text_formatting__thinlion_dat.csv, eof_marker: true, custom: {qa_group: Thin LION, formatting: thinlion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinlion_bronx, format: dat, filename: BronxThinLION.txt, layout: seeds/text_formatting/text_formatting__thinlion_dat.csv, custom: {qa_group: Thin LION, formatting: thinlion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinlion_brooklyn, format: dat, filename: BrooklynThinLION.txt, layout: seeds/text_formatting/text_formatting__thinlion_dat.csv, custom: {qa_group: Thin LION, formatting: thinlion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinlion_manhattan, format: dat, filename: ManhattanThinLION.txt, layout: seeds/text_formatting/text_formatting__thinlion_dat.csv, custom: {qa_group: Thin LION, formatting: thinlion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinlion_queens, format: dat, filename: QueensThinLION.txt, layout: seeds/text_formatting/text_formatting__thinlion_dat.csv, custom: {qa_group: Thin LION, formatting: thinlion_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinlion_statenisland, format: dat, filename: StatenIslandThinLION.txt, layout: seeds/text_formatting/text_formatting__thinlion_dat.csv, custom: {qa_group: Thin LION, formatting: thinlion_dat}}
   # Thin Fire
-  - name: thinfire_bronx
-    group: flat_files
-    filename: BronxThinFire.txt
-    format: dat
-    custom:
-      qa_group: "Thin Fire"
-      formatting: thinfire_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinfire_dat.csv
-      layout_source: thinfire_fields
-      where: "borough = '2'"
-      # prod's record order: FireCompany OBJECTID
-      order_by: source_objectid
-  - name: thinfire_brooklyn
-    group: flat_files
-    filename: BrooklynThinFire.txt
-    format: dat
-    custom:
-      qa_group: "Thin Fire"
-      formatting: thinfire_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinfire_dat.csv
-      layout_source: thinfire_fields
-      where: "borough = '3'"
-      # prod's record order: FireCompany OBJECTID
-      order_by: source_objectid
-  - name: thinfire_manhattan
-    group: flat_files
-    filename: ManhattanThinFire.txt
-    format: dat
-    custom:
-      qa_group: "Thin Fire"
-      formatting: thinfire_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinfire_dat.csv
-      layout_source: thinfire_fields
-      where: "borough = '1'"
-      # prod's record order: FireCompany OBJECTID
-      order_by: source_objectid
-  - name: thinfire_queens
-    group: flat_files
-    filename: QueensThinFire.txt
-    format: dat
-    custom:
-      qa_group: "Thin Fire"
-      formatting: thinfire_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinfire_dat.csv
-      layout_source: thinfire_fields
-      where: "borough = '4'"
-      # prod's record order: FireCompany OBJECTID
-      order_by: source_objectid
-  - name: thinfire_statenisland
-    group: flat_files
-    filename: StatenIslandThinFire.txt
-    format: dat
-    custom:
-      qa_group: "Thin Fire"
-      formatting: thinfire_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__thinfire_dat.csv
-      layout_source: thinfire_fields
-      where: "borough = '5'"
-      # prod's record order: FireCompany OBJECTID
-      order_by: source_objectid
-
+  - {dataset: flat_files, archive: flat_files.zip, input: thinfire_bronx, format: dat, filename: BronxThinFire.txt, layout: seeds/text_formatting/text_formatting__thinfire_dat.csv, custom: {qa_group: Thin Fire, formatting: thinfire_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinfire_brooklyn, format: dat, filename: BrooklynThinFire.txt, layout: seeds/text_formatting/text_formatting__thinfire_dat.csv, custom: {qa_group: Thin Fire, formatting: thinfire_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinfire_manhattan, format: dat, filename: ManhattanThinFire.txt, layout: seeds/text_formatting/text_formatting__thinfire_dat.csv, custom: {qa_group: Thin Fire, formatting: thinfire_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinfire_queens, format: dat, filename: QueensThinFire.txt, layout: seeds/text_formatting/text_formatting__thinfire_dat.csv, custom: {qa_group: Thin Fire, formatting: thinfire_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: thinfire_statenisland, format: dat, filename: StatenIslandThinFire.txt, layout: seeds/text_formatting/text_formatting__thinfire_dat.csv, custom: {qa_group: Thin Fire, formatting: thinfire_dat}}
   # Thin Election District
-  - name: thined_dat
-    group: flat_files
-    filename: thined.txt
-    format: dat
-    custom:
-      qa_group: "Thin Election District"
-      formatting: thined_dat
-      # prod's record order: the whole record, byte order (the header records sort first)
-      order_by: dat_column
-      # thined.txt hasn't changed since 26A1, so each release's cscl_etl/<version>/ carries
-      # a copy of it
-
+  - {dataset: flat_files, archive: flat_files.zip, input: thined_dat, format: dat, filename: thined.txt, custom: {qa_group: Thin Election District, formatting: thined_dat}}
   # CDTA 2020
-  - name: cdta2020_dat
-    group: flat_files
-    filename: CDTA2020.txt
-    format: dat
-    custom:
-      qa_group: "CDTA 2020"
-      formatting: cdta2020_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__cdta2020_dat.csv
-      layout_source: cdta2020_fields
-      order_by: cdta_code
-  - name: cdta2020_csv
-    group: flat_files
-    filename: CDTA2020.csv
-    format: csv
-    custom:
-      qa_group: "CDTA 2020"
-      line_endings: crlf
-      order_by: cdta_code
-
+  - {dataset: flat_files, archive: flat_files.zip, input: cdta2020_dat, format: dat, filename: CDTA2020.txt, layout: seeds/text_formatting/text_formatting__cdta2020_dat.csv, custom: {qa_group: CDTA 2020, formatting: cdta2020_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: cdta2020_csv, format: csv, filename: CDTA2020.csv, line_endings: crlf, custom: {qa_group: CDTA 2020}}
   # NTA 2020
-  - name: nta2020_dat
-    group: flat_files
-    filename: NTA2020.txt
-    format: dat
-    custom:
-      qa_group: "NTA 2020"
-      formatting: nta2020_dat
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__nta2020_dat.csv
-      layout_source: nta2020_fields
-      order_by: nta_code
-  - name: nta2020_csv
-    group: flat_files
-    filename: NTA2020.csv
-    format: csv
-    custom:
-      qa_group: "NTA 2020"
-      line_endings: crlf
-      order_by: nta_code
-
+  - {dataset: flat_files, archive: flat_files.zip, input: nta2020_dat, format: dat, filename: NTA2020.txt, layout: seeds/text_formatting/text_formatting__nta2020_dat.csv, custom: {qa_group: NTA 2020, formatting: nta2020_dat}}
+  - {dataset: flat_files, archive: flat_files.zip, input: nta2020_csv, format: csv, filename: NTA2020.csv, line_endings: crlf, custom: {qa_group: NTA 2020}}
   # NTA 2010
-  - name: nta2010_csv
-    group: flat_files
-    filename: NTA.csv
-    format: csv
-    custom:
-      qa_group: "NTA 2010"
-      line_endings: crlf
-      order_by: borough, censustract
-  - name: nta2010_txt
-    group: flat_files
-    filename: NTA.txt
-    format: dat
-    custom:
-      qa_group: "NTA 2010"
-      # parquet-first packaging (exports.package_from_parquet): format the
-      # unformatted rows outside the database
-      layout: seeds/text_formatting/text_formatting__nta2010_csv.csv
-      layout_source: nta2010_fields
-      order_by: borough, censustract
+  - {dataset: flat_files, archive: flat_files.zip, input: nta2010_csv, format: csv, filename: NTA.csv, line_endings: crlf, custom: {qa_group: NTA 2010}}
+  - {dataset: flat_files, archive: flat_files.zip, input: nta2010_txt, format: dat, filename: NTA.txt, layout: seeds/text_formatting/text_formatting__nta2010_csv.csv, custom: {qa_group: NTA 2010}}
+  # The build's source data versions, with each deliverable
+  - {dataset: [flat_files, lion, districts], input: attachments/source_data_versions.csv, format: copy, attachment: true}
 
-  # ESRI / published LION geodatabase — filename must match `version:` at top of this file
-  - name: gdb_lion
-    group: lion_gdb
+  # The LION gdb, filename as prod's (it embeds `version:`). Each layer stamped with Esri
+  # documentation from its own product-metadata dataset's lion_gdb file.
+  - dataset: lion
+    format: fgdb
     filename: nyclion_{{ version }}.zip
-    format: gdb
-    custom:
-      qa_group: "ESRI / published LION geodatabase \u2014 filename must match `version:` at top of this file"
-      layer: lion
-      geometry_type: lines
-      arcs: # of the sources LION segments come from (see custom.arcs below the lion entries)
-      - dcp_cscl_centerline_arcs
-      - dcp_cscl_shoreline_arcs
-      - dcp_cscl_rail_arcs
-      - dcp_cscl_subway_arcs
-      - dcp_cscl_nonstreetfeatures_arcs
-      # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion, file_id: lion_gdb }
-  - name: gdb_node
-    group: lion_gdb
-    filename: nyclion_{{ version }}.zip
-    format: gdb
-    custom:
-      qa_group: "ESRI / published LION geodatabase \u2014 filename must match `version:` at top of this file"
-      layer: node
-      geometry_type: points
-      # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion_node, file_id: lion_gdb }
-  - name: gdb_node_stname
-    group: lion_gdb
-    filename: nyclion_{{ version }}.zip
-    format: gdb
-    custom:
-      qa_group: "ESRI / published LION geodatabase \u2014 filename must match `version:` at top of this file"
-      layer: node_stname
-      spatial: false
-      # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion_node_stname, file_id: lion_gdb }
-  - name: gdb_altnames
-    group: lion_gdb
-    filename: nyclion_{{ version }}.zip
-    format: gdb
-    custom:
-      qa_group: "ESRI / published LION geodatabase \u2014 filename must match `version:` at top of this file"
-      layer: altnames
-      spatial: false
-      # Esri layer metadata stamped at package time
-      product_metadata: { product: lion, dataset: lion_altnames, file_id: lion_gdb }
-
-  # custom.arcs: the arcs (x0..y2 control points) a layer's linear geometry is re-curved
-  # from in packaging, so its FGDB features carry true curves like prod's. Topology-built
-  # layers use the topology's arcs, pass-through layers their source's (nyhd, nyzip and
-  # nyura sources have none).
-  # product_metadata.shapefile: the dataset's shapefile file the layer also ships as
-  # (BYTES / Open Data), written by packaging into dataset_files/shapefiles/
-  # District boundary geodatabase (ETL spec ch. 10, table 39)
-  # filename must match prod's, which embeds the cycle from `version:` above
-  - name: gdb_nyad
-    group: district_gdb
+    file_id: lion_gdb
+    layers:
+    - {input: gdb_lion, name: lion}
+    - {input: gdb_node, name: node, metadata_dataset: lion_node}
+    - {input: gdb_node_stname, name: node_stname, metadata_dataset: lion_node_stname}
+    - {input: gdb_altnames, name: altnames, metadata_dataset: lion_altnames}
+  # The district boundary gdb (ETL spec ch. 10, table 39), filename as prod's. Every layer
+  # in one FGDB, stamped from its own product-metadata dataset's districts_gdb file. The
+  # CSCL source of nyura is empty, but prod still ships the feature class: its type is set.
+  - dataset: districts
+    format: fgdb
     filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyad, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_assembly_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyadwi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyadwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_assembly_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nyap
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyap, geometry_type: polygons, arcs: dcp_cscl_atomicpolygons_arcs, product_metadata: { product: lion, dataset: atomic_polygons, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nybb
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybb, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: borough_boundaries, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nybbwi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybbwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: borough_boundaries, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nybid
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nybid, geometry_type: polygons, arcs: dcp_cscl_businessimprovementdistrict_arcs, product_metadata: { product: lion, dataset: business_improvement_districts, file_id: districts_gdb } }
-  - name: gdb_nycb2010
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
-  - name: gdb_nycb2010wi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2010wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_included } }
-  - name: gdb_nycb2020
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
-  - name: gdb_nycb2020wi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycb2020wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_blocks, file_id: districts_gdb, shapefile: shapefile_water_included } }
-  - name: gdb_nycc
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: city_council_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyccwi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyccwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: city_council_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nycd
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: community_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nycdta2020
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycdta2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_community_district_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nycdwi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycdwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: community_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nycg
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycg, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: congressional_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nycgwi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nycgwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: congressional_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nyct2010
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
-  - name: gdb_nyct2010wi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2010wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_included } }
-  - name: gdb_nyct2020
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_not_included } }
-  - name: gdb_nyct2020wi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyct2020wi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_census_tracts, file_id: districts_gdb, shapefile: shapefile_water_included } }
-  - name: gdb_nyed
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyed, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: election_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyedwi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyedwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: election_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nyfb
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfb, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: fire_battalions, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyfc
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: fire_companies, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyfd
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyfd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: fire_divisions, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyha
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyha, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: health_areas, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyhc
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: health_center_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyhd
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhd, geometry_type: polygons, product_metadata: { product: lion, dataset: historic_districts, file_id: districts_gdb } }
-  - name: gdb_nyhez
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyhez, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: hurricane_evacuation_zones, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nymc
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymc, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: municipal_court_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nymcea
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymcea, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: minor_census_economic_areas, file_id: districts_gdb } }
-  - name: gdb_nymcwi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nymcwi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: municipal_court_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nynta2010
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nynta2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_neighborhood_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nynta2020
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nynta2020, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2020_neighborhood_tabulation_areas, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nypp
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nypp, geometry_type: polygons, arcs: [int__topology__arcs, dcp_cscl_nypdprecinct_arcs], product_metadata: { product: lion, dataset: police_precincts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nypuma2010
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nypuma2010, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: 2010_public_use_microdata_areas, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nypuma2020
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom:
-      qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)"
-      layer: nypuma2020
-      geometry_type: polygons
-      arcs: int__topology__arcs
-      product_metadata: { product: lion, dataset: 2020_public_use_microdata_areas, file_id: districts_gdb, shapefile: shapefile }
-  - name: gdb_nysd
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nysd, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: school_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nyss
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyss, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_senate_districts, file_id: districts_gdb, shapefile: shapefile } }
-  - name: gdb_nysswi
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nysswi, geometry_type: polygons, arcs: int__topology__arcs, product_metadata: { product: lion, dataset: state_senate_districts, file_id: districts_gdb, shapefile: shapefile_wi } }
-  - name: gdb_nyura
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    # the CSCL source layer is empty, but prod still ships the feature class
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyura, geometry_type: polygons, allow_empty: true, product_metadata: { product: lion, dataset: urban_renewal_areas, file_id: districts_gdb } }
-  - name: gdb_nyzip
-    group: district_gdb
-    filename: v{{ version | upper }}_Districts.gdb.zip
-    format: gdb
-    custom: { qa_group: "District boundary geodatabase (ETL spec ch. 10, table 39)", layer: nyzip, geometry_type: polygons, product_metadata: { product: lion, dataset: zip_code_areas, file_id: districts_gdb } }
+    file_id: districts_gdb
+    layers:
+    - {input: gdb_nyad, name: nyad, metadata_dataset: state_assembly_districts}
+    - {input: gdb_nyadwi, name: nyadwi, metadata_dataset: state_assembly_districts}
+    - {input: gdb_nyap, name: nyap, metadata_dataset: atomic_polygons}
+    - {input: gdb_nybb, name: nybb, metadata_dataset: borough_boundaries}
+    - {input: gdb_nybbwi, name: nybbwi, metadata_dataset: borough_boundaries}
+    - {input: gdb_nybid, name: nybid, metadata_dataset: business_improvement_districts}
+    - {input: gdb_nycb2010, name: nycb2010, metadata_dataset: 2010_census_blocks}
+    - {input: gdb_nycb2010wi, name: nycb2010wi, metadata_dataset: 2010_census_blocks}
+    - {input: gdb_nycb2020, name: nycb2020, metadata_dataset: 2020_census_blocks}
+    - {input: gdb_nycb2020wi, name: nycb2020wi, metadata_dataset: 2020_census_blocks}
+    - {input: gdb_nycc, name: nycc, metadata_dataset: city_council_districts}
+    - {input: gdb_nyccwi, name: nyccwi, metadata_dataset: city_council_districts}
+    - {input: gdb_nycd, name: nycd, metadata_dataset: community_districts}
+    - {input: gdb_nycdta2020, name: nycdta2020, metadata_dataset: 2020_community_district_tabulation_areas}
+    - {input: gdb_nycdwi, name: nycdwi, metadata_dataset: community_districts}
+    - {input: gdb_nycg, name: nycg, metadata_dataset: congressional_districts}
+    - {input: gdb_nycgwi, name: nycgwi, metadata_dataset: congressional_districts}
+    - {input: gdb_nyct2010, name: nyct2010, metadata_dataset: 2010_census_tracts}
+    - {input: gdb_nyct2010wi, name: nyct2010wi, metadata_dataset: 2010_census_tracts}
+    - {input: gdb_nyct2020, name: nyct2020, metadata_dataset: 2020_census_tracts}
+    - {input: gdb_nyct2020wi, name: nyct2020wi, metadata_dataset: 2020_census_tracts}
+    - {input: gdb_nyed, name: nyed, metadata_dataset: election_districts}
+    - {input: gdb_nyedwi, name: nyedwi, metadata_dataset: election_districts}
+    - {input: gdb_nyfb, name: nyfb, metadata_dataset: fire_battalions}
+    - {input: gdb_nyfc, name: nyfc, metadata_dataset: fire_companies}
+    - {input: gdb_nyfd, name: nyfd, metadata_dataset: fire_divisions}
+    - {input: gdb_nyha, name: nyha, metadata_dataset: health_areas}
+    - {input: gdb_nyhc, name: nyhc, metadata_dataset: health_center_districts}
+    - {input: gdb_nyhd, name: nyhd, metadata_dataset: historic_districts}
+    - {input: gdb_nyhez, name: nyhez, metadata_dataset: hurricane_evacuation_zones}
+    - {input: gdb_nymc, name: nymc, metadata_dataset: municipal_court_districts}
+    - {input: gdb_nymcea, name: nymcea, metadata_dataset: minor_census_economic_areas}
+    - {input: gdb_nymcwi, name: nymcwi, metadata_dataset: municipal_court_districts}
+    - {input: gdb_nynta2010, name: nynta2010, metadata_dataset: 2010_neighborhood_tabulation_areas}
+    - {input: gdb_nynta2020, name: nynta2020, metadata_dataset: 2020_neighborhood_tabulation_areas}
+    - {input: gdb_nypp, name: nypp, metadata_dataset: police_precincts}
+    - {input: gdb_nypuma2010, name: nypuma2010, metadata_dataset: 2010_public_use_microdata_areas}
+    - {input: gdb_nypuma2020, name: nypuma2020, metadata_dataset: 2020_public_use_microdata_areas}
+    - {input: gdb_nysd, name: nysd, metadata_dataset: school_districts}
+    - {input: gdb_nyss, name: nyss, metadata_dataset: state_senate_districts}
+    - {input: gdb_nysswi, name: nysswi, metadata_dataset: state_senate_districts}
+    - {input: gdb_nyura, name: nyura, metadata_dataset: urban_renewal_areas, geometry_type: MultiPolygon}
+    - {input: gdb_nyzip, name: nyzip, metadata_dataset: zip_code_areas}
+  # 38 district layers also ship as shapefiles (BYTES / Open Data), each in its
+  # product-metadata dataset's package and stamped from the file of the same filename
+  # (.shp.xml). Linear, as shapefiles can't hold curves; ASCII text with no .cpg, as prod's.
+  - {dataset: state_assembly_districts, input: gdb_nyad, format: shapefile, filename: nyad.zip, zip_folder: "nyad_{{ version }}"}
+  - {dataset: state_assembly_districts, input: gdb_nyadwi, format: shapefile, filename: nyadwi.zip, zip_folder: "nyadwi_{{ version }}"}
+  - {dataset: atomic_polygons, input: gdb_nyap, format: shapefile, filename: nyap.zip, zip_folder: "nyap_{{ version }}"}
+  - {dataset: borough_boundaries, input: gdb_nybb, format: shapefile, filename: nybb.zip, zip_folder: "nybb_{{ version }}"}
+  - {dataset: borough_boundaries, input: gdb_nybbwi, format: shapefile, filename: nybbwi.zip, zip_folder: "nybbwi_{{ version }}"}
+  - {dataset: 2010_census_blocks, input: gdb_nycb2010, format: shapefile, filename: nycb2010.zip, zip_folder: "nycb2010_{{ version }}"}
+  - {dataset: 2010_census_blocks, input: gdb_nycb2010wi, format: shapefile, filename: nycb2010wi.zip, zip_folder: "nycb2010wi_{{ version }}"}
+  - {dataset: 2020_census_blocks, input: gdb_nycb2020, format: shapefile, filename: nycb2020.zip, zip_folder: "nycb2020_{{ version }}"}
+  - {dataset: 2020_census_blocks, input: gdb_nycb2020wi, format: shapefile, filename: nycb2020wi.zip, zip_folder: "nycb2020wi_{{ version }}"}
+  - {dataset: city_council_districts, input: gdb_nycc, format: shapefile, filename: nycc.zip, zip_folder: "nycc_{{ version }}"}
+  - {dataset: city_council_districts, input: gdb_nyccwi, format: shapefile, filename: nyccwi.zip, zip_folder: "nyccwi_{{ version }}"}
+  - {dataset: community_districts, input: gdb_nycd, format: shapefile, filename: nycd.zip, zip_folder: "nycd_{{ version }}"}
+  - {dataset: 2020_community_district_tabulation_areas, input: gdb_nycdta2020, format: shapefile, filename: nycdta2020.zip, zip_folder: "nycdta2020_{{ version }}"}
+  - {dataset: community_districts, input: gdb_nycdwi, format: shapefile, filename: nycdwi.zip, zip_folder: "nycdwi_{{ version }}"}
+  - {dataset: congressional_districts, input: gdb_nycg, format: shapefile, filename: nycg.zip, zip_folder: "nycg_{{ version }}"}
+  - {dataset: congressional_districts, input: gdb_nycgwi, format: shapefile, filename: nycgwi.zip, zip_folder: "nycgwi_{{ version }}"}
+  - {dataset: 2010_census_tracts, input: gdb_nyct2010, format: shapefile, filename: nyct2010.zip, zip_folder: "nyct2010_{{ version }}"}
+  - {dataset: 2010_census_tracts, input: gdb_nyct2010wi, format: shapefile, filename: nyct2010wi.zip, zip_folder: "nyct2010wi_{{ version }}"}
+  - {dataset: 2020_census_tracts, input: gdb_nyct2020, format: shapefile, filename: nyct2020.zip, zip_folder: "nyct2020_{{ version }}"}
+  - {dataset: 2020_census_tracts, input: gdb_nyct2020wi, format: shapefile, filename: nyct2020wi.zip, zip_folder: "nyct2020wi_{{ version }}"}
+  - {dataset: election_districts, input: gdb_nyed, format: shapefile, filename: nyed.zip, zip_folder: "nyed_{{ version }}"}
+  - {dataset: election_districts, input: gdb_nyedwi, format: shapefile, filename: nyedwi.zip, zip_folder: "nyedwi_{{ version }}"}
+  - {dataset: fire_battalions, input: gdb_nyfb, format: shapefile, filename: nyfb.zip, zip_folder: "nyfb_{{ version }}"}
+  - {dataset: fire_companies, input: gdb_nyfc, format: shapefile, filename: nyfc.zip, zip_folder: "nyfc_{{ version }}"}
+  - {dataset: fire_divisions, input: gdb_nyfd, format: shapefile, filename: nyfd.zip, zip_folder: "nyfd_{{ version }}"}
+  - {dataset: health_areas, input: gdb_nyha, format: shapefile, filename: nyha.zip, zip_folder: "nyha_{{ version }}"}
+  - {dataset: health_center_districts, input: gdb_nyhc, format: shapefile, filename: nyhc.zip, zip_folder: "nyhc_{{ version }}"}
+  - {dataset: hurricane_evacuation_zones, input: gdb_nyhez, format: shapefile, filename: nyhez.zip, zip_folder: "nyhez_{{ version }}"}
+  - {dataset: municipal_court_districts, input: gdb_nymc, format: shapefile, filename: nymc.zip, zip_folder: "nymc_{{ version }}"}
+  - {dataset: municipal_court_districts, input: gdb_nymcwi, format: shapefile, filename: nymcwi.zip, zip_folder: "nymcwi_{{ version }}"}
+  - {dataset: 2010_neighborhood_tabulation_areas, input: gdb_nynta2010, format: shapefile, filename: nynta2010.zip, zip_folder: "nynta2010_{{ version }}"}
+  - {dataset: 2020_neighborhood_tabulation_areas, input: gdb_nynta2020, format: shapefile, filename: nynta2020.zip, zip_folder: "nynta2020_{{ version }}"}
+  - {dataset: police_precincts, input: gdb_nypp, format: shapefile, filename: nypp.zip, zip_folder: "nypp_{{ version }}"}
+  - {dataset: 2010_public_use_microdata_areas, input: gdb_nypuma2010, format: shapefile, filename: nypuma2010.zip, zip_folder: "nypuma2010_{{ version }}"}
+  - {dataset: 2020_public_use_microdata_areas, input: gdb_nypuma2020, format: shapefile, filename: nypuma2020.zip, zip_folder: "nypuma2020_{{ version }}"}
+  - {dataset: school_districts, input: gdb_nysd, format: shapefile, filename: nysd.zip, zip_folder: "nysd_{{ version }}"}
+  - {dataset: state_senate_districts, input: gdb_nyss, format: shapefile, filename: nyss.zip, zip_folder: "nyss_{{ version }}"}
+  - {dataset: state_senate_districts, input: gdb_nysswi, format: shapefile, filename: nysswi.zip, zip_folder: "nysswi_{{ version }}"}
 
 stage_config:
   builds.build:
     commands:
       - name: dbt_deps
-        run: dbt deps
+        run: "[ -d dbt_packages ] || dbt deps"  # installed in the image
       - name: dbt_seed
-        run: dbt seed
+        run: dbt seed --vars "$DBT_VARS"
       - name: dbt_run
-        run: dbt run --selector duckdb_build
+        run: dbt run --selector duckdb_build --vars "$DBT_VARS"
       - name: dbt_test
-        run: dbt test --selector duckdb_build
+        run: dbt test --selector duckdb_build --vars "$DBT_VARS"
   # run by `builds qa run`; results go in $QA_DIR (see poc_validation/paths.py). The QA
   # models compare against production_outputs, loaded from the prod parquet bundle.
-  # Before these, `builds qa run` checks every gdb layer stamped via custom.product_metadata:
-  # its metadata attrs must equal the packaged layer's fields.
+  # Before these, `builds qa run` checks every FGDB layer the package section stamps from
+  # product metadata: its metadata attrs must equal the packaged layer's fields.
   builds.qa:
     commands:
       - name: source_freshness
@@ -1451,14 +915,18 @@ stage_config:
         # built from a newer or older extract (validation_output/source_freshness.csv)
         run: python poc_validation/source_freshness.py
       - name: qa_models
-        run: dbt run --select path:models/qa_int path:models/etl_dev_qa
+        run: dbt run --select path:models/qa_int path:models/etl_dev_qa --vars "$DBT_VARS"
       - name: pull_prod_files
         run: mkdir -p "$QA_DIR/prod" && python poc_validation/prod_data_loader.py pull
+      - name: unpack_flat_files
+        # the packaged flat_files.zip -> $QA_DIR/dev_files, for the line-level diffs
+        run: python poc_validation/unpack_flat_files.py
       - name: compare_flat_files
         run: bash poc_validation/validate_outputs.sh
       - name: summarize_diffs
         run: python poc_validation/summarize_diffs.py
       - name: compare_gdbs
+        # our FGDB layers' parquet (exports.tables) vs prod's FGDBs
         run: python poc_validation/compare_gdb.py
       - name: district_review_gdb
         # validation_output/district_review.gdb.zip, from the qa__district_review_* models
@@ -1472,9 +940,10 @@ stage_config:
       - name: zip_diff_rows
         # per-file diff rows -> validation_output/diff_rows.zip (the QA app reads it)
         run: python poc_validation/zip_diff_rows.py
-  # run by `builds export package`, after it folds the parquet layers into the FGDBs
+  # run by the package stage after the package section's files
   builds.package:
     commands:
       - name: generate_docs
-        # needs target/manifest.json, which the build's dbt commands write
-        run: python scripts/generate_docs.py --output "$PACKAGE_DIR/attachments/cscl_exports.md"
+        # the exports doc, with the flat files. Needs target/manifest.json, which the
+        # build's dbt commands write
+        run: python scripts/generate_docs.py --output "$PACKAGE_DIR/flat_files/attachments/cscl_exports.md"

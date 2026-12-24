@@ -1,0 +1,18 @@
+# Appended to apps/dagster/dagster.yaml in the stack's de-dagster (DAGSTER_INSTANCE_EXTRA, read by
+# apps/docker/entrypoints/dagster-common.sh), so tests wait on the daemon for seconds, not
+# minutes. Production keeps Dagster's defaults.
+#
+# The daemon's loops themselves don't go below 5 s (Dagster's sensor and asset daemons), so a
+# sensor ticks at most every 5 s however low DAGSTER_SENSOR_INTERVAL_SECONDS is.
+
+# Queued runs start within a second, not five. The queue's limits stay in `concurrency`.
+run_coordinator:
+  module: dagster._core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    dequeue_interval_seconds: 1
+
+# Sensors evaluated side by side, so one slow sensor doesn't hold the others' ticks back.
+sensors:
+  use_threads: true
+  num_workers: 4

@@ -40,15 +40,6 @@ attributes:
     - New York City
     - NYC
 
-assembly:
-- id: dcm_multilayer
-  filename: dcm_{{ current_version_dcm }}shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: DCM
-
 custom: {}
 
 destinations:
@@ -77,9 +68,11 @@ destinations:
   - id: bytes
     type: bytes
     files:
-      - id: dcm_multilayer
+      - id: shapefile
         custom:
+          file_id: dcm_multilayer
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/dcm_{{ current_version_dcm }}shp.zip
+          shapefile_layer: DCM
       - id: data_dictionary_pdf
         custom:
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/dcm.pdf

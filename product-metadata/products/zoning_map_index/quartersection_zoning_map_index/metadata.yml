@@ -28,8 +28,6 @@ attributes:
   - dcp
   - planning
 
-assembly: []
-
 custom: {}
 
 destinations:

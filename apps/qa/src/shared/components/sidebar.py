@@ -42,7 +42,7 @@ def data_selection(product: str, section_label: str | None = None) -> ProductKey
                     return DraftKey(product, version_select, subversion_select)
         case "Published":
             label = "Select a version"
-            options = published.get_versions(product=product, exclude_latest=False)
+            options = published.get_versions(product=product)
             select = st.sidebar.selectbox(label, options, key=f"{key_prefix}_output")
             if select:
                 return PublishKey(product, select)

@@ -8,6 +8,41 @@
 - `Dataset Package`: Instance of a `Dataset`, meaning metadata, attachments, and dataset files.
 - `Product Package`: Versioned collection of Dataset Packages.
 
+## Packages and distribution receipts
+A product version's dataset packages are kept in the published store, and distribute reads
+only them. Which folder is a dataset's package is `dcpy.lifecycle.stores.packages.package_key`,
+decided by the stored version:
+
+- `{product}/{version}/published/package/{dataset}/`: when the published version holds it, the
+  package its build made (a recipe `package` section), promoted and published with the rest.
+- `{product}/{version}/packages/{dataset}/`: otherwise, the package made from a source after
+  publish (the stopgap, e.g. from BYTES), written once; refused for a dataset the version was
+  published with. Packaging the same files
+  again is skipped; different files are refused (a fix is a patch version).
+- `{product}/{version}/distribution/receipts/{dataset}.{destination}/{timestamp}.json`: a
+  distribution receipt, one per successful push, with what was pushed and the destination's
+  result.
+
+```sh
+# a product without a package section: package each dataset from a source destination in
+# product metadata (today, e.g. bytes)
+python -m dcpy lifecycle package datasets pluto bytes --version 25v1
+# push the packages to their destinations
+python -m dcpy lifecycle distribute product pluto --version 25v1 -i socrata
+```
+
+A destination names its files by product metadata's `file_id`. Distribute finds each in the
+package through `dcpy.lifecycle.package_layout.file_path`: at the path the build's package stage
+recorded for that `file_id` in the package's `packaged_metadata.yml`
+(`custom.package_files`), so a packaged file can keep a name of its own (CSCL's
+`nyclion_26d.zip` for `lion_gdb`); otherwise (a package made from BYTES) at its product-metadata
+filename, in `attachments/` for an `is_metadata` file and `dataset_files/` for the rest. What the
+file is called at the destination is still product metadata's (with the destination's overrides).
+
+The same requests launch as the `package_datasets` and `distribute` jobs
+(`dcpy lifecycle launch schema package_datasets`). `scripts package_and_distribute` still packages
+and pushes in one go, without keeping the package, for the Distribute Datasets GitHub workflow.
+
 ## How to distribute to Socrata
 Socrata datasets consist of, effectively, one table. In the past, a single Socrata dataset could contain multiple shapefile layers, but that's no longer the case. So for us:
 

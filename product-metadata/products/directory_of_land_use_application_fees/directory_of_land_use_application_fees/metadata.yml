@@ -14,8 +14,6 @@ attributes:
   - fees
   - dcp
 
-assembly: []
-
 custom: {}
 
 destinations:

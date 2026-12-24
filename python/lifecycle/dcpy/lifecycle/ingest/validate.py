@@ -7,7 +7,8 @@ from pydantic import ValidationError
 
 from dcpy.data import compare
 from dcpy.geospatial import parquet
-from dcpy.lifecycle.ingest import connectors, plan, transform
+from dcpy.lifecycle import versions
+from dcpy.lifecycle.ingest import connectors, dependencies, plan, transform
 from dcpy.lifecycle.ingest.models import (
     ProcessingStep,
     ResolvedDataSource,
@@ -142,6 +143,8 @@ def find_definition_file_validation_errors(
             definition_dir / f"{ds_id}.yml"
         ):
             violations["version_schedule"] = schedule_error
+        if scheme_error := find_version_scheme_error(definition_dir / f"{ds_id}.yml"):
+            violations["version_scheme"] = scheme_error
         return violations
     except (ValidationError, ValueError) as e:
         return {"malformatted yml": str(e)}
@@ -159,6 +162,31 @@ def find_version_schedule_error(definition_path: Path) -> str | None:
             "placeholder in the template"
         )
     return None
+
+
+def find_version_scheme_error(definition_path: Path) -> str | None:
+    """A template's `version_scheme` has to name a registered scheme."""
+    template = plan.read_definition_file(definition_path, version="version")
+    if template.version_scheme is None:
+        return None
+    try:
+        versions.registered_scheme(template.version_scheme)
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+def validate_version_scheme(dataset_id: str, version: str, scheme: str | None) -> None:
+    """Refuse to archive `version` of `dataset_id` when its template declares a scheme the
+    version isn't in."""
+    if scheme is None:
+        return
+    if versions.registered_scheme(scheme).try_parse(version) is None:
+        raise ValueError(
+            f"Version {version!r} of {dataset_id} isn't a {scheme} version, and its ingest "
+            f"template declares version_scheme: {scheme}. Run it with a {scheme} version "
+            "(--version), or change the template's version_scheme."
+        )
 
 
 def validate_definition(ds_id: str, definition_dir: Path) -> None:
@@ -183,6 +211,10 @@ def find_definition_folder_validation_errors(
         )
         if file_errors:
             errors[file_path.name] = file_errors
+
+    # Between templates: depends_on names known datasets, no cycles, one version scheme.
+    for template, why in dependencies.load(folder_path).errors.items():
+        errors.setdefault(f"{template}.yml", {})["depends_on"] = why
 
     return errors
 

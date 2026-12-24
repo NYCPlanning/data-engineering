@@ -29,12 +29,14 @@ done
 # plain `uv sync --package dcpy-X` for these won't install it - but their test suites
 # exercise it for real: dcpy.lifecycle.ingest.validate's gpd.GeoDataFrame usage,
 # dcpy.data.compare's spatial comparisons, dcpy.utils.test_datastores's geo fixtures, and
-# dcpy.gde.connectors.usfws_wetlands's shapefile read.
+# dcpy.gde.connectors.usfws_wetlands's shapefile read. dcpy-services keeps Alembic behind its
+# "migrations" extra (only apps/dagster runs migrations); its tests exercise the runner.
 declare -A EXTRA_ARGS=(
     [lifecycle]="--extra geo"
     [data]="--extra geo"
     [utils]="--extra geo"
     [gde]="--extra geo"
+    [services]="--extra migrations"
 )
 
 FAILED=()

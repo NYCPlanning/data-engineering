@@ -74,7 +74,9 @@ def zip_gdb(gdb_dir: Path, zip_path: Path) -> None:
     tools that read a zipped GDB natively (pyogrio, GDAL) can open it as-is.
     """
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-        for file in gdb_dir.rglob("*"):
+        # the folder's own entry first, as `zip -r` writes it
+        z.write(gdb_dir, arcname=gdb_dir.name)
+        for file in sorted(gdb_dir.rglob("*")):
             z.write(file, arcname=file.relative_to(gdb_dir.parent))
 
 
@@ -221,7 +223,7 @@ def _rewrite_with_documentation(gdb: Path, documentation: dict[str, str]) -> Non
         raise ValueError(
             f"Can't stamp metadata after the fact on {gdb}: layers {curved} have "
             "curved geometry, which doesn't survive a rewrite. Stamp at build time "
-            "instead (custom.product_metadata on the recipe's gdb export)."
+            "instead (the recipe's package section)."
         )
     with tempfile.TemporaryDirectory() as tmp_dir:
         out = Path(tmp_dir) / gdb.name

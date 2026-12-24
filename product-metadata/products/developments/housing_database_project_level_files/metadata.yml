@@ -46,13 +46,12 @@ attributes:
   geocoded: true
   contains_address: true
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata_inactive_included
   type: open_data
+  auto: false
   #overrides:
   #  display_name: Housing Database Project Level Files - Inactive Included
   files:
@@ -66,6 +65,7 @@ destinations:
     four_four: br6q-ssj3
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: shapefile
     custom:

@@ -1,8 +1,6 @@
 name: Template DB
-product: db-template
+product: template
 version: 24Q3
-env:
-  BUILD_ENGINE_DB: db-template
 
 inputs:
   datasets:
@@ -17,18 +15,36 @@ inputs:
       # Newer versions put every landmark at the same point (-74, 41), in Socrata's own data.
       # Unpin once the source coordinates are fixed.
       version: "20260618"
-    - name: lion.borough_boundaries
-      source: bytes
-      file_type: shapefile
+    # Loaded as a file, not a table: nothing in the models reads it.
+    - name: dcp_boroboundaries_wi
+      version: 26c
       destination: file
+    # Curved geometry: a tiny file geodatabase of circular arcs, from the raw store as CSCL's
+    # ETL Working GDB is (made by tests/test_data/curves/make_template_curves_gdb.sh). Each
+    # layer loads through the curve library as a linear table plus its arcs (<table>_arcs);
+    # packaging re-curves the FGDB from them and writes the shapefiles linear.
+    - name: template_curves
+      version: "2026-12-18T00:00:00-05:00"
+      import_as: template_curve_lines
+      source: edm.recipes.raw_datasets
+      file_type: gdb
+      load_engine: curves
       custom:
-        file_id: shapefile
-  missing_versions_strategy: find_latest
+        filename: template_curves.gdb.zip
+        layer_name: curve_lines
+    - name: template_curves
+      version: "2026-12-18T00:00:00-05:00"
+      import_as: template_curve_polygons
+      source: edm.recipes.raw_datasets
+      file_type: gdb
+      load_engine: curves
+      custom:
+        filename: template_curves.gdb.zip
+        layer_name: curve_polygons
+  missing_versions_strategy: find_freshest
 
 stage_config:
   builds.build:
-    env:
-      BUILD_ENGINE_DB: db-template
     commands:
     - name: transform
       run: python3 build_scripts/transform.py
@@ -43,6 +59,17 @@ stage_config:
 
 exports:
   zip_name: output
+  # The build's parquet, in its output's parquet/ folder: what the package stage packages
+  # (see package below). Plain names keep the table's name; `as` renames.
+  tables:
+  - templatedb
+  # shapefiles and FGDB layers hold one geometry type: split points from polygons
+  - {table: templatedb, as: templatedb_points, geometry_type: points}
+  - {table: templatedb, as: templatedb_polygons, geometry_type: polygons}
+  - {table: templatedb_boroughs, order_by: borough}
+  # curved: each also writes <name>.arcs.parquet, from its <table>_arcs model
+  - templatedb_curve_lines
+  - templatedb_curve_polygons
   datasets:
   - name: templatedb
     format: csv
@@ -90,6 +117,50 @@ exports:
     custom:
       geom_column: wkb_geometry
 
+# The build's package stage: each file, by dataset, from the parquet above, into
+# package/{dataset}/. A file matched to the dataset's product metadata by filename is
+# stamped from it (the shapefile's .shp.xml); template_by_borough has no product metadata,
+# so its files go unstamped.
+package:
+  # options every file takes unless it sets its own
+  defaults:
+    encoding: utf-8  # shapefile text (the default); `ascii` writes no .cpg, as prod's
+  files:
+  - {dataset: template, input: templatedb, format: parquet}
+  - {dataset: template, input: templatedb, format: csv}
+  - {dataset: template, input: templatedb_points, format: shapefile, filename: templatedb_points.shp.zip}
+  - dataset: template
+    format: fgdb
+    filename: templatedb.gdb.zip
+    layers:
+    - templatedb_points
+    - templatedb_polygons
+  # as the transform exported it: a metadata file in product metadata, so attachments/
+  - {dataset: template, input: source_data_versions.csv, format: copy}
+  # one file in two datasets
+  - {dataset: [template, template_by_borough], input: templatedb_boroughs, format: csv, zip: true}
+  - dataset: template_by_borough
+    input: templatedb_boroughs
+    format: dat
+    layout: package_layouts/templatedb_boroughs.csv
+  # what nothing declarative covers: a function in the product's package.py
+  - {dataset: template_by_borough, module: package.py, input: templatedb_boroughs}
+  # Curves, in two variants of one dataset. template_curves: an FGDB of both curved tables,
+  # re-curved from their arcs, next to an existing layer, each layer stamped with its own
+  # documentation from product metadata
+  - dataset: template_curves
+    format: fgdb
+    filename: template_curves.gdb.zip
+    layers:
+    - {input: templatedb_curve_lines, name: curve_lines}
+    - {input: templatedb_curve_polygons, name: curve_polygons}
+    - templatedb_points
+  # template_curves_linear: shapefiles, which can't hold curves, so linear (the lines in both)
+  - dataset: [template_curves, template_curves_linear]
+    input: templatedb_curve_lines
+    format: shapefile
+  - {dataset: template_curves_linear, input: templatedb_curve_polygons, format: shapefile}
+
 distribution:
   destination_ids:
-  - template_db.template_db.socrata
+  - template.template.socrata

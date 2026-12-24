@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import csv
 import os
+import subprocess
+import sys
+from collections import deque
 from enum import Enum
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 import pandas as pd
 import typer
@@ -58,23 +61,57 @@ def generate_schema_tests_name(schema: str):
     return schema + "__tests"
 
 
+PSQL_ERROR_TAIL_LINES = 20
+
+
+class PsqlError(Exception):
+    """psql exited non-zero. The message carries the tail of psql's stderr."""
+
+
+def _redact_connection(text: str, engine_uri: str) -> str:
+    """Strip the connection string, and its password on its own, from psql output."""
+    text = text.replace(engine_uri, "<engine_uri>")
+    try:
+        password = urlsplit(engine_uri).password
+    except ValueError:
+        password = None
+    if password:
+        text = text.replace(password, "***").replace(unquote(password), "***")
+    return text
+
+
 def execute_file_via_shell(engine_uri: str, path: Path, **kwargs) -> None:
-    """Execute a .sql script at given path using psql CLI and kwargs to set variables."""
-    psql_vars = [f"--variable {name}={value}" for (name, value) in kwargs.items()]
-    psql_vars_text = " ".join(psql_vars)
-    cmd = f"psql {engine_uri} --variable ON_ERROR_STOP=1 {psql_vars_text} -f {path}"
-    if os.system(cmd) != 0:
-        raise Exception(f"{path} has errors!")
+    """Execute a .sql script at given path using psql CLI and kwargs to set variables.
 
+    psql's stdout and stderr still go to this process's own. On failure, the last
+    PSQL_ERROR_TAIL_LINES lines of stderr (psql's ERROR, DETAIL, HINT lines) are put in
+    the PsqlError's message, with the connection string redacted.
+    """
+    cmd = ["psql", engine_uri, "--variable", "ON_ERROR_STOP=1"]
+    for name, value in kwargs.items():
+        cmd += ["--variable", f"{name}={value}"]
+    cmd += ["-f", str(path)]
 
-def execute_query_via_shell(engine_uri: str, sql_statement) -> None:
-    """Execute sql via psql shell."""
-    cmd = f"psql {engine_uri} -v ON_ERROR_STOP=1 {sql_statement}"
-    if os.system(cmd) != 0:
-        raise Exception(f"Command has errors! {cmd}")
+    tail: deque[str] = deque(maxlen=PSQL_ERROR_TAIL_LINES)
+    with subprocess.Popen(
+        cmd, stderr=subprocess.PIPE, text=True, errors="replace"
+    ) as proc:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            line = _redact_connection(line, engine_uri)
+            sys.stderr.write(line)
+            sys.stderr.flush()
+            tail.append(line.rstrip("\n"))
+    if proc.returncode != 0:
+        stderr_tail = "\n".join(tail) if tail else "(no stderr output)"
+        raise PsqlError(
+            f"{path} has errors! psql exited {proc.returncode}:\n{stderr_tail}"
+        )
 
 
 class PostgresClient:
+    """A Postgres database, in one schema. A build engine (dcpy.utils.engines.Engine)."""
+
     def __init__(
         self,
         *,
@@ -350,6 +387,89 @@ class PostgresClient:
         )
         return set(columns["column_name"])
 
+    # --- dcpy.utils.engines.Engine
+
+    def relation(self, name: str) -> str:
+        """A table in this schema, for SQL."""
+        return f'"{self.schema}"."{name}"'
+
+    def table_exists(self, name: str) -> bool:
+        return self.table_or_view_exists(name)
+
+    def geometry_columns(self, table: str) -> list[str]:
+        return sorted(self.get_geometry_columns(table))
+
+    def read_geodataframe(
+        self, query: str, geom_column: str, crs: str | None = None
+    ) -> gpd.GeoDataFrame:
+        """A query's rows as a GeoDataFrame. Its CRS is the geometry's SRID, else
+        ``crs``."""
+        import geopandas as gpd
+
+        with self.engine.connect() as conn:
+            gdf = gpd.read_postgis(text(query), conn, geom_col=geom_column)
+        if gdf.crs is None and crs:
+            gdf = gdf.set_crs(crs)
+        return gdf
+
+    def query_to_parquet(self, query: str, path: Path) -> None:
+        """Write a query's rows to a Parquet file, through a DataFrame (not streamed)."""
+        self.execute_select_query(query).to_parquet(path, index=False)
+
+    def query_to_typed_parquet(
+        self,
+        query: str,
+        path: Path,
+        *,
+        geom_column: str | None = None,
+        crs: str | None = None,
+    ) -> int:
+        """Stream a query's rows to (Geo)Parquet with each column's declared type (see
+        dcpy.utils.postgres_parquet). Returns the row count."""
+        from dcpy.utils import postgres_parquet
+
+        raw = self.engine.raw_connection()
+        try:
+            return postgres_parquet.write(
+                raw.driver_connection, query, path, geom_column=geom_column, crs=crs
+            )
+        finally:
+            raw.close()
+
+    def cast_double(self, expr: str) -> str:
+        return f"{expr}::double precision"
+
+    def query_to_df(self, query: str) -> pd.DataFrame:
+        return self.execute_select_query(query)
+
+    def clear_schema(self) -> None:
+        """Drop the schema and its dbt tests schema, and create it empty. Leaves `public`
+        alone."""
+        if self.schema != DEFAULT_POSTGRES_SCHEMA:
+            self.drop_schema()
+            self.drop_schema(self.schema_tests)
+            self.create_schema()
+
+    def export_to_parquet(
+        self, table_name: str, output_path: Path, *, query: str | None = None
+    ) -> None:
+        """Write a table (or a query's rows) to a Parquet file, through a DataFrame.
+        Geometry read as a WKBElement (geoalchemy2) is written as its hex WKB."""
+        df = (
+            self.execute_select_query(query)
+            if query
+            else self.read_table_df(table_name)
+        )
+        try:
+            from geoalchemy2.elements import WKBElement
+        except ImportError:  # without geoalchemy2, nothing is read as a WKBElement
+            WKBElement = None  # type: ignore[assignment,misc]
+        if WKBElement is not None:
+            for col in df.columns:
+                if len(df) > 0 and isinstance(df[col].iloc[0], WKBElement):
+                    df[col] = df[col].apply(lambda x: x.desc if x is not None else None)
+        df.to_parquet(output_path, index=False)
+
     def add_pk(self, table: str, id_column: str = "id"):
         self.execute_query(
             'ALTER TABLE ":schema".":table" ADD COLUMN ":id_column" SERIAL CONSTRAINT ":constraint" PRIMARY KEY;',
@@ -357,6 +477,13 @@ class PostgresClient:
             table=AsIs(table),
             id_column=AsIs(id_column),
             constraint=AsIs(f"{table}_pk"),
+        )
+
+    def truncate_table(self, table: str):
+        self.execute_query(
+            'TRUNCATE ":schema".":table";',
+            schema=AsIs(self.schema),
+            table=AsIs(table),
         )
 
     def drop_table(self, table):
@@ -457,6 +584,16 @@ class PostgresClient:
                         table_name=AsIs(table_name),
                         conn=conn,
                     )
+                if (
+                    if_exists == "append"
+                    and isinstance(df, gpd.GeoDataFrame)
+                    and len(df)
+                    and df.geometry.isna().all()
+                ):
+                    # to_postgis raises on a frame with no geometries ("No valid
+                    # geometries in the data"); appended as a plain frame, the
+                    # geometry column lands as NULLs
+                    df = pd.DataFrame(df).assign(**{df.geometry.name: None})
                 if isinstance(df, gpd.GeoDataFrame):
                     df.to_postgis(
                         name=table_name,

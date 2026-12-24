@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: templatedb_curve_lines
+    description: "Lines with circular arcs, linearized; their arcs are in templatedb_curve_lines_arcs"
+    columns:
+      - name: id
+        tests:
+          - unique
+          - not_null
+      - name: name
+      - name: wkb_geometry
+        tests:
+          - not_null
+
+  - name: templatedb_curve_lines_arcs
+    description: "The arcs of templatedb_curve_lines (x0, y0, x1, y1, x2, y2: start, middle and end points)"
+
+  - name: templatedb_curve_polygons
+    description: "Polygons with circular arcs, linearized; their arcs are in templatedb_curve_polygons_arcs"
+    columns:
+      - name: id
+        tests:
+          - unique
+          - not_null
+      - name: name
+      - name: wkb_geometry
+        tests:
+          - not_null
+
+  - name: templatedb_curve_polygons_arcs
+    description: "The arcs of templatedb_curve_polygons (x0, y0, x1, y1, x2, y2: start, middle and end points)"

@@ -1,9 +1,15 @@
+"""Packages from a source and distributes in one go, without keeping the package: what the
+Distribute Datasets GitHub Actions workflow runs until it's retired. Everything else packages
+(dcpy.lifecycle.package.dataset_packages) and distributes from the kept package
+(dcpy.lifecycle.distribute.requests) separately."""
+
 from itertools import groupby
 
 import typer
 
 from dcpy.lifecycle import distribute, package, product_metadata
 from dcpy.lifecycle import models as event_result
+from dcpy.lifecycle.distribute.requests import MAX_DESTINATIONS
 from dcpy.utils.logging import logger
 
 
@@ -39,8 +45,9 @@ def run(
     metadata_only=False,
     publish=False,
     validate_dataset_files=False,
-    max_destinations=100,
+    max_destinations=MAX_DESTINATIONS,
     dry_run=False,
+    version: str | None = None,
 ) -> list[event_result.DistributeResult]:
     """Package and Distribute to dataset destinations.
 
@@ -76,15 +83,17 @@ def run(
         # and can be overridden at destination level if needed
         destination = org_md.get_product_dataset_destinations(batch[0])
         dataset_obj = org_md.product(product).dataset(dataset)
-        version = destination.current_version or dataset_obj.attributes.current_version
-        assert version, f"No current_version found for {product}.{dataset}"
+        dataset_version = version or (
+            destination.current_version or dataset_obj.attributes.current_version
+        )
+        assert dataset_version, f"No current_version found for {product}.{dataset}"
 
         if dry_run:
             results += [
                 event_result.DistributeResult(
                     product=product,
                     dataset=dataset,
-                    version=version,
+                    version=dataset_version,
                     success=True,
                     destination_id=b.split(".")[2],
                     result_summary="Dry Run",
@@ -100,7 +109,7 @@ def run(
             source_id=source_id,
             product=product,
             dataset=dataset,
-            version=version,
+            version=dataset_version,
             validate_dataset_files=validate_dataset_files,
         )
         if not package_result.success:
@@ -117,7 +126,7 @@ def run(
                 product=product,
                 dataset=dataset,
                 destination_id=b.split(".")[2],
-                version=version,
+                version=dataset_version,
                 package_path=package_result.package_path,
                 metadata_only=metadata_only,
                 publish=publish,
@@ -183,22 +192,30 @@ def package_and_distribute_product(
         "--dry-run",
         help="Perform a dry run (will just list destinations).",
     ),
+    version: str = typer.Option(
+        None,
+        "--version",
+        help="Version to distribute. Blank: each dataset's current_version.",
+    ),
 ):
+    destination_filter: dict = {
+        "tags": set(destination_tags),
+        "types": set(destination_types),
+    }
+    if destination_ids:
+        destination_filter["ids"] = set(destination_ids)
     results = run(
         source_id=source,
-        destination_ids=destination_ids,
         prod_ds_dest_filters={
             "product_ids": {product},
             "dataset_ids": set(datasets),
-            "destination_filter": {
-                "tags": set(destination_tags),
-                "types": set(destination_types),
-            },
+            "destination_filter": destination_filter,
         },
         metadata_only=metadata_only,
         publish=publish,
         validate_dataset_files=validate_dataset_files,
         dry_run=dry_run,
+        version=version,
     )
 
     typer.echo(event_result.make_results_table(results))

@@ -4,7 +4,8 @@ set_error_traps
 
 echo "Setup dbt"
 cd ..
-dbt deps --profiles-dir .
+# dbt packages are installed in the image; install them only when they're missing (local dev).
+[ -d dbt_packages ] || dbt deps --profiles-dir .
 dbt debug --profiles-dir .
 
 echo "Loading DBT seeds (lookup tables)..."

@@ -8,18 +8,6 @@ attributes:
     - a
     - b
 
-assembly:
-  - id: csv_package
-    filename: csv_package.zip
-    type: Zip
-    contents:
-      - id: primary_csv
-        filename: colp_{{ version }}.csv
-      - id: colp_readme
-        filename: colp_readme.pdf
-      - id: colp_metadata
-        filename: colp_metadata.pdf
-
 custom: {}
 
 destinations:
@@ -52,11 +40,20 @@ destinations:
   - id: bytes
     type: bytes
     files:
-      - id: csv_package
+      - id: primary_csv
         custom:
+          file_id: csv_package
           url:
             https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/colp_{{
             version }}_csv.zip
+          unzip: colp_{{ version }}.csv
+      - id: colp_metadata
+        custom:
+          file_id: csv_package
+          url:
+            https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/colp_{{
+            version }}_csv.zip
+          unzip: colp_metadata.pdf
       - id: colp_readme
         custom:
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/colp_readme.pdf

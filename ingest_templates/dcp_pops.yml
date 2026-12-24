@@ -11,9 +11,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dcp/dcp_pops/{{ version }}/POPS_Open_Data.CSV
+    type: inbox
+    key: dcp/dcp_pops/{{ version }}/POPS_Open_Data.CSV
   file_format:
     type: csv
     dtype: str

@@ -5,17 +5,22 @@ from pathlib import Path
 from dcpy import configuration
 from dcpy.utils.logging import logger
 
+DATA_DIR_ENV = "DCPY_LIFECYCLE_DATA_DIR"
+# Where builds keep the datasets they pull (dcpy.lifecycle.input_cache). Unset, it's the
+# `builds/load` stage folder under the data dir, as it always was.
+CACHE_DIR_ENV = "DCPY_LIFECYCLE_CACHE_DIR"
+
 
 def _set_default_conf():
     ## the default is a little sparse at the moment, and a little duplicative
     ## (ie each `local_data_path` is just the `stage` name.)
-    data_path = env.get("DCPY_LIFECYCLE_DATA_DIR")
+    data_path = env.get(DATA_DIR_ENV)
     if not data_path:
         # Repo convention: lifecycle data goes in a git-ignored .lifecycle/ in the working
         # directory. Set it in the environment so later steps and subprocesses (dbt,
         # separate export/package runs) resolve the same place.
         data_path = str((Path(os.getcwd()) / ".lifecycle").absolute())
-        env["DCPY_LIFECYCLE_DATA_DIR"] = data_path
+        env[DATA_DIR_ENV] = data_path
         logger.warning(
             f"DCPY_LIFECYCLE_DATA_DIR is not set; using (and exporting) {data_path}"
         )
@@ -42,6 +47,9 @@ def _set_default_conf():
                 "default_drafts_connector": "edm.publishing.drafts",
                 "default_published_connector": "edm.publishing.published",
                 "default_plan_connector": "edm.publishing.plan",
+                "default_approvals_connector": "approvals",
+                # where other teams upload the products we don't build (builds.collect)
+                "default_inbox_connector": "inbox",
                 "local_data_path": "builds",
                 "stages": {
                     "plan": {"local_data_path": "plan"},
@@ -66,6 +74,21 @@ def _set_default_conf():
 
 # Configuration for lifecycle stages (like directories for stage data)
 CONF = _set_default_conf()
+
+
+def set_data_dir(path: Path) -> None:
+    """Point this process, and the subprocesses it starts, at another data dir. CONF is read
+    when this module is imported, so a process that has imported it already must switch
+    through here (dcpy.lifecycle.run_dirs.use does), not by setting the env var alone."""
+    env[DATA_DIR_ENV] = str(path)
+    CONF["local_data_path"] = str(path)
+
+
+def input_cache_dir() -> Path:
+    """Where builds keep the datasets they pull: DCPY_LIFECYCLE_CACHE_DIR, or else the
+    `builds.load` stage folder under the data dir."""
+    cache_dir = env.get(CACHE_DIR_ENV)
+    return Path(cache_dir) if cache_dir else local_data_path_for_stage("builds.load")
 
 
 def list_stages():
@@ -100,6 +123,8 @@ CONNECTOR_ENV_VARS = {
     ("builds", "default_drafts_connector"): "DCPY_DRAFTS_CONNECTOR",
     ("builds", "default_published_connector"): "DCPY_PUBLISHED_CONNECTOR",
     ("builds", "default_plan_connector"): "DCPY_PLAN_CONNECTOR",
+    ("builds", "default_approvals_connector"): "DCPY_APPROVALS_CONNECTOR",
+    ("builds", "default_inbox_connector"): "DCPY_INBOX_CONNECTOR",
     ("ingest", "default_raw_connector"): "DCPY_INGEST_RAW_CONNECTOR",
     ("ingest", "default_datasets_connector"): "DCPY_INGEST_DATASETS_CONNECTOR",
 }

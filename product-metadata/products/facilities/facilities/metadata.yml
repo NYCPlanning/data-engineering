@@ -31,13 +31,12 @@ attributes:
   - 'selected facilities and program sites: text'
   - dcp
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: data_dictionary
     custom:
@@ -130,6 +129,7 @@ destinations:
     four_four: ji82-xba5
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: shapefile
     custom:

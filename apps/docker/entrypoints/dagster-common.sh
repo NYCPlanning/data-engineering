@@ -11,6 +11,10 @@ export TEMPLATE_DIR="${TEMPLATE_DIR:-/app/data-engineering/ingest_templates}"
 # so the app still starts with no secrets.
 if [ -n "${DAGSTER_PG_URL}" ]; then
     cp dagster.yaml "${DAGSTER_HOME}/dagster.yaml"
+    # Instance settings for one deployment only, e.g. the local stack's short daemon intervals.
+    if [ -f "${DAGSTER_INSTANCE_EXTRA:-}" ]; then
+        cat "${DAGSTER_INSTANCE_EXTRA}" >> "${DAGSTER_HOME}/dagster.yaml"
+    fi
 else
     rm -f "${DAGSTER_HOME}/dagster.yaml"
     echo "DAGSTER_PG_URL not set: using SQLite storage in ${DAGSTER_HOME} (not persisted)" >&2

@@ -38,13 +38,12 @@ attributes:
   - community district
   date_made_public: "4/7/2021"
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: shapefile
     custom:
@@ -56,6 +55,7 @@ destinations:
     four_four: 8zyi-kxay
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: shapefile
     custom:

@@ -57,22 +57,30 @@ def resolve_definition(
     dataset_id: str,
     version: str | None = None,
     *,
+    source_version: str | None = None,
     definition_dir: Path,
     local_file_path: Path | None = None,
 ) -> ResolvedDataSource:
-    """Generate ResolvedDataSource object based on definition file"""
+    """Generate ResolvedDataSource object based on definition file.
+
+    `version` is the version archived under. `source_version` fills the template's
+    {{ version }} placeholder when the source names the version differently (Bytes' `2026d` for
+    our `26d`); it defaults to `version`, and `version` to it. With neither, the source's
+    connector reports the version, when it can."""
     definition_filepath = definition_dir / f"{dataset_id}.yml"
 
     logger.info(f"Reading definition from {definition_filepath}")
-    definition = read_definition_file(definition_filepath, version=version)
+    source_version = source_version or version
+    definition = read_definition_file(definition_filepath, version=source_version)
 
     source = (
         Source(type="local_file", key=str(local_file_path))
         if local_file_path
         else definition.source
     )
-    version = version or get_version(source)
-    definition = read_definition_file(definition_filepath, version=version)
+    version = version or source_version or get_version(source)
+    source_version = source_version or version
+    definition = read_definition_file(definition_filepath, version=source_version)
 
     match definition:
         case DatasetDefinition():
@@ -81,7 +89,6 @@ def resolve_definition(
             downstream_datasets = [
                 ResolvedDownstreamDataset(
                     id=definition.id,
-                    acl=definition.acl,
                     attributes=definition.attributes,
                     **args,
                 )
@@ -102,7 +109,6 @@ def resolve_definition(
 
     return ResolvedDataSource(
         id=definition.id,
-        acl=definition.acl,
         version=version,
         attributes=definition.attributes,
         source=source,

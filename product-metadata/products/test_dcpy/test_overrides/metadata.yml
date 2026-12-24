@@ -10,8 +10,6 @@ attributes:
     - test
     - dcpy
 
-assembly: []
-
 files:
   - file:
       id: shapefile

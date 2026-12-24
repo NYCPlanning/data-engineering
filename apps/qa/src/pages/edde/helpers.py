@@ -3,14 +3,11 @@ import re
 import pandas as pd
 import streamlit as st
 
-from dcpy.configuration import PUBLISHING_BUCKET
-from dcpy.lifecycle.stores.models import ProductKey
+from dcpy.lifecycle.stores.models import ProductKey, bucket_for
 from dcpy.utils import s3
 from shared.utils.publishing import read_csv_cached
 
-PRODUCT = "db-eddt"
-assert PUBLISHING_BUCKET, "PUBLISHING_BUCKET must be defined"
-BUCKET = PUBLISHING_BUCKET
+PRODUCT = "edde"
 
 # Builds write their CSVs to <version>/dataset_files/<category>/
 DATA_FOLDER = "dataset_files"
@@ -27,7 +24,9 @@ geographies = ["citywide", "borough", "puma"]
 
 
 def list_category_files(product_key: ProductKey, category: str) -> set[str]:
-    return s3.get_filenames(BUCKET, f"{product_key.path}/{DATA_FOLDER}/{category}")
+    return s3.get_filenames(
+        bucket_for(product_key), f"{product_key.path}/{DATA_FOLDER}/{category}"
+    )
 
 
 @st.cache_data

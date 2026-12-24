@@ -1,0 +1,97 @@
+id: template_curves
+
+# Template DB's curved geometry, true curves: an FGDB re-curved from the build's arcs. Its
+# linear variant is template_curves_linear. Packaged by the build (products/template/recipe.yml,
+# package), not distributed: no destinations.
+attributes:
+  display_name: Template DB Curves
+  description: |
+    Lines and polygons with circular arcs, a mock dataset for testing how Data Engineering
+    packages curved geometry. Current version: {{ current_version_template }}
+  each_row_is_a: Curved feature
+  publishing_frequency: As-Needed
+  tags:
+  - Department of City Planning
+  - DCP
+  - New York City
+  - NYC
+
+custom: {}
+
+destinations: []
+
+files:
+- file:
+    id: curves_gdb
+    filename: template_curves.gdb.zip
+    type: fgdb
+    layers:
+    - layer: curve_lines
+      attributes:
+        display_name: Template DB Curved Lines
+        each_row_is_a: Line with circular arcs
+      dataset_overrides:
+        omitted_columns: [place_name, place_type, borough, bbl]
+    - layer: curve_polygons
+      attributes:
+        display_name: Template DB Curved Polygons
+        each_row_is_a: Polygon with circular arcs
+      dataset_overrides:
+        omitted_columns: [place_name, place_type, borough, bbl]
+    # template's own points, next to the curves
+    - layer: templatedb_points
+      attributes:
+        display_name: Template DB Places
+        each_row_is_a: Interesting place in NYC
+      dataset_overrides:
+        omitted_columns: [id, name]
+- file:
+    id: curve_lines_shapefile
+    filename: templatedb_curve_lines.shp.zip
+    type: shapefile
+  dataset_overrides:
+    omitted_columns: [place_name, place_type, borough, bbl]
+    attributes:
+      display_name: Template DB Curved Lines (linear)
+- file:
+    id: oti_data_dictionary
+    filename: data_dictionary.xlsx
+    is_metadata: true
+    type: oti_data_dictionary
+
+columns:
+- id: id
+  name: ID
+  data_type: integer
+  description: The curved feature's identifier
+  example: None
+- id: name
+  name: Name
+  data_type: text
+  description: The curved feature's name
+  example: None
+- id: place_name
+  name: Place Name
+  data_type: text
+  description: The name of the Place
+  example: None
+- id: bbl
+  name: BBL
+  data_type: bbl
+  description: The Borough-Block-Lot (BBL) of the Place
+  example: None
+- id: place_type
+  name: Place Type
+  data_type: text
+  description: The type of the Place
+  example: None
+- id: borough
+  name: Borough
+  data_type: text
+  description: The borough of the Place
+  example: None
+- id: wkb_geometry
+  name: Geometry
+  data_type: geometry
+  description: The feature's geometry, with circular arcs where the source has them
+  example: None

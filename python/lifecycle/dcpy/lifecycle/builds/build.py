@@ -8,16 +8,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import typer
-import yaml
 
 from dcpy.configuration import PRODUCTS_DIR
-from dcpy.lifecycle.builds import plan
+from dcpy.lifecycle.builds import engine as build_engine
+from dcpy.lifecycle.builds import plan, recipe_config
 from dcpy.lifecycle.builds.config import (
     BUILD_STAGE_KEY,
-    get_duckdb_path,
     uses_stage_dirs,
 )
-from dcpy.lifecycle.builds.models import InputDatasetDestination
+from dcpy.lifecycle.builds.models import LoadResult
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils.logging import logger
 
@@ -28,7 +27,6 @@ def upload_build(
     build_path: Path,
     recipe_lock_path: Path | None = None,
     merge: bool = False,
-    acl: str | None = None,
 ) -> dict:
     """Upload a build to the destination configured in the recipe.
 
@@ -36,7 +34,6 @@ def upload_build(
     contents - for products (e.g. duckdb-backed builds) that call this more than once
     for the same build/version to assemble the destination folder from several local
     subfolders (e.g. dataset_files/, attachments/) without one call wiping another's.
-    acl: overrides the recipe's acl.
     """
     recipe = plan.recipe_from_yaml(
         recipe_lock_path or (Path(build_path).parent / "recipe.lock.yml")
@@ -53,11 +50,10 @@ def upload_build(
     if not recipe.build_name:
         raise ValueError(
             "recipe.build_name must be set to upload a build. "
-            "This should be set during planning from the BUILD_NAME environment variable."
+            "Planning sets it: plan the recipe first."
         )
 
     connector_args = stage_config.get_connector_args_dict()
-    connector_args["acl"] = acl or recipe.acl
     connector_args["merge"] = merge
     result = connectors[stage_config.destination].push(
         version=recipe.build_name,
@@ -69,25 +65,28 @@ def upload_build(
     return result
 
 
-def _uses_duckdb(recipe: "plan.Recipe") -> bool:
-    destinations = {ds.destination for ds in recipe.inputs.datasets}
-    return InputDatasetDestination.duckdb in destinations and bool(recipe.version)
-
-
 def _set_duckdb_path(recipe: "plan.Recipe") -> None:
     """Point dbt at the duckdb file load created, since commands run as separate processes."""
-    if not _uses_duckdb(recipe):
+    if not build_engine.has_duckdb(recipe):
         return
     duckdb_path = recipe_duckdb_path(recipe)
     os.environ["DUCKDB_PATH"] = str(duckdb_path)
     logger.info(f"Set DUCKDB_PATH: {duckdb_path}")
 
 
+def _set_config_env(recipe: "plan.Recipe") -> None:
+    """DBT_VARS, the build's resolved config, for its commands. Cleared for a recipe
+    without config, so one build's values never reach another's commands."""
+    config_env = recipe_config.env(recipe)
+    if config_env:
+        os.environ.update(config_env)
+        logger.info(f"Set build config: {config_env[recipe_config.DBT_VARS_ENV]}")
+    else:
+        os.environ.pop(recipe_config.DBT_VARS_ENV, None)
+
+
 def recipe_duckdb_path(recipe: "plan.Recipe") -> Path:
-    assert recipe.version
-    return get_duckdb_path(
-        recipe.product, recipe.version, recipe.duckdb_filename, uses_stage_dirs(recipe)
-    )
+    return build_engine.duckdb_path(recipe)
 
 
 def size_report(duckdb_path: Path) -> str:
@@ -127,7 +126,7 @@ def report_size(recipe_lock_path: Path, label: str) -> None:
     # stage's own error.
     try:
         recipe = plan.recipe_from_yaml(recipe_lock_path)
-        if not _uses_duckdb(recipe):
+        if not build_engine.has_duckdb(recipe):
             return
         report = f"{label}: {size_report(recipe_duckdb_path(recipe))}"
     except Exception as e:
@@ -150,11 +149,21 @@ def upload_failed_build(recipe_lock_path: Path, product_path: Path) -> dict:
     run_results = product_path / "target" / "run_results.json"
     if run_results.exists():
         files["target/run_results.json"] = run_results
-    logs = product_path / "logs"
-    if logs.is_dir():
-        files.update(
-            {f"logs/{f.relative_to(logs)}": f for f in logs.rglob("*") if f.is_file()}
-        )
+    from dcpy.lifecycle.builds import dbt_results
+
+    # dbt's default log folder, and the one builds point it at (dbt_results.log_env)
+    for logs in (
+        product_path / "logs",
+        dbt_results.log_dir(recipe.product, recipe.build_name or "local"),
+    ):
+        if logs.is_dir():
+            files.update(
+                {
+                    f"logs/{f.relative_to(logs)}": f
+                    for f in logs.rglob("*")
+                    if f.is_file()
+                }
+            )
 
     with TemporaryDirectory() as tmp:
         # Linked, not copied: runners can be short on disk. Files only, since a directory
@@ -163,8 +172,7 @@ def upload_failed_build(recipe_lock_path: Path, product_path: Path) -> dict:
             link = Path(tmp) / "failed" / name
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(source.resolve())
-        # The inputs can include private datasets, whatever the product's own acl.
-        return upload_build(Path(tmp), recipe_lock_path, acl="private")
+        return upload_build(Path(tmp), recipe_lock_path)
 
 
 def run_single_command(
@@ -291,6 +299,7 @@ def run_single_command(
         for key, value in build_config.env.items():
             os.environ[key] = value
             logger.info(f"Set stage env: {key}")
+    _set_config_env(recipe)
 
     # Find the command by name
     cmd = None
@@ -426,6 +435,7 @@ def build(
     product_path: Path,
     recipe_lock_or_path: "plan.Recipe | Path | None" = None,
     build_directory: Path | None = None,
+    load_result: "LoadResult | None" = None,
 ) -> Path:
     """Execute build commands from recipe and return output path.
 
@@ -434,6 +444,7 @@ def build(
         recipe_lock_or_path: Recipe model, Path to recipe.lock.yml, or None
         build_directory: Optional build directory path. If provided and recipe_lock_or_path is None,
                         will look for recipe.lock.yml in this directory.
+        load_result: What load loaded (its receipt), recorded in the build metadata.
 
     Returns:
         Path to the build output directory
@@ -490,6 +501,7 @@ def build(
         for key, value in build_config.env.items():
             os.environ[key] = value
             logger.info(f"Set stage env: {key}")
+    _set_config_env(recipe)
 
     # Parse BUILD_ENGINE_SERVER to extract components for dbt profiles (if set)
     # Format: postgresql://user:password@host:port
@@ -518,6 +530,12 @@ def build(
         )
         os.environ["BUILD_ENGINE"] = build_engine
     _set_duckdb_path(recipe)
+
+    # dbt's log as JSON, in the build's own folder: per-node results for the build metadata
+    from dcpy.lifecycle.builds import dbt_results
+
+    build_name = recipe.build_name or "local"
+    os.environ.update(dbt_results.log_env(recipe.product, build_name))
 
     # Execute each build command
     for cmd in build_config.commands:
@@ -655,7 +673,8 @@ def build(
     build_metadata.write_build_metadata(
         recipe=recipe,
         output_folder=output_path,
-        load_result=None,  # We don't have load_result in build context
+        load_result=load_result,
+        dbt_nodes=dbt_results.read_for_build(recipe.product, build_name),
     )
 
     logger.info(f"Build completed successfully. Output: {output_path}")
@@ -733,39 +752,6 @@ def _upload_build(
     """Upload a build to the destination configured in the recipe."""
     result = upload_build(build_path, recipe_lock_path, merge=merge)
     typer.echo(result)
-
-
-def product_acl(product: str) -> str:
-    """The edm-publishing ACL a product's recipes set; private if no recipe names it."""
-    # Every recipe-shaped file, not just recipe.yml: a product can have several (pluto's
-    # minor recipe, factfinder's per-source ones), and they have to agree.
-    recipes = []
-    for path in PRODUCTS_DIR.rglob("*.yml"):
-        if {"dbt_packages", "target"} & set(path.parts):
-            continue
-        try:
-            recipe = yaml.safe_load(path.read_text())
-        except yaml.YAMLError:
-            continue
-        if isinstance(recipe, dict) and "product" in recipe and "inputs" in recipe:
-            recipes.append(recipe)
-    if not recipes:
-        # Otherwise a wrong PRODUCTS_DIR would quietly make every product private.
-        raise FileNotFoundError(f"No recipes under PRODUCTS_DIR={PRODUCTS_DIR}")
-    acls = {r.get("acl", "private") for r in recipes if r["product"] == product}
-    if len(acls) > 1:
-        raise ValueError(f"Recipes for {product} disagree on acl: {sorted(acls)}")
-    return acls.pop() if acls else "private"
-
-
-@app.command("acl")
-def _product_acl(
-    product: str = typer.Argument(
-        help="Product folder in edm-publishing, e.g. db-pluto"
-    ),
-):
-    """Print the edm-publishing ACL for a product, from its recipe."""
-    typer.echo(product_acl(product))
 
 
 @app.command("path")

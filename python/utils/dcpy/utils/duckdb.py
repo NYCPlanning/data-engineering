@@ -6,7 +6,7 @@ import duckdb  # type: ignore
 import pandas as pd
 import pyarrow as pa
 
-from dcpy.utils import datastores, s3
+from dcpy.utils import s3
 from dcpy.utils.logging import logger
 
 
@@ -27,8 +27,7 @@ def setup_s3_secret(conn: duckdb.DuckDBPyConnection | None = None) -> None:
     endpoint, use_ssl = _s3_secret_endpoint(s3.resolve_endpoint())
     key_id, secret = s3.resolve_credentials()
     # Path-style URLs: DuckDB defaults to virtual-host style (bucket.endpoint), which needs
-    # per-bucket DNS and TLS. DigitalOcean Spaces serves both styles; the Versity gateway only
-    # serves path style.
+    # per-bucket DNS and TLS, which the Versity gateway lacks.
     cmd(
         f"""
             CREATE SECRET IF NOT EXISTS s3_secret (
@@ -49,7 +48,8 @@ def sanitize_name(name: str) -> str:
 
 
 class DuckDBClient:
-    """Client for managing DuckDB databases with schema support."""
+    """Client for managing DuckDB databases with schema support. A build engine
+    (dcpy.utils.engines.Engine)."""
 
     def __init__(self, db_path: Path, schema: str, clear_schema: bool = False):
         """Initialize DuckDB client.
@@ -100,6 +100,11 @@ class DuckDBClient:
         self.conn.execute(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
         logger.info(f"Dropped schema: {self.schema}")
 
+    def clear_schema(self) -> None:
+        """Drop the schema (and everything in it), and create it empty."""
+        self.drop_schema()
+        self.create_schema()
+
     def execute_query(self, query: str) -> None:
         """Execute a SQL query."""
         self.conn.execute(query)
@@ -114,6 +119,59 @@ class DuckDBClient:
             [self.schema, sanitize_name(table_name)],
         ).fetchone()
         return result[0] > 0 if result else False
+
+    # --- dcpy.utils.engines.Engine
+
+    def relation(self, name: str) -> str:
+        """A table in this schema, for SQL."""
+        return f"{self.schema}.{sanitize_name(name)}"
+
+    def geometry_columns(self, table: str) -> list[str]:
+        """The GEOMETRY columns of a table in this schema, sorted."""
+        rows = self.conn.execute(
+            f"SELECT column_name FROM (DESCRIBE SELECT * FROM {self.relation(table)}) "
+            "WHERE column_type LIKE 'GEOMETRY%'"
+        ).fetchall()
+        return sorted(r[0] for r in rows)
+
+    def read_geodataframe(self, query: str, geom_column: str, crs: str | None = None):
+        """A query's rows as a GeoDataFrame. Its CRS is the geometry's own (ST_CRS),
+        else ``crs``. DuckDB's GEOMETRY doesn't convert to shapely through .df(), so
+        this goes through WKB."""
+        import geopandas as gpd
+        import shapely
+
+        row = self.conn.execute(
+            f"SELECT ST_CRS({geom_column}) FROM ({query}) "
+            f"WHERE {geom_column} IS NOT NULL LIMIT 1"
+        ).fetchone()
+        df = self.conn.execute(
+            f"SELECT * EXCLUDE ({geom_column}), ST_AsWKB({geom_column}) AS {geom_column} "
+            f"FROM ({query})"
+        ).df()
+        df[geom_column] = shapely.from_wkb(
+            [bytes(w) if pd.notna(w) else None for w in df[geom_column]]
+        )
+        return gpd.GeoDataFrame(
+            df, geometry=geom_column, crs=(row[0] if row and row[0] else None) or crs
+        )
+
+    def query_to_parquet(self, query: str, path: Path) -> None:
+        """Write a query's rows to a Parquet file, streamed by DuckDB's COPY."""
+        self.conn.execute(f"COPY ({query}) TO '{path}' (FORMAT PARQUET)")
+
+    def query_to_typed_parquet(
+        self,
+        query: str,
+        path: Path,
+        *,
+        geom_column: str | None = None,
+        crs: str | None = None,
+    ) -> int:
+        raise NotImplementedError("Typed parquet exports are Postgres only, so far")
+
+    def cast_double(self, expr: str) -> str:
+        return f"{expr}::DOUBLE"
 
     def load_csv(
         self,
@@ -410,8 +468,9 @@ class DuckDBClient:
             output_path: Path to write the Parquet file to
             query: Optional SQL query to export instead of the full table
         """
-        select = query or f"SELECT * FROM {self.schema}.{sanitize_name(table_name)}"
-        self.conn.execute(f"COPY ({select}) TO '{output_path}' (FORMAT PARQUET)")
+        self.query_to_parquet(
+            query or f"SELECT * FROM {self.relation(table_name)}", output_path
+        )
         logger.info(f"Exported {table_name} to {output_path}")
 
     def add_table_column(
@@ -498,93 +557,19 @@ class DuckDBClient:
         return dtypes
 
     def read_table_gdf(self, table_name: str, geom_column: str = "geom"):
-        """Read a table into a GeoDataFrame. Mirrors postgres.PostgresClient.read_table_gdf.
-
-        Duckdb's spatial GEOMETRY type doesn't convert to shapely via .df() the way
-        postgis geometry does through geopandas' read_postgis, so this goes through WKB
-        explicitly instead.
-        """
-        import geopandas as gpd
-        import shapely.wkb
-
-        sanitized_table = sanitize_name(table_name)
-        full_table_name = f"{self.schema}.{sanitized_table}"
-
-        crs_row = self.conn.execute(
-            f"""
-            SELECT ST_CRS({geom_column}) FROM {full_table_name}
-            WHERE {geom_column} IS NOT NULL LIMIT 1
-            """
-        ).fetchone()
-        crs = crs_row[0] if crs_row and crs_row[0] else "EPSG:2263"
-
-        df = self.conn.execute(
-            f"""
-            SELECT * EXCLUDE ({geom_column}), ST_AsWKB({geom_column}) AS {geom_column}
-            FROM {full_table_name}
-            """
-        ).df()
-        df[geom_column] = df[geom_column].apply(
-            lambda wkb: shapely.wkb.loads(bytes(wkb)) if pd.notna(wkb) else None
+        """Read a table into a GeoDataFrame, in its geometry's CRS, else EPSG:2263.
+        Mirrors postgres.PostgresClient.read_table_gdf."""
+        return self.read_geodataframe(
+            f"SELECT * FROM {self.relation(table_name)}", geom_column, "EPSG:2263"
         )
-        return gpd.GeoDataFrame(df, geometry=geom_column, crs=crs)
+
+    def create_table_from_csv(self, file_path: Path) -> None:
+        """Replace table ``<file name stem>`` with a CSV file's rows."""
+        self.conn.execute(
+            f"CREATE OR REPLACE TABLE {self.relation(file_path.stem)} AS "
+            f"SELECT * FROM read_csv('{file_path}')"
+        )
 
     def close(self) -> None:
         """Close the database connection."""
         self.conn.close()
-
-
-def export_geodataset_from_duckdb(
-    table_name: str,
-    file_path: Path,
-    format: str,
-    duckdb_client: DuckDBClient,
-    *,
-    geom_column: str = "geom",
-    geometry_type: str
-    | None = None,  # "points" | "polygons" | "lines" | None (no filter)
-    layer: str | None = None,
-    keep_integer_types: bool = False,
-    geometry_name: str | None = None,
-) -> None:
-    """Export a geospatial table from duckdb as a zipped shapefile or FGDB, a
-    GeoPackage, or GeoParquet.
-
-    `format` takes a plain string ("shp", "gdb", "gpkg", or "geoparquet") rather than
-    dcpy.lifecycle.builds.models.ExportFormat -- utils can't import from lifecycle -- but
-    ExportFormat is a StrEnum, so callers can pass its members here directly.
-    """
-    import tempfile
-
-    logger.info(
-        f"Exporting geospatial table {table_name} to {file_path} in format {format}"
-    )
-    gdf = duckdb_client.read_table_gdf(table_name, geom_column=geom_column)
-    if keep_integer_types:
-        gdf = datastores.apply_integer_dtypes(
-            gdf, duckdb_client.get_integer_column_dtypes(table_name)
-        )
-    gdf = datastores.filter_geometry_type(gdf, geometry_type, table_name)
-
-    if format == "gpkg":
-        datastores.write_gpkg([(layer or table_name, gdf)], file_path)
-        return
-    if format == "geoparquet":
-        datastores.write_geoparquet(gdf, table_name, file_path)
-        return
-    with tempfile.TemporaryDirectory() as tmp_str:
-        tmp_dir = Path(tmp_str)
-        if format == "shp":
-            datastores.write_shapefile_zip(gdf, table_name, file_path, tmp_dir)
-        elif format == "gdb":
-            layer_name = layer or table_name
-            datastores.write_gdb_zip(
-                [(layer_name, gdf)],
-                file_path,
-                tmp_dir,
-                layer_options=(
-                    {layer_name: {"GEOMETRY_NAME": geometry_name}}
-                    if geometry_name
-                    else None
-                ),
-            )

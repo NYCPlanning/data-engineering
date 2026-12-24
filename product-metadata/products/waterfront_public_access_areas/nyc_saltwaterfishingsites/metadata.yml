@@ -23,8 +23,6 @@ attributes:
     - nyc
     - recreation
 
-assembly: []
-
 custom: {}
 
 destinations:

@@ -13,8 +13,6 @@ attributes:
     - waterfront
     - wrp
 
-assembly: []
-
 custom: {}
 
 destinations:

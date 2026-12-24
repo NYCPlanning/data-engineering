@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytz
 
-from dcpy.lifecycle.builds.models import BuildMetadata, LoadResult, Recipe
+from dcpy.lifecycle.builds.models import (
+    BuildMetadata,
+    DbtNodeResult,
+    LoadResult,
+    Recipe,
+)
 from dcpy.utils import git
 from dcpy.utils.logging import logger
 
@@ -13,6 +18,13 @@ from dcpy.utils.logging import logger
 def schema_name(name: str) -> str:
     # DB schema names can't use dashes
     return name.lower().replace("-", "_")
+
+
+def build_schema_name(product: str, build_id: str) -> str:
+    """A build's own schema, `<product>_<build id>`. Dots are replaced too: a patch version's
+    build id (`20261218t1200-26v3.1`) has one. Branch schemas keep `schema_name`'s rule, which
+    pruning matches against branch names."""
+    return schema_name(f"{product}_{build_id}").replace(".", "_")
 
 
 def tests_schema_name(build_schema: str) -> str:
@@ -34,7 +46,11 @@ def build_tests_name(build_name: str) -> str:
 
 
 def write_build_metadata(
-    recipe: Recipe, output_folder: Path, load_result: LoadResult | None = None
+    recipe: Recipe,
+    output_folder: Path,
+    load_result: LoadResult | None = None,
+    dbt_nodes: list[DbtNodeResult] | None = None,
+    from_build: str | None = None,
 ):
     if not output_folder.exists():
         output_folder.mkdir(parents=True, exist_ok=True)
@@ -54,6 +70,8 @@ def write_build_metadata(
         run_url=run_url,
         recipe=recipe,
         load_result=load_result,
+        dbt_nodes=dbt_nodes,
+        from_build=from_build,
     )
     with open(output_file, "w", encoding="utf-8") as f:
         logger.info(f"Writing build metadata to {str(output_file.absolute())}")
