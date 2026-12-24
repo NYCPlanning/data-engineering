@@ -272,8 +272,10 @@ def _typed(path: Path) -> Path:
     (dcpy.utils.postgres_parquet)."""
     from decimal import Decimal
 
-    width = lambda n: {b"GDAL:OGR:width": str(n).encode()}  # noqa: E731
-    fields = [
+    def width(n: int) -> dict[bytes | str, bytes | str]:
+        return {b"GDAL:OGR:width": str(n).encode()}
+
+    fields: list[pa.Field] = [
         pa.field("Borough", pa.string(), nullable=False, metadata=width(2)),
         pa.field("ZipCode", pa.decimal128(10, 0), metadata=width(10)),
         pa.field("Lot", pa.decimal128(5, 0), metadata=width(5)),

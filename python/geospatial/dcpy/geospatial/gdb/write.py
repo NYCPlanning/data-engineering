@@ -68,7 +68,9 @@ def gdal_field(f: pa.Field) -> pa.Field:
     """The field with only the metadata GDAL reads when it makes a field from Arrow
     (``GDAL:OGR:width`` and the rest, e.g. a varchar's width; see
     dcpy.utils.postgres_parquet)."""
-    gdal = {k: v for k, v in (f.metadata or {}).items() if k.startswith(b"GDAL:OGR:")}
+    gdal: dict[bytes | str, bytes | str] = {
+        k: v for k, v in (f.metadata or {}).items() if k.startswith(b"GDAL:OGR:")
+    }
     return f.remove_metadata().with_metadata(gdal) if gdal else f.remove_metadata()
 
 

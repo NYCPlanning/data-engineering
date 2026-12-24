@@ -39,7 +39,8 @@ def _quote(name: str) -> str:
 
 
 def _field(name: str, typname: str, typmod: int, not_null: bool) -> pa.Field:
-    metadata = None
+    metadata: dict[bytes | str, bytes | str] | None = None
+    type_: pa.DataType
     if typname in _INTEGERS:
         type_ = _INTEGERS[typname]
     elif typname in _FLOATS:
@@ -148,7 +149,7 @@ def write(
             raise ValueError(f"No geometry column {geom_column} in {names}")
         fields = []
         select = []
-        metadata = None
+        metadata: dict[bytes | str, bytes | str] | None = None
         for name, typname, typmod, not_null in columns:
             if name == geom_column:
                 types, srid = _geometry(conn, query, geom_column)
@@ -186,10 +187,11 @@ def write(
             while rows := cur.fetchmany(batch_size):
                 by_column = list(zip(*rows))
                 arrays = []
-                for f, values in zip(fields, by_column):
+                for f, column in zip(fields, by_column):
+                    values = list(column)
                     if pa.types.is_binary(f.type):
                         values = [None if v is None else bytes(v) for v in values]
-                    arrays.append(_array(list(values), f))
+                    arrays.append(_array(values, f))
                 writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=schema))
                 rows_written += len(rows)
         return rows_written

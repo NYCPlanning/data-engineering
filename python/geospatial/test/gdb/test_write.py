@@ -74,19 +74,18 @@ def test_field_widths_and_not_null_from_parquet(tmp_path: Path):
     import pyarrow.parquet as pq
     from pyogrio.raw import open_arrow
 
-    schema = pa.schema(
-        [
-            pa.field(
-                "Borough",
-                pa.string(),
-                nullable=False,
-                metadata={b"GDAL:OGR:width": b"2", b"pandas": b"dropped"},
-            ),
-            pa.field("Lot", pa.int16()),
-        ]
-    )
+    fields: list[pa.Field] = [
+        pa.field(
+            "Borough",
+            pa.string(),
+            nullable=False,
+            metadata={b"GDAL:OGR:width": b"2", b"pandas": b"dropped"},
+        ),
+        pa.field("Lot", pa.int16()),
+    ]
+    schema = pa.schema(fields)
     pq.write_table(
-        pa.table([["MN"], pa.array([1], pa.int16())], schema=schema),
+        pa.table([pa.array(["MN"]), pa.array([1], pa.int16())], schema=schema),
         tmp_path / "t.parquet",
     )
     out = write_gdb_from_parquet(
