@@ -158,7 +158,7 @@ package:
   varchar(n)'s and numeric(p, 0)'s widths and NOT NULL as Arrow field metadata GDAL reads
   (`GDAL:OGR:width`). Shapefiles and FGDBs packaged from it get the fields an ogr2ogr export of
   the table gets (`Integer64 (10.0)`, `Real (21.7)`, `String (39.0)`, ...), and csvs its
-  numbers as Postgres prints them. PLUTO's `recipe-lifecycle-export.yml` uses it. Without it,
+  decimals as Postgres prints them (not floats: `0.0`, where Postgres prints `0`). PLUTO's `recipe-lifecycle-export.yml` uses it. Without it,
   spatial tables go through a GeoDataFrame (numerics as floats, the whole table in memory).
 - **Files**: each entry is one file in `package/{dataset}/dataset_files/` (or `attachments/`),
   for each dataset it names. `input`/`inputs` are `exports.tables` names; for `copy`, a path in
