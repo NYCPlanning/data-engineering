@@ -1178,3 +1178,18 @@ def test_archive_entry_not_matched_by_name(tmp_path):
     assert target == tmp_path / "package" / "changes" / "dataset_files" / "changes.zip"
     with zipfile.ZipFile(target) as zf:
         assert zf.namelist() == ["removed.csv"]
+
+
+def test_csv_geometry_as_ewkb(tmp_path):
+    """geometry_text: ewkb writes geometry as Postgres prints it: hex EWKB, with SRID."""
+    import geopandas as gpd
+    from shapely import Point
+
+    gpd.GeoDataFrame({"id": [1]}, geometry=[Point(1, 2)], crs="EPSG:4326").to_parquet(
+        tmp_path / "p.parquet"
+    )
+    packaging._to_csv(tmp_path / "p.parquet", tmp_path / "p.csv", geometry_text="ewkb")
+    # SELECT 'SRID=4326;POINT(1 2)'::geometry
+    assert (tmp_path / "p.csv").read_text() == (
+        "id,geometry\n1,0101000020E6100000000000000000F03F0000000000000040\n"
+    )

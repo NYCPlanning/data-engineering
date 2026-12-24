@@ -366,6 +366,8 @@ class PackageFile(BaseModel, extra="forbid"):
     layer_options: dict[str, str] = {}
     # csv: write a header row
     header: bool = True
+    # csv: geometry as WKT, or as hex EWKB (with its SRID), as Postgres prints it
+    geometry_text: Literal["wkt", "ewkb"] = "wkt"
     # csv and dat line endings; default: lf for csv, crlf for dat
     line_endings: Literal["lf", "crlf"] | None = None
     # dat: the column layout CSV (relative to the product directory), in the

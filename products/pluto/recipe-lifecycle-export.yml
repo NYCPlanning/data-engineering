@@ -90,7 +90,7 @@ package:
   - {dataset: pluto, module: "package.py:version_txt", filename: version.txt, custom: {version: "{{ version }}"}}
   - {dataset: change_file, input: pluto_changes_applied, format: csv, archive: pluto_changes.zip}
   - {dataset: change_file, input: pluto_changes_not_applied, format: csv, archive: pluto_changes.zip}
-  - {dataset: change_file, input: pluto_removed_records, format: csv, archive: pluto_changes.zip}
+  - {dataset: change_file, input: pluto_removed_records, format: csv, archive: pluto_changes.zip, geometry_text: ewkb}
   - {dataset: dof, input: dof_pluto, format: csv, filename: pluto.csv}
   - {dataset: dof, module: "package.py:version_txt", filename: version.txt, custom: {version: "{{ version }}"}}
   - {dataset: qaqc, input: qaqc_aggregate, format: csv}
