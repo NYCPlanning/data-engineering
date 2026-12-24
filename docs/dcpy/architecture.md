@@ -75,9 +75,10 @@ import between them the way [Enforcement](#enforcement) does at the package leve
 
 ### Lifecycle stages
 
-- **`ingest`** — extract, normalize, and archive source data to `edm-recipes`. `run.py` drives the
-  template→archive flow: resolve version → download raw → archive → convert to parquet →
-  preprocess/reproject → archive processed. Replaces `library`.
+- **`ingest`** — extract, normalize, and archive source data to `edm-recipes`, in stages (see
+  [Ingest's stages](#ingests-stages)): plan (resolve the template and its version) → extract
+  (download, archive raw) → transform (convert to parquet, process, archive each dataset).
+  Replaces `library`.
 - **`builds`** — *prepares* a build: "plans" it from a product's
   [`recipe.yml`](../../products/green_fast_track/recipe.yml) and loads source datasets into the
   build Postgres DB. The transforms themselves run in the product folders (bash/sql/dbt); lifecycle
@@ -309,6 +310,50 @@ packaged = run.package(built.location)
   new build is whole on its own, so promote copies it like any other.
 - The Dagster `build` job takes the request's `from_build` branch (apps/dagster/builds/jobs.py):
   plan, load and transform are skipped.
+
+### Ingest's stages
+
+`dcpy.lifecycle.ingest.run` runs an ingest one stage at a time, as builds do, so an orchestrator
+can run each as its own step (the Dagster `ingest` job: one op per call). A stage's output is a
+location (`dcpy.lifecycle.ingest.locations.ArchiveLocation`: an ingest datastore, by registry
+name, and `{id}/{version}/` in it), with its receipt, `config.json`, beside it. A stage takes the
+receipts before it, pulls what it reads, pushes its own output, and returns a receipt naming
+what it wrote.
+
+```python
+request = IngestRequest(template="dpr_parksproperties", push=True)
+planned = run.plan(request)                      # the template, resolved; writes nothing
+extracted = run.extract(planned)                 # raw store: {template}/{run timestamp}/
+transformed = run.transform(planned, extracted)  # datasets store: {dataset}/{version}/, each
+transformed = run.ingest(request)                # or all three
+```
+
+- **Receipts.** `Planned` (the request, the resolved template, each dataset's declared version
+  scheme, whether it's a child, and the archived versions when there's nothing to do),
+  `Extracted` (the raw location and the datasource's `config.json`), `Transformed` (one location
+  per dataset, their `config.json`s, and what this run pushed). All are JSON, so ops pass them.
+- **Stores.** Extract pushes to the raw store (`DCPY_INGEST_RAW_CONNECTOR`), transform to the
+  datasets store (`DCPY_INGEST_DATASETS_CONNECTOR`). Same keys and files as before: the file and
+  its `config.json`.
+- **Nothing to do is an empty output.** With `push` and no `overwrite`, plan checks whether every
+  dataset has the resolved version archived already; if so its receipt names those locations,
+  extract returns an empty location without downloading, and transform returns the archived
+  locations, its note saying `already archived`. A version outside a declared scheme fails at
+  plan. Without a version up front, transform finds out: the same data is skipped, different
+  data raises `FileExistsError`, and `overwrite` replaces it.
+- **Events.** Transform emits `DatasetsArchived` for what it pushed, so the catalog writes
+  through, as before.
+- **Not pushing.** A request with `push` off archives nothing: each stage leaves its output in
+  its own folder, and its location names that folder instead of a connector.
+- **Staging.** Each stage works in a new folder of its own under the lifecycle data dir
+  (`ingest/staging/<stage>-<id>/`), read when the stage runs, so under Dagster it's the run's dir
+  and goes with the run. Nothing in an op decides or cleans it.
+- **Pulls are free on one machine.** A push hard-links the pushed files into
+  `store_cache/<connector>/<id>/<version>/` in the data dir, so transform's pull of what extract
+  pushed reads nothing from the store; a pull of something not cached downloads it there.
+  Transform reads the raw file through a link in its own folder, since reading can unpack beside it.
+- `run.process_archived_datasource(request, timestamp=...)` transforms a raw archive again: it's
+  transform, handed that archive's location.
 
 ### Archiving through ingest: what to check
 

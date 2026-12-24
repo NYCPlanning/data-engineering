@@ -1,28 +1,29 @@
-"""The `ingest` job: one dcpy ingest, for the IngestRequest in its config.
+"""The `ingest` job: one dcpy ingest, for the IngestRequest in its config, one op per stage.
 
 Config is a single field, `request`, holding the request as JSON (dcpy.lifecycle.launch's
-IngestRequest), validated in the op:
+IngestRequest), validated by the first op:
 
     ops:
       run_ingest:
         config:
           request: {template: bpl_libraries, push: true}
 
-The versions it archives are reported as partitions of the dataset assets, in the run. When the
-version is already archived, dcpy exits before downloading and nothing is reported.
-"""
+`run_ingest` takes the request (launchers and de-tools write run config naming it) and hands it
+on; then each op is one dcpy.lifecycle.ingest.run call, passing the receipts the stages return
+(as JSON): plan → extract (the raw file, pushed to the raw store) → transform (each dataset,
+pushed to the datasets store). transform reports the versions it archived as partitions of the
+dataset assets, from its receipt. When the version is archived already, plan says so, extract
+and transform have nothing to do, and nothing is reported.
 
-import os
-import shutil
+Lifecycle stages each op's work in the run's own data dir (run_data.use_run_dir), which goes
+once the run is over.
+"""
 
 from run_data import use_run_dir
 
-from dagster import Field, OpExecutionContext, Permissive, job, op
-from dcpy.lifecycle import config as lifecycle_config
+from dagster import Field, OpExecutionContext, Out, Permissive, job, op
 from dcpy.lifecycle.ingest import run
-from dcpy.lifecycle.ingest.run import IngestResult
 from dcpy.lifecycle.launch import IngestRequest
-from dcpy.lifecycle.scripts import ingest as ingest_script
 
 from . import reporting
 
@@ -35,14 +36,6 @@ def run_config(request: IngestRequest) -> dict:
     return {"ops": {OP_NAME: {"config": {"request": request.model_dump()}}}}
 
 
-def _keep_staging() -> bool:
-    return os.environ.get("DCPY_KEEP_STAGING", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-    }
-
-
 @op(
     name=OP_NAME,
     config_schema={
@@ -52,55 +45,67 @@ def _keep_staging() -> bool:
             "(`dcpy lifecycle launch schema ingest`)",
         )
     },
+    out=Out(dict),
 )
-def ingest_op(context: OpExecutionContext) -> None:
+def request_op(context: OpExecutionContext) -> dict:
+    """The request, validated."""
     request = IngestRequest.model_validate(context.op_config["request"])
-    result = run_request(context, request)
-    if result.already_archived:
-        return
-
-    archives = [reporting.Archive(a.key, a.version) for a in result.archived]
-    reporting.add_partitions(context.instance, archives)
-    store = lifecycle_config.connector_name("ingest", "default_datasets_connector")
-    for archive in archives:
-        context.log_event(
-            reporting.materialization(
-                archive, template=request.template, store=store, run_id=context.run_id
-            )
-        )
-
-
-def run_request(context: OpExecutionContext, request: IngestRequest) -> IngestResult:
-    """dcpy's ingest for the request, staged in a directory of the run's own."""
-    use_run_dir(context)
     context.log.info(f"Request: {request.model_dump_json()}")
+    return request.model_dump(mode="json")
 
-    # One staging dir per run: two runs on the runner at once mustn't share one. Under the
-    # run's own data dir when it has one (run_data), so it's read here, not at import.
-    staging_dir = (
-        lifecycle_config.local_data_path_for_stage(run.LIFECYCLE_STAGE)
-        / run.INGEST_STAGING_DIR.name
-        / context.run_id
-    )
-    keep = not request.push or _keep_staging()
-    try:
-        result = ingest_script.run_request(request, staging_dir=staging_dir)
-    finally:
-        if keep:
-            context.log.info(f"Keeping staging dir {staging_dir}")
-        else:
-            shutil.rmtree(staging_dir, ignore_errors=True)
 
-    if result.already_archived:
+@op(name="ingest_plan", out=Out(dict))
+def plan_op(context: OpExecutionContext, request: dict) -> dict:
+    use_run_dir(context)
+    planned = run.plan(IngestRequest.model_validate(request))
+    if planned.already_archived:
         context.log.info(
-            f"{request.template} {result.version} is already archived; nothing to do"
+            f"{planned.template} {planned.version} is already archived; nothing to do"
         )
     else:
         context.log.info(
-            "Archived "
-            + (", ".join(f"{a.key} {a.version}" for a in result.archived) or "nothing")
+            f"{planned.template}: version {planned.version or 'from the source'}"
         )
-    return result
+    return planned.model_dump(mode="json")
+
+
+@op(name="ingest_extract", out=Out(dict))
+def extract_op(context: OpExecutionContext, planned: dict) -> dict:
+    use_run_dir(context)
+    extracted = run.extract(run.Planned.model_validate(planned))
+    context.log.info(f"Raw: {extracted.location}")
+    return extracted.model_dump(mode="json")
+
+
+@op(name="ingest_transform")
+def transform_op(context: OpExecutionContext, planned: dict, extracted: dict) -> None:
+    use_run_dir(context)
+    transformed = run.transform(
+        run.Planned.model_validate(planned), run.Extracted.model_validate(extracted)
+    )
+    report(context, transformed, template=planned["request"]["template"])
+
+
+def report(
+    context: OpExecutionContext, transformed: run.Transformed, *, template: str
+) -> None:
+    """The versions the run archived, as partitions of the dataset assets."""
+    context.log.info(
+        "Archived "
+        + (", ".join(str(a) for a in transformed.archived) or "nothing")
+        + (f" ({transformed.note})" if transformed.note else "")
+    )
+    archives = [reporting.Archive(a.id, a.version) for a in transformed.archived]
+    reporting.add_partitions(context.instance, archives)
+    for archive, location in zip(archives, transformed.archived):
+        context.log_event(
+            reporting.materialization(
+                archive,
+                template=template,
+                store=location.connector,
+                run_id=context.run_id,
+            )
+        )
 
 
 @job(
@@ -108,4 +113,5 @@ def run_request(context: OpExecutionContext, request: IngestRequest) -> IngestRe
     description="Ingest one template (dcpy.lifecycle.launch.IngestRequest in the config).",
 )
 def ingest_job():
-    ingest_op()
+    planned = plan_op(request_op())
+    transform_op(planned, extract_op(planned))

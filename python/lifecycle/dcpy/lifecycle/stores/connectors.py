@@ -679,14 +679,14 @@ class _BuildsConnector(EdmConnector):
         and cache it."""
         key = self._upload_build(source, product, build_name=build_id, stage=stage)
         cached = self.cache_path(product, build_id, stage)
-        _cache_folder(cached, lambda tmp: link_tree(source, tmp))
+        cache_folder(cached, lambda tmp: link_tree(source, tmp))
         return key
 
     def pull_stage(self, product: str, build_id: str, stage: str) -> Path:
         """The build's `stage` folder, local and read-only: the cached copy, downloaded into
         the cache first when this machine hasn't pushed or pulled it."""
         cached = self.cache_path(product, build_id, stage)
-        if _cache_marker(cached).exists():
+        if cache_marker(cached).exists():
             logger.info(f"Using cached {product} {build_id} {stage}/: {cached}")
             return cached
         key = self._key(product, build_id, {"stage": stage})
@@ -697,7 +697,7 @@ class _BuildsConnector(EdmConnector):
         def download(tmp: Path) -> None:
             self.storage.pull(key=path, destination_path=tmp)
 
-        _cache_folder(cached, download)
+        cache_folder(cached, download)
         return cached
 
     def delete_build(self, product: str, build_id: str) -> None:
@@ -713,14 +713,14 @@ class _BuildsConnector(EdmConnector):
         return Path("edm") / "builds" / "datasets" / key / version
 
 
-def _cache_marker(folder: Path) -> Path:
+def cache_marker(folder: Path) -> Path:
     return folder.with_name(f"{folder.name}.complete")
 
 
-def _cache_folder(folder: Path, fill: Callable[[Path], None]) -> None:
+def cache_folder(folder: Path, fill: Callable[[Path], None]) -> None:
     """(Re)make the cached `folder`: `fill` a fresh folder beside it, then move it into place
     and mark it complete. An interrupted fill leaves no marker, so it's never read."""
-    marker = _cache_marker(folder)
+    marker = cache_marker(folder)
     marker.unlink(missing_ok=True)
     folder.parent.mkdir(parents=True, exist_ok=True)
     tmp = folder.with_name(f".{folder.name}.{uuid.uuid4().hex[:8]}")

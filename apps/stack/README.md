@@ -556,6 +556,5 @@ docker compose -f apps/stack/docker-compose.yml down -v    # drops Postgres, Azu
 - Runner scratch goes to `/tmp/dcpy-lifecycle` (`DCPY_LIFECYCLE_DATA_DIR`, the runner entrypoint's defaults), not into the mounted
   repo: each run's in `runs/<run id>` (`DCPY_LIFECYCLE_RUNS_DIR`, deleted by the
   `lifecycle_run_dirs` sensor once the run is over), pulled inputs in `cache/`
-  (`DCPY_LIFECYCLE_CACHE_DIR`, pruned to `DCPY_LIFECYCLE_CACHE_MAX_GIB`), as on Azure. Each
-  ingest run deletes its own staging dir when it ends; set `DCPY_KEEP_STAGING: "true"` on the
-  runner to keep them.
+  (`DCPY_LIFECYCLE_CACHE_DIR`, pruned to `DCPY_LIFECYCLE_CACHE_MAX_GIB`), as on Azure. Ingest
+  stages its work in the run's dir too, so it goes with the run.

@@ -3,11 +3,13 @@ by dataset_versions for latest/freshest."""
 
 import shutil
 from datetime import datetime
+from unittest import mock
 
 import pytest
 
 from dcpy.lifecycle import dataset_versions
 from dcpy.lifecycle.ingest import connectors, plan, run, validate
+from dcpy.lifecycle.launch import IngestRequest
 
 from .shared import INGEST_DEF_DIR, RESOLVED
 
@@ -55,56 +57,54 @@ class TestTemplateField:
         assert declared == {d.id: "school_year" for d in RESOLVED.datasets}
 
 
-@pytest.fixture
-def processed(tmp_path):
-    staging = tmp_path / ".staging"
-    run.extract_and_archive_raw_dataset(
-        resolved_definition=RESOLVED,
-        staging_dir=staging,
-        push=True,
-        setup_staging_dir=True,
+def _transform(definitions) -> run.Transformed:
+    """Ingest the template, unversioned so plan can't check: its version is the run's date."""
+    planned = run.plan(
+        IngestRequest.model_validate({"template": DATASOURCE, "push": True}),
+        definition_dir=definitions,
     )
-    return run.process_datasets(staging_dir=staging)  # version 20240101
+    return run.transform(planned, run.extract(planned))
+
+
+def _archived_versions() -> set[tuple[str, str]]:
+    datastore = connectors.get_processed_datastore_connector()
+    return {
+        (ds, v)
+        for ds, versions in datastore.list_archived_versions().items()
+        for v in versions
+    }
 
 
 class TestEnforcedAtArchive:
-    def test_version_outside_the_declared_scheme_isnt_archived(
-        self, tmp_path, processed
-    ):
+    def test_version_outside_the_declared_scheme_isnt_archived(self, tmp_path):
         definitions = _templates(tmp_path, "school_year")
         with pytest.raises(ValueError, match="isn't a school_year version"):
-            run.archive_transformed_datasets(
-                staging_dir=tmp_path / ".staging", definition_dir=definitions
-            )
-        datastore = connectors.get_processed_datastore_connector()
-        assert not any(datastore.version_exists(d.id, d.version) for d in processed)
+            _transform(definitions)
+        assert _archived_versions() == set()
 
-    def test_version_in_the_declared_scheme_is_archived(self, tmp_path, processed):
-        definitions = _templates(tmp_path, "date")
-        run.archive_transformed_datasets(
-            staging_dir=tmp_path / ".staging", definition_dir=definitions
-        )
-        datastore = connectors.get_processed_datastore_connector()
-        assert all(datastore.version_exists(d.id, d.version) for d in processed)
+    def test_version_in_the_declared_scheme_is_archived(self, tmp_path):
+        transformed = _transform(_templates(tmp_path, "date"))
+        assert {(a.id, a.version) for a in transformed.archived} == {
+            (ds.id, ds.version) for ds in transformed.ingested
+        }
+        assert _archived_versions() == {(a.id, a.version) for a in transformed.archived}
 
-    def test_no_declared_scheme_archives_anything(self, tmp_path, processed):
-        run.archive_transformed_datasets(
-            staging_dir=tmp_path / ".staging", definition_dir=_templates(tmp_path, None)
-        )
+    def test_no_declared_scheme_archives_anything(self, tmp_path):
+        assert _transform(_templates(tmp_path, None)).archived
 
     def test_ingest_refuses_before_extracting(self, tmp_path):
         definitions = _templates(tmp_path, "school_year")
-        with pytest.raises(
-            ValueError, match="'20240101' of test_dataset isn't a school"
+        with (
+            mock.patch.object(run.extract_source, "extract_source") as source,
+            pytest.raises(
+                ValueError, match="'20240101' of test_dataset isn't a school"
+            ),
         ):
             run.ingest(
-                DATASOURCE,
-                version="20240101",
-                push=True,
-                staging_dir=tmp_path / ".staging",
+                IngestRequest(template=DATASOURCE, version="20240101", push=True),
                 definition_dir=definitions,
             )
-        assert not (tmp_path / ".staging" / "datasource.json").exists()
+        source.assert_not_called()
 
 
 def test_freshest_and_latest_use_only_the_declared_scheme(tmp_path, monkeypatch):

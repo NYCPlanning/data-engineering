@@ -19,6 +19,8 @@ without parents or automation.
 
 import functools
 
+from run_data import use_run_dir
+
 from dagster import (
     AssetExecutionContext,
     AssetKey,
@@ -32,9 +34,8 @@ from dagster import (
     multi_asset,
 )
 from dagster_utils import sensor_interval_seconds
-from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle import dataset_versions
-from dcpy.lifecycle.ingest import dependencies
+from dcpy.lifecycle.ingest import dependencies, run
 from dcpy.lifecycle.launch import IngestRequest
 from dcpy.utils.logging import logger
 
@@ -130,21 +131,24 @@ def child_asset(template: str, datasets: list[str], parents: list[str]):
         pool=pool(template),
     )
     def ingest_child(context: AssetExecutionContext):
-        from .job import run_request
-
+        use_run_dir(context.op_execution_context)
         version = context.partition_key
-        result = run_request(
-            context.op_execution_context,
-            IngestRequest(template=template, version=version, push=True),
+        request = IngestRequest(template=template, version=version, push=True)
+        context.log.info(f"Request: {request.model_dump_json()}")
+        result = run.ingest(request)
+        context.log.info(
+            "Archived "
+            + (", ".join(str(a) for a in result.archived) or "nothing")
+            + (f" ({result.note})" if result.note else "")
         )
-        store = lifecycle_config.connector_name("ingest", "default_datasets_connector")
         for ds in datasets:
+            location = result.datasets.get(ds)
             yield MaterializeResult(
                 asset_key=asset_key(ds),
                 metadata={
                     "version": version,
                     "template": template,
-                    "store": store,
+                    "store": (location and location.connector) or "",
                     "already_archived": result.already_archived,
                 },
             )

@@ -1,9 +1,7 @@
-from pathlib import Path
-
 import typer
 
 from dcpy.configuration import INGEST_DEF_DIR
-from dcpy.lifecycle.ingest.run import IngestResult, ingest
+from dcpy.lifecycle.ingest.run import Transformed, ingest
 from dcpy.lifecycle.launch import IngestRequest
 
 
@@ -47,18 +45,7 @@ def run(
     )
 
 
-def run_request(
-    request: IngestRequest, *, staging_dir: Path | None = None
-) -> IngestResult:
-    """Ingest the request. Without a staging_dir, it stages in a new dir of its own, so runs at
-    the same time on one machine don't share (or remove) each other's."""
-    return ingest(
-        request.template,
-        request.version,
-        source_version=request.source_version,
-        staging_dir=staging_dir,
-        mode=request.mode,
-        push=request.push,
-        output_csv=request.output_csv,
-        overwrite_okay=request.overwrite,
-    )
+def run_request(request: IngestRequest) -> Transformed:
+    """Ingest the request: plan, extract, transform (dcpy.lifecycle.ingest.run). Each stage
+    stages in a new folder of its own, so runs at the same time on one machine don't share."""
+    return ingest(request)

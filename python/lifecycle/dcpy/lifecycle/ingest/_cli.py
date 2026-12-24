@@ -1,86 +1,13 @@
-import shutil
 from pathlib import Path
 
 import typer
 
 from dcpy.configuration import INGEST_DEF_DIR
-from dcpy.lifecycle.ingest import plan, run, validate
+from dcpy.lifecycle.ingest import run, validate
+from dcpy.lifecycle.launch import IngestRequest
 from dcpy.utils.logging import logger
 
 app = typer.Typer(add_completion=False)
-
-
-@app.command("resolve")
-def _cli_resolve(
-    dataset_id: str = typer.Argument(help="Dataset id"),
-    version: str | None = typer.Option(
-        None,
-        "-v",
-        "--version",
-        help="Version of dataset being archived",
-    ),
-    staging_dir: Path = typer.Option(run.INGEST_STAGING_DIR, "--staging-dir", "-s"),
-):
-    if staging_dir.exists():
-        shutil.rmtree(staging_dir)
-        staging_dir.mkdir(parents=True)
-
-    resolved_config = plan.resolve_definition(
-        dataset_id,
-        version=version,
-        definition_dir=INGEST_DEF_DIR,
-        local_file_path=None,
-    )
-
-    resolved_config.dump_json(staging_dir / "definition.lock.json")
-
-
-@app.command("extract")
-def _cli_extract(
-    staging_dir: Path = typer.Option(run.INGEST_STAGING_DIR, "--staging-dir", "-s"),
-    push: bool = typer.Option(False, "--push", "-p"),
-):
-    return run.extract_and_archive_raw_dataset(
-        staging_dir=staging_dir,
-        push=push,
-    )
-
-
-@app.command("transform")
-def _cli_process_datasets(
-    staging_dir: Path = typer.Option(run.INGEST_STAGING_DIR, "--staging-dir", "-s"),
-    mode: str | None = typer.Option(None, "-m", "--mode", help="Preprocessing mode"),
-    output_csv: bool = typer.Option(
-        False, "-c", "--csv", help="Output csv locally as well as parquet"
-    ),
-    datasets_filter: list[str] = typer.Option(
-        None,
-        "--datasets",
-        "-D",
-        help="Specific datasets to ingest within a source-centric definition",
-    ),
-):
-    return run.process_datasets(
-        staging_dir=staging_dir,
-        mode=mode,
-        output_csv=output_csv,
-        datasets_filter=datasets_filter,
-    )
-
-
-@app.command("archive_datasets")
-def _cli_archive_datasets(
-    staging_dir: Path = typer.Option(run.INGEST_STAGING_DIR, "--staging-dir", "-s"),
-    overwrite: bool = typer.Option(
-        False,
-        "--overwrite",
-        help="If existing version found, overwrite. This should be phased out, but is needed to support ZTL workflow",
-    ),
-):
-    return run.archive_transformed_datasets(
-        staging_dir=staging_dir,
-        overwrite_okay=overwrite,
-    )
 
 
 @app.command("ingest")
@@ -127,16 +54,18 @@ def _cli_wrapper_run(
     ),
 ):
     run.ingest(
-        dataset_id,
-        version,
-        source_version=source_version,
-        mode=mode,
-        datasets_filter=datasets_filter,
-        push=push,
-        output_csv=csv,
+        IngestRequest(
+            template=dataset_id,
+            version=version,
+            source_version=source_version,
+            overwrite=overwrite,
+            mode=mode,
+            push=push,
+            output_csv=csv,
+        ),
         local_file_path=local_file_path,
         definition_dir=definition_dir,
-        overwrite_okay=overwrite,
+        datasets=datasets_filter,
     )
 
 
@@ -160,13 +89,12 @@ def _cli_process_archived_datasource(
         help="If existing version found, overwrite. This should be phased out, but is needed to support ZTL workflow",
     ),
 ):
+    # The archive names the version, so overwrite needs none here (the request's model does).
     run.process_archived_datasource(
-        dataset_id,
-        timestamp_str=timestamp,
-        mode=mode,
-        push=push,
-        output_csv=csv,
-        overwrite_okay=overwrite,
+        IngestRequest.model_validate(
+            {"template": dataset_id, "mode": mode, "push": push, "output_csv": csv}
+        ).model_copy(update={"overwrite": overwrite}),
+        timestamp=timestamp,
     )
 
 

@@ -166,7 +166,8 @@ silent change in outputs fails the test.
 ## Ingest
 
 Ingest is one unpartitioned job: it runs dcpy's ingest for a template, at a version when the
-template takes one, and reports the versions it archived as partitions of the dataset assets.
+template takes one, one op per stage (plan, extract, transform), and reports the versions it
+archived as partitions of the dataset assets.
 Schedules launch it per template group; dcpy exits early when the source's version is already
 archived. A sensor mirrors archives that arrive any other way.
 
@@ -187,7 +188,7 @@ dependencies is logged and left as a reported asset, without parents or automati
 
 Gap: the pool and the `template` tag are separate limits. An automated run of a child (its pool,
 no `template` tag) and a manual `ingest` job run of the same template (the tag, no pool) can run
-at the same time. Pools are fixed per op, and the `ingest` job's one op serves every template.
+at the same time. Pools are fixed per op, and the `ingest` job's ops serve every template.
 
 Test-only templates (the stack's) live in `apps/stack/ingest_templates/`, linked in beside
 `ingest_templates/` in the stack only, so production has no assets for them.
