@@ -141,25 +141,6 @@ class File(CustomizableBase):
         )
 
 
-# PACKAGE / ASSEMBLY
-class PackageFile(CustomizableBase):
-    """File found in a Package, e.g. a Zip. `filename` here refers to it's name
-    in the package
-    """
-
-    id: str
-    filename: str | None = None
-
-
-class Package(CustomizableBase):
-    """Container for lists of files. Used as assembly instructions."""
-
-    id: str
-    type: str = "zip"
-    filename: str
-    contents: List[PackageFile]
-
-
 class DatasetOrgProductAttributesOverride(CustomizableBase):
     """Fields that might be set as a default at the Product/Org level."""
 
@@ -344,13 +325,12 @@ class DestinationPackageMetadata(SortedSerializedBase, YamlWriter):
 
     dataset: Dataset
     destination: Destination
-    files: List[File | Package]
+    files: List[File]
 
 
 class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
     id: str
     attributes: DatasetAttributes
-    assembly: List[Package] = []
     columns: List[DatasetColumn] = []
     files: List[FileAndOverrides] = []
     destinations: List[DestinationWithFiles] = []
@@ -368,12 +348,6 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
         return Dataset(
             attributes=self.attributes, columns=self.columns, revisions=self.revisions
         )
-
-    def get_package(self, id: str) -> Package:
-        packages = [p for p in self.assembly if p.id == id]
-        if len(packages) != 1:
-            raise Exception(f"There should exist one package with id: {id}")
-        return packages[0]
 
     def query_destinations(self, *, ids=None, types=None, tags=None, auto=None):
         return [
@@ -484,9 +458,7 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
         errors = []
 
         column_ids = {c.id for c in self.columns}
-        dataset_files_and_zip_ids = {f.id for f in self.assembly} | {
-            f.file.id for f in self.files
-        }
+        file_ids = {f.file.id for f in self.files}
 
         # files
         for fo in self.files:
@@ -520,7 +492,7 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
         # destinations
         for d in self.destinations:
             for df in d.files:
-                if df.id not in dataset_files_and_zip_ids:
+                if df.id not in file_ids:
                     errors.append(
                         f"MISSING FILE: destination {d.id} references undefined file {df.id}"
                     )
@@ -545,14 +517,6 @@ class Metadata(CustomizableBase, YamlWriter, TemplatedYamlReader):
                     )
                     errors.append(
                         f"INVALID STORAGE DESTINATION: destination {d.id}: {problems}"
-                    )
-
-        # assemblies
-        for a in self.assembly:
-            for df in a.contents:
-                if df.id not in dataset_files_and_zip_ids:
-                    errors.append(
-                        f"MISSING FILE: zip {df.id} references undefined file {df.id}"
                     )
 
         for c in self.columns:

@@ -42,17 +42,12 @@ attributes:
   - residential
   - census tracts
 
-assembly:
-- id: csv_zip
-  filename: cdbg_census_tracts_csv_{{ current_version_cdbg }}.zip
-  contents:
-  - id: csv
-
 custom: {}
 
 destinations:
 - id: socrata_fgdb
   type: open_data
+  auto: false
   files:
   - id: fgdb
     dataset_overrides:
@@ -68,6 +63,7 @@ destinations:
     is_unparsed_dataset: true
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: csv
     dataset_overrides:
@@ -82,12 +78,15 @@ destinations:
     four_four: qmcw-ur37
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: csv_zip
+  - id: csv
     custom:
+      file_id: csv_zip
       url: "{{ bytes_zip_prefix_url
         }}/community-development-block-grant/nyc_cdbg_eligible_2020_census_tracts_{{
         current_version_cdbg }}_csv.zip"
+      unzip: cdbg_eligible_2020_census_tracts.csv
   - id: fgdb
     custom:
       url: "{{ bytes_zip_prefix_url

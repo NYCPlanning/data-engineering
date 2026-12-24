@@ -44,7 +44,6 @@ def _listed_files(
 ) -> list[PackageFile]:
     files = []
     file_ids = metadata.get_file_ids()
-    zips = {p.id: p for p in metadata.assembly}
     for dest_file in metadata.get_destination(destination_id).files:
         if dest_file.id in file_ids:
             file = metadata.get_file_and_overrides(dest_file.id).file
@@ -56,15 +55,6 @@ def _listed_files(
                     source=package_layout.file_path(package_path, file),
                     name=dest_md.file.filename,
                     is_metadata=bool(file.is_metadata),
-                )
-            )
-        elif dest_file.id in zips:
-            filename = zips[dest_file.id].filename
-            files.append(
-                PackageFile(
-                    source=package_path / "zip_files" / filename,
-                    name=filename,
-                    is_metadata=False,
                 )
             )
         else:

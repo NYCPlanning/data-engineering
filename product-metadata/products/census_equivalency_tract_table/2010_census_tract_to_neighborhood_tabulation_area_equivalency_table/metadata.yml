@@ -12,8 +12,6 @@ attributes:
   - census
   - planyc
 
-assembly: []
-
 custom: {}
 
 destinations:

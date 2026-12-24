@@ -25,15 +25,6 @@ attributes:
   - Commercial
   - Manufacturing
 
-assembly:
-- id: dcm_multilayer
-  filename: nyc_zoning_features_shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: nyc_zoning_features
-
 custom: {}
 
 destinations:
@@ -52,9 +43,11 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: dcm_multilayer
+  - id: shapefile
     custom:
+      file_id: dcm_multilayer
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyc_zoning_features_shp.zip
+      shapefile_layer: nyc_zoning_features
   - id: oti_data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/zoning_districts_data_dictionary.xlsx

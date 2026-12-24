@@ -24,14 +24,6 @@ attributes:
   - privately owned public space database
   - pops
 
-assembly:
-- id: primary_csv_zip
-  filename: csv.zip
-  type: zip
-  contents:
-  - id: primary_csv
-    filename: pops_{{ current_version_pops }}.csv
-
 destinations:
 - id: socrata
   type: open_data
@@ -128,10 +120,12 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: primary_csv_zip
+  - id: primary_csv
     custom:
+      file_id: primary_csv_zip
       url: "{{ bytes_zip_prefix_url }}/privately-owned-public-space/pops_{{ current_version_pops
         }}_csv.zip"
+      unzip: pops_{{ current_version_pops }}.csv
   - id: primary_shapefile
     custom:
       url: "{{ bytes_zip_prefix_url }}/privately-owned-public-space/pops_{{ current_version_pops

@@ -26,15 +26,6 @@ attributes:
   - Special Purpose Districts
   - nysp
 
-assembly:
-- id: dcm_multilayer
-  filename: nyc_zoning_features_shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: zoning_special_purpose
-
 custom: {}
 
 destinations:
@@ -53,9 +44,11 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: dcm_multilayer
+  - id: shapefile
     custom:
+      file_id: dcm_multilayer
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyc_zoning_features_shp.zip
+      shapefile_layer: zoning_special_purpose
   - id: oti_data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/excel/data-tools/bytes/zoning_special_districts_data_dictionary.xlsx

@@ -19,8 +19,6 @@ attributes:
   - building
   - development
 
-assembly: []
-
 custom: {}
 
 destinations:

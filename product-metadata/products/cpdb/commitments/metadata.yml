@@ -18,19 +18,12 @@ attributes:
   - budget
   - omb
 
-assembly:
-- id: commitments_zip
-  filename: cpdb_planned_commitments_{{ current_version_cpdb }}.zip
-  type: zip
-  contents:
-  - id: commitments
-    filename: cpdb_planned_commitments_{{ current_version_cpdb }}.csv
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: commitments
     dataset_overrides:
@@ -65,10 +58,13 @@ destinations:
     four_four: djxg-kcfi
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: commitments_zip
+  - id: commitments
     custom:
+      file_id: commitments_zip
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_planned_commitments_{{ current_version_cpdb }}.zip
+      unzip: cpdb_planned_commitments_{{ current_version_cpdb }}.csv
 
 files:
 - file:

@@ -20,8 +20,6 @@ attributes:
   - nyc
   date_made_public: '1/31/2013'
 
-assembly: []
-
 custom: {}
 
 destinations:
@@ -128,19 +126,11 @@ files:
     filename: data_dictionary.xlsx
     is_metadata: true
     type: oti_data_dictionary
-    custom:
-      assembly:
-        with_metadata_from:
-          file_id: shapefile
 - file:
     id: oti_data_dictionary_wi
     filename: data_dictionary.xlsx
     is_metadata: true
     type: oti_data_dictionary
-    custom:
-      assembly:
-        with_metadata_from:
-          file_id: shapefile_wi
 - file:
     id: districts_gdb
     filename: Districts.gdb.zip

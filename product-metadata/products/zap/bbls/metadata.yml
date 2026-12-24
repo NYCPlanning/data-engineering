@@ -32,17 +32,6 @@ attributes:
   - department of city planning
   - dcp
 
-assembly:
-- id: csv_package
-  filename: zapprojectbbls_csv.zip
-  type: zip
-  contents:
-  # TODO: Id is somewhat wrong
-  - id: zapprojects_datadictionary.xlsx
-    filename: zapprojectbbls_datadictionary.xlsx
-  - id: bbls
-    filename: zap_projectbbls.csv
-
 custom: {}
 
 destinations:
@@ -60,9 +49,16 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: csv_package
+  - id: zapprojects_datadictionary.xlsx
     custom:
+      file_id: csv_package
       url: "{{ bytes_zip_prefix_url }}/zap/zapprojectbbls_{{ current_version_zap }}csv.zip"
+      unzip: zapprojectbbls_datadictionary.xlsx
+  - id: bbls
+    custom:
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/zap/zapprojectbbls_{{ current_version_zap }}csv.zip"
+      unzip: zap_projectbbls.csv
 
 files:
 - file:
