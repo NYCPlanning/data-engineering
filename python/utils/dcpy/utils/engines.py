@@ -53,6 +53,20 @@ class Engine(Protocol):
         """Write a SELECT's rows to a Parquet file (no geometry handling)."""
         ...
 
+    def query_to_typed_parquet(
+        self,
+        query: str,
+        path: Path,
+        /,
+        *,
+        geom_column: str | None = None,
+        crs: str | None = None,
+    ) -> int:
+        """Stream a SELECT's rows to (Geo)Parquet, each column with the type the engine
+        declares for it (sizes and widths included), geometry as WKB on ``geom_column``.
+        Returns the row count."""
+        ...
+
     def cast_double(self, expr: str, /) -> str:
         """SQL casting ``expr`` to an 8-byte float."""
         ...

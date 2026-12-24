@@ -1,0 +1,101 @@
+name: Pluto Major (lifecycle export)
+base_recipe: recipe.yml
+version_strategy: bump_latest_release
+version_type: major
+product: pluto
+inputs:
+  missing_versions_strategy: find_freshest
+  datasets: []
+
+# recipe.yml's build without 06_export.sh: the tables below are exported to parquet, and
+# the package section makes 06_export.sh's files from them.
+stage_config:
+  builds.build:
+    commands:
+      - name: dbt_staging
+        run: cd pluto_build && bash 01a_dbt_staging.sh
+        command_type: shell
+      - name: build
+        run: cd pluto_build && bash 02_build.sh
+        command_type: shell
+      - name: corrections
+        run: cd pluto_build && bash 03_corrections.sh
+        command_type: shell
+      - name: archive
+        run: cd pluto_build && bash 04_archive.sh
+        command_type: shell
+      - name: qaqc
+        run: cd pluto_build && bash 05_qaqc.sh
+        command_type: shell
+      - name: custom_qaqc
+        run: bash pluto_build/07_custom_qaqc.sh
+        command_type: shell
+    destination: edm.publishing.builds
+
+# keep_types: each column as Postgres declares it (numeric(10,0), varchar(39), int2,
+# NOT NULL, ...), so the shapefiles, FGDBs and csvs packaged from the parquet carry
+# the field types and widths, and the numbers, of 06_export.sh's ogr2ogr and \COPY.
+exports:
+  output_folder: null
+  tables:
+  - {table: mappluto_gdb, keep_types: true}
+  - {table: mappluto_unclipped_gdb, keep_types: true}
+  - {table: unmapped, keep_types: true}
+  - {table: mappluto, keep_types: true}
+  - {table: mappluto_unclipped, keep_types: true}
+  - {table: export_pluto, keep_types: true}
+  # DOF's subset. bbl as a bigint, unlike the numeric(19,8) the other files carry
+  - table: export_pluto
+    as: dof_pluto
+    columns: [bbl::bigint AS bbl, council, latitude, longitude, schooldist]
+    where: bbl IS NOT NULL
+    keep_types: true
+  - {table: pluto_changes_applied, keep_types: true}
+  - {table: pluto_changes_not_applied, keep_types: true}
+  - {table: pluto_removed_records, keep_types: true}
+  - {table: qaqc_aggregate, keep_types: true}
+  - {table: qaqc_expected, keep_types: true}
+  - {table: qaqc_mismatch, keep_types: true}
+  - {table: qaqc_null, keep_types: true}
+  - {table: qaqc_outlier, keep_types: true}
+  - {table: qaqc_bbl_diffs, keep_types: true}
+
+# 06_export.sh's files, by name and dataset as recipe.yml packages them.
+package:
+  defaults:
+    crs: EPSG:2263
+    encoding: ascii  # no .cpg, as ogr2ogr's shapefiles
+  files:
+  - dataset: pluto
+    format: fgdb
+    filename: mappluto_gdb.gdb.zip
+    file_id: mappluto_gdb
+    layers:
+    - {input: mappluto_gdb, layer_options: {GEOMETRY_NAME: Shape}}
+    - {input: unmapped, name: NOT_MAPPED_LOTS}
+  - dataset: pluto
+    format: fgdb
+    filename: mappluto_unclipped_gdb.gdb.zip
+    file_id: mappluto_unclipped_gdb
+    layers:
+    - {input: mappluto_unclipped_gdb, layer_options: {GEOMETRY_NAME: Shape}}
+    - {input: unmapped, name: NOT_MAPPED_LOTS}
+  - {dataset: pluto, input: mappluto, format: shapefile, filename: mappluto.shp.zip, file_id: mappluto_shp}
+  - {dataset: pluto, input: mappluto_unclipped, format: shapefile, filename: mappluto_unclipped.shp.zip, file_id: mappluto_unclipped_shp}
+  - {dataset: pluto, input: export_pluto, format: csv, filename: pluto.csv, archive: pluto.zip}
+  - dataset: pluto
+    module: package.py:pluto_zip_version
+    input: export_pluto
+    custom: {version: "{{ version }}", archive: pluto.zip}
+  - {dataset: pluto, module: "package.py:version_txt", filename: version.txt, custom: {version: "{{ version }}"}}
+  - {dataset: change_file, input: pluto_changes_applied, format: csv, archive: pluto_changes.zip}
+  - {dataset: change_file, input: pluto_changes_not_applied, format: csv, archive: pluto_changes.zip}
+  - {dataset: change_file, input: pluto_removed_records, format: csv, archive: pluto_changes.zip}
+  - {dataset: dof, input: dof_pluto, format: csv, filename: pluto.csv}
+  - {dataset: dof, module: "package.py:version_txt", filename: version.txt, custom: {version: "{{ version }}"}}
+  - {dataset: qaqc, input: qaqc_aggregate, format: csv}
+  - {dataset: qaqc, input: qaqc_expected, format: csv}
+  - {dataset: qaqc, input: qaqc_mismatch, format: csv}
+  - {dataset: qaqc, input: qaqc_null, format: csv}
+  - {dataset: qaqc, input: qaqc_outlier, format: csv}
+  - {dataset: qaqc, input: qaqc_bbl_diffs, format: csv}

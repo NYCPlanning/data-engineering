@@ -64,6 +64,14 @@ def layer_geometry_type(path: Path) -> str | None:
     return None if geo is None else _layer_type(geo)
 
 
+def gdal_field(f: pa.Field) -> pa.Field:
+    """The field with only the metadata GDAL reads when it makes a field from Arrow
+    (``GDAL:OGR:width`` and the rest, e.g. a varchar's width; see
+    dcpy.utils.postgres_parquet)."""
+    gdal = {k: v for k, v in (f.metadata or {}).items() if k.startswith(b"GDAL:OGR:")}
+    return f.remove_metadata().with_metadata(gdal) if gdal else f.remove_metadata()
+
+
 def write_parquet_layer(
     layer: ParquetLayer, gdb: Path, *, append: bool, batch_size: int = 10_000
 ) -> None:
@@ -73,9 +81,7 @@ def write_parquet_layer(
     # An all-null column has Arrow's null type, which GDAL can't make a field from;
     # write it as a string field (what the old GeoDataFrame writer did).
     schema = pa.schema(
-        pa.field(f.name, pa.string())
-        if pa.types.is_null(f.type)
-        else f.remove_metadata()
+        pa.field(f.name, pa.string()) if pa.types.is_null(f.type) else gdal_field(f)
         for f in parquet.schema_arrow
     )
     kwargs: dict = {}
@@ -125,6 +131,7 @@ def write_gdb_from_parquet(layers: list[ParquetLayer], gdb_zip: Path) -> Path:
 
 __all__ = [
     "ParquetLayer",
+    "gdal_field",
     "layer_geometry_type",
     "write_gdb_from_parquet",
     "write_parquet_layer",

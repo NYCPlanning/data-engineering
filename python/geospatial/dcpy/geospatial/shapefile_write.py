@@ -28,7 +28,7 @@ from pyogrio.raw import write_arrow
 
 from dcpy.geospatial.convert import SHAPEFILE_NAME_LIMIT, SHAPEFILE_PARTS
 from dcpy.geospatial.curves.wkb import CurveStats, split_curve_wkb
-from dcpy.geospatial.gdb.write import _crs_wkt, _geo_metadata, _layer_type
+from dcpy.geospatial.gdb.write import _crs_wkt, _geo_metadata, _layer_type, gdal_field
 
 # ISO WKB curve type codes (2D, Z, M and ZM variants share the last two digits)
 _CURVE_CODES = {8, 9, 10, 11, 12}
@@ -219,12 +219,9 @@ def write_shapefile_from_parquet(
     # An all-null column has Arrow's null type, which GDAL can't make a field from
     schema = pa.schema(
         [
-            pa.field(
-                field_names[c],
-                pa.string()
-                if pa.types.is_null(source.field(c).type)
-                else source.field(c).type,
-            )
+            pa.field(field_names[c], pa.string())
+            if pa.types.is_null(source.field(c).type)
+            else gdal_field(source.field(c)).with_name(field_names[c])
             for c in field_names
         ]
         + [pa.field(geom_col, pa.binary())]

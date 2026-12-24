@@ -184,6 +184,8 @@ class ExportTable(
     # Keep one geometry family ("points" | "polygons" | "lines"), e.g. to split a table
     # of mixed geometry into files a shapefile or FGDB layer can hold
     geometry_type: str | None = None
+    # SQL select list (default: every column), e.g. ["bbl::bigint AS bbl", "council"]
+    columns: list[str] | None = None
     # SQL WHERE (without the keyword): only the rows it keeps, e.g. one borough's
     where: str | None = None
     # SQL ORDER BY (without the keywords) for the file's row order
@@ -191,11 +193,21 @@ class ExportTable(
     # The relation(s) holding the arcs (x0..y2) its linear geometry is re-curved from;
     # default: <table>_arcs, when the build has it (load_engine: curves)
     arcs: str | list[str] | None = None
+    # Each column's type as the engine declares it (numeric(10, 0) as a decimal, varchar
+    # widths, int sizes, NOT NULL), streamed: what a shapefile or FGDB packaged from it
+    # needs to match an ogr2ogr export of the table. Default: through a GeoDataFrame.
+    keep_types: bool = False
 
     @model_validator(mode="before")
     @classmethod
     def _from_name(cls, data: Any) -> Any:
         return {"table": data} if isinstance(data, str) else data
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.keep_types and self.geometry_type:
+            raise ValueError(f"{self.table}: keep_types takes no geometry_type")
+        return self
 
     @property
     def name(self) -> str:

@@ -303,6 +303,7 @@ class FakeEngine:
         self.gdf = gdf
         self.queries: list[str] = []
         self.reads: list[tuple[str, str, str | None]] = []
+        self.typed: list[tuple[str, str | None, str | None]] = []
 
     def relation(self, name):
         return f"<{name}>"
@@ -322,6 +323,10 @@ class FakeEngine:
 
         self.queries.append(query)
         pd.DataFrame({"q": [query]}).to_parquet(path)
+
+    def query_to_typed_parquet(self, query, path, *, geom_column=None, crs=None):
+        self.typed.append((query, geom_column, crs))
+        return 0
 
     def cast_double(self, expr):
         return f"dbl({expr})"
