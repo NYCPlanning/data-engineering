@@ -380,6 +380,43 @@ def test_export_tables_through_an_engine(tmp_path):
     assert not (tmp_path / "parquet" / "places.arcs.parquet").exists()
 
 
+def test_export_tables_keep_types(tmp_path):
+    """keep_types streams through the engine's typed export, with the entry's columns."""
+    engine = FakeEngine(geometry={"lots": ["geom"]})
+    exports = BuildExports.model_validate(
+        {
+            "crs": "EPSG:2263",
+            "tables": [
+                {"table": "lots", "keep_types": True},
+                {
+                    "table": "lots",
+                    "as": "subset",
+                    "columns": ["bbl::bigint AS bbl", "council"],
+                    "where": "bbl IS NOT NULL",
+                    "keep_types": True,
+                },
+            ],
+        }
+    )
+    tables.export_tables(exports, tmp_path, engine)
+    assert engine.typed == [
+        ("SELECT * FROM <lots>", "geom", "EPSG:2263"),
+        (
+            "SELECT bbl::bigint AS bbl, council FROM <lots> WHERE bbl IS NOT NULL",
+            None,
+            "EPSG:2263",
+        ),
+    ]
+    assert engine.reads == []
+
+
+def test_keep_types_takes_no_geometry_type():
+    with pytest.raises(ValueError, match="keep_types"):
+        ExportTable.model_validate(
+            {"table": "t", "keep_types": True, "geometry_type": "points"}
+        )
+
+
 def test_export_tables_needs_one_geometry_column(tmp_path):
     engine = FakeEngine(geometry={"t": ["a", "b"]})
     exports = BuildExports.model_validate({"tables": ["t"]})

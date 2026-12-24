@@ -124,7 +124,7 @@ def _crs(srid: int | None, crs: str | None):
 
 def _array(values: list, field: pa.Field) -> pa.Array:
     if pa.types.is_string(field.type):
-        values = [None if v is None or isinstance(v, str) else str(v) for v in values]
+        values = [v if v is None or isinstance(v, str) else str(v) for v in values]
     return pa.array(values, type=field.type)
 
 
@@ -192,7 +192,7 @@ def write(
                     arrays.append(_array(list(values), f))
                 writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=schema))
                 rows_written += len(rows)
-        conn.rollback()
         return rows_written
     finally:
+        conn.rollback()
         conn.autocommit = autocommit

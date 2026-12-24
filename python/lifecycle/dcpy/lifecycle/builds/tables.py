@@ -54,6 +54,8 @@ def _select(engine: Engine, table: ExportTable) -> str:
 def _geom_column(engine: Engine, table: ExportTable) -> str | None:
     if table.geom_column:
         return table.geom_column
+    if table.columns:
+        return None  # a select list has the geometry only when geom_column names it
     columns = engine.geometry_columns(table.table)
     if len(columns) > 1:
         raise ValueError(

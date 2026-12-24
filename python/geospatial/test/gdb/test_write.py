@@ -65,3 +65,35 @@ def test_layer_options_set_the_xy_grid(tmp_path: Path):
     )
     geom = pyogrio.read_dataframe(f"/vsizip/{out}/d.gdb").geometry.iloc[0]
     assert geom.hausdorff_distance(square) == 0
+
+
+def test_field_widths_and_not_null_from_parquet(tmp_path: Path):
+    """A typed parquet's string widths (GDAL:OGR:width) and non-nullable fields make the
+    FGDB fields ogr2ogr makes from the Postgres columns: String(2) NOT NULL, Int16."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from pyogrio.raw import open_arrow
+
+    schema = pa.schema(
+        [
+            pa.field(
+                "Borough",
+                pa.string(),
+                nullable=False,
+                metadata={b"GDAL:OGR:width": b"2", b"pandas": b"dropped"},
+            ),
+            pa.field("Lot", pa.int16()),
+        ]
+    )
+    pq.write_table(
+        pa.table([["MN"], pa.array([1], pa.int16())], schema=schema),
+        tmp_path / "t.parquet",
+    )
+    out = write_gdb_from_parquet(
+        [ParquetLayer("lots", tmp_path / "t.parquet")], tmp_path / "lots.gdb.zip"
+    )
+    with open_arrow(f"/vsizip/{out}/lots.gdb", use_pyarrow=True) as (_, reader):
+        fields = {f.name: f for f in reader.schema}
+    assert fields["Borough"].metadata == {b"GDAL:OGR:width": b"2"}
+    assert not fields["Borough"].nullable
+    assert fields["Lot"].type == pa.int16()

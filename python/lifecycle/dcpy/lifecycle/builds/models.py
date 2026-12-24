@@ -184,7 +184,8 @@ class ExportTable(
     # Keep one geometry family ("points" | "polygons" | "lines"), e.g. to split a table
     # of mixed geometry into files a shapefile or FGDB layer can hold
     geometry_type: str | None = None
-    # SQL select list (default: every column), e.g. ["bbl::bigint AS bbl", "council"]
+    # SQL select list (default: every column), e.g. ["bbl::bigint AS bbl", "council"].
+    # It has a geometry column only when geom_column names it.
     columns: list[str] | None = None
     # SQL WHERE (without the keyword): only the rows it keeps, e.g. one borough's
     where: str | None = None

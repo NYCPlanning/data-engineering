@@ -1,5 +1,6 @@
 """Writing a GeoParquet layer as a zipped shapefile."""
 
+import json
 import zipfile
 from pathlib import Path
 
@@ -264,3 +265,65 @@ def _curve_polygon_wkb() -> bytes:
     line = struct.pack("<BII", 1, 2, 2) + point(2, 0) + point(0, 0)
     compound = struct.pack("<BII", 1, 9, 2) + arc + line
     return struct.pack("<BII", 1, 10, 1) + compound
+
+
+def _typed(path: Path) -> Path:
+    """GeoParquet with typed columns and GDAL widths, as Postgres exports them
+    (dcpy.utils.postgres_parquet)."""
+    from decimal import Decimal
+
+    width = lambda n: {b"GDAL:OGR:width": str(n).encode()}  # noqa: E731
+    fields = [
+        pa.field("Borough", pa.string(), nullable=False, metadata=width(2)),
+        pa.field("ZipCode", pa.decimal128(10, 0), metadata=width(10)),
+        pa.field("Lot", pa.decimal128(5, 0), metadata=width(5)),
+        pa.field("NumFloors", pa.decimal128(19, 7)),
+        pa.field("geom", pa.binary()),
+    ]
+    geo = {
+        "version": "1.0.0",
+        "primary_column": "geom",
+        "columns": {"geom": {"encoding": "WKB", "geometry_types": ["MultiPolygon"]}},
+    }
+    schema = pa.schema(fields, metadata={b"geo": json.dumps(geo).encode()})
+    table = pa.table(
+        [
+            pa.array(["MN"]),
+            pa.array([Decimal(10001)], pa.decimal128(10, 0)),
+            pa.array([Decimal(1)], pa.decimal128(5, 0)),
+            pa.array([Decimal("2.5")], pa.decimal128(19, 7)),
+            pa.array([shapely.to_wkb(SQUARE)]),
+        ],
+        schema=schema,
+    )
+    pq.write_table(table, path)
+    return path
+
+
+def test_field_widths_from_parquet_metadata(tmp_path: Path):
+    """A typed parquet's widths make the DBF fields ogr2ogr makes from the Postgres
+    columns: varchar(2) String(2), numeric(10,0) Integer64(10), numeric(19,7) Real(21.7)."""
+    out = tmp_path / "typed.zip"
+    write_shapefile_from_parquet(
+        _typed(tmp_path / "typed.parquet"), out, crs="EPSG:2263"
+    )
+    data = tmp_path / "typed.dbf"
+    with zipfile.ZipFile(out) as zf:
+        data.write_bytes(zf.read("typed.dbf"))
+    assert _dbf_fields(data) == {
+        "Borough": ("C", 2, 0),
+        "ZipCode": ("N", 10, 0),
+        "Lot": ("N", 5, 0),
+        "NumFloors": ("N", 21, 7),
+    }
+
+
+def _dbf_fields(dbf: Path) -> dict[str, tuple[str, int, int]]:
+    data = dbf.read_bytes()
+    fields = {}
+    for offset in range(32, int.from_bytes(data[8:10], "little") - 1, 32):
+        d = data[offset : offset + 32]
+        if d[0] == 0x0D:
+            break
+        fields[d[:11].split(b"\x00")[0].decode()] = (chr(d[11]), d[16], d[17])
+    return fields
