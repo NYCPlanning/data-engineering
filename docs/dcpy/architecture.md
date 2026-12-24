@@ -115,6 +115,7 @@ exports:
   - {table: int__lion, as: lion}     # renamed
   - {table: templatedb, as: templatedb_points, geometry_type: points}  # one geometry family
   - {table: counts, order_by: borough}
+  - {table: export_pluto, as: dof, columns: [bbl::bigint AS bbl, council], keep_types: true}
 
 package:
   metadata_product: template  # default: the recipe's product
@@ -145,16 +146,25 @@ package:
   (`dcpy.lifecycle.builds.engine`, filled by `dcpy.gde.setup()`; see
   [Build engines](./README.md#build-engines)); `tables` never asks which it has. Options: `as`, `geom_column` (default: the table's one
   geometry column), `geometry_type` (`points`/`polygons`/`lines`), `where` and `order_by`
-  (SQL for the rows and their order, e.g. one borough's file), `arcs`. Within a
+  (SQL for the rows and their order, e.g. one borough's file), `columns` (a select list; it
+  has geometry only when `geom_column` names it), `arcs`, `keep_types` (below). Within a
   geometry family a file holds one type (Polygon + MultiPolygon becomes MultiPolygon). A table
   with a `<table>_arcs` companion (what `load_engine: curves` loads) also writes
   `<name>.arcs.parquet`, its arcs; `arcs:` names other relations. The parquet is left out of
   `exports.zip_name`'s zip. `load_engine: curves` loads into Postgres too, reading each layer
   whole (fine for template's small curved input; large ones, CSCL's, build on DuckDB).
+  `keep_types: true` streams the table (`query_to_typed_parquet`, Postgres only so far) with
+  each column's declared type: int2/4/8 as int16/32/64, numeric(p, s) as decimals, and
+  varchar(n)'s and numeric(p, 0)'s widths and NOT NULL as Arrow field metadata GDAL reads
+  (`GDAL:OGR:width`). Shapefiles and FGDBs packaged from it get the fields an ogr2ogr export of
+  the table gets (`Integer64 (10.0)`, `Real (21.7)`, `String (39.0)`, ...), and csvs its
+  decimals as Postgres prints them (not floats: `0.0`, where Postgres prints `0`). PLUTO's `recipe-lifecycle-export.yml` uses it. Without it,
+  spatial tables go through a GeoDataFrame (numerics as floats, the whole table in memory).
 - **Files**: each entry is one file in `package/{dataset}/dataset_files/` (or `attachments/`),
   for each dataset it names. `input`/`inputs` are `exports.tables` names; for `copy`, a path in
-  the build output. Formats: `parquet` (as exported), `csv` (written by DuckDB, geometry as WKT;
-  `header: false`, `line_endings: crlf`), `shapefile` (UTF-8 with a `.cpg`, or
+  the build output. Formats: `parquet` (as exported), `csv` (written by DuckDB, geometry as WKT,
+  or `geometry_text: ewkb` for hex EWKB as Postgres prints it; `header: false`,
+  `line_endings: crlf`), `shapefile` (UTF-8 with a `.cpg`, or
   `encoding: ascii`; `zip_folder` puts the parts in a folder of the zip; `field_names: fgdb`
   names fields as ArcGIS exports an FGDB layer), `fgdb` (`inputs`, or `layers` to rename; many to
   one), `dat` (fixed width from a `layout` CSV in the product directory, in the
@@ -162,7 +172,8 @@ package:
   unless `line_endings: lf`; `eof_marker` ends it with 0x1A), `copy`. Filenames default from
   the input: `<input>.csv`, `<input>.shp.zip`, `<input>.gdb.zip`, ...; `zip: true` zips a
   parquet, csv, dat or copied file into `<filename>.zip`, and `archive: <name>.zip` writes it
-  into one zip with the dataset's other entries naming it. A table with arcs is re-curved for
+  into one zip with the dataset's other entries naming it (matched to product metadata only by
+  `file_id`). A table with arcs is re-curved for
   `fgdb` and written linear for everything else. `crs` applies to a shapefile or FGDB whose
   parquet declares none. A `filename` may use `{{ version }}`: planning renders it with the
   build's version, resolved first when the recipe sets none, so the lock file has the name.

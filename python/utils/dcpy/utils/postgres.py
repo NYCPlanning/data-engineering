@@ -416,6 +416,26 @@ class PostgresClient:
         """Write a query's rows to a Parquet file, through a DataFrame (not streamed)."""
         self.execute_select_query(query).to_parquet(path, index=False)
 
+    def query_to_typed_parquet(
+        self,
+        query: str,
+        path: Path,
+        *,
+        geom_column: str | None = None,
+        crs: str | None = None,
+    ) -> int:
+        """Stream a query's rows to (Geo)Parquet with each column's declared type (see
+        dcpy.utils.postgres_parquet). Returns the row count."""
+        from dcpy.utils import postgres_parquet
+
+        raw = self.engine.raw_connection()
+        try:
+            return postgres_parquet.write(
+                raw.driver_connection, query, path, geom_column=geom_column, crs=crs
+            )
+        finally:
+            raw.close()
+
     def cast_double(self, expr: str) -> str:
         return f"{expr}::double precision"
 

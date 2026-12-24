@@ -303,6 +303,7 @@ class FakeEngine:
         self.gdf = gdf
         self.queries: list[str] = []
         self.reads: list[tuple[str, str, str | None]] = []
+        self.typed: list[tuple[str, str | None, str | None]] = []
 
     def relation(self, name):
         return f"<{name}>"
@@ -322,6 +323,10 @@ class FakeEngine:
 
         self.queries.append(query)
         pd.DataFrame({"q": [query]}).to_parquet(path)
+
+    def query_to_typed_parquet(self, query, path, *, geom_column=None, crs=None):
+        self.typed.append((query, geom_column, crs))
+        return 0
 
     def cast_double(self, expr):
         return f"dbl({expr})"
@@ -373,6 +378,43 @@ def test_export_tables_through_an_engine(tmp_path):
     assert list(places.geom_type) == ["MultiPolygon", "MultiPolygon"]
     assert (tmp_path / "parquet" / "counts.arcs.parquet").exists()
     assert not (tmp_path / "parquet" / "places.arcs.parquet").exists()
+
+
+def test_export_tables_keep_types(tmp_path):
+    """keep_types streams through the engine's typed export, with the entry's columns."""
+    engine = FakeEngine(geometry={"lots": ["geom"]})
+    exports = BuildExports.model_validate(
+        {
+            "crs": "EPSG:2263",
+            "tables": [
+                {"table": "lots", "keep_types": True},
+                {
+                    "table": "lots",
+                    "as": "subset",
+                    "columns": ["bbl::bigint AS bbl", "council"],
+                    "where": "bbl IS NOT NULL",
+                    "keep_types": True,
+                },
+            ],
+        }
+    )
+    tables.export_tables(exports, tmp_path, engine)
+    assert engine.typed == [
+        ("SELECT * FROM <lots>", "geom", "EPSG:2263"),
+        (
+            "SELECT bbl::bigint AS bbl, council FROM <lots> WHERE bbl IS NOT NULL",
+            None,
+            "EPSG:2263",
+        ),
+    ]
+    assert engine.reads == []
+
+
+def test_keep_types_takes_no_geometry_type():
+    with pytest.raises(ValueError, match="keep_types"):
+        ExportTable.model_validate(
+            {"table": "t", "keep_types": True, "geometry_type": "points"}
+        )
 
 
 def test_export_tables_needs_one_geometry_column(tmp_path):
@@ -1103,4 +1145,51 @@ files:
     (template / "packaged_metadata.yml").unlink()
     assert package_layout.file_path(template, csv) == (
         template / "dataset_files" / "templatedb.csv"
+    )
+
+
+def test_archive_entry_not_matched_by_name(tmp_path):
+    """A file written into an archive stays there, even when its name is a
+    product-metadata file's that is packaged as an attachment."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    (tmp_path / "build" / "parquet").mkdir(parents=True)
+    pd.DataFrame({"bbl": ["1"]}).to_parquet(
+        tmp_path / "build" / "parquet" / "removed.parquet"
+    )
+    readme = SimpleNamespace(
+        file=SimpleNamespace(id="removed", filename="removed.csv", is_metadata=True)
+    )
+    metadata = MagicMock()
+    metadata.dataset.return_value = SimpleNamespace(files=[readme])
+    entry = PackageFile.model_validate(
+        {
+            "dataset": "changes",
+            "input": "removed",
+            "format": "csv",
+            "archive": "changes.zip",
+        }
+    )
+    target = packaging.write_entry(
+        entry, "changes", tmp_path / "build", tmp_path / "package", tmp_path, metadata
+    )
+    assert target == tmp_path / "package" / "changes" / "dataset_files" / "changes.zip"
+    with zipfile.ZipFile(target) as zf:
+        assert zf.namelist() == ["removed.csv"]
+
+
+def test_csv_geometry_as_ewkb(tmp_path):
+    """geometry_text: ewkb writes geometry as Postgres prints it: hex EWKB, with SRID."""
+    import geopandas as gpd
+    from shapely import Point
+
+    gpd.GeoDataFrame({"id": [1]}, geometry=[Point(1, 2)], crs="EPSG:4326").to_parquet(
+        tmp_path / "p.parquet"
+    )
+    packaging._to_csv(tmp_path / "p.parquet", tmp_path / "p.csv", geometry_text="ewkb")
+    # SELECT 'SRID=4326;POINT(1 2)'::geometry
+    assert (tmp_path / "p.csv").read_text() == (
+        "id,geometry\n1,0101000020E6100000000000000000F03F0000000000000040\n"
     )

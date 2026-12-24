@@ -65,3 +65,54 @@ def test_layer_options_set_the_xy_grid(tmp_path: Path):
     )
     geom = pyogrio.read_dataframe(f"/vsizip/{out}/d.gdb").geometry.iloc[0]
     assert geom.hausdorff_distance(square) == 0
+
+
+def test_field_widths_and_not_null_from_parquet(tmp_path: Path):
+    """A typed parquet's string widths (GDAL:OGR:width) and non-nullable fields make the
+    FGDB fields ogr2ogr makes from the Postgres columns: String(2) NOT NULL, Int16."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from pyogrio.raw import open_arrow
+
+    fields: list[pa.Field] = [
+        pa.field(
+            "Borough",
+            pa.string(),
+            nullable=False,
+            metadata={b"GDAL:OGR:width": b"2", b"pandas": b"dropped"},
+        ),
+        pa.field("Lot", pa.int16()),
+    ]
+    schema = pa.schema(fields)
+    pq.write_table(
+        pa.table([pa.array(["MN"]), pa.array([1], pa.int16())], schema=schema),
+        tmp_path / "t.parquet",
+    )
+    out = write_gdb_from_parquet(
+        [ParquetLayer("lots", tmp_path / "t.parquet")], tmp_path / "lots.gdb.zip"
+    )
+    with open_arrow(f"/vsizip/{out}/lots.gdb", use_pyarrow=True) as (_, reader):
+        written = {f.name: f for f in reader.schema}
+    assert written["Borough"].metadata == {b"GDAL:OGR:width": b"2"}
+    assert not written["Borough"].nullable
+    assert written["Lot"].type == pa.int16()
+
+
+def test_decimals_as_the_nearest_double(tmp_path: Path):
+    """A decimal is written as the double its text parses to (23.92, not GDAL's or
+    Arrow's 23.919999999999998), as ogr2ogr writes a Postgres numeric."""
+    from decimal import Decimal
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from pyogrio.raw import read_arrow
+
+    values = [Decimal("23.92"), Decimal("102223293"), Decimal("0.33"), None]
+    pq.write_table(
+        pa.table({"x": pa.array(values, pa.decimal128(19, 7))}), tmp_path / "t.parquet"
+    )
+    out = write_gdb_from_parquet(
+        [ParquetLayer("t", tmp_path / "t.parquet")], tmp_path / "t.gdb.zip"
+    )
+    _, table = read_arrow(f"/vsizip/{out}/t.gdb", layer="t")
+    assert table["x"].to_pylist() == [23.92, 102223293.0, 0.33, None]

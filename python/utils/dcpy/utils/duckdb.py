@@ -160,6 +160,16 @@ class DuckDBClient:
         """Write a query's rows to a Parquet file, streamed by DuckDB's COPY."""
         self.conn.execute(f"COPY ({query}) TO '{path}' (FORMAT PARQUET)")
 
+    def query_to_typed_parquet(
+        self,
+        query: str,
+        path: Path,
+        *,
+        geom_column: str | None = None,
+        crs: str | None = None,
+    ) -> int:
+        raise NotImplementedError("Typed parquet exports are Postgres only, so far")
+
     def cast_double(self, expr: str) -> str:
         return f"{expr}::DOUBLE"
 

@@ -74,7 +74,9 @@ def zip_gdb(gdb_dir: Path, zip_path: Path) -> None:
     tools that read a zipped GDB natively (pyogrio, GDAL) can open it as-is.
     """
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-        for file in gdb_dir.rglob("*"):
+        # the folder's own entry first, as `zip -r` writes it
+        z.write(gdb_dir, arcname=gdb_dir.name)
+        for file in sorted(gdb_dir.rglob("*")):
             z.write(file, arcname=file.relative_to(gdb_dir.parent))
 
 

@@ -160,15 +160,27 @@ def _rewrite_eol(path: Path, eol: str, chunk: int = 1 << 20) -> None:
     tmp.replace(path)
 
 
+def _srid(crs) -> int:
+    """A GeoParquet crs's EPSG code (0 for none)."""
+    if not crs:
+        return 0
+    from pyproj import CRS
+
+    crs = CRS.from_json_dict(crs) if isinstance(crs, dict) else CRS.from_user_input(crs)
+    return crs.to_epsg() or 0
+
+
 def _to_csv(
     parquet: Path,
     target: Path,
     *,
     header: bool = True,
     eol: str = "\n",
+    geometry_text: str = "wkt",
     batch_size: int = 10_000,
 ) -> int:
-    """Stream a (Geo)Parquet file to CSV, with its geometry as WKT. DuckDB writes it:
+    """Stream a (Geo)Parquet file to CSV, with its geometry as WKT (or hex EWKB: see
+    PackageFile.geometry_text). DuckDB writes it:
     values quoted only when they need it, numbers as DuckDB prints them."""
     import json
 
@@ -180,6 +192,7 @@ def _to_csv(
     source = pq.ParquetFile(str(parquet))
     geo = (source.metadata.metadata or {}).get(b"geo")
     geom_col = json.loads(geo)["primary_column"] if geo else None
+    srid = _srid(json.loads(geo)["columns"][geom_col].get("crs")) if geo else 0
     schema = pa.schema(
         pa.field(f.name, pa.string())
         if f.name == geom_col or pa.types.is_null(f.type)
@@ -193,8 +206,14 @@ def _to_csv(
             for f in schema:
                 column = batch.column(f.name)
                 if f.name == geom_col:
-                    wkt = shapely.to_wkt(shapely.from_wkb(column.to_pylist()))
-                    column = pa.array(wkt, pa.string())
+                    geoms = shapely.from_wkb(column.to_pylist())
+                    if geometry_text == "ewkb":
+                        text = shapely.to_wkb(
+                            shapely.set_srid(geoms, srid), hex=True, include_srid=True
+                        )
+                    else:
+                        text = shapely.to_wkt(geoms)
+                    column = pa.array(text, pa.string())
                 columns.append(column.cast(f.type))
             yield pa.RecordBatch.from_arrays(columns, schema=schema)
 
@@ -413,7 +432,13 @@ def write_entry(
     assert entry.format and entry.output_filename
     filename = entry.output_filename
     dataset_md = metadata.dataset(dataset)
-    file_md = match_file(dataset_md, entry, filename)
+    # a file written into an archive is matched only by its file_id: its own name can be a
+    # product-metadata file's that is packaged on its own (e.g. an attachment)
+    file_md = (
+        None
+        if entry.archive and not entry.file_id
+        else match_file(dataset_md, entry, filename)
+    )
     is_attachment = entry.attachment or bool(file_md and file_md.file.is_metadata)
     folder = dataset_dir / (ATTACHMENTS if is_attachment else DATASET_FILES)
     target = folder / (entry.archive or filename)
@@ -451,6 +476,7 @@ def write_entry(
                     out,
                     header=entry.header,
                     eol=entry.eol,
+                    geometry_text=entry.geometry_text,
                 )
             case PackageFormat.dat:
                 parquet = tables.parquet_path(build, input_name)

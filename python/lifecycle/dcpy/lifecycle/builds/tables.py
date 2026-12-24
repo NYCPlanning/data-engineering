@@ -42,7 +42,8 @@ def arcs_path(folder: Path, name: str) -> Path:
 
 
 def _select(engine: Engine, table: ExportTable) -> str:
-    query = f"SELECT * FROM {engine.relation(table.table)}"
+    columns = ", ".join(table.columns) if table.columns else "*"
+    query = f"SELECT {columns} FROM {engine.relation(table.table)}"
     if table.where:
         query += f" WHERE {table.where}"
     if table.order_by:
@@ -53,6 +54,8 @@ def _select(engine: Engine, table: ExportTable) -> str:
 def _geom_column(engine: Engine, table: ExportTable) -> str | None:
     if table.geom_column:
         return table.geom_column
+    if table.columns:
+        return None  # a select list has the geometry only when geom_column names it
     columns = engine.geometry_columns(table.table)
     if len(columns) > 1:
         raise ValueError(
@@ -102,7 +105,9 @@ def export_table(
     query = _select(engine, table)
     geom = _geom_column(engine, table)
     logger.info(f"Exporting table {table.table} to {path.name}")
-    if geom is None:
+    if table.keep_types:
+        engine.query_to_typed_parquet(query, path, geom_column=geom, crs=crs)
+    elif geom is None:
         if table.geometry_type:
             raise ValueError(f"{table.table} has no geometry to filter by type")
         engine.query_to_parquet(query, path)

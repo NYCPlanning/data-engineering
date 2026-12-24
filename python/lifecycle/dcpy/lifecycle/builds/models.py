@@ -184,6 +184,9 @@ class ExportTable(
     # Keep one geometry family ("points" | "polygons" | "lines"), e.g. to split a table
     # of mixed geometry into files a shapefile or FGDB layer can hold
     geometry_type: str | None = None
+    # SQL select list (default: every column), e.g. ["bbl::bigint AS bbl", "council"].
+    # It has a geometry column only when geom_column names it.
+    columns: list[str] | None = None
     # SQL WHERE (without the keyword): only the rows it keeps, e.g. one borough's
     where: str | None = None
     # SQL ORDER BY (without the keywords) for the file's row order
@@ -191,11 +194,21 @@ class ExportTable(
     # The relation(s) holding the arcs (x0..y2) its linear geometry is re-curved from;
     # default: <table>_arcs, when the build has it (load_engine: curves)
     arcs: str | list[str] | None = None
+    # Each column's type as the engine declares it (numeric(10, 0) as a decimal, varchar
+    # widths, int sizes, NOT NULL), streamed: what a shapefile or FGDB packaged from it
+    # needs to match an ogr2ogr export of the table. Default: through a GeoDataFrame.
+    keep_types: bool = False
 
     @model_validator(mode="before")
     @classmethod
     def _from_name(cls, data: Any) -> Any:
         return {"table": data} if isinstance(data, str) else data
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.keep_types and self.geometry_type:
+            raise ValueError(f"{self.table}: keep_types takes no geometry_type")
+        return self
 
     @property
     def name(self) -> str:
@@ -353,6 +366,8 @@ class PackageFile(BaseModel, extra="forbid"):
     layer_options: dict[str, str] = {}
     # csv: write a header row
     header: bool = True
+    # csv: geometry as WKT, or as hex EWKB (with its SRID), as Postgres prints it
+    geometry_text: Literal["wkt", "ewkb"] = "wkt"
     # csv and dat line endings; default: lf for csv, crlf for dat
     line_endings: Literal["lf", "crlf"] | None = None
     # dat: the column layout CSV (relative to the product directory), in the

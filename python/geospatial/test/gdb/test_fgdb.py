@@ -151,7 +151,10 @@ def test_zip_gdb_round_trips(temp_gdb_nonzipped_path, tmp_path):
     # not its contents flattened, and not nested under tmp_path's full path.
     with zipfile.ZipFile(zip_path) as z:
         top_level_dirs = {name.split("/")[0] for name in z.namelist()}
+        first = z.namelist()[0]
     assert top_level_dirs == {temp_gdb_nonzipped_path.name}
+    # its folder's own entry, as `zip -r` writes it
+    assert first == f"{temp_gdb_nonzipped_path.name}/"
 
 
 def test_zip_gdb_can_overwrite_its_own_source_zip(temp_gdb_zip_path, tmp_path):
