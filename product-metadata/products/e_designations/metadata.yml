@@ -1,7 +1,4 @@
 id: e_designations
 
-dataset_defaults:
-  current_version: 20261014
-
 datasets:
 - e_designations

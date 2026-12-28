@@ -120,71 +120,6 @@ def generate_metadata(
     typer.echo(f"\nSuccessfully generated metadata for {len(results)} dataset(s)")
 
 
-@metadata_app.command("list-versions")
-def list_versions(
-    output_file: Path = typer.Option(
-        None, "--output", "-o", help="Output file (default: stdout)"
-    ),
-):
-    """List all destination versions as JSON."""
-    from dcpy.product_metadata.versions import DestinationVersions
-
-    org_md = product_metadata.load()
-    dest_versions = DestinationVersions.from_org_metadata(org_md)
-
-    if output_file:
-        dest_versions.to_json_file(output_file)
-        typer.echo(
-            f"Wrote {len(dest_versions.versions)} destination versions to {output_file}"
-        )
-    else:
-        typer.echo(dest_versions.to_json_string())
-
-
-@metadata_app.command("diff-versions")
-def diff_versions(
-    old_file: Path = typer.Argument(
-        ..., help="Previous destination_versions.json file"
-    ),
-    new_file: Path = typer.Argument(..., help="Current destination_versions.json file"),
-    output_file: Path = typer.Option(
-        None, "--output", "-o", help="Output file (default: stdout)"
-    ),
-    json_format: bool = typer.Option(
-        False, "--json", help="Output as JSON for machine reading"
-    ),
-):
-    """Compare two destination version files and show changes."""
-    from dcpy.product_metadata.versions import DestinationVersions
-
-    old_versions = DestinationVersions.from_json_file(old_file)
-    new_versions = DestinationVersions.from_json_file(new_file)
-
-    diff = old_versions.compare(new_versions)
-
-    if json_format:
-        output = diff.model_dump_json(indent=2)
-        if output_file:
-            output_file.write_text(output + "\n")
-            typer.echo(f"JSON diff written to {output_file}")
-        else:
-            typer.echo(output)
-    else:
-        output = diff.to_text()
-        if output_file:
-            output_file.write_text(output + "\n")
-            typer.echo(f"Diff written to {output_file}")
-        else:
-            typer.echo(output)
-
-    # Always print summary
-    typer.echo(
-        f"Summary: {diff.summary['added_count']} added, "
-        f"{diff.summary['changed_count']} changed, "
-        f"{diff.summary['removed_count']} removed"
-    )
-
-
 app.add_typer(metadata_app, name="metadata")
 
 
@@ -234,7 +169,7 @@ def _package_datasets(
     version: str = typer.Option(
         None,
         "--version",
-        help="Version to package. Blank: each dataset's current_version.",
+        help="Version to package. Blank: the product's newest published version.",
     ),
     datasets: list[str] = typer.Option(
         [], "-d", "--datasets", help="Datasets. Blank: every one with the source."

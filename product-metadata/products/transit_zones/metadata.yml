@@ -1,7 +1,4 @@
 id: transit_zones
 
-dataset_defaults:
-  current_version: 202410
-
 datasets:
 - transit_zones

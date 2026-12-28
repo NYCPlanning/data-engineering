@@ -339,8 +339,11 @@ It's rendered with the version a process works on: packaging and distributing pa
 `dcpy.lifecycle.product_metadata.load(version=...)`, and a build's package stage the build's.
 Rendering covers every product at once, so read only the product of that version from it.
 Loaded without one (validation, `dcpy doctor`, launch forms), `{{ version }}` renders as
-`VERSION`. No version is committed to product metadata for this: there are no
-`current_version_*` snippets.
+`VERSION`. Product metadata commits no version at all: a package or distribute request without
+one takes the product's newest published version (`destination_versions.newest_published`:
+the version catalog's published rows when it's configured, else the published store's listing
+in the product's version order), and so do the QA app's launch forms. A dataset held back at
+an older version just isn't packaged.
 
 ### Storage destinations
 

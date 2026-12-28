@@ -40,8 +40,8 @@ filename, in `attachments/` for an `is_metadata` file and `dataset_files/` for t
 file is called at the destination is still product metadata's (with the destination's overrides).
 
 The same requests launch as the `package_datasets` and `distribute` jobs
-(`dcpy lifecycle launch schema package_datasets`). `scripts package_and_distribute` still packages
-and pushes in one go, without keeping the package, for the Distribute Datasets GitHub workflow.
+(`dcpy lifecycle launch schema package_datasets`). Without a version, both take the product's
+newest published one (`dcpy.lifecycle.destination_versions.newest_published`).
 
 ## How to distribute to Socrata
 Socrata datasets consist of, effectively, one table. In the past, a single Socrata dataset could contain multiple shapefile layers, but that's no longer the case. So for us:

@@ -1,7 +1,4 @@
 id: facilities
 
-dataset_defaults:
-  current_version: 26v1
-
 datasets:
 - facilities

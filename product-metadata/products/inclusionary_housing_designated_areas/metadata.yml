@@ -1,7 +1,4 @@
 id: inclusionary_housing_designated_areas
 
-dataset_defaults:
-  current_version: 20260930
-
 datasets:
 - inclusionary_housing_designated_areas

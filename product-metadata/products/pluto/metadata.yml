@@ -6,7 +6,6 @@ cadence:
   minors: 2
 
 dataset_defaults:
-  current_version: 26v3
   publishing_frequency: Quarterly
 
 datasets:

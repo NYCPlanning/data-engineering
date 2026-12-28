@@ -1,16 +1,16 @@
 def distribution():
     import streamlit as st
 
-    from shared.components.github import dispatch_workflow_button
+    from dcpy.lifecycle import launch as lc
 
     from . import helpers
 
-    st.subheader("Version comparison between Bytes and Open Data")
+    st.subheader("Version comparison between published, Bytes and Open Data")
     st.markdown(
         body="""
-        This table shows the latest versions of datasets on Bytes and Open Data, along with links to them.
+        This table shows each dataset's newest published version, and its latest versions on Bytes and Open Data, along with links to them.
 
-        The "up to date" column indicates whether the latest version on Open Data is probably the same as the latest version on Bytes, based on a fuzzy comparison of version strings.
+        The "up to date" column indicates whether the latest version on Open Data is probably the same as the latest version on Bytes, based on a fuzzy comparison of version strings. "Published newer" says whether the newest published version is newer than Open Data's: what distributing would push.
     """
     )
     button_get_versions = st.sidebar.button(
@@ -39,8 +39,10 @@ def distribution():
             open_data_versions = helpers.get_open_data_versions(metadata_snapshot.keys)
         with st.spinner("Getting versions from Bytes ..."):
             bytes_versions = helpers.get_bytes_versions(metadata_snapshot.keys)
+        with st.spinner("Getting published versions ..."):
+            published_versions = helpers.get_published_versions(metadata_snapshot.keys)
         versions = helpers.compare(
-            metadata_snapshot, bytes_versions, open_data_versions
+            metadata_snapshot, bytes_versions, open_data_versions, published_versions
         )
         st.dataframe(
             versions.reset_index(),
@@ -59,63 +61,78 @@ def distribution():
         attention = helpers.needs_attention(versions)
 
         st.markdown(
-            f"""
-            Distributing opens a revision on Open Data but does not publish it — sign in to
-            [Open Data](https://opendata.cityofnewyork.us/) to review and publish it.
-            Runs land in [{helpers.DISTRIBUTE_WORKFLOW}]({helpers.DISTRIBUTE_WORKFLOW_URL}).
-
-            A dataset's version on Open Data is read back out of its description, which is
-            rendered with the version distributed. Distributing without a version distributes
-            the product's `current_version` in
-            [product-metadata]({helpers.PRODUCT_METADATA_URL}), so a dataset can only be
-            brought up to date once that matches Bytes — bump it there first.
+            """
+            Distributing launches the `distribute` job for the product's newest published
+            version, which pushes its dataset packages (package them first with the
+            `package_datasets` job). It opens a revision on Open Data but does not publish it —
+            sign in to [Open Data](https://opendata.cityofnewyork.us/) to review and publish
+            it. A dataset's version on Open Data is read back out of its description, which is
+            rendered with the version distributed.
         """
         )
 
-        last_dispatch = st.session_state.get("last_distribution_dispatch")
-        if last_dispatch:
+        try:
+            client = lc.get_backend()
+        except lc.LaunchError as e:
+            client = None
+            st.error(f"Can't launch runs: {e}")
+
+        last_launch = st.session_state.get("last_distribution_launch")
+        if isinstance(last_launch, str):
+            st.error(last_launch)
+        elif last_launch:
+            verb = "Already queued or running" if last_launch.existing else "Launched"
             st.success(
-                f"Dispatched distribution for {last_dispatch}. "
-                f"Track it in [GitHub Actions]({helpers.DISTRIBUTE_WORKFLOW_URL})."
+                f"{verb}: {last_launch.job} [{last_launch.run_id}]({last_launch.url})"
             )
 
-        def record_dispatch(name: str):
-            st.session_state["last_distribution_dispatch"] = name
+        def launch_distribute(group, datasets: list[str]) -> None:
+            request = lc.DistributeRequest(
+                product=group.product,
+                version=group.version,
+                datasets=datasets,
+                destination_ids=[group.destination_id],
+                # Explicit, so a change to the request's default can't make a click here a
+                # public publish.
+                publish=False,
+            )
+            try:
+                st.session_state["last_distribution_launch"] = lc.launch(
+                    "distribute", request, client
+                )
+            except Exception as e:
+                st.session_state["last_distribution_launch"] = (
+                    f"Couldn't launch distribute for {group.product}: {e}"
+                )
 
         def render_dispatchable(groups, key_prefix):
             for group in groups:
-                group_name = f"{group.product} → {group.destination_id}"
                 datasets = sorted(group.ready["dataset"])
                 summary, button = st.columns((6, 1), vertical_alignment="center")
                 with summary:
-                    st.markdown(f"**{group.product}** → `{group.destination_id}`")
+                    st.markdown(
+                        f"**{group.product}** `{group.version}` → `{group.destination_id}`"
+                    )
                     for row in group.ready.itertuples():
                         st.caption(
-                            f"{row.dataset} — bytes `{row.bytes_version}`, "
-                            f"open data `{row.open_data_versions}`"
+                            f"{row.dataset} — published `{row.published_version}`, bytes "
+                            f"`{row.bytes_version}`, open data `{row.open_data_versions}`"
                         )
                     for row in group.blocked.itertuples():
                         st.caption(
-                            f"⚠️ {row.dataset} — bytes `{row.bytes_version}`, open data "
-                            f"`{row.open_data_versions}`, product-metadata `{row.metadata_version}`. "
-                            "Bump the product's `current_version` in product-metadata before distributing."
+                            f"⚠️ {row.dataset} — published `{row.published_version}`, bytes "
+                            f"`{row.bytes_version}`, open data `{row.open_data_versions}`. "
+                            "Nothing published is newer than Open Data's: publish the newer "
+                            "version first."
                         )
                 with button:
-                    dispatch_workflow_button(
-                        helpers.DISTRIBUTE_REPO,
-                        helpers.DISTRIBUTE_WORKFLOW,
+                    if st.button(
+                        "Distribute",
                         key=f"{key_prefix}-{group.product}-{group.destination_id}",
-                        label="Distribute",
-                        disabled=not datasets,
-                        run_after=lambda name=group_name: record_dispatch(name),
-                        product=group.product,
-                        source="bytes",
-                        datasets=",".join(datasets),
-                        destination_ids=group.destination_id,
-                        # Sent explicitly rather than relying on the workflow default, so a
-                        # change to that default can't turn a click here into a public publish.
-                        publish=False,
-                    )
+                        disabled=client is None or not datasets,
+                    ):
+                        launch_distribute(group, datasets)
+                        st.rerun()
 
         at_risk = attention.would_lose_version
         if len(at_risk):
@@ -144,7 +161,8 @@ def distribution():
         st.subheader(f"Outdated on Open Data ({len(attention.outdated)})")
         if not attention.outdated:
             st.info(
-                "Every dataset with a readable version matches the version on Bytes."
+                "Every dataset with a readable version matches the version on Bytes, and "
+                "nothing newer is published."
             )
         render_dispatchable(attention.outdated, "distribute")
 
@@ -176,8 +194,7 @@ def distribution():
     st.subheader("Helpful links")
     st.markdown(
         body="""
-        - Github action to distribute from Bytes to Open Data: https://github.com/NYCPlanning/data-engineering/actions/workflows/distribute_socrata_from_bytes.yml
         - Open Data page to sign in and publish revisions: https://opendata.cityofnewyork.us/
-        - Product Metadata repo: https://github.com/NYCPlanning/product-metadata
+        - Product metadata: https://github.com/NYCPlanning/data-engineering/tree/main/product-metadata
     """
     )

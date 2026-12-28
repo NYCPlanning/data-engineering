@@ -1,7 +1,4 @@
 id: mandatory_inclusionary_housing
 
-dataset_defaults:
-  current_version: 20260930
-
 datasets:
 - mandatory_inclusionary_housing

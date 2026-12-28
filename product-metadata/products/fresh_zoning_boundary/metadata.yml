@@ -1,7 +1,4 @@
 id: fresh_zoning_boundary
 
-dataset_defaults:
-  current_version: 202602
-
 datasets:
 - fresh_zoning_boundary

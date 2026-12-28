@@ -1,7 +1,4 @@
 id: zoningtaxlots
 
-dataset_defaults:
-  current_version: 20260930
-
 datasets:
 - ztl

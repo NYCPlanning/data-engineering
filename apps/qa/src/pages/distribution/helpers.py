@@ -4,19 +4,13 @@ from typing import NamedTuple
 import pandas as pd
 import streamlit as st
 
-DISTRIBUTE_REPO = "data-engineering"
-DISTRIBUTE_WORKFLOW = "distribute_socrata_from_bytes.yml"
-DISTRIBUTE_WORKFLOW_URL = f"https://github.com/NYCPlanning/{DISTRIBUTE_REPO}/actions/workflows/{DISTRIBUTE_WORKFLOW}"
-PRODUCT_METADATA_URL = f"https://github.com/NYCPlanning/{DISTRIBUTE_REPO}/tree/main/product-metadata/products"
-
-
 REQUIRED_COLUMNS = (
     "destination_id",
     "bytes_version",
-    "metadata_version",
+    "published_version",
     "open_data_versions",
     "up_to_date",
-    "metadata_matches_bytes",
+    "published_newer",
     "bytes_version_known",
     "open_data_version_known",
     "open_data_version_readable",
@@ -60,13 +54,24 @@ def _bytes_versions(schema: str, keys: list[str]):
 
 
 @st.cache_data(show_spinner=False, persist=True)
-def _comparison(schema: str, keys: list[str], _snapshot, _bytes, _open_data):
+def _published_versions(schema: str, keys: list[str]):
+    from dcpy.lifecycle.scripts import version_compare
+
+    return version_compare.get_published_versions(keys)
+
+
+@st.cache_data(show_spinner=False, persist=True)
+def _comparison(
+    schema: str, keys: list[str], _snapshot, _bytes, _open_data, _published
+):
     """Keyed on (schema, keys) alone — the underscore-prefixed frames are skipped by Streamlit's
-    hasher, and they're already determined by the three cached stages above."""
+    hasher, and they're already determined by the four cached stages above."""
     from dcpy.lifecycle.scripts import version_compare
 
     return version_compare.sort_by_outdated_products(
-        version_compare.make_comparison_dataframe(_snapshot, _bytes, _open_data)
+        version_compare.make_comparison_dataframe(
+            _snapshot, _bytes, _open_data, _published
+        )
     )
 
 
@@ -82,9 +87,18 @@ def get_bytes_versions(keys):
     return _bytes_versions(_schema(), keys)
 
 
-def compare(snapshot, bytes_versions, open_data_versions):
+def get_published_versions(keys):
+    return _published_versions(_schema(), keys)
+
+
+def compare(snapshot, bytes_versions, open_data_versions, published_versions):
     return _comparison(
-        _schema(), snapshot.keys, snapshot, bytes_versions, open_data_versions
+        _schema(),
+        snapshot.keys,
+        snapshot,
+        bytes_versions,
+        open_data_versions,
+        published_versions,
     )
 
 
@@ -93,18 +107,22 @@ class OutdatedGroup(NamedTuple):
 
     product: str
     destination_id: str
+    version: str
+    """The product's newest published version: what distributing pushes."""
     ready: pd.DataFrame
-    """Rows product-metadata already declares at the version on Bytes — distributing publishes it."""
+    """Rows whose newest published version is newer than Open Data's (or Open Data's can't be
+    read) — distributing pushes it."""
     blocked: pd.DataFrame
-    """Rows whose current_version in product-metadata is stale — distributing republishes that stale
-    version, so the row would still read as outdated afterwards."""
+    """Rows with nothing published newer than Open Data — distributing would push the version
+    it has already. Publish (or package) the newer version first."""
 
 
 class NeedsAttention(NamedTuple):
     """Everything not confirmed up to date, split by what would actually fix it."""
 
     outdated: list[OutdatedGroup]
-    """Both versions read cleanly and differ. Distributing closes the gap."""
+    """Open Data's version read cleanly, and it differs from Bytes' or a newer one is published.
+    Distributing closes the gap where a newer one is published."""
     unconfirmed: list[OutdatedGroup]
     """No version could be read off Open Data, but the description carries the marker — so it has
     simply never been stamped (or a fetch failed). Distributing publishes it and makes it
@@ -119,18 +137,19 @@ class NeedsAttention(NamedTuple):
 
 
 def _groups(rows: pd.DataFrame) -> list[OutdatedGroup]:
-    """Group into one workflow dispatch each.
+    """Group into one distribute run each.
 
-    Grouped by (product, destination_id) rather than by product alone: the distribute CLI
-    intersects its `--datasets` and `--destination-ids` filters, so a group spanning several
+    Grouped by (product, destination_id) rather than by product alone: a distribute request
+    intersects its `datasets` and `destination_ids` filters, so a group spanning several
     destination ids could match up-to-date pairings of the two and redistribute them.
     """
     return [
         OutdatedGroup(
             product=str(product),
             destination_id=str(destination_id),
-            ready=group[group["metadata_matches_bytes"]],
-            blocked=group[~group["metadata_matches_bytes"]],
+            version=str(group["published_version"].iloc[0]),
+            ready=group[group["published_newer"]],
+            blocked=group[~group["published_newer"]],
         )
         for (product, destination_id), group in rows.groupby(
             ["product", "destination_id"]
@@ -144,7 +163,7 @@ def needs_attention(versions: pd.DataFrame) -> NeedsAttention:
     An unread version is not the same as an old one: `open_data_nyc` recovers a version by
     grepping the Socrata description, so a blank means "couldn't read it", not "it's behind".
     """
-    rows = versions[~versions["up_to_date"]].reset_index()
+    rows = versions[~versions["up_to_date"] | versions["published_newer"]].reset_index()
 
     missing = [column for column in REQUIRED_COLUMNS if column not in rows.columns]
     if missing:
@@ -155,7 +174,9 @@ def needs_attention(versions: pd.DataFrame) -> NeedsAttention:
 
     # A version we actually read wins over what metadata claims: a page may carry the marker
     # even where the metadata no longer does.
-    comparable = rows["bytes_version_known"] & rows["open_data_version_known"]
+    comparable = rows["open_data_version_known"] & (
+        rows["bytes_version_known"] | rows["published_newer"]
+    )
     outdated = rows[comparable]
     unreadable = rows[~comparable]
 

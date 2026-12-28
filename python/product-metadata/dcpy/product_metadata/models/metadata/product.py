@@ -154,7 +154,6 @@ class DatasetOrgProductAttributesOverride(CustomizableBase):
     contains_address: bool | None = (
         None  # `contains_address` refers specifically to addresses containing house, numbers + street names. (ie. not just streets, polys, etc.)
     )
-    current_version: str | None = None
     data_collection_method: str | None = None
     data_change_frequency: str | None = None
     date_made_public: str | None = None
@@ -229,7 +228,6 @@ class Destination(CustomizableBase):
     id: str
     type: str
     tags: list[str] = []
-    current_version: str = ""
     # Whether a newly packaged version is distributed here automatically. Unset, it falls back
     # to the org's `destination_type_defaults` for this type, then to True.
     auto: bool | None = None

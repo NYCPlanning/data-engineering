@@ -1,7 +1,4 @@
 id: cdbg
 
-dataset_defaults:
-  current_version: 202503
-
 datasets:
 - cdbg

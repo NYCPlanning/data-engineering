@@ -1,7 +1,4 @@
 id: projected_sea_level_rise
 
-dataset_defaults:
-  current_version: 201705
-
 datasets:
 - projected_sea_level_rise

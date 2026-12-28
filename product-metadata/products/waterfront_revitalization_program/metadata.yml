@@ -1,7 +1,4 @@
 id: waterfront_revitalization_program
 
-dataset_defaults:
-  current_version: 2016.1
-
 datasets:
 - waterfront_revitalization_program

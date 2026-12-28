@@ -3,7 +3,6 @@ id: cpdb
 version_scheme: capital_budget
 
 dataset_defaults:
-  current_version: 26exec
   publishing_frequency: Tri-annually
   date_made_public: '9/13/2021'
   attribution_link: {{ bytes_url__cpdb }}

@@ -1,7 +1,4 @@
 id: lower_density_growth_management_areas
 
-dataset_defaults:
-  current_version: 202604
-
 datasets:
 - lower_density_growth_management_areas

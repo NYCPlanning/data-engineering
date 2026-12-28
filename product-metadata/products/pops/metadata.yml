@@ -1,7 +1,4 @@
 id: pops
 
-dataset_defaults:
-  current_version: 26v1
-
 datasets:
 - pops

@@ -1,7 +1,8 @@
-"""Bytes vs Open Data: is each Open Data destination on the version Bytes has?
+"""Newest published vs Bytes vs Open Data: is each Open Data destination on the version Bytes
+has, and is there a newer published version to distribute to it?
 
 Versions come from dcpy.lifecycle.destination_versions: the version catalog where it has them,
-else listed live from Bytes and Open Data."""
+else listed live from the published store, Bytes and Open Data."""
 
 from typing import NamedTuple
 
@@ -14,6 +15,7 @@ from dcpy.lifecycle.destination_versions import (
     FuzzyVersion,
     VersionRef,
     latest_versions,
+    published_store,
 )
 
 __all__ = ["FuzzyVersion", "run"]
@@ -78,8 +80,6 @@ class MetadataSnapshot(NamedTuple):
 
     keys: list[str]
     """Every open_data destination, as product.dataset.destination_id."""
-    current_versions: dict[str, str]
-    """Per key, the current_version product-metadata declares."""
     four_fours: dict[str, str | None]
     """Per key, the Socrata four-four, for building Open Data page urls."""
     version_tag_in_description: dict[str, bool]
@@ -117,7 +117,6 @@ def get_metadata_snapshot() -> MetadataSnapshot:
         version_tag_in_description[key] = VERSION_TAG in description
     return MetadataSnapshot(
         keys=keys,
-        current_versions=get_metadata_versions(metadata),
         four_fours=four_fours,
         version_tag_in_description=version_tag_in_description,
     )
@@ -138,17 +137,11 @@ def get_bytes_versions(all_keys):
     return {k: found[ref] for k, ref in refs.items()}
 
 
-def get_metadata_versions(metadata) -> dict[str, str]:
-    """Map each product.dataset.destination_id to the current_version product-metadata declares.
-
-    This is the version a distribution run would stamp onto Open Data — the connector reads a
-    dataset's Open Data version back out of its rendered description, so `open_data_versions`
-    is really this value as of the *last* run, not a fact about the data itself.
-    """
-    return dict(
-        line.split("|", 1)  # type: ignore[misc]
-        for line in metadata.get_all_destination_current_versions()
-    )
+def get_published_versions(all_keys):
+    """{product: its newest published version, or the exception listing it raised}."""
+    refs = {k.split(".", 1)[0]: None for k in all_keys}
+    found = latest_versions(published_store(), [VersionRef(p) for p in refs])
+    return {p: found[VersionRef(p)] for p in refs}
 
 
 def render_version(value) -> str:
@@ -165,7 +158,14 @@ def render_version(value) -> str:
     return str(value)
 
 
-def make_comparison_dataframe(metadata_snapshot, bytes_versions, open_data_versions):
+def _known(value) -> str | Exception:
+    """A fetched version as Comparison takes it: the exception, or the rendered string."""
+    return value if isinstance(value, Exception) else render_version(value)
+
+
+def make_comparison_dataframe(
+    metadata_snapshot, bytes_versions, open_data_versions, published_versions
+):
     rows = []
     for key in open_data_versions:
         product, dataset, destination_id = key.split(".")
@@ -174,37 +174,43 @@ def make_comparison_dataframe(metadata_snapshot, bytes_versions, open_data_versi
         bytes_url = connectors[BYTES].get_page_url(f"{product}.{dataset}")
         raw_bytes_version = bytes_versions.get(f"{product}.{dataset}")
         raw_open_data_vers = open_data_versions.get(key)
+        raw_published = published_versions.get(product)
         bytes_version = render_version(raw_bytes_version)
         open_data_vers = render_version(raw_open_data_vers)
-
-        metadata_version = metadata_snapshot.current_versions.get(key, "")
+        published_version = render_version(raw_published)
 
         # A failed fetch is never "equal" to anything: two errors of the same type render to the
         # same string, which would otherwise compare equal and read as up to date.
         bytes_ok = not isinstance(raw_bytes_version, Exception)
         open_data_ok = not isinstance(raw_open_data_vers, Exception)
+        published_known = not isinstance(raw_published, Exception) and bool(
+            published_version
+        )
+        open_data_known = open_data_ok and bool(open_data_vers)
 
         up_to_date = Comparison(
             source_store=BYTES,
-            source_version=raw_bytes_version
-            if isinstance(raw_bytes_version, Exception)
-            else bytes_version,
+            source_version=_known(raw_bytes_version),
             dest_store=OPEN_DATA,
-            dest_version=raw_open_data_vers
-            if isinstance(raw_open_data_vers, Exception)
-            else open_data_vers,
+            dest_version=_known(raw_open_data_vers),
         ).same
-
-        # Distributing can only close the gap when product-metadata already declares the
-        # version that's on Bytes; otherwise the run republishes under the stale version.
-        metadata_matches_bytes = False
-        if bytes_ok:
-            try:
-                metadata_matches_bytes = FuzzyVersion(bytes_version).probably_equals(
-                    FuzzyVersion(metadata_version)
-                )
-            except Exception:
-                pass
+        published_vs_open_data = Comparison(
+            source_store=published_store(),
+            source_version=_known(raw_published),
+            dest_store=OPEN_DATA,
+            dest_version=_known(raw_open_data_vers),
+        )
+        # Distributing pushes the newest published version: it closes a gap only when that's
+        # newer than Open Data's, or Open Data's can't be read.
+        published_newer = published_known and (
+            published_vs_open_data.source_newer or not open_data_known
+        )
+        published_matches_bytes = Comparison(
+            source_store=published_store(),
+            source_version=_known(raw_published),
+            dest_store=BYTES,
+            dest_version=_known(raw_bytes_version),
+        ).same
 
         rows.append(
             {
@@ -212,12 +218,13 @@ def make_comparison_dataframe(metadata_snapshot, bytes_versions, open_data_versi
                 "dataset": dataset,
                 "destination_id": destination_id,
                 "bytes_version": bytes_version,
-                "metadata_version": metadata_version,
+                "published_version": published_version,
                 "open_data_versions": open_data_vers,
                 "up_to_date": up_to_date,
-                "metadata_matches_bytes": metadata_matches_bytes,
+                "published_newer": published_newer,
+                "published_matches_bytes": published_matches_bytes,
                 "bytes_version_known": bytes_ok and bool(bytes_version),
-                "open_data_version_known": open_data_ok and bool(open_data_vers),
+                "open_data_version_known": open_data_known,
                 "open_data_version_readable": metadata_snapshot.version_tag_in_description.get(
                     key, False
                 ),
@@ -239,7 +246,8 @@ def run():
     metadata_snapshot = get_metadata_snapshot()
     open_data_versions = get_open_data_versions(metadata_snapshot.keys)
     bytes_versions = get_bytes_versions(metadata_snapshot.keys)
+    published_versions = get_published_versions(metadata_snapshot.keys)
     df = make_comparison_dataframe(
-        metadata_snapshot, bytes_versions, open_data_versions
+        metadata_snapshot, bytes_versions, open_data_versions, published_versions
     )
     return sort_by_outdated_products(df)
