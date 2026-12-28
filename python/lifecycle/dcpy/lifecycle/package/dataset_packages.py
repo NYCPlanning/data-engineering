@@ -56,7 +56,9 @@ def package_dataset(
         result = result.model_copy(update={"package_path": None})
         if not result.success:
             return result
-        dataset_md = product_metadata.load().product(product).dataset(dataset)
+        dataset_md = (
+            product_metadata.load(version=version).product(product).dataset(dataset)
+        )
         local = Path(tmp) / product / dataset / version
         try:
             key, written = packages.push_package(

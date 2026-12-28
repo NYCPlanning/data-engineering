@@ -25,6 +25,10 @@ ERROR_PRODUCT_DATASET_METADATA_INSTANTIATION = (
 )
 ERROR_PRODUCT_METADATA_INSTANTIATION = "Error instantiating product metadata"
 
+# What `{{ version }}` renders as when metadata is loaded without one (validation, listings,
+# launch forms): metadata is rendered with the version being packaged or distributed.
+UNVERSIONED = "VERSION"
+
 
 class EsriSystemField(SortedSerializedBase, extra="forbid"):
     """An Esri-managed field (e.g. OBJECTID, Shape) documented in Esri metadata."""
@@ -323,7 +327,10 @@ class OrgMetadata(SortedSerializedBase, extra="forbid"):
 
     @classmethod
     def from_path(cls, path: Path, template_vars: dict | None = None):
-        template_vars = merge(cls.get_string_snippets(path), template_vars or {}) or {}
+        template_vars = merge(
+            {"version": UNVERSIONED, **cls.get_string_snippets(path)},
+            template_vars or {},
+        )
         dd_default_path = path / "data_dictionary.yml"
         return OrgMetadata(
             root_path=path,

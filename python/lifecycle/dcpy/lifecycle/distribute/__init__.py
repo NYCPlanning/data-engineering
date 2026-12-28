@@ -67,11 +67,9 @@ def to_dataset_destination(
     publish,
     metadata_only,
 ) -> DistributeResult:
-    """Distribute a dataset and specific dataset_destination_id.
-
-    Requires fully rendered template, ie there should be no template variables in the metadata
-    """
-    org_md = product_metadata.load()
+    """Distribute a dataset and specific dataset_destination_id, with its product metadata
+    rendered at `version`."""
+    org_md = product_metadata.load(version=version)
     ds_md = org_md.product(product).dataset(dataset)
     dest = ds_md.get_destination(destination_id)
     dest_type = dest.type
@@ -157,7 +155,7 @@ def from_package(
     if not result.success:
         return result
     destination = (
-        product_metadata.load()
+        product_metadata.load(version=version)
         .product(product)
         .dataset(dataset)
         .get_destination(destination_id)
