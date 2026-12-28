@@ -182,6 +182,18 @@ def published_versions(product: str) -> list[str]:
     return newest_first(product, listing.list_published(product))
 
 
+def package_versions(product: str) -> list[str]:
+    """The versions `product` has dataset packages for, newest first: what distribute can
+    take, published or not."""
+    from dcpy.lifecycle.builds.connector import get_published_default_connector
+    from dcpy.lifecycle.stores import packages
+
+    store = get_published_default_connector().storage
+    return newest_first(
+        product, sorted({v for v, _ in packages.list_packages(product, store)})
+    )
+
+
 @dataclass(frozen=True)
 class GridVersions:
     """An ingest template's or a product's grid versions, for picking the version to archive
