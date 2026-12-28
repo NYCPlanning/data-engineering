@@ -319,6 +319,16 @@ def fake(monkeypatch) -> FakeBackend:
         return list(fake.published_versions)
 
     monkeypatch.setattr(choices, "published_versions", published_versions)
+    fake.package_versions = None  # the published ones, unless a test sets them
+
+    def package_versions(product):
+        if fake.published_down:
+            raise ConnectionError("the publishing store is down")
+        if fake.package_versions is None:
+            return list(fake.published_versions)
+        return list(fake.package_versions)
+
+    monkeypatch.setattr(choices, "package_versions", package_versions)
     monkeypatch.setattr(
         choices, "product_grid_versions", lambda product: fake.product_grid
     )
@@ -1093,15 +1103,30 @@ def test_distribute_filters_from_metadata(fake):
     assert request["datasets"] == []
 
 
-def test_distribute_needs_a_published_version(fake):
-    # Nothing published: nothing to distribute.
+def test_distribute_takes_a_typed_version_with_nothing_published(fake, typing):
     fake.published_versions = []
     at = _page("distribute").run()
     at.selectbox(key="launch_distribute_product").set_value("template").run()
     assert not at.exception
-    assert not [s for s in at.selectbox if s.key == "launch_distribute_version"]
-    assert any("no published versions of template" in w.value for w in at.warning)
+    assert not at.warning
+    typed = at.text_input(key="launch_distribute_version_text")
     assert _launch_button(at, "distribute").disabled
+    typed.set_value("26d").run()
+    _launch_button(at, "distribute").click().run()
+    assert _distribute_request(fake.launched[-1])["version"] == "26d"
+
+
+def test_distribute_lists_versions_with_packages_and_takes_another(fake, typing):
+    fake.published_versions = ["25v1"]
+    fake.package_versions = ["26d", "25v1"]
+    at = _page("distribute").run()
+    at.selectbox(key="launch_distribute_product").set_value("template").run()
+    version = at.selectbox(key="launch_distribute_version")
+    assert version.options == ["26d", "25v1"]
+    assert version.value == "26d"
+    version.set_value("26e").run()
+    _launch_button(at, "distribute").click().run()
+    assert _distribute_request(fake.launched[-1])["version"] == "26e"
 
 
 def test_distribute_version_is_typed_and_required_without_the_store(fake):
@@ -1228,6 +1253,20 @@ def test_package_form(fake):
         "datasets": ["ds1"],
         "validate_dataset_files": False,
     }
+
+
+def test_package_with_no_published_versions_takes_a_typed_version(fake):
+    fake.published_versions = []
+    at = _page("package_datasets").run()
+    at.selectbox(key="launch_package_datasets_product").set_value("template").run()
+    at.selectbox(key="launch_package_datasets_source").set_value("bytes").run()
+    assert not at.exception
+    assert not at.warning
+    assert _launch_button(at, "package_datasets").disabled
+    at.text_input(key="launch_package_datasets_version_text").set_value("26d").run()
+    _launch_button(at, "package_datasets").click().run()
+    assert fake.launched[-1]["request"]["version"] == "26d"
+    assert fake.launched[-1]["request"]["source"] == "bytes"
 
 
 PRODUCT_GRID = choices.GridVersions(

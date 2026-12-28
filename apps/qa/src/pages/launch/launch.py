@@ -142,13 +142,12 @@ def _form_tab(job: str, client) -> None:
             st.caption(f"`{subject_value}` needs a version.")
 
     options = _options
-    blocked = None  # why the page won't launch, whatever's entered
     versions: list[str] | None = None
     # The grid versions (an ingest template's, or a product's built here), when there's a grid:
     # picked from, or another typed.
     grid = None
     if job in helpers.DISTRIBUTION_JOBS and subject_value:
-        versions, blocked = _published_versions(subject_value, job)
+        versions = _version_choices(subject_value, job)
     if job == "ingest" and subject_value:
         grid = _grid_versions(subject_value)
     elif job in helpers.GRID_JOBS and subject_value:
@@ -164,8 +163,8 @@ def _form_tab(job: str, client) -> None:
 
     fields = helpers.form_fields(job, subject_value, options=options)
     if job in helpers.DISTRIBUTION_JOBS:
-        # The page always names the version: the newest published one, as the request
-        # defaults to (typed, when they can't be listed).
+        # The page always names the version: the newest listed one, as the request defaults
+        # to (typed, when there are none or they can't be listed).
         default = (versions or [None])[0]
         fields = [
             replace(f, required=True, default=default) if f.name == "version" else f
@@ -197,7 +196,7 @@ def _form_tab(job: str, client) -> None:
             and f.name == "version"
             and f.kind == "text"
         ):
-            key += "_text"  # typed, when the published versions can't be listed
+            key += "_text"  # typed, when no versions are listed
         if f.name == "version" and grid:
             key += f"_{subject_value}"  # each starts at its template's or product's default
         if f.name == "version" and from_build:
@@ -213,18 +212,21 @@ def _form_tab(job: str, client) -> None:
             opts = list(f.options)
             index = opts.index(f.default) if f.default in opts else None
             on_grid = bool(grid) and f.name == "version"
+            typeable = f.name == "version" and (
+                bool(grid) or job in helpers.DISTRIBUTION_JOBS
+            )
             done = grid.archived if on_grid else frozenset()
             mark = f" ({grid.done_label})" if on_grid else ""
             entered[f.name] = st.selectbox(
                 label,
                 opts,
                 index=index,
-                help=f.help + (helpers.TYPED_VERSION_HELP if on_grid else ""),
+                help=f.help + (helpers.TYPED_VERSION_HELP if typeable else ""),
                 key=key,
                 disabled=f.disabled,
                 format_func=lambda v, d=done, m=mark: f"{v}{m}" if v in d else v,
                 # a version off the grid, e.g. a patch: typed
-                accept_new_options=on_grid,
+                accept_new_options=typeable,
             )
         elif f.kind == "multichoice":
             entered[f.name] = st.multiselect(
@@ -283,9 +285,6 @@ def _form_tab(job: str, client) -> None:
         request, error = None, f"{', '.join(missing)} required"
     if version_error:
         request, error = None, version_error
-    if blocked:
-        st.warning(blocked)
-        request, error = None, blocked
 
     active = None
     if request is not None:
@@ -405,30 +404,25 @@ def _config_section(product: str, recipe_file: str) -> dict:
     return helpers.config_overrides(declared, values)
 
 
-def _published_versions(
-    product: str, job: str = "distribute"
-) -> tuple[list[str] | None, str | None]:
-    """The product's published versions in the publishing store, newest first, and why there
-    are none. (None, None) when the store can't be read: the version is typed then."""
+def _version_choices(product: str, job: str) -> list[str] | None:
+    """The versions to pick from, newest first: package's are the product's published ones,
+    distribute's those with packages. None when there are none or the store can't be read:
+    the version is typed then."""
     import streamlit as st
 
     from dcpy.lifecycle.launch import choices
 
     @st.cache_data(ttl=60, show_spinner=False)
-    def cached(product: str) -> list[str]:
+    def cached(product: str, job: str) -> list[str]:
+        if job == "distribute":
+            return choices.package_versions(product)
         return choices.published_versions(product)
 
     try:
-        versions = cached(product)
+        return cached(product, job) or None
     except Exception as e:  # the store can't be read: type the version instead
-        st.caption(f"Couldn't list {product}'s published versions ({e}); type one.")
-        return None, None
-    if not versions:
-        return (
-            [],
-            f"There are no published versions of {product} to {job.split('_')[0]}.",
-        )
-    return versions, None
+        st.caption(f"Couldn't list {product}'s versions ({e}); type one.")
+        return None
 
 
 def _grid_versions(template: str):
