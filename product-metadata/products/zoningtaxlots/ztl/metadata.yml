@@ -7,7 +7,7 @@ attributes:
     zoning map associated with a specific tax block and lot. The Database is updated on
     a monthly basis to reflect rezoning and corrections to the file.
     
-    All previously released versions of this data are available on the <a href="{{ bytes_url__zoningtaxlots }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_zoningtaxlots }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__zoningtaxlots }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: NYC Zoning Tax Lot Database
   publishing_frequency: Monthly
   each_row_is_a: Tax Lot
@@ -47,7 +47,7 @@ destinations:
     custom:
       file_id: csv_package
       url: "{{ bytes_zip_prefix_url }}/zoning-tax-lot-database/nyc_zoning_tax_lot_database_csv.zip"
-      unzip: NY_ZoningTaxLotDB{{ current_version_zoningtaxlots }}.csv
+      unzip: NY_ZoningTaxLotDB{{ version }}.csv
 
 files:
 - file:

@@ -5,7 +5,7 @@ attributes:
   description: |-
     This is a companion dataset to PLUTO and MapPLUTO. PLUTO and MapPLUTO are created using the best available data from a number of city agencies. To further improve data quality, the Department of City Planning (DCP) applies changes to selected field values. DCPEdited is set to "1" in PLUTO if the record contains any changed values.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__pluto }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_pluto }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__pluto }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: PLUTO Change File
   each_row_is_a: change to selected filed value in PLUTO
   tags:
@@ -42,17 +42,17 @@ destinations:
   - id: pluto_changes_applied
     custom:
       file_id: csv_package
-      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ current_version_pluto }}.zip"
+      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ version }}.zip"
       unzip: pluto_changes_applied.csv
   - id: pluto_changes_not_applied
     custom:
       file_id: csv_package
-      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ current_version_pluto }}.zip"
+      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ version }}.zip"
       unzip: pluto_changes_not_applied.csv
   - id: pluto_removed_records
     custom:
       file_id: csv_package
-      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ current_version_pluto }}.zip"
+      url: "{{ bytes_zip_prefix_url }}/pluto-change-file/PLUTOChangeFile{{ version }}.zip"
       unzip: pluto_removed_records.csv
   - id: pluto_change_file_readme
     custom:

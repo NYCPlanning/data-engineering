@@ -1,7 +1,7 @@
 id: dcm
 
 dataset_defaults:
-  current_version: {{ current_version_dcm }}
+  current_version: 20251031
   publishing_frequency: Monthly
   data_change_frequency: Monthly
   attribution_link: {{ bytes_url__dcm }}

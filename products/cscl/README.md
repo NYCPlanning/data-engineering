@@ -432,10 +432,11 @@ A release has two inputs, and both have to be in place before you build:
    `edm-recipes/raw/dcp_cscl_gdb/latest/` points to. Raw versions are named by ingest
    timestamp (the latest so far is `2026-09-17T14:26:25...`). The per-layer datasets
    (`edm-recipes/datasets/dcp_cscl_centerline/<v>/` etc.) carry the clean version.
-3. **Product metadata**: bump `current_version_cscl` in
-   [`product-metadata/snippets/strings.yml`](../../product-metadata/snippets/strings.yml)
-   (it's `26c` today). The lion datasets' `current_version` and their BYTES links and
-   descriptions read it. The build itself doesn't read it.
+3. **Product metadata**: bump `current_version` in
+   [`product-metadata/products/cscl/metadata.yml`](../../product-metadata/products/cscl/metadata.yml)
+   (it's `26c` today): it's the version packaging and distributing default to. The lion
+   datasets' BYTES links and descriptions are rendered with the version packaged. The build
+   itself doesn't read it.
 
 ### 2. Prod snapshot
 

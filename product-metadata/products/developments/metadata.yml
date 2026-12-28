@@ -1,7 +1,7 @@
 id: developments
 
 dataset_defaults:
-  current_version: {{ current_version_developments }}
+  current_version: 26q2.1
   publishing_frequency: Bi-annually
   data_change_frequency: Bi-annually
   category: Housing & Development

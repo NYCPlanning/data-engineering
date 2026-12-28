@@ -1,7 +1,7 @@
 id: waterfront_public_access_areas
 
 dataset_defaults:
-  current_version: {{ current_version_waterfront_public_access_areas }}
+  current_version: 202309
 
 datasets:
 - hpb_launches

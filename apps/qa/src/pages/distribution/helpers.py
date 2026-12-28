@@ -7,7 +7,7 @@ import streamlit as st
 DISTRIBUTE_REPO = "data-engineering"
 DISTRIBUTE_WORKFLOW = "distribute_socrata_from_bytes.yml"
 DISTRIBUTE_WORKFLOW_URL = f"https://github.com/NYCPlanning/{DISTRIBUTE_REPO}/actions/workflows/{DISTRIBUTE_WORKFLOW}"
-STRINGS_YML_URL = f"https://github.com/NYCPlanning/{DISTRIBUTE_REPO}/blob/main/product-metadata/snippets/strings.yml"
+PRODUCT_METADATA_URL = f"https://github.com/NYCPlanning/{DISTRIBUTE_REPO}/tree/main/product-metadata/products"
 
 
 REQUIRED_COLUMNS = (
@@ -96,7 +96,7 @@ class OutdatedGroup(NamedTuple):
     ready: pd.DataFrame
     """Rows product-metadata already declares at the version on Bytes — distributing publishes it."""
     blocked: pd.DataFrame
-    """Rows whose current_version_* in strings.yml is stale — distributing republishes that stale
+    """Rows whose current_version in product-metadata is stale — distributing republishes that stale
     version, so the row would still read as outdated afterwards."""
 
 

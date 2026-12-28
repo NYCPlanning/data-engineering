@@ -10,7 +10,7 @@ attributes:
     tax lot.
 
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__e_designations }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_e_designations }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__e_designations }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: E-Designations
   each_row_is_a: E-Designation
   publishing_frequency: Monthly
@@ -84,11 +84,11 @@ destinations:
   - id: csv
     custom:
       file_id: csv_package
-      url: "{{ bytes_zip_prefix_url }}/e-designations/nyedes_{{ current_version_e_designations }}csv.zip"
-      unzip: E_GIS_{{ current_version_e_designations }}.csv
+      url: "{{ bytes_zip_prefix_url }}/e-designations/nyedes_{{ version }}csv.zip"
+      unzip: E_GIS_{{ version }}.csv
   - id: shapefile
     custom:
-      url: "{{ bytes_zip_prefix_url }}/e-designations/nyedes_{{ current_version_e_designations }}shp.zip"
+      url: "{{ bytes_zip_prefix_url }}/e-designations/nyedes_{{ version }}shp.zip"
   - id: nyedes_metadata.pdf
     custom:
       url: "{{ bytes_pdf_prefix_url }}/nyedes_metadata.pdf"

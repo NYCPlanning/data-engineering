@@ -5,7 +5,7 @@ attributes:
   description: |-
     A text file representing the relationships between generic and roadbed segments (or roadbed terminators segments that represent the merging of divided roadbeds back into each other as a single roadbed or undivided street) by segment ID.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__rpl }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__rpl }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Roadbed Pointer List (RPL)
   each_row_is_a: Roadbed Pointer
   tags: []
@@ -33,7 +33,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/rpl/rpl_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/rpl/rpl_{{ version }}.zip
   - id: rpl_filelayout.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/rpl_filelayout.pdf

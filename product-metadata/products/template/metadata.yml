@@ -4,7 +4,7 @@ version_scheme: date
 cadence: quarterly
 
 dataset_defaults:
-  current_version: {{ current_version_template }}
+  current_version: latest
 
 datasets:
 - template

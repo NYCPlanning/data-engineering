@@ -5,7 +5,7 @@ attributes:
   description: |-
     Waterfront Revitalization Program.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__waterfront_revitalization_program }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_waterfront_revitalization_program }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__waterfront_revitalization_program }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Waterfront Revitalization Program (WRP)
   each_row_is_a: Waterfront Revitalization Program
   tags:
@@ -33,7 +33,7 @@ destinations:
     files:
       - id: shapefile
         custom:
-          url: http://www1.nyc.gov/assets/planning/download/zip/data-maps/open-data/nycwrpgdb{{ current_version_waterfront_revitalization_program }}.zip
+          url: http://www1.nyc.gov/assets/planning/download/zip/data-maps/open-data/nycwrpgdb{{ version }}.zip
       - id: readme_pdf
         custom:
           url: https://www1.nyc.gov/assets/planning/download/pdf/data-maps/open-data/meta_wap.pdf

@@ -65,10 +65,10 @@ def distribution():
             Runs land in [{helpers.DISTRIBUTE_WORKFLOW}]({helpers.DISTRIBUTE_WORKFLOW_URL}).
 
             A dataset's version on Open Data is read back out of its description, which is
-            rendered from `current_version_*` in
-            [product-metadata/snippets/strings.yml]({helpers.STRINGS_YML_URL}). Distributing
-            stamps whatever that file says on `main`, so a dataset can only be brought up to
-            date once its `current_version_*` matches Bytes — bump it there first.
+            rendered with the version distributed. Distributing without a version distributes
+            the product's `current_version` in
+            [product-metadata]({helpers.PRODUCT_METADATA_URL}), so a dataset can only be
+            brought up to date once that matches Bytes — bump it there first.
         """
         )
 
@@ -98,7 +98,7 @@ def distribution():
                         st.caption(
                             f"⚠️ {row.dataset} — bytes `{row.bytes_version}`, open data "
                             f"`{row.open_data_versions}`, product-metadata `{row.metadata_version}`. "
-                            "Bump `current_version` in strings.yml before distributing."
+                            "Bump the product's `current_version` in product-metadata before distributing."
                         )
                 with button:
                     dispatch_workflow_button(

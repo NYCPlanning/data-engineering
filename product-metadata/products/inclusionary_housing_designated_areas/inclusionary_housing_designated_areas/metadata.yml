@@ -7,7 +7,7 @@ attributes:
     is applicable. The program modifies the floor area ratio (FAR) and offers a
     bonus for developments that provide affordable housing.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__inclusionary_housing_designated_areas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_inclusionary_housing_designated_areas }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__inclusionary_housing_designated_areas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Inclusionary Housing Designated Areas
   each_row_is_a: Inclusionary Housing Designated Area
   publishing_frequency: As-Needed
@@ -35,7 +35,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nycihda_{{ current_version_inclusionary_housing_designated_areas }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nycihda_{{ version }}.zip
   - id: metadata_pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nycihda_metadata.pdf

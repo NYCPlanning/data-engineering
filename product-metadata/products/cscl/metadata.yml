@@ -1,7 +1,7 @@
 id: cscl
 
 dataset_defaults:
-  current_version: {{ current_version_cscl }}
+  current_version: 26c
   publishing_frequency: Quarterly
 
 datasets:

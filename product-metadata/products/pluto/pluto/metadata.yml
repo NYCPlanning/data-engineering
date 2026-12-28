@@ -5,7 +5,7 @@ attributes:
   description: |-
     Extensive land use and geographic data at the tax lot level in comma-separated values (CSV) file format. The PLUTO files contain more than seventy fields derived from data maintained by city agencies.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__pluto }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_pluto }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__pluto }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Primary Land Use Tax Lot Output (PLUTO)
   each_row_is_a: Tax Lot
   tags:
@@ -46,8 +46,8 @@ destinations:
   - id: csv
     custom:
       file_id: csv_zip
-      url: "{{ bytes_zip_prefix_url }}/pluto/nyc_pluto_{{ current_version_pluto }}_csv.zip"
-      unzip: pluto_{{ current_version_pluto }}.csv
+      url: "{{ bytes_zip_prefix_url }}/pluto/nyc_pluto_{{ version }}_csv.zip"
+      unzip: pluto_{{ version }}.csv
   - id: pluto_datadictionary.pdf
     custom:
       url: "{{ bytes_pdf_prefix_url }}/pluto_datadictionary.pdf"

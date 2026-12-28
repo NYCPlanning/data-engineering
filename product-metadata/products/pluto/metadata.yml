@@ -6,7 +6,7 @@ cadence:
   minors: 2
 
 dataset_defaults:
-  current_version: {{ current_version_pluto }}
+  current_version: 26v3
   publishing_frequency: Quarterly
 
 datasets:

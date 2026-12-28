@@ -331,6 +331,17 @@ by default (`edm.recipes.datasets`, `edm.recipes.raw_datasets`, `edm.private`) a
 DigitalOcean connectors, so every recipe reads DigitalOcean unchanged, and ingest into them fails.
 The local stack's real-inputs mode uses it (`apps/stack/README.md`).
 
+### Versions in product metadata
+
+Product metadata names a product's version as `{{ version }}`, in descriptions ("Current
+version: ..."), BYTES urls and versioned filenames (`nychdb_ctract_{{ version | lower }}_csv.zip`).
+It's rendered with the version a process works on: packaging and distributing pass theirs to
+`dcpy.lifecycle.product_metadata.load(version=...)`, and a build's package stage the build's.
+Rendering covers every product at once, so read only the product of that version from it.
+Loaded without one (validation, `dcpy doctor`, launch forms), `{{ version }}` renders as
+`VERSION`. No version is committed to product metadata for this: there are no
+`current_version_*` snippets.
+
 ### Storage destinations
 
 Any registered storage connector (`filesystem`, `s3`, `sftp`, a `PathedStorageConnector`, …)

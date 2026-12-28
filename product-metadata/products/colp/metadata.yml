@@ -1,7 +1,7 @@
 id: colp
 
 dataset_defaults:
-  current_version: {{ current_version_colp }}
+  current_version: 202610
 
 datasets:
 - colp

@@ -5,7 +5,7 @@ attributes:
   description: |
     The Department of City Planning (DCP) created Community District Tabulation Areas (CDTAs) to closely approximate the 59 Community Districts of New York City for the purpose of reporting American Community Survey (ACS) data. CDTAs are built by aggregating whole 2020 census tracts.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__cdtas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__cdtas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: 2020 Community District Tabulation Areas (CDTAs)
   date_made_public: '9/13/2021'
   each_row_is_a: Community District Tabulation Area
@@ -44,7 +44,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/community-district-tabulation-areas/nycdta2020_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/community-district-tabulation-areas/nycdta2020_{{ version }}.zip
   - id: nycdta2020_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nycdta2020_metadata.pdf

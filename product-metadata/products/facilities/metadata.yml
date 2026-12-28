@@ -1,7 +1,7 @@
 id: facilities
 
 dataset_defaults:
-  current_version: {{ current_version_facilities }}
+  current_version: 26v1
 
 datasets:
 - facilities

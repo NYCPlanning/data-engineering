@@ -65,10 +65,10 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/community-districts/nycd_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/community-districts/nycd_{{ version }}.zip
   - id: shapefile_wi
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/community-districts/nycdwi_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/community-districts/nycdwi_{{ version }}.zip
   - id: nycd_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nycd_metadata.pdf
@@ -88,7 +88,7 @@ files:
 
         Community Districts (CD) are mandated by the city charter to review and monitor quality of life issues for New York City (NYC) neighborhoods.  NYC is currently comprised of 59 community districts. There are also 12 Joint Interest Areas (JIAs).  The JIAs are major parks and airports and are not contained within any community district.  The BoroCD value is the unique ID for CDs and JIAs with the first byte representing the borough code and the second and third bytes are the CD or JIA number.
 
-        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__comm_dists }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__comm_dists }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
       display_name: Community Districts (Water areas included)
     overridden_columns:
     - id: shape_length
@@ -104,7 +104,7 @@ files:
 
         Community Districts (CD) are mandated by the city charter to review and monitor quality of life issues for New York City (NYC) neighborhoods.  NYC is currently comprised of 59 community districts. There are also 12 Joint Interest Areas (JIAs).  The JIAs are major parks and airports and are not contained within any community district.  The BoroCD value is the unique ID for CDs and JIAs with the first byte representing the borough code and the second and third bytes are the CD or JIA number.
 
-        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__comm_dists }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__comm_dists }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
     overridden_columns:
     - id: shape_length
       name: shape_leng

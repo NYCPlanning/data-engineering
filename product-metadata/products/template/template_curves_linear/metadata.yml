@@ -7,7 +7,7 @@ attributes:
   display_name: Template DB Curves (linear)
   description: |
     Lines and polygons with circular arcs, linearized: a mock dataset for testing how Data
-    Engineering packages curved geometry. Current version: {{ current_version_template }}
+    Engineering packages curved geometry. Current version: {{ version }}
   each_row_is_a: Linearized curved feature
   publishing_frequency: As-Needed
   tags:
