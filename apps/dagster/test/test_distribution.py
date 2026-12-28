@@ -2,9 +2,18 @@
 reporting them, the mirror listing them, and auto_distribute launching distribute for packages
 a publish or package run reported, never for ones the mirror reported."""
 
+from pathlib import Path
+
 import pytest
-from builds import assets, reporting
-from builds.jobs import distribute_job, package_job, publish_job, run_config
+import yaml
+from builds import assets, jobs, reporting
+from builds.jobs import (
+    distribute_job,
+    distribute_op,
+    package_job,
+    publish_job,
+    run_config,
+)
 from builds.sensors import distribute_run_key, make_auto_distribute_sensor
 from dagster import (
     AssetKey,
@@ -167,6 +176,16 @@ def test_distribute_job_reports_receipts(monkeypatch):
     )
     event = instance.get_latest_materialization_event(blob)
     assert event.asset_materialization.metadata["receipt"].value == receipt
+
+
+def test_distribute_runs_one_at_a_time():
+    """The op is in the `distribute` pool, which dagster.yaml limits to one run, so distribute
+    runs for different products queue behind each other."""
+    assert distribute_op.pool == jobs.DISTRIBUTE_POOL == "distribute"
+    assert [n.definition.pool for n in distribute_job.nodes] == ["distribute"]
+    with open(Path(jobs.__file__).parents[1] / "dagster.yaml") as f:
+        pools = yaml.safe_load(f)["concurrency"]["pools"]
+    assert pools == {"granularity": "run", "default_limit": 1}
 
 
 def _tick(sensor, instance, cursor):

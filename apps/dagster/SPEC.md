@@ -319,6 +319,8 @@ BYTES, SFTP, ...).
 - A sensor launches distribute when a run materializes a package (publish, or packaging from
   BYTES), to each of that dataset's destinations without `auto: false`, once per (product,
   version, dataset). It ignores the mirror's reports, so a backfill never pushes.
+- One distribute run executes at a time, across products (the `distribute` concurrency pool,
+  dagster.yaml), so pushes don't overload Socrata; the others wait in the queue.
 - Product metadata sets `auto: false` per destination; BYTES has it by default. Those, and
   re-pushes, are launched from de-tools.
 - A destination asset keeps every version pushed; a `live_version` asset check on each Open Data
