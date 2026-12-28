@@ -522,7 +522,11 @@ def collect_job():
 
 
 ### distribute
-@op(name="distribute_version", config_schema=REQUEST_CONFIG)
+# Concurrency pool of distribute: dagster.yaml runs one at a time.
+DISTRIBUTE_POOL = "distribute"
+
+
+@op(name="distribute_version", config_schema=REQUEST_CONFIG, pool=DISTRIBUTE_POOL)
 def distribute_op(context: OpExecutionContext) -> None:
     use_run_dir(context)
     from dcpy.lifecycle.distribute import requests
