@@ -14,6 +14,9 @@ dependencies = [
     "dagster",
     # instance storage (runs, event logs, schedules) in Postgres when DAGSTER_PG_URL is set
     "dagster-postgres",
+    # compute logs (captured stdout/stderr) go to the builds bucket, so the webserver can read what
+    # the runner captured
+    "dagster-aws",
     "dagster-webserver",
     "PyYAML",
 ]

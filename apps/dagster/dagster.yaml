@@ -36,3 +36,10 @@ concurrency:
   pools:
     granularity: run
     default_limit: 1
+
+# dcpy's loggers (lifecycle's logger.info and the rest, all under `dcpy`) into each run's event
+# log, beside the captured stdout/stderr (dagster-compute-logs.yaml).
+python_logs:
+  managed_python_loggers:
+    - dcpy
+  python_log_level: INFO

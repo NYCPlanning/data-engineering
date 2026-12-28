@@ -1,0 +1,19 @@
+# Captured stdout/stderr of every run (build commands' output, print) in the builds bucket,
+# appended to dagster.yaml by apps/docker/entrypoints/dagster-common.sh when BUILDS_BUCKET and
+# AWS_S3_ENDPOINT are set. The default, local files, would leave the webserver (de-dagster)
+# reading its own empty disk while the runs execute in de-dagster-runner; both apps need the
+# same bucket. Builds are disposable and their container's lifecycle rule expires these too.
+#
+# upload_interval: a running step's logs reach the bucket this often, so a long transform shows
+# progress in the UI before it ends.
+compute_logs:
+  module: dagster_aws.s3.compute_log_manager
+  class: S3ComputeLogManager
+  config:
+    bucket:
+      env: BUILDS_BUCKET
+    prefix: dagster-compute-logs
+    endpoint_url:
+      env: AWS_S3_ENDPOINT
+    local_dir: /tmp/dagster-compute-logs
+    upload_interval: 30
