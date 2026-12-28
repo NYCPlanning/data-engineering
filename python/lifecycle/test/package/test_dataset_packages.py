@@ -256,3 +256,31 @@ def test_package_path_is_local(tmp_path: Path):
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / "b.csv").write_text("x")
     assert packages.files(tmp_path) == ["a/b.csv"]
+
+
+def test_requests_without_a_version_take_the_newest_published(
+    published, assembled, pushes, monkeypatch
+):
+    from dcpy.lifecycle import destination_versions
+
+    monkeypatch.setattr(destination_versions, "newest_published", lambda p: "24c")
+    (result,) = dataset_packages.run_request(
+        PackageRequest(product="colp", source="bytes")
+    )
+    assert result.success, result.result_details
+    assert assembled == [("colp", "colp", "24c", "bytes")]
+
+    results = distribute_requests.run_request(
+        DistributeRequest(product="colp", destination_ids=["socrata_prod"])
+    )
+    assert [r.version for r in results] == ["24c"]
+
+
+def test_requests_without_a_version_need_one_published(published, monkeypatch):
+    from dcpy.lifecycle import destination_versions
+
+    monkeypatch.setattr(destination_versions, "newest_published", lambda p: None)
+    with pytest.raises(AssertionError, match="no published version"):
+        dataset_packages.run_request(PackageRequest(product="colp", source="bytes"))
+    with pytest.raises(AssertionError, match="no published version"):
+        distribute_requests.run_request(DistributeRequest(product="colp"))

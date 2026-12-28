@@ -4,7 +4,7 @@ version, read from the published store. Nothing else is read: no source, no buil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dcpy.lifecycle import distribute, product_metadata
+from dcpy.lifecycle import destination_versions, distribute, product_metadata
 from dcpy.lifecycle.launch import DistributeRequest
 from dcpy.lifecycle.models import DistributeResult
 from dcpy.lifecycle.stores import packages
@@ -47,16 +47,16 @@ def run_request(request: DistributeRequest) -> list[DistributeResult]:
         f"({MAX_DESTINATIONS})"
     )
 
+    version = request.version or destination_versions.newest_published(request.product)
+    assert version, (
+        f"{request.product} has no published version: give one to distribute"
+    )
     results: list[DistributeResult] = []
     with TemporaryDirectory() as tmp:
         # (dataset, version) -> its package, pulled once, or why it couldn't be
         pulled: dict[tuple[str, str], Path | Exception] = {}
         for path in destinations:
             product, dataset, destination_id = path.split(".")
-            version = request.version or product_metadata.current_version(
-                org_md, product, dataset, destination_id
-            )
-            assert version, f"No current_version found for {product}.{dataset}"
 
             def result(**kwargs) -> DistributeResult:
                 return DistributeResult(

@@ -247,50 +247,6 @@ def test_no_ingest_grid(grid_templates):
     assert _grid("enrollment", grid_templates, {}) is None
 
 
-def _org_md(current_versions: dict[str, str | None]):
-    """Just enough of OrgMetadata for product_current_version: products with a
-    dataset_defaults.current_version."""
-
-    def product(name):
-        defaults = SimpleNamespace(current_version=current_versions[name])
-        return SimpleNamespace(metadata=SimpleNamespace(dataset_defaults=defaults))
-
-    return SimpleNamespace(
-        metadata=SimpleNamespace(products=list(current_versions)), product=product
-    )
-
-
-@pytest.mark.parametrize(
-    ("product", "expected"),
-    [
-        ("pluto", "26v3"),
-        ("unset", None),
-        ("blank_snippet", None),  # an empty strings.yml entry renders as "None"
-        ("not_listed", None),
-    ],
-)
-def test_product_current_version(product, expected):
-    from dcpy.lifecycle import product_metadata
-
-    org = _org_md({"pluto": "26v3", "unset": None, "blank_snippet": "None"})
-    assert product_metadata.product_current_version(product, org) == expected
-
-
-def test_current_version_only_in_the_scheme(monkeypatch):
-    from dcpy.lifecycle import product_metadata
-
-    current = {"pluto": "26v3.0.1", "cpdb": "latest", "colp": "202610"}
-    monkeypatch.setattr(
-        product_metadata,
-        "product_current_version",
-        lambda product, org_md=None: current.get(product),
-    )
-    assert choices.current_version("pluto") == "26v3.0.1"  # a patch is in the scheme
-    assert choices.current_version("cpdb") is None  # not a capital_budget version
-    assert choices.current_version("colp") == "202610"  # no scheme declared: any
-    assert choices.current_version("nothing") is None
-
-
 def _product_grid(published: list[str], product="pluto"):
     return choices.product_grid_versions(
         product, published=lambda p: published, today=TODAY

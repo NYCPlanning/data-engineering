@@ -147,11 +147,6 @@ def _form_tab(job: str, client) -> None:
     # The grid versions (an ingest template's, or a product's built here), when there's a grid:
     # picked from, or another typed.
     grid = None
-    # The product's current_version in product metadata: the default for distribution jobs,
-    # and for a product without a grid.
-    current = None
-    if subject_value and job != "ingest":
-        current = _current_version(subject_value)
     if job in helpers.DISTRIBUTION_JOBS and subject_value:
         versions, blocked = _published_versions(subject_value, job)
     if job == "ingest" and subject_value:
@@ -169,12 +164,9 @@ def _form_tab(job: str, client) -> None:
 
     fields = helpers.form_fields(job, subject_value, options=options)
     if job in helpers.DISTRIBUTION_JOBS:
-        # The page always names the version (the request may leave it to product metadata):
-        # the current one when it's published (or when they can't be listed), else the newest.
-        if versions is None or current in versions:
-            default = current
-        else:
-            default = (versions or [None])[0]
+        # The page always names the version: the newest published one, as the request
+        # defaults to (typed, when they can't be listed).
+        default = (versions or [None])[0]
         fields = [
             replace(f, required=True, default=default) if f.name == "version" else f
             for f in fields
@@ -184,10 +176,6 @@ def _form_tab(job: str, client) -> None:
         fields = [
             replace(f, default=grid.default) if f.name == "version" else f
             for f in fields
-        ]
-    elif current:
-        fields = [
-            replace(f, default=current) if f.name == "version" else f for f in fields
         ]
     # A build from an earlier build has its version: picked further down, read ahead here.
     from_build = (
@@ -210,9 +198,7 @@ def _form_tab(job: str, client) -> None:
             and f.kind == "text"
         ):
             key += "_text"  # typed, when the published versions can't be listed
-        if f.name == "version" and (
-            grid or (current and job not in helpers.DISTRIBUTION_JOBS)
-        ):
+        if f.name == "version" and grid:
             key += f"_{subject_value}"  # each starts at its template's or product's default
         if f.name == "version" and from_build:
             key += f"_from_{from_build}"  # shows that build's version
@@ -460,24 +446,6 @@ def _grid_versions(template: str):
         return cached(template)
     except Exception as e:  # the store can't be read: type the version instead
         st.caption(f"Couldn't list {template}'s grid versions ({e}); type one.")
-        return None
-
-
-def _current_version(product: str) -> str | None:
-    """The product's current_version in product metadata (choices.current_version), or None
-    when it has none in its scheme, or the metadata can't be read."""
-    import streamlit as st
-
-    from dcpy.lifecycle.launch import choices
-
-    @st.cache_data(ttl=600, show_spinner=False)
-    def cached(product: str) -> str | None:
-        return choices.current_version(product)
-
-    try:
-        return cached(product)
-    except Exception as e:  # bad metadata: no default, keep the page up
-        st.caption(f"Couldn't read {product}'s current version ({e}).")
         return None
 
 

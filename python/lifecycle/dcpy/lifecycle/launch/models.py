@@ -176,8 +176,7 @@ class PackageRequest(_Request):
     )
     version: str | None = Field(
         None,
-        description="Version to package. Blank: each dataset's current_version in product "
-        "metadata.",
+        description="Version to package. Blank: the product's newest published version.",
     )
     datasets: list[str] = Field(
         default_factory=list,
@@ -209,8 +208,7 @@ class DistributeRequest(_Request):
     product: str = Field(description="Product, e.g. pluto")
     version: str | None = Field(
         None,
-        description="Version to distribute. Blank: each dataset's current_version in "
-        "product metadata.",
+        description="Version to distribute. Blank: the product's newest published version.",
     )
     destination_ids: list[str] = Field(
         default_factory=list, description="Destination ids. Empty: no filter."
