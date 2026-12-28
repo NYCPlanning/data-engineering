@@ -29,7 +29,7 @@ from typing import Any, Protocol
 
 from dateutil.parser import parse as dateutil_parse
 
-from dcpy.lifecycle import config
+from dcpy.lifecycle import config, versions
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils.logging import logger
 
@@ -111,7 +111,35 @@ def _from_indexes(store: str, refs: Sequence[VersionRef]) -> list[str | None]:
 
 def _live(store: str, ref: VersionRef) -> str:
     connector: Any = connectors[store]
+    if store == published_store():
+        # The connector's own latest is the highest by name, which puts 26v9 after 26v10.
+        found = newest(ref.product, connector.list_versions(ref.key))
+        if found is None:
+            raise LookupError(f"{ref.product} has no published version in its scheme")
+        return found
     return connector.get_latest_version(ref.key)
+
+
+def newest(product: str, listed: Sequence[str]) -> str | None:
+    """The newest of `listed` by `product`'s version order (its version_scheme's, or any
+    registered one's when it declares none); versions outside it are skipped. None when
+    none is in it."""
+    from dcpy.lifecycle import product_versions
+
+    versioning = product_versions.versioning(product)
+    parsed = [(versioning.parse(v), v) for v in listed if versioning.in_scheme(v)]
+    return max(parsed)[1] if parsed else None
+
+
+def newest_published(product: str) -> str | None:
+    """`product`'s newest published version: what packaging and distributing default to.
+    None when it has none, or it can't be read."""
+    ref = VersionRef(product)
+    found = latest_versions(published_store(), [ref])[ref]
+    if isinstance(found, Exception):
+        logger.info(f"No newest published version of {product}: {found}")
+        return None
+    return found
 
 
 def latest_versions(
@@ -158,6 +186,25 @@ class Comparison:
             )
         except Exception:
             return False
+
+    @property
+    def source_newer(self) -> bool:
+        """Whether the source is probably on a later version than the destination: both known
+        and not the same, and the source orders after it, by version order where both parse,
+        else by their FuzzyVersion month. False when that can't be told."""
+        source, dest = self.source_version, self.dest_version
+        if isinstance(source, Exception) or isinstance(dest, Exception):
+            return False
+        if not (source and dest) or self.same:
+            return False
+        try:
+            return versions.parse(source) > versions.parse(dest)
+        except Exception:  # unparseable, or schemes that don't order against each other
+            pass
+        months = FuzzyVersion(source).normalized, FuzzyVersion(dest).normalized
+        if all(re.fullmatch(r"\d{6}", m) for m in months):
+            return months[0] > months[1]
+        return False
 
 
 def compare(

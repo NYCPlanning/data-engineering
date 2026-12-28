@@ -33,7 +33,7 @@ def pull_destination_files(
     its product-metadata filename (dcpy.lifecycle.package_layout). A file the destination
     serves inside another (a zip) is taken out of it (dcpy.lifecycle.destination_files)."""
 
-    org_md = org_metadata_loader.load()
+    org_md = org_metadata_loader.load(version=version)
     product_metadata = org_md.product(product).dataset(dataset)
     dest = product_metadata.get_destination(source_id)
 
@@ -109,7 +109,7 @@ def assemble_dataset_package(
             **remaining_kwargs,
         )
 
-    org_md = org_metadata_loader.load()
+    org_md = org_metadata_loader.load(version=version)
     dataset_metadata = org_md.product(product).dataset(dataset)
 
     package_path = (

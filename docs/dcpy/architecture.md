@@ -194,8 +194,8 @@ package:
   `is_metadata` file goes to `attachments/`. A dataset product metadata lists also gets its OTI
   data dictionaries (`oti_data_dictionary` files) and `packaged_metadata.yml`. No match: packaged
   unstamped. Product metadata is read when the stage runs, so the package has it as of the build,
-  rendered with the build's version as the product's current version (`current_version_<product>`,
-  which versioned product-metadata filenames like developments' use).
+  rendered with the build's version (`{{ version }}`, which versioned product-metadata filenames
+  like developments' use).
 - **Where distribute finds a file**: `packaged_metadata.yml` records the path of every file the
   stage matched (and the data dictionaries) under `custom.package_files: {file_id: path}`.
   Distribute, package validation and the Open Data connector look a file up there by `file_id`

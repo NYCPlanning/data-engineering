@@ -238,7 +238,7 @@ def _metadata_dir(metadata_dir: Path | None) -> Path:
 
 
 def _read_product_file(path: Path) -> dict:
-    # templated ({{ current_version_pluto }}): only version_scheme and cadence are read
+    # templated ({{ version }}): only version_scheme and cadence are read
     env = jinja2.Environment(undefined=jinja2.ChainableUndefined)
     return yaml.safe_load(env.from_string(path.read_text()).render()) or {}
 

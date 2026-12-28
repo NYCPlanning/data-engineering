@@ -49,7 +49,7 @@ def _dist_product(
     version: str = typer.Option(
         None,
         "--version",
-        help="Version to distribute. Blank: each dataset's current_version.",
+        help="Version to distribute. Blank: the product's newest published version.",
     ),
     destination_ids: list[str] = typer.Option(
         [], "-i", "--destination-ids", help="Destination ids"

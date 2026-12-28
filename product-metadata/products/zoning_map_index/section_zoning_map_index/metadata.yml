@@ -13,7 +13,7 @@ attributes:
     to 35. Each map covers an area of approximately 8,000 feet (north/south) by
     12,500 feet (east/west).
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__zoning_map_index }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_zoning_map_index }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__zoning_map_index }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Section_ZoningMapIndex
   each_row_is_a: Section Map Index
   tags:

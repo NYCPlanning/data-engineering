@@ -7,7 +7,6 @@ attributes:
 dataset_defaults:
   publishing_frequency: "{{ test_product_freq }}"
   publishing_purpose: legal compliance
-  current_version: product-default-2.0
 
 datasets:
   - test_overrides

@@ -8,7 +8,7 @@ attributes:
     are subject to restrictions. Designated areas in which self-storage facilities
     are subject to the as-of-right provisions of Section 42-121 are shown as Subarea
     1, and those in which such use is subject to special permit of the City Planning
-    Commission pursuant to Section 74-932 are shown as Subarea 2. Current version: {{ current_version_designated_areas_m_districts_appendix_j }}
+    Commission pursuant to Section 74-932 are shown as Subarea 2. Current version: {{ version }}
 
   display_name: Designated_Areas_M_districts_AppendixJ
   each_row_is_a: <FILL ME IN>
@@ -52,7 +52,7 @@ destinations:
     files:
       - id: shapefile
         custom:
-          url: http://www1.nyc.gov/assets/planning/download/zip/data-maps/open-data/designated_areas_m_districts_{{ current_version_designated_areas_m_districts_appendix_j }}.zip
+          url: http://www1.nyc.gov/assets/planning/download/zip/data-maps/open-data/designated_areas_m_districts_{{ version }}.zip
       - id: metadata_pdf
         custom:
           url: https://www1.nyc.gov/assets/planning/download/pdf/data-maps/open-data/designated_areas_m_districts_metadata.pdf

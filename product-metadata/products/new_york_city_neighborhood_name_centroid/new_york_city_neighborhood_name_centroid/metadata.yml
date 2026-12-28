@@ -7,7 +7,7 @@ attributes:
     map poster and webpage. Best estimates of label centroids were established at
     a 1:1,000 scale, but are ideally viewed at a 1:50,000 scale.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__new_york_city_neighborhood_name_centroid }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_new_york_city_neighborhood_name_centroid }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__new_york_city_neighborhood_name_centroid }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: New York City Neighborhood Name Centroids
   publishing_frequency: As-Needed
   each_row_is_a: Neighborhood Centroid
@@ -39,7 +39,7 @@ destinations:
     files:
       - id: shapefile
         custom:
-          url: http://www1.nyc.gov/assets/planning/download/zip/data-maps/open-data/nyc_nhoodsnames{{ current_version_new_york_city_neighborhood_name_centroid }}.zip
+          url: http://www1.nyc.gov/assets/planning/download/zip/data-maps/open-data/nyc_nhoodsnames{{ version }}.zip
       - id: readme_pdf
         custom:
           url: https://www1.nyc.gov/assets/planning/download/pdf/data-maps/open-data/meta_nhood.pdf

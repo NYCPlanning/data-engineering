@@ -7,7 +7,7 @@ attributes:
 
     Though NTA boundaries and their associated names roughly correspond with many neighborhoods commonly recognized by New Yorkers, NTAs are not intended to definitively represent neighborhoods, nor are they intended to be exhaustive of all possible names and understandings of neighborhoods throughout New York City. Additionally, non-residential areas including large parks, airports, cemeteries, and other special areas are represented separately within this dataset and are assigned codes according to their type (See NTAType field).
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__ntas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__ntas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: 2010 Neighborhood Tabulation Areas (NTAs)
   each_row_is_a: Neighborhood Tabulation Area
   tags:
@@ -42,7 +42,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/neighborhood-tabulation-areas/nynta2010_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/neighborhood-tabulation-areas/nynta2010_{{ version }}.zip
   - id: nynta2010_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nynta2010_metadata.pdf

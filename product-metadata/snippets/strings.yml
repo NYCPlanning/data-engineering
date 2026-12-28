@@ -58,35 +58,6 @@ bytes_url__zoning_features: https://www.nyc.gov/content/planning/pages/resources
 bytes_url__zoning_map_index: https://www.nyc.gov/content/planning/pages/resources/datasets/zoning-map-index
 bytes_url__zoningtaxlots: https://www.nyc.gov/content/planning/pages/resources/datasets/zoning-map-index
 
-# Versions
-current_version_cscl: 26c
-current_version_pluto: 26v3
-current_version_facilities: 26v1
-current_version_building_elevation_and_subgrade: 202510
-current_version_cdbg: 202503
-current_version_census_equivalency_tract_table:
-current_version_colp: 202610
-current_version_cpdb: 26exec
-current_version_dcm: 20251031
-current_version_designated_areas_m_districts_appendix_j:
-current_version_developments: 26q2.1
-current_version_directory_of_land_use_application_fees:
-current_version_e_designations: 20261014
-current_version_fresh_zoning_boundary: 202602
-current_version_inclusionary_housing_designated_areas: 20260930
-current_version_lower_density_growth_management_areas: 202604
-current_version_mandatory_inclusionary_housing: 20260930
-current_version_new_york_city_neighborhood_name_centroid: 2014.8
-current_version_pops: 26v1
-current_version_projected_sea_level_rise: 201705
-current_version_template: latest
-current_version_transit_zones: 202410
-current_version_waterfront_public_access_areas: 202309
-current_version_waterfront_revitalization_program: 2016.1
-current_version_zap: 20261012
-current_version_zoning: 202609
-current_version_zoning_map_index:
-current_version_zoningtaxlots: 20260930
 
 # Test variables for dcpy test suite
 test_product_freq: Test Product Frequency

@@ -12,7 +12,7 @@ attributes:
     center of every building recorded in the DOB dataset. The dataset excluded the
     footprints of small accessory buildings such as sheds. Each row within the dataset
     represents one building centroid, and records the X and Y coordinates of that
-    centroid in the NAD 1983 coordinate system. Current version: {{ current_version_building_elevation_and_subgrade }}
+    centroid in the NAD 1983 coordinate system. Current version: {{ version }}
   display_name: Building Elevation and Subgrade (BES)
   each_row_is_a: A centroid of a building in NYC
   tags:
@@ -50,7 +50,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/bes_{{ current_version_building_elevation_and_subgrade }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/bes_{{ version }}.zip
   - id: readme
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/bes_readme.pdf

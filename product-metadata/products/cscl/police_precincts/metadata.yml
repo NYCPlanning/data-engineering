@@ -5,7 +5,7 @@ attributes:
   description: |-
     Boundaries of police precincts.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__police_precincts }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__police_precincts }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Police Precincts
   each_row_is_a: Police precinct
   tags:
@@ -49,7 +49,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/police-precincts/nypp_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/police-precincts/nypp_{{ version }}.zip
   - id: nypp_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nypp_metadata.pdf

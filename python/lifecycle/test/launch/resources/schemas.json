@@ -256,7 +256,7 @@
           }
         ],
         "default": null,
-        "description": "Version to package. Blank: each dataset's current_version in product metadata.",
+        "description": "Version to package. Blank: the product's newest published version.",
         "title": "Version"
       },
       "datasets": {
@@ -300,7 +300,7 @@
           }
         ],
         "default": null,
-        "description": "Version to distribute. Blank: each dataset's current_version in product metadata.",
+        "description": "Version to distribute. Blank: the product's newest published version.",
         "title": "Version"
       },
       "destination_ids": {

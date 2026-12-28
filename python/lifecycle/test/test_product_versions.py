@@ -244,7 +244,7 @@ def _metadata(tmp_path, product: str, body: str):
     folder = tmp_path / "products" / product
     folder.mkdir(parents=True)
     (folder / "metadata.yml").write_text(
-        f"id: {product}\n{body}\ndataset_defaults:\n  current_version: {{{{ v }}}}\n"
+        f'id: {product}\n{body}\nattributes:\n  description: "Current version: {{{{ version }}}}"\n'
     )
 
 

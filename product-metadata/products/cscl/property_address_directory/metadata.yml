@@ -5,7 +5,7 @@ attributes:
   description: |-
     The PAD (Property Address Directory) file contains additional geographic information at the tax lot level not found in the PLUTO files.  This data includes alias addresses and Building Identification Numbers (BINs).  It consists of two ASCII, comma delimited files: a tax lot file and an address file.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__pad }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__pad }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Property Address Directory
   each_row_is_a: Property Address
   date_made_public: '9/13/2021'
@@ -41,7 +41,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/pad/pad_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/pad/pad_{{ version }}.zip
   - id: padlayout.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/padlayout.pdf

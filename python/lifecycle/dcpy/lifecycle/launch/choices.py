@@ -239,20 +239,12 @@ def ingest_grid_versions(
     return GridVersions(newest_first, done, (started or missing or newest_first)[0])
 
 
-def current_version(product: str, org_md: OrgMetadata | None = None) -> str | None:
-    """`product`'s current version in product metadata
-    (product_metadata.product_current_version), when it's in the version_scheme the product
-    declares (any, when it declares none). None otherwise: the forms' default."""
-    from dcpy.lifecycle import product_versions
+def newest_published(product: str) -> str | None:
+    """`product`'s newest published version (destination_versions.newest_published): what
+    package and distribute default to. None when it has none."""
+    from dcpy.lifecycle import destination_versions
 
-    version = product_metadata.product_current_version(product, org_md)
-    if version is None:
-        return None
-    try:
-        product_versions.validate_version(product, version)
-    except ValueError:
-        return None
-    return version
+    return destination_versions.newest_published(product)
 
 
 def _published(product: str) -> list[str]:

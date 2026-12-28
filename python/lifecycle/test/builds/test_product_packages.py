@@ -7,10 +7,9 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 
 import pytest
-import yaml
 
 from dcpy.configuration import PRODUCTS_DIR
-from dcpy.lifecycle import config, product_metadata, products
+from dcpy.lifecycle import product_metadata, products
 from dcpy.lifecycle.builds import config as build_config
 from dcpy.lifecycle.builds import packaging, plan
 from dcpy.lifecycle.builds.models import PackageFormat, Recipe
@@ -46,12 +45,9 @@ def _id(path: Path) -> str:
 
 @pytest.fixture(scope="module")
 def org_md():
-    """Product metadata as packaging reads it for a build of VERSION: every product's
-    current version is VERSION (see packaging._Metadata)."""
-    snippets = Path(config.CONF["product_metadata"]["repo_path"]) / "snippets"
-    strings = yaml.safe_load((snippets / "strings.yml").read_text()) or {}
-    current = {k: VERSION for k in strings if k.startswith("current_version_")}
-    return product_metadata.load(version=VERSION, **current)
+    """Product metadata as packaging reads it for a build of VERSION (see
+    packaging._Metadata)."""
+    return product_metadata.load(version=VERSION)
 
 
 def _load(path: Path) -> Recipe:

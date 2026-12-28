@@ -5,7 +5,7 @@ attributes:
   description: |-
     Health Area boundaries for New York City. Health areas are used for reporting health statistics and were created by the NYC Department of Health and Mental Hygiene (DOHMH)
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__health }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__health }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Health Areas
   each_row_is_a: Health area
   tags:
@@ -54,7 +54,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/health-area/nyha_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/health-area/nyha_{{ version }}.zip
   - id: nyha_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nyha_metadata.pdf

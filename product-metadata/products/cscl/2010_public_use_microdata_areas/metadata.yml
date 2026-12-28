@@ -5,7 +5,7 @@ attributes:
   description: |-
     The 2010 NYC Public Use Microdata Areas (PUMAs) are statistical geographic areas defined for the dissemination of Public Use Microdata Sample (PUMS) data. PUMAs have a minimum population of 100,000 and were aggregated from 2010 census tracts. These boundary files are derived from the US Census Bureau's TIGER project and have been geographically modified to fit the New York City basemap.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__pumas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__pumas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: 2010 Public Use Microdata Areas (PUMAs)
   each_row_is_a: Public Use Microdata Area
   tags:
@@ -41,7 +41,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/puma/nypuma2010_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/puma/nypuma2010_{{ version }}.zip
   - id: nypuma2010_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nypuma2010_metadata.pdf

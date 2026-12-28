@@ -7,7 +7,7 @@ attributes:
   display_name: Template DB Curves
   description: |
     Lines and polygons with circular arcs, a mock dataset for testing how Data Engineering
-    packages curved geometry. Current version: {{ current_version_template }}
+    packages curved geometry. Current version: {{ version }}
   each_row_is_a: Curved feature
   publishing_frequency: As-Needed
   tags:

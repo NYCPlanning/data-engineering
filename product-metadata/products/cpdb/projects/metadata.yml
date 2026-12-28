@@ -8,7 +8,7 @@ attributes:
 
     For additional information, please visit  <a href="https://www.ibo.nyc.ny.us/iboreports/IBOCBG.pdf">A Guide to The Capital Budget</a>
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__cpdb }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cpdb }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__cpdb }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Capital Projects Database (CPDB) - Projects
   each_row_is_a: Capital Project
   tags:
@@ -91,14 +91,14 @@ destinations:
   - id: projects_csv
     custom:
       file_id: csv_package
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_{{ current_version_cpdb }}.zip
-      unzip: cpdb_projects_{{ current_version_cpdb }}.csv
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_{{ version }}.zip
+      unzip: cpdb_projects_{{ version }}.csv
   - id: projects_points
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_projects_pts_{{ current_version_cpdb }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_projects_pts_{{ version }}.zip
   - id: projects_polygons
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_projects_poly_{{ current_version_cpdb }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_projects_poly_{{ version }}.zip
 
 files:
 - file:

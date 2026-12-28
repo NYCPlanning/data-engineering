@@ -12,7 +12,7 @@ sections."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dcpy.lifecycle import product_metadata
+from dcpy.lifecycle import destination_versions, product_metadata
 from dcpy.lifecycle.launch import PackageRequest
 from dcpy.lifecycle.models import PackageAssembleResult
 from dcpy.lifecycle.package import assemble
@@ -56,7 +56,9 @@ def package_dataset(
         result = result.model_copy(update={"package_path": None})
         if not result.success:
             return result
-        dataset_md = product_metadata.load().product(product).dataset(dataset)
+        dataset_md = (
+            product_metadata.load(version=version).product(product).dataset(dataset)
+        )
         local = Path(tmp) / product / dataset / version
         try:
             key, written = packages.push_package(
@@ -103,12 +105,10 @@ def run_request(request: PackageRequest) -> list[PackageAssembleResult]:
         f"No datasets of {request.product} have a '{request.source}' destination to "
         "package from"
     )
+    version = request.version or destination_versions.newest_published(request.product)
+    assert version, f"{request.product} has no published version: give one to package"
     results = []
     for dataset in datasets:
-        version = request.version or product_metadata.current_version(
-            org_md, request.product, dataset, request.source
-        )
-        assert version, f"No current_version found for {request.product}.{dataset}"
         logger.info(f"Packaging {request.product}.{dataset} at {version}")
         results.append(
             package_dataset(

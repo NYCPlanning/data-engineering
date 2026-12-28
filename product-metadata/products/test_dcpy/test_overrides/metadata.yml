@@ -5,7 +5,6 @@ attributes:
   display_name: Test Overrides Dataset
   each_row_is_a: Test Record
   publishing_frequency: "{{ test_dataset_freq }}"
-  current_version: dataset-override-3.0
   tags:
     - test
     - dcpy
@@ -49,7 +48,6 @@ destinations:
         custom:
           destination_use: dataset_file
     tags: [test_tag]
-    current_version: destination-override-4.0
   - id: bytes
     type: bytes
     files:

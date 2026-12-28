@@ -232,7 +232,7 @@ def distribute_with(monkeypatch, tmp_path):
     org_md = SimpleNamespace(
         product=lambda _: SimpleNamespace(dataset=lambda _: METADATA)
     )
-    monkeypatch.setattr(distribute.product_metadata, "load", lambda: org_md)
+    monkeypatch.setattr(distribute.product_metadata, "load", lambda **_: org_md)
     registry: ConnectorRegistry = ConnectorRegistry()
     registry.register(filesystem.Connector(path=tmp_path / "remote"), conn_type="store")
     monkeypatch.setattr(distribute, "connectors", registry)

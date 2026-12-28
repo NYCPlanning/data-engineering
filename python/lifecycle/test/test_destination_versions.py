@@ -34,6 +34,13 @@ class FakeConnector:
             raise v
         return v
 
+    def list_versions(self, key):
+        self.asked.append(key)
+        v = self.versions[key]
+        if isinstance(v, Exception):
+            raise v
+        return v if isinstance(v, list) else [v]
+
 
 @pytest.fixture
 def stores(monkeypatch):
@@ -119,3 +126,47 @@ def test_indexes_come_from_entry_points(monkeypatch):
     monkeypatch.setattr(dv, "_indexes", None)
     monkeypatch.setattr(dv, "entry_points", lambda group: [broken, ep])
     assert dv.indexes() == [("catalog", "the index")]
+
+
+def test_published_live_is_the_newest_by_version_order(stores, monkeypatch):
+    """Not the highest by name, which puts 26v9 after 26v10."""
+    _with(monkeypatch)
+    stores["published"].versions["pluto"] = ["26v9", "26v10", "26v10.1", "test"]
+    assert dv.newest_published("pluto") == "26v10.1"
+
+
+def test_newest_published_from_an_index(stores, monkeypatch):
+    _with(monkeypatch, FakeIndex({("published", VersionRef("pluto")): "26v2"}))
+    assert dv.newest_published("pluto") == "26v2"
+    assert stores["published"].asked == []
+
+
+def test_newest_published_is_none_without_one(stores, monkeypatch):
+    _with(monkeypatch)
+    stores["published"].versions["colp"] = []
+    stores["published"].versions["cscl"] = KeyError("unreadable")
+    assert dv.newest_published("colp") is None
+    assert dv.newest_published("cscl") is None
+
+
+@pytest.mark.parametrize(
+    ("source", "dest", "newer"),
+    [
+        ("26v3", "26v2", True),
+        ("26v2", "26v3", False),
+        ("26v3", "26v3", False),
+        ("26v10", "26v9", True),
+        ("20261001", "202609", True),  # by month, where they don't parse alike
+        ("26v3", "", False),
+        ("26v3", KeyError("gone"), False),
+        ("26v3", "unparseable", False),
+    ],
+)
+def test_source_newer(source, dest, newer):
+    comparison = Comparison(
+        source_store="published",
+        source_version=source,
+        dest_store="open_data",
+        dest_version=dest,
+    )
+    assert comparison.source_newer is newer

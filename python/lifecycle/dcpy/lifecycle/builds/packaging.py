@@ -22,9 +22,9 @@ dictionaries (files of type ``oti_data_dictionary``) in attachments/, and its me
 ``packaged_metadata.yml``, which records where each matched file was written
 (``custom.package_files``, see dcpy.lifecycle.package_layout): distribute finds a file by its
 ``file_id`` there, whatever the entry named it. Anything unmatched is packaged unstamped.
-Product metadata is read when the stage runs, with the build's version as the product's
-current version (``current_version_<product>``, which versioned filenames use), so a package
-carries it as it was at build time.
+Product metadata is read when the stage runs, rendered with the build's version
+(``{{ version }}``, which versioned filenames and descriptions use), so a package carries it as
+it was at build time.
 """
 
 from __future__ import annotations
@@ -66,9 +66,8 @@ OTI_DATA_DICTIONARY = "oti_data_dictionary"  # product-metadata file type
 
 class _Metadata:
     """The recipe's product metadata, loaded once, when first asked for. Rendered with the
-    build's version, also as the product's current version: the package is of that
-    version, and product-metadata filenames carrying the version
-    (``nychdb_ctract_{{ current_version_developments }}_csv.zip``) name its files."""
+    build's version: the package is of that version, and product-metadata filenames
+    carrying it (``nychdb_ctract_{{ version }}_csv.zip``) name its files."""
 
     def __init__(self, product: str, version: str | None):
         self.product = product
@@ -81,19 +80,10 @@ class _Metadata:
         if not self._loaded:
             self._loaded = True
             try:
-                self._org = product_metadata.load(**self.template_vars)
+                self._org = product_metadata.load(version=self.version)
             except Exception as e:
                 logger.warning(f"No product metadata ({e}): packaging unstamped")
         return self._org
-
-    @property
-    def template_vars(self) -> dict[str, str]:
-        if self.version is None:
-            return {}
-        return {
-            "version": self.version,
-            f"current_version_{self.product}": self.version,
-        }
 
     def dataset(self, dataset: str):
         """The dataset's product metadata, or None when it has none."""

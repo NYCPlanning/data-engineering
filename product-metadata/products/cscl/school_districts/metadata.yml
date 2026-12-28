@@ -5,7 +5,7 @@ attributes:
   description: |-
     School District boundaries for New York City. School districts are administrative areas defined by New York City Department of Education (DOE). School districts are not the same as the school zones that are used by DOE for school assignment at the elementary or middle school level.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__school_districts }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+    All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__school_districts }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: School Districts
   each_row_is_a: School district
   tags:
@@ -52,7 +52,7 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/school/nysd_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/school/nysd_{{ version }}.zip
   - id: nysd_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nysd_metadata.pdf

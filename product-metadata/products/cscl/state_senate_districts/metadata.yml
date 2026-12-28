@@ -68,10 +68,10 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/state-senate/nyss_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/state-senate/nyss_{{ version }}.zip
   - id: shapefile_wi
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/state-senate/nysswi_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/state-senate/nysswi_{{ version }}.zip
   - id: nyss_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nyss_metadata.pdf
@@ -89,7 +89,7 @@ files:
       description: |-
         New York State Senate District boundaries for New York City including portions under water.
 
-        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__state_senate }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__state_senate }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
       display_name: State Senate Districts (water areas included)
     overridden_columns:
     - id: shape_length
@@ -105,7 +105,7 @@ files:
       description: |-
         New York State Senate District boundaries for New York City clipped to the shoreline.
 
-        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__state_senate }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__state_senate }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
     overridden_columns:
     - id: shape_length
       name: shape_leng

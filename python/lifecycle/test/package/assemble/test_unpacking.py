@@ -46,7 +46,7 @@ def pulls(metadata, package_path, monkeypatch) -> list[str]:
 
     org = MagicMock()
     org.product.return_value.dataset.return_value = metadata
-    monkeypatch.setattr(assemble.org_metadata_loader, "load", lambda: org)
+    monkeypatch.setattr(assemble.org_metadata_loader, "load", lambda **_: org)
     monkeypatch.setattr(data_loader, "pull_dataset", pull_dataset)
     return pulled
 

@@ -57,10 +57,10 @@ destinations:
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/borough-boundaries/nybb_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/borough-boundaries/nybb_{{ version }}.zip
   - id: shapefile_wi
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/borough-boundaries/nybbwi_{{ current_version_cscl }}.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/borough-boundaries/nybbwi_{{ version }}.zip
   - id: nybb_metadata.pdf
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nybb_metadata.pdf
@@ -78,7 +78,7 @@ files:
       description: |-
         Boundaries of boroughs (water areas included).
 
-        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__borough_boundaries }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__borough_boundaries }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
       display_name: Borough Boundaries (water areas included)
     overridden_columns:
     - id: shape_length
@@ -92,7 +92,7 @@ files:
       description: |-
         Boundaries of boroughs (water areas excluded).
 
-        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__borough_boundaries }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cscl }}
+        All previously released versions of this data are available on the <a href="{{ bytes_lion_urls__borough_boundaries }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
       display_name: Borough Boundaries
     overridden_columns:
     - id: shape_length
