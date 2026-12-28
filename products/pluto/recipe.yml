@@ -78,13 +78,13 @@ inputs:
     - name: lpc_landmarks
       version: 20260618
     - name: pluto_input_cama_dof
-      version: 20261026
+      version: 20261207
     - name: pluto_input_geocodes
-      version: 20261026
+      version: 20261207
     - name: pluto_input_numbldgs
-      version: 20261025
+      version: 20261123
     - name: pluto_pts
-      version: 20261026
+      version: 20261207
 
 stage_config:
   builds.build:
