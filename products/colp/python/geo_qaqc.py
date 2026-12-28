@@ -88,6 +88,8 @@ if __name__ == "__main__":
         )
 
         df.house_number = df.house_number.str.rstrip(r"¦")
+        # pandas 3 reads blanks as NaN, which Geosupport would get as the text "NAN"
+        df = df.astype(object).where(df.notna(), None)
         print(f"Input data shape: {df.shape}")
 
         records = df.to_dict("records")
