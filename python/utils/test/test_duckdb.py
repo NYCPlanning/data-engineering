@@ -67,3 +67,21 @@ def test_setup_s3_secret_refuses_denylisted_endpoint(monkeypatch):
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
     with pytest.raises(S3ConfigError, match="DCPY_S3_ENDPOINT_DENYLIST"):
         duckdb_utils.setup_s3_secret(MagicMock())
+
+
+def test_get_integer_column_dtypes(tmp_path):
+    client = duckdb_utils.DuckDBClient(db_path=tmp_path / "x.duckdb", schema="s")
+    client.execute_query(
+        """
+        CREATE TABLE s.t (
+            a SMALLINT, b INTEGER, c BIGINT, d DECIMAL(10, 0), e DECIMAL(10, 2),
+            f DOUBLE, g VARCHAR
+        )
+        """
+    )
+    assert client.get_integer_column_dtypes("t") == {
+        "a": "Int16",
+        "b": "Int32",
+        "c": "Int64",
+        "d": "Int64",
+    }

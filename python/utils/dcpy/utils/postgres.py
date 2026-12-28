@@ -306,6 +306,33 @@ class PostgresClient:
         )
         return {r["column_name"]: r["data_type"] for _, r in columns.iterrows()}
 
+    def get_integer_column_dtypes(
+        self, table_name: str, schema: str | None = None
+    ) -> dict[str, str]:
+        """Pandas nullable integer dtype for each whole-number column of a table.
+
+        smallint/integer/bigint get Int16/Int32/Int64, and numeric with no decimal
+        places (e.g. numeric(10, 0)) gets Int64. See datastores.apply_integer_dtypes.
+        """
+        columns = self.execute_select_query(
+            """
+            SELECT column_name, data_type, numeric_scale
+            FROM information_schema.columns
+            WHERE table_schema = ':table_schema'
+            AND table_name = ':table_name';
+            """,
+            table_schema=AsIs(schema or self.schema),
+            table_name=AsIs(table_name),
+        )
+        by_type = {"smallint": "Int16", "integer": "Int32", "bigint": "Int64"}
+        dtypes = {}
+        for _, r in columns.iterrows():
+            if r["data_type"] in by_type:
+                dtypes[r["column_name"]] = by_type[r["data_type"]]
+            elif r["data_type"] == "numeric" and r["numeric_scale"] == 0:
+                dtypes[r["column_name"]] = "Int64"
+        return dtypes
+
     def get_geometry_columns(self, table_name: str) -> set[str]:
         columns = self.execute_select_query(
             """

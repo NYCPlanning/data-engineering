@@ -467,6 +467,36 @@ class DuckDBClient:
         sanitized_table = sanitize_name(table_name)
         return self.query_to_df(f"SELECT * FROM {self.schema}.{sanitized_table}")
 
+    def get_integer_column_dtypes(self, table_name: str) -> dict[str, str]:
+        """Pandas nullable integer dtype for each whole-number column of a table.
+        Mirrors postgres.PostgresClient.get_integer_column_dtypes.
+        """
+        rows = self.conn.execute(
+            """
+            SELECT column_name, data_type, numeric_scale
+            FROM information_schema.columns
+            WHERE table_schema = ? AND table_name = ?
+            """,
+            [self.schema, sanitize_name(table_name)],
+        ).fetchall()
+        by_type = {
+            "TINYINT": "Int8",
+            "SMALLINT": "Int16",
+            "INTEGER": "Int32",
+            "BIGINT": "Int64",
+            "UTINYINT": "UInt8",
+            "USMALLINT": "UInt16",
+            "UINTEGER": "UInt32",
+            "UBIGINT": "UInt64",
+        }
+        dtypes = {}
+        for column_name, data_type, numeric_scale in rows:
+            if data_type in by_type:
+                dtypes[column_name] = by_type[data_type]
+            elif data_type.startswith("DECIMAL") and numeric_scale == 0:
+                dtypes[column_name] = "Int64"
+        return dtypes
+
     def read_table_gdf(self, table_name: str, geom_column: str = "geom"):
         """Read a table into a GeoDataFrame. Mirrors postgres.PostgresClient.read_table_gdf.
 
@@ -514,6 +544,8 @@ def export_geodataset_from_duckdb(
     geometry_type: str
     | None = None,  # "points" | "polygons" | "lines" | None (no filter)
     layer: str | None = None,
+    keep_integer_types: bool = False,
+    geometry_name: str | None = None,
 ) -> None:
     """Export a geospatial table from duckdb as a zipped shapefile or FGDB, a
     GeoPackage, or GeoParquet.
@@ -528,6 +560,10 @@ def export_geodataset_from_duckdb(
         f"Exporting geospatial table {table_name} to {file_path} in format {format}"
     )
     gdf = duckdb_client.read_table_gdf(table_name, geom_column=geom_column)
+    if keep_integer_types:
+        gdf = datastores.apply_integer_dtypes(
+            gdf, duckdb_client.get_integer_column_dtypes(table_name)
+        )
     gdf = datastores.filter_geometry_type(gdf, geometry_type, table_name)
 
     if format == "gpkg":
@@ -541,4 +577,14 @@ def export_geodataset_from_duckdb(
         if format == "shp":
             datastores.write_shapefile_zip(gdf, table_name, file_path, tmp_dir)
         elif format == "gdb":
-            datastores.write_gdb_zip([(layer or table_name, gdf)], file_path, tmp_dir)
+            layer_name = layer or table_name
+            datastores.write_gdb_zip(
+                [(layer_name, gdf)],
+                file_path,
+                tmp_dir,
+                layer_options=(
+                    {layer_name: {"GEOMETRY_NAME": geometry_name}}
+                    if geometry_name
+                    else None
+                ),
+            )
