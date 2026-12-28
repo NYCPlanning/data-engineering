@@ -266,6 +266,14 @@ SQLite on container disk, which every new revision wipes. Both apps need it: the
 runner write event logs to the same instance. `dagster.yaml` also caps concurrent runs at 2 (the
 daemon queues the rest), and the cap only applies with Postgres storage.
 
+Captured run logs (stdout/stderr: a build's shell commands, `print`) go to `dagster-compute-logs/`
+in the builds bucket, uploaded every 30 s while a step runs, when `BUILDS_BUCKET` and
+`AWS_S3_ENDPOINT` are set (`apps/dagster/dagster-compute-logs.yaml`, appended to the instance
+config by the entrypoints). The runner captures them and `de-dagster` serves them, so both apps
+need those two vars and the gateway keys. Unset, they stay on the runner's disk and the UI shows
+none. The builds container's lifecycle rule expires them with the builds. `dcpy`'s loggers
+(`python_logs` in `dagster.yaml`) go to each run's event log at INFO and up.
+
 #### Version catalog
 
 `catalog.versions` lists which versions of each asset exist, per store (`ingest` rows for now:
@@ -314,6 +322,7 @@ Env vars for `de-dagster`:
 |---|---|---|
 | `DAGSTER_PG_URL` | secret (`secretref:`) | `postgresql://dagster:<pw>@psql-azu-e2-dcp-de-nonprod.postgres.database.azure.com:5432/dagster?sslmode=require` |
 | `DAGSTER_CODE_SERVER_HOST` | plain | `de-dagster-runner` |
+| `BUILDS_BUCKET`, `AWS_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | as on `de-dagster-runner` | where the webserver reads captured run logs (above); without `BUILDS_BUCKET` and `AWS_S3_ENDPOINT` the UI shows none |
 | `DAGSTER_CODE_SERVER_PORT` | plain, optional | `4000` (the runner's exposed TCP port) |
 
 Env vars for `de-dagster-runner` (what ingest reads, plus `BUILD_ENGINE_SERVER` for builds):

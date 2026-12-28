@@ -1175,6 +1175,21 @@ wheels = [
 ]
 
 [[package]]
+name = "dagster-aws"
+version = "0.29.31"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "boto3" },
+    { name = "dagster" },
+    { name = "packaging" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7a/fa/b6118825f0d75ac7c04655cdeb984380bbcb9560ace6c20c41f0f73c5905/dagster_aws-0.29.31.tar.gz", hash = "sha256:86ad4f09b5c0c40629c16880a937b1c30f903df6830d6b8e4cbe7a31c40ce888", size = 403076, upload-time = "2026-11-19T21:54:50.24Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ea/5f/60724274b8c74e3c7f8ef6e6b5f23deba8a63483c64dddc70ff2720d8a65/dagster_aws-0.29.31-py3-none-any.whl", hash = "sha256:fd3240043f12b2c575820653b9a8cb0c8955feda001ed50148169b4b4211025f", size = 165681, upload-time = "2026-11-19T21:54:48.586Z" },
+]
+
+[[package]]
 name = "dagster-graphql"
 version = "1.13.31"
 source = { registry = "https://pypi.org/simple" }
@@ -1414,6 +1429,7 @@ version = "0.0.1"
 source = { virtual = "apps/dagster" }
 dependencies = [
     { name = "dagster" },
+    { name = "dagster-aws" },
     { name = "dagster-postgres" },
     { name = "dagster-webserver" },
     { name = "dcpy-gde" },
@@ -1426,6 +1442,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "dagster" },
+    { name = "dagster-aws" },
     { name = "dagster-postgres" },
     { name = "dagster-webserver" },
     { name = "dcpy-gde", editable = "python/gde" },

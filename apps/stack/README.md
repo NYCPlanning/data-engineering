@@ -409,7 +409,8 @@ daemon wait for its ticks (`Stack.wait_for_ticks`), not fixed sleeps.
 `test_ingest_schedule.py` (an ingest group's schedule: a run per template; comprehensive: the
 early exit on the next tick), `test_catalog.py` (the daily catalog refresh of both recipes
 stores), `test_live_versions.py` (the Open Data `live_version` checks, against a seeded
-receipt and catalog row), `test_builds.py` (build, promote, approve, publish, distribute),
+receipt and catalog row), `test_builds.py` (build, promote, approve, publish, distribute), `test_compute_logs.py` (a run's
+stdout and dcpy logger lines visible from the webserver),
 `test_de_tools.py` and `test_de_tools_proxy.py` (de-tools; see
 [Launch from de-tools](#launch-from-de-tools)), `test_real_inputs.py` (`postgres-schemas ensure`,
 the read-only DigitalOcean input stores against the seeded stand-in; comprehensive:

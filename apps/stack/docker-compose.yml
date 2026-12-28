@@ -282,7 +282,9 @@ services:
     <<: *de-apps
     command: ["/app/data-engineering/apps/docker/entrypoints/dagster.sh"]
     environment:
-      <<: *dagster-pg
+      <<: [*dagster-pg, *s3-env]
+      # Captured run logs are read from the builds bucket, where the runner writes them.
+      BUILDS_BUCKET: builds
       DAGSTER_CODE_SERVER_HOST: de-dagster-runner
       # Short daemon intervals (the run queue, sensor threads), appended to dagster.yaml.
       DAGSTER_INSTANCE_EXTRA: /app/data-engineering/apps/stack/dagster-instance.yaml
