@@ -137,6 +137,34 @@ def eligibility(
     )
 
 
+def missing_file_type(
+    connector: ingest_datastore.Connector,
+    key: str,
+    version: str,
+    *,
+    file_type: ingest_datastore.DatasetType | None,
+    preferences: Sequence[ingest_datastore.DatasetType],
+    source: str = "",
+) -> str | None:
+    """Why `version` has no file a build could load, or None when it has one: the file
+    type asked for, or any of `preferences` when none is. Names the files present and the
+    newest eligible version that has it."""
+    wanted = {file_type} if file_type else set(preferences)
+    if connector.get_file_types(key, version) & wanted:
+        return None
+    asked = file_type.value if file_type else "/".join(t.value for t in preferences)
+    present = ", ".join(connector.get_file_names(key, version)) or "none"
+    message = f"{key} {version} has no {asked} file (files: {present})"
+    try:
+        e = eligibility(connector, key, source=source)
+        for v in sorted(e.eligible, key=lambda v: e.eligible[v], reverse=True):
+            if v != version and connector.get_file_types(key, v) & wanted:
+                return f"{message}; the newest version that has one is {v}"
+    except (LookupError, ValueError, TypeError):
+        pass
+    return f"{message}; no other version has one"
+
+
 def freshest(
     connector, key: str, *, source: str = "", template_dir: Path | None = None
 ) -> str:

@@ -63,6 +63,7 @@ def bucket():
     connector.list_versions.side_effect = lambda key: ["2024", "2026", "2025"]
     connector.get_name.side_effect = lambda key, version: f"{key} from bucket"
     connector.get_preferred_file_type.return_value = DatasetType.csv
+    connector.get_file_types.return_value = {DatasetType.csv}
     connector.get_archive_date.return_value = None
     connector.get_url.return_value = None
     with mock.patch.object(plan, "connectors", {"edm.recipes.datasets": connector}):
@@ -126,6 +127,7 @@ def test_index_is_asked_per_ingest_source(tmp_path):
         c.list_versions.side_effect = lambda key: ["2026"]
         c.get_name.side_effect = lambda key, version: f"{key} from {name}"
         c.get_preferred_file_type.return_value = DatasetType.csv
+        c.get_file_types.return_value = {DatasetType.csv}
         c.get_archive_date.return_value = None
         c.get_url.return_value = None
         return c

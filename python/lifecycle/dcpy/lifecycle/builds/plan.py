@@ -237,7 +237,7 @@ def _resolve_from_index(
             results = version_index.resolve(
                 source,
                 [
-                    InputRequest(key=ds.id, version=ds.version)
+                    InputRequest(key=ds.id, version=ds.version, file_type=ds.file_type)
                     for ds in inputs
                     if ds.version
                 ],
@@ -436,10 +436,26 @@ def plan_recipe(
             ds.url = resolved.url
             continue
 
-        if ds.version == versions.FRESHEST:
+        was_freshest = ds.version == versions.FRESHEST
+        if was_freshest:
             logger.info(f"Querying versions for {connector.conn_type}")
             ds.version = freshest_version(connector, ds.id, source=ds.source)
         assert ds.version, f"No version resolved for {ds.id}"
+
+        if was_freshest and isinstance(connector, ingest_datastore.Connector):
+            problem = dataset_versions.missing_file_type(
+                connector,
+                ds.id,
+                ds.version,
+                file_type=ds.file_type,
+                preferences=RECIPE_FILE_TYPE_PREFERENCE,
+                source=ds.source,
+            )
+            if problem:
+                raise FileNotFoundError(
+                    f"Freshest version of input {ds.id} can't be loaded: {problem}. "
+                    "Pin a version, or archive the file type."
+                )
 
         # Ingest archive details, from whichever archive the source names
         # (e.g. edm.recipes.datasets, or do.edm.recipes.datasets for DigitalOcean's).

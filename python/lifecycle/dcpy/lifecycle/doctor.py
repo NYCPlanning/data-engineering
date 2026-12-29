@@ -258,11 +258,18 @@ register_section(_storage_destinations)
 def version_health_section(report: version_health.VersionHealthReport) -> Section:
     """Datasets whose latest/freshest skip versions (unparseable, or in another scheme), recipe
     inputs first. A recipe input planning resolves (unpinned) with no eligible version fails;
-    one with skipped versions warns; the rest are info."""
+    one with skipped versions warns; the rest are info. An unpinned input whose freshest
+    version has no file of the type the recipe asks for fails: planning would."""
     section = Section("Version health")
     for warning in report.warnings:
         section.warn(warning)
     for d in report.datasets:
+        for gap in d.file_type_gaps:
+            section.fail(
+                f"{d.source}/{gap.message}; unpinned in {', '.join(gap.recipes)}"
+            )
+        if not (d.skipped or d.error):
+            continue
         skipped = "; ".join(f"{v} ({why})" for v, why in sorted(d.skipped.items()))
         scheme = f"{d.scheme}{', declared' if d.declared else ''}" if d.scheme else ""
         text = f"{d.source}/{d.key}" + (f" [{scheme}]" if scheme else "")
@@ -300,11 +307,13 @@ def version_health_section(report: version_health.VersionHealthReport) -> Sectio
             f"{len(report.missing)} recipe inputs have no versions in their store: "
             + ", ".join(f"{d.source}/{d.key}" for d in report.missing)
         )
-    affected = sum(d.affects_recipes for d in report.datasets)
+    affected = sum(d.affects_recipes for d in report.datasets if d.skipped or d.error)
+    gaps = sum(len(d.file_type_gaps) for d in report.datasets)
     listed = ", ".join(f"{s}: {how}" for s, how in report.listings.items())
     section.summary = (
         f"{len(report.datasets)} of {report.checked} datasets skip versions or have none "
-        f"eligible, {affected} unpinned recipe inputs among them ({listed})"
+        f"eligible, {affected} unpinned recipe inputs among them; {gaps} freshest versions "
+        f"lack a recipe's file type ({listed})"
     )
     if report.products:
         outside = sum(bool(p.outside_scheme) for p in report.products)

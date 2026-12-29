@@ -14,6 +14,7 @@ COLUMNS = [
     "scheme",
     "freshest",
     "skipped",
+    "missing file type",
     "error",
 ]
 
@@ -27,6 +28,7 @@ def _row(d: DatasetVersionHealth) -> dict:
         "scheme": f"{d.scheme} (declared)" if d.declared else (d.scheme or ""),
         "freshest": d.freshest or "",
         "skipped": "; ".join(f"{v}: {why}" for v, why in sorted(d.skipped.items())),
+        "missing file type": "; ".join(g.message for g in d.file_type_gaps),
         "error": d.error or "",
     }
 

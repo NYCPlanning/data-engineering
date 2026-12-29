@@ -48,6 +48,15 @@ class RecipeInput:
     source: str
     key: str
     unpinned: bool  # planning resolves the dataset's freshest version
+    file_type: ingest_datastore.DatasetType | None = None
+
+
+@dataclass
+class FileTypeGap:
+    """The freshest version has no file of the type recipes ask of it, so planning fails."""
+
+    recipes: list[str]
+    message: str
 
 
 @dataclass
@@ -62,6 +71,7 @@ class DatasetVersionHealth:
     missing: bool = False  # no versions in the store at all: not a version problem
     unpinned_in: list[str] = field(default_factory=list)  # recipes resolving freshest
     pinned_in: list[str] = field(default_factory=list)
+    file_type_gaps: list[FileTypeGap] = field(default_factory=list)
 
     @property
     def is_recipe_input(self) -> bool:
@@ -130,7 +140,9 @@ def recipe_inputs(
                 ds.version == versions.FRESHEST
                 or (ds.version is None and not copies_release)
             )
-            inputs.append(RecipeInput(name, ds.source or "", ds.id, unpinned))
+            inputs.append(
+                RecipeInput(name, ds.source or "", ds.id, unpinned, ds.file_type)
+            )
     return inputs, warnings
 
 
@@ -172,6 +184,35 @@ def _health(
     except ValueError as err:
         health.error = str(err)
     return health
+
+
+def _file_type_gaps(
+    connector: ingest_datastore.Connector,
+    health: DatasetVersionHealth,
+    by_dataset: dict[tuple[str, str], list[RecipeInput]],
+) -> list[FileTypeGap]:
+    """What planning would fail on: per file type the unpinned recipe inputs ask of the
+    dataset (None: any of plan's preferences), whether its freshest version has one."""
+    asks: dict[ingest_datastore.DatasetType | None, set[str]] = {}
+    for i in by_dataset.get((health.source, health.key), []):
+        if i.unpinned:
+            asks.setdefault(i.file_type, set()).add(i.recipe)
+    gaps = []
+    for file_type, recipes in asks.items():
+        try:
+            message = dataset_versions.missing_file_type(
+                connector,
+                health.key,
+                health.freshest or "",
+                file_type=file_type,
+                preferences=plan.RECIPE_FILE_TYPE_PREFERENCE,
+                source=health.source,
+            )
+        except Exception as e:
+            message = f"file types weren't read: {type(e).__name__}: {e}"
+        if message:
+            gaps.append(FileTypeGap(sorted(recipes), message))
+    return gaps
 
 
 def check(
@@ -251,7 +292,18 @@ def check(
         r.unpinned_in = sorted(set(r.unpinned_in))
         r.pinned_in = sorted(set(r.pinned_in))
 
-    flagged = [r for r in results if not r.missing and (r.skipped or r.error)]
+    for r in results:
+        connector = (
+            connectors[r.source] if r.source in connectors.list_registered() else None
+        )
+        if r.freshest and isinstance(connector, ingest_datastore.Connector):
+            r.file_type_gaps = _file_type_gaps(connector, r, by_dataset)
+
+    flagged = [
+        r
+        for r in results
+        if not r.missing and (r.skipped or r.error or r.file_type_gaps)
+    ]
     flagged.sort(
         key=lambda r: (not r.affects_recipes, not r.is_recipe_input, r.source, r.key)
     )
