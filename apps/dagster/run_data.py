@@ -11,10 +11,13 @@
   of runs whose run went missing (deleted, or never recorded) once they're an hour old. A dir
   whose last run failed is kept for DAGSTER_RUN_DIR_KEEP_FAILED_SECONDS (default 0; the runner's
   entrypoint sets 6 hours), so a failed build can be re-executed from the failed op, which reads
-  the earlier ops' files. After that, launch the build again.
+  the earlier ops' files, unless another run has started since (use_run_dir). After that, launch
+  the build again.
 
 The input cache is shared by every run, outside the run dirs, and pruned by dcpy before each load
-(dcpy.lifecycle.input_cache).
+(dcpy.lifecycle.input_cache). A run's first op also deletes the dirs of other runs that are over,
+failed ones included, whatever the keep window: disk for a new run comes first. Jobs that attach
+`log_disk_on_success`/`log_disk_on_failure` log the run dir's size and the free disk after each op.
 """
 
 import os
@@ -28,7 +31,9 @@ from dagster import (
     RunsFilter,
     SensorEvaluationContext,
     SkipReason,
+    failure_hook,
     sensor,
+    success_hook,
 )
 from dagster._core.storage.tags import ROOT_RUN_ID_TAG
 from dagster_utils import sensor_interval_seconds
@@ -42,10 +47,34 @@ _OVER = {DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE, DagsterRunStatus.CA
 
 
 def use_run_dir(context: OpExecutionContext) -> None:
-    """Point this op's process at its run's lifecycle data dir, when runs have their own."""
-    path = run_dirs.use(context.dagster_run.root_run_id or context.run_id)
+    """Point this op's process at its run's lifecycle data dir, when runs have their own. A
+    run's first op also deletes the dirs of other runs that are over, failed ones included, so
+    their disk is free for this run."""
+    key = context.dagster_run.root_run_id or context.run_id
+    root = run_dirs.runs_dir()
+    first = root is not None and not (root / key).exists()
+    path = run_dirs.use(key)
     if path:
         context.log.debug(f"Lifecycle data dir: {path}")
+    if first:
+        for other, why in sweep(context.instance, keep_failed=0, skip={key}).items():
+            context.log.info(f"Deleted the lifecycle data dir of run {other} ({why})")
+
+
+def _log_disk(context) -> None:
+    key = context.run.root_run_id or context.run_id
+    if report := run_dirs.disk_report(key):
+        context.log.info(report)
+
+
+@success_hook
+def log_disk_on_success(context) -> None:
+    _log_disk(context)
+
+
+@failure_hook
+def log_disk_on_failure(context) -> None:
+    _log_disk(context)
 
 
 def _keep_failed_seconds() -> float:
@@ -76,12 +105,21 @@ def _removable(
     return None
 
 
-def sweep(instance: DagsterInstance, now: float | None = None) -> dict[str, str]:
-    """Delete the run dirs of runs that are over. Returns {run key: why}."""
+def sweep(
+    instance: DagsterInstance,
+    now: float | None = None,
+    keep_failed: float | None = None,
+    skip: frozenset[str] | set[str] = frozenset(),
+) -> dict[str, str]:
+    """Delete the run dirs of runs that are over, except those of `skip`; failed runs' too
+    once `keep_failed` seconds (default the env var) have passed. Returns {run key: why}."""
     now = time.time() if now is None else now
-    keep_failed = _keep_failed_seconds()
+    if keep_failed is None:
+        keep_failed = _keep_failed_seconds()
     removed = {}
     for key, path in run_dirs.run_dirs().items():
+        if key in skip:
+            continue
         try:
             mtime = path.stat().st_mtime
         except FileNotFoundError:

@@ -56,7 +56,7 @@ per product.
 import os
 from typing import Callable
 
-from run_data import use_run_dir
+from run_data import log_disk_on_failure, log_disk_on_success, use_run_dir
 
 from dagster import (
     Failure,
@@ -273,6 +273,7 @@ _DBT_OK = {"success", "pass", "skipped", "warn"}
 
 @job(
     name="build",
+    hooks={log_disk_on_success, log_disk_on_failure},
     description="Build one product (dcpy.lifecycle.launch.BuildRequest in build_request's "
     "config): plan, load, transform, package, qa, each pushing its output to the builds "
     "store. With from_build: from_build (an earlier build's output), package, qa.",

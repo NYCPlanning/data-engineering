@@ -73,3 +73,13 @@ def test_use_refuses_a_key_that_isnt_a_name(lifecycle_env, tmp_path, key):
     monkeypatch.setenv(run_dirs.RUNS_DIR_ENV, str(tmp_path / "runs"))
     with pytest.raises(ValueError):
         run_dirs.use(key)
+
+
+def test_disk_report_names_the_run_dir_size_and_free_space(lifecycle_env, tmp_path):
+    monkeypatch, _ = lifecycle_env
+    assert run_dirs.disk_report("run-1") is None
+    monkeypatch.setenv(run_dirs.RUNS_DIR_ENV, str(tmp_path / "runs"))
+    (run_dirs.use("run-1") / "f").write_bytes(b"x" * 1024**2)  # type: ignore[operator]
+    report = run_dirs.disk_report("run-1")
+    assert report is not None
+    assert "run-1 is 0.00 GiB" in report and "GiB free" in report

@@ -78,3 +78,27 @@ def remove(run_key: str) -> bool:
     for stale in root.glob(".*.deleting-*"):
         shutil.rmtree(stale, ignore_errors=True)
     return True
+
+
+def _size(path: Path) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except FileNotFoundError:
+                continue
+    return total
+
+
+def disk_report(run_key: str) -> str | None:
+    """The run dir's size and the disk's free space, for a log line; None without a runs dir."""
+    root = runs_dir()
+    if root is None:
+        return None
+    path = root / _checked_key(run_key)
+    free = shutil.disk_usage(root if root.exists() else root.parent).free
+    return (
+        f"Disk: run dir {path} is {_size(path) / 1024**3:.2f} GiB, "
+        f"{free / 1024**3:.2f} GiB free"
+    )

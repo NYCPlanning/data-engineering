@@ -157,3 +157,31 @@ def test_input_cache_dir_defaults_to_the_load_stage(no_cache_env, tmp_path):
     assert config.input_cache_dir() == config.local_data_path_for_stage("builds.load")
     no_cache_env.setenv(config.CACHE_DIR_ENV, str(tmp_path))
     assert config.input_cache_dir() == tmp_path
+
+
+def test_max_entry_bytes_is_a_quarter_of_the_cap_unless_set(monkeypatch):
+    monkeypatch.delenv(input_cache.MAX_ENTRY_GIB_ENV, raising=False)
+    monkeypatch.delenv(config.CACHE_DIR_ENV, raising=False)
+    monkeypatch.delenv(input_cache.MAX_GIB_ENV, raising=False)
+    assert input_cache.max_entry_bytes() is None
+    monkeypatch.setenv(input_cache.MAX_GIB_ENV, "4")
+    assert input_cache.max_entry_bytes() == 1024**3
+    monkeypatch.setenv(input_cache.MAX_ENTRY_GIB_ENV, "0.5")
+    assert input_cache.max_entry_bytes() == 1024**3 // 2
+
+
+def test_settle_keeps_a_small_entry_and_deletes_a_big_one(tmp_path):
+    small = tmp_path / "run" / "a" / "1"
+    small.mkdir(parents=True)
+    (small / "f").write_bytes(b"x" * MIB)
+    big = tmp_path / "run" / "b" / "1"
+    big.mkdir(parents=True)
+    (big / "f").write_bytes(b"x" * 3 * MIB)
+    cache = tmp_path / "cache"
+
+    assert input_cache.settle(small, cache / "a" / "1", 2 * MIB)
+    assert not input_cache.settle(big, cache / "b" / "1", 2 * MIB)
+
+    assert (cache / "a" / "1" / "f").exists()
+    assert not small.exists() and not big.exists()
+    assert not (cache / "b").exists()

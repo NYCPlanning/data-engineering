@@ -9,9 +9,11 @@ entrypoints="$(dirname "$(realpath "$0")")"
 source "${entrypoints}/dagster-common.sh"
 
 # Lifecycle scratch on the runner (dcpy.lifecycle.run_dirs, input_cache): each run's own dir,
-# deleted once it's over (a failed run's after 6 hours, so it can be re-executed from the failed
-# op), and an input cache shared by runs, capped at 3 GiB. Defaults here, not in the deployment:
-# they go when runs move to scaled jobs. The environment can still override each.
+# deleted once it's over (a failed run's after 6 hours or when another run starts, so it can be
+# re-executed from the failed op meanwhile), and an input cache shared by runs, capped at 3 GiB,
+# which keeps an input only if it's under a quarter of that (DCPY_LIFECYCLE_CACHE_MAX_ENTRY_GIB).
+# Defaults here, not in the deployment: they go when runs move to scaled jobs. The environment
+# can still override each.
 export DCPY_LIFECYCLE_DATA_DIR="${DCPY_LIFECYCLE_DATA_DIR:-/tmp/dcpy-lifecycle}"
 export DCPY_LIFECYCLE_RUNS_DIR="${DCPY_LIFECYCLE_RUNS_DIR:-/tmp/dcpy-lifecycle/runs}"
 export DCPY_LIFECYCLE_CACHE_DIR="${DCPY_LIFECYCLE_CACHE_DIR:-/tmp/dcpy-lifecycle/cache}"

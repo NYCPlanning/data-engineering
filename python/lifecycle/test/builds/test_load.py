@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from dcpy.lifecycle import input_cache
 from dcpy.lifecycle.builds import load
 from dcpy.lifecycle.builds.models import (
     ImportedDataset,
@@ -436,8 +437,10 @@ class TestPostgresSetup:
 
 
 def test_load_pulls_into_the_input_cache_after_preparing_it(tmp_path, monkeypatch):
-    """Inputs go to the input cache (DCPY_LIFECYCLE_CACHE_DIR), which is pruned first, keeping
-    every version the recipe needs. One whose connector isn't registered is left out."""
+    """The input cache (DCPY_LIFECYCLE_CACHE_DIR) is pruned first, keeping every version the
+    recipe needs. One whose connector isn't registered is left out. A dataset the cache doesn't
+    have is pulled into the run's folder, and one whose connector can't say where goes straight
+    to the cache."""
     from dcpy.lifecycle import config
 
     cache = tmp_path / "cache"
@@ -470,4 +473,73 @@ def test_load_pulls_into_the_input_cache_after_preparing_it(tmp_path, monkeypatc
         )
 
     prepare.assert_called_once_with(cache, {cache / "a" / "v1"})
-    assert [c.kwargs["root"] for c in pull.call_args_list] == [cache, cache]
+    staging = config.local_data_path_for_stage(load.LIFECYCLE_STAGE)
+    assert [c.kwargs["root"] for c in pull.call_args_list] == [staging, cache]
+
+
+def _load_one_file_input(tmp_path, monkeypatch, *, cached: bool, size: int, limit: str):
+    from dcpy.lifecycle import config
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(config.CACHE_DIR_ENV, str(cache))
+    monkeypatch.setenv(input_cache.MAX_ENTRY_GIB_ENV, limit)
+    monkeypatch.setitem(config.CONF, "local_data_path", str(tmp_path / "run"))
+    recipe = MagicMock()
+    recipe.name = "Tester"
+    recipe.inputs.datasets = [
+        InputDataset(
+            id="a",
+            version="v1",
+            source="registered",
+            file_type=recipes.DatasetType.csv,
+            destination=InputDatasetDestination.file,
+        )
+    ]
+    if cached:
+        (cache / "a" / "v1").mkdir(parents=True)
+        (cache / "a" / "v1" / "a.csv").write_bytes(b"x" * size)
+
+    def pull_dataset(ds, stage, root):
+        path = root / ds.id / ds.version
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "a.csv").write_bytes(b"x" * size)
+        return path / "a.csv"
+
+    with (
+        patch.object(
+            load.data_loader,
+            "pull_dir",
+            side_effect=lambda ds, root: root / ds.id / ds.version,
+        ),
+        patch.object(load.data_loader, "pull_dataset", side_effect=pull_dataset),
+    ):
+        load.load_source_data_from_resolved_recipe(
+            recipe, target_schema="build_schema", _write_metadata_file=False
+        )
+    return cache / "a" / "v1", config.local_data_path_for_stage(
+        load.LIFECYCLE_STAGE
+    ) / "a" / "v1"
+
+
+def test_small_pulled_input_moves_into_the_cache_after_the_load(tmp_path, monkeypatch):
+    cached, staged = _load_one_file_input(
+        tmp_path, monkeypatch, cached=False, size=10, limit="1"
+    )
+    assert (cached / "a.csv").exists()
+    assert not staged.exists()
+
+
+def test_big_pulled_input_is_deleted_after_the_load(tmp_path, monkeypatch):
+    cached, staged = _load_one_file_input(
+        tmp_path, monkeypatch, cached=False, size=2000, limit="0.000001"
+    )
+    assert not cached.exists()
+    assert not staged.exists()
+
+
+def test_cached_input_is_used_in_place(tmp_path, monkeypatch):
+    cached, staged = _load_one_file_input(
+        tmp_path, monkeypatch, cached=True, size=2000, limit="0.000001"
+    )
+    assert (cached / "a.csv").exists()
+    assert not staged.exists()

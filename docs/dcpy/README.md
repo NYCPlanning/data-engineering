@@ -450,6 +450,7 @@ prefixes appear only in the copy's map, `DIGITALOCEAN_PRODUCT_PREFIXES` in
 | `DCPY_LIFECYCLE_DATA_DIR` | `.lifecycle/` in the working directory | where stages keep their files (plan, build, package, qa, ingest staging) |
 | `DCPY_LIFECYCLE_RUNS_DIR` | unset (off) | `dcpy.lifecycle.run_dirs.use(<run key>)` points a process at `<this>/<run key>` instead, for an orchestrator that deletes each run's dir when the run is over |
 | `DCPY_LIFECYCLE_CACHE_DIR` | `<data dir>/builds/load` | the datasets builds pull, one `<id>/<version>/` each, reused across builds. Set (or with `DCPY_LIFECYCLE_CACHE_MAX_GIB`, default 3), `dcpy.lifecycle.input_cache` prunes it least recently used first before each load, sparing what the build needs and what another build used in the last `DCPY_LIFECYCLE_CACHE_IN_USE_SECONDS` (default 3600) |
+| `DCPY_LIFECYCLE_CACHE_MAX_ENTRY_GIB` | a quarter of the cap | with pruning on, a dataset not yet in the cache is pulled into the run's own folder and, after the load, moved into the cache only if it's no bigger than this; a bigger one is deleted |
 
 ### Version catalog
 

@@ -11,5 +11,6 @@ cscl:
       threads: "{{ env_var('DUCKDB_THREADS', '2') | as_number }}"
       settings:
         memory_limit: "{{ env_var('DUCKDB_MEMORY_LIMIT', '3GB') }}"
+        max_temp_directory_size: "{{ env_var('DUCKDB_MAX_TEMP_DIRECTORY_SIZE', '100GB') }}"
       extensions:
       - spatial

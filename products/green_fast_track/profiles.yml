@@ -19,3 +19,4 @@ dcp-de-duckdb:
         # avoids OOM here: operations like array_agg allocate outside duckdb's buffer manager,
         # so the tracked limit can look like it has room when physical memory is actually gone
         memory_limit: "{{ env_var('DUCKDB_MEMORY_LIMIT', '5GB') }}"
+        max_temp_directory_size: "{{ env_var('DUCKDB_MAX_TEMP_DIRECTORY_SIZE', '100GB') }}"
