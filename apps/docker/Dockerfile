@@ -42,6 +42,10 @@ RUN for f in products/*/packages.yml; do \
         (cd "$(dirname "$f")" && VERSION=image VERSION_TYPE=image dbt deps) || exit 1; \
     done
 
+# DuckDB's spatial extension, for the same reason: dcpy and dbt-duckdb run `INSTALL spatial`, which
+# finds it here instead of downloading it.
+RUN python -c "import duckdb; duckdb.connect().install_extension('spatial')"
+
 # DCP's connectors, version schemes and ingest groups for any dcpy process (docs/dcpy/README.md).
 ENV DCPY_SETUP=dcpy.gde:setup
 
