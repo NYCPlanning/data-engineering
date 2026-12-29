@@ -22,6 +22,9 @@ inputs:
   - name: dcp_nta2020
   - name: dcp_policeprecincts
   - name: doitt_zipcodeboundaries
+    # 20180910 (and 20210405) are library archives with only a pg_dump; 20140401 is ingest's
+    # parquet, what DigitalOcean's latest/ pointed builds at.
+    version: "20140401"
   - name: doitt_buildingfootprints
   - name: dcp_school_districts
   - name: dcp_managing_agencies_lookup
