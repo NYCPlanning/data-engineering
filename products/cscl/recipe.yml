@@ -2,6 +2,11 @@ name: CSCL
 product: cscl
 version: 26d  # set once: export filenames derive from it ({{ version }})
 duckdb_filename: cscl.duckdb
+# Load and dbt both read these (profiles.yml, dcpy.utils.duckdb). The runner's 8 GiB is shared with
+# another run, and GEOS allocates outside DuckDB's limit.
+env:
+  DUCKDB_MEMORY_LIMIT: 2GB
+  DUCKDB_THREADS: "2"
 
 # The LDF documents the change between two LION releases, and its header also needs
 # thined.txt's own undocumented header tags - all of it values nothing in source data
