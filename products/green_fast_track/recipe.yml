@@ -1,5 +1,10 @@
 name: Green Fast Track
 product: green_fast_track
+# Load and dbt both read these (profiles.yml, dcpy.utils.duckdb). One thread: dbt-duckdb's
+# table swap races at threads > 1 (issues.md). The runner's 8 GiB is shared with another run.
+env:
+  DUCKDB_MEMORY_LIMIT: 4GB
+  DUCKDB_THREADS: "1"
 version_strategy:
   pin_to_source_dataset: dcp_mappluto_wi
 inputs:
