@@ -1,9 +1,11 @@
 """dcpy.lifecycle.builds.run: a build's stages, one call each. Each takes the locations it reads
 and returns a receipt naming the one it wrote, in a builds store on the local filesystem."""
 
+import importlib
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -318,3 +320,18 @@ config:
 def test_plan_refuses_a_request_from_a_build(products_dir: Path, builds_store: Path):
     with pytest.raises(ValueError, match="from_build"):
         _plan(products_dir, from_build="20200101T0000-24v1")
+
+
+def test_in_build_imports_the_products_modules(tmp_path: Path, monkeypatch):
+    """A recipe's preprocessors are the product's own modules, e.g. facdb.pipelines.dispatch."""
+    (tmp_path / "productmod_for_test").mkdir()
+    (tmp_path / "productmod_for_test" / "__init__.py").write_text("X = 1\n")
+    monkeypatch.setattr(run, "_stage_env", lambda recipe, product: {})
+    # as a run worker has it: the current directory isn't on the path
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if p not in ("", ".")])
+    saved = list(sys.path)
+
+    with run._in_build(None, tmp_path):  # type: ignore[arg-type]
+        assert importlib.import_module("productmod_for_test").X == 1
+
+    assert sys.path == saved

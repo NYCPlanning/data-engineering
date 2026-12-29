@@ -36,6 +36,7 @@ environment (`_in_build`), BUILD_ENGINE_DB among it: the product's build databas
 
 import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -284,22 +285,25 @@ def _stage_env(recipe: Recipe, product_folder: str) -> dict[str, str | None]:
 
 @contextmanager
 def _in_build(recipe: Recipe, product_path: Path) -> Iterator[None]:
-    """In the product's directory, with the build's environment (_stage_env). Both are put
-    back after."""
+    """In the product's directory, with the build's environment (_stage_env) and the
+    product's modules importable (a recipe's preprocessors, e.g. facdb.pipelines.dispatch).
+    All three are put back after."""
     env = _stage_env(recipe, product_path.name)
-    saved, cwd = dict(os.environ), Path.cwd()
+    saved, cwd, saved_path = dict(os.environ), Path.cwd(), list(sys.path)
     for name, value in env.items():
         if value is None:
             os.environ.pop(name, None)
         else:
             os.environ[name] = value
     os.chdir(product_path)
+    sys.path.insert(0, str(product_path.absolute()))
     try:
         yield
     finally:
         os.chdir(cwd)
         os.environ.clear()
         os.environ.update(saved)
+        sys.path[:] = saved_path
 
 
 ### Load, transform
