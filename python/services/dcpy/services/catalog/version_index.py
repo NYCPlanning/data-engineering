@@ -101,7 +101,8 @@ class CatalogVersionIndex:
         for i in inputs:
             version = freshest(i.key) if i.version == versions.FRESHEST else i.version
             row = by_version.get((i.key, version)) if version else None
-            results.append(_resolved(row, preferences) if row else None)
+            wanted = [i.file_type] if i.file_type else preferences
+            results.append(_resolved(row, wanted) if row else None)
         return results
 
     def resolve(

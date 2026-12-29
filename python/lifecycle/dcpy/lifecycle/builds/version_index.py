@@ -22,6 +22,7 @@ class InputRequest:
 
     key: str
     version: str
+    file_type: DatasetType | None = None  # the recipe's; None: any of the preferred
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class VersionIndex(Protocol):
         file_type_preference: Sequence[DatasetType],
     ) -> list[ResolvedInput | None]:
         """One result per input, in order: None where the index can't answer exactly
-        (unknown input, or none of the preferred file types), and planning reads the bucket.
+        (unknown input, or none of the file types asked for), and planning reads the bucket.
 
         `source` is the registry name of the connector the inputs come from.
         """

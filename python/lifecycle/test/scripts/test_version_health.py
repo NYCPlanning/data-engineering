@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from dcpy.connectors.doctor import Status as doctor_status
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
 from dcpy.connectors.ingest_datastore import Connector as IngestDatastore
 from dcpy.lifecycle import connector_registry, doctor
@@ -22,6 +23,7 @@ def _archive(root: Path, key: str, *versions_in_archive_order: str) -> None:
         folder.mkdir(parents=True)
         config = folder / "config.json"
         config.write_text(json.dumps({"id": key, "version": version}))
+        (folder / f"{key}.parquet").write_text("data")
         t = datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp() + i * 86400
         os.utime(config, (t, t))
 
@@ -231,3 +233,56 @@ def test_products_published_versions_outside_their_scheme(tmp_path, monkeypatch)
         "1 products declare a version scheme, 1 with published versions outside it"
         in text
     )
+
+
+def _add_files(root: Path, key: str, version: str, *names: str) -> None:
+    for name in names:
+        (root / key / version / name).write_text("data")
+
+
+def test_flags_freshest_without_the_recipes_file_type(
+    store, products, templates, tmp_path
+):
+    root = tmp_path / "recipes"
+    _add_files(root, "dcp_clean", "20240101", "dcp_clean.parquet")
+    (root / "dcp_clean" / "20250101" / "dcp_clean.parquet").unlink()
+    _add_files(root, "dcp_clean", "20250101", "dcp_clean.sql")
+    (tmp_path / "products" / "facilities" / "recipe.yml").write_text(
+        "name: facilities\nproduct: db-facilities\nversion: 26v1\ninputs:\n"
+        "  dataset_defaults:\n    file_type: parquet\n"
+        "  datasets:\n  - name: dcp_clean\n"
+    )
+    report = _check(products, templates)
+    gaps = {d.key: d.file_type_gaps for d in report.datasets if d.file_type_gaps}
+    assert list(gaps) == ["dcp_clean"]
+    [gap] = gaps["dcp_clean"]
+    assert gap.recipes == ["facilities/recipe"]
+    assert (
+        "dcp_clean 20250101 has no parquet file (files: config.json, dcp_clean.sql)"
+        in (gap.message)
+    )
+    assert "the newest version that has one is 20240101" in gap.message
+
+    section = doctor.version_health_section(report)
+    failed = [
+        line.text
+        for line in section.lines
+        if line.status == doctor_status.FAIL and "has no parquet" in line.text
+    ]
+    assert len(failed) == 1 and "unpinned in facilities/recipe" in failed[0]
+
+
+def test_pinned_input_is_not_checked_for_file_type(
+    store, products, templates, tmp_path
+):
+    root = tmp_path / "recipes"
+    _add_files(root, "dcp_clean", "20240101", "dcp_clean.parquet")
+    (root / "dcp_clean" / "20250101" / "dcp_clean.parquet").unlink()
+    _add_files(root, "dcp_clean", "20250101", "dcp_clean.sql")
+    (tmp_path / "products" / "facilities" / "recipe.yml").write_text(
+        "name: facilities\nproduct: db-facilities\nversion: 26v1\ninputs:\n"
+        "  dataset_defaults:\n    file_type: parquet\n"
+        "  datasets:\n  - name: dcp_clean\n    version: 20240101\n"
+    )
+    report = _check(products, templates)
+    assert not [d for d in report.datasets if d.file_type_gaps]

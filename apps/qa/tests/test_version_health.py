@@ -44,6 +44,7 @@ def test_frames_split_recipe_inputs_from_the_rest():
         "scheme": "major_minor",
         "freshest": "26v1",
         "skipped": "20230430: a date version",
+        "missing file type": "",
         "error": "",
     }
     assert list(others["dataset"]) == ["nysed_nonpublicenrollment"]

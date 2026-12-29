@@ -336,6 +336,10 @@ class Connector(VersionedConnector, arbitrary_types_allowed=True):
         except json.JSONDecodeError:
             return None
 
+    def get_file_names(self, key: str, version: str) -> list[str]:
+        """Names of the files directly in the version's folder."""
+        return sorted(self._version_files(key, version))
+
     def get_file_types(self, key: str, version: str) -> set[DatasetType]:
         """Dataset types of the version's files, by extension."""
         types = {

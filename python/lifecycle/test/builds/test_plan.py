@@ -60,8 +60,10 @@ def set_mock_recipes_connector(
 
     edm_recipes_mock = MagicMock(spec=ingest_datastore.Connector)
     edm_recipes_mock.conn_type = conn_type
-    # An ingest archive with nothing but a pg_dump, archive date and url unknown.
-    edm_recipes_mock.get_file_types = Mock(return_value={DatasetType.pg_dump})
+    # An ingest archive with a pg_dump and a csv, archive date and url unknown.
+    edm_recipes_mock.get_file_types = Mock(
+        return_value={DatasetType.pg_dump, DatasetType.csv}
+    )
     edm_recipes_mock.get_archive_date = Mock(return_value=None)
     edm_recipes_mock.get_url = Mock(return_value=None)
     edm_recipes_mock.get_preferred_file_type = Mock(
