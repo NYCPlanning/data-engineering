@@ -335,3 +335,20 @@ def test_in_build_imports_the_products_modules(tmp_path: Path, monkeypatch):
         assert importlib.import_module("productmod_for_test").X == 1
 
     assert sys.path == saved
+
+
+def test_stage_env_has_build_engine(
+    products_dir: Path, builds_store: Path, monkeypatch
+):
+    """Load runs a recipe's preprocessors, which can read BUILD_ENGINE (facdb does)."""
+    engine.register_build_databases(FakeDatabases({PRODUCT: "db-test"}))
+    monkeypatch.setenv("BUILD_ENGINE_SERVER", "postgresql://u:p@host:5432")
+    planned = _plan(products_dir)
+    _, recipe = run._pulled_recipe(planned.location)
+
+    env = run._stage_env(recipe, PRODUCT)
+
+    assert env["BUILD_ENGINE"] == (
+        "postgresql://u:p@host:5432/db-test"
+        f"?options=--search_path%3D{planned.schema_name},public"
+    )

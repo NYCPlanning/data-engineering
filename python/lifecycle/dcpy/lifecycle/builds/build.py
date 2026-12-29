@@ -74,6 +74,11 @@ def _set_duckdb_path(recipe: "plan.Recipe") -> None:
     logger.info(f"Set DUCKDB_PATH: {duckdb_path}")
 
 
+def build_engine_url(server: str, database: str, schema: str) -> str:
+    """BUILD_ENGINE: the build database's URL, searching the build's schema first."""
+    return f"{server}/{database}?options=--search_path%3D{schema},public"
+
+
 def _set_config_env(recipe: "plan.Recipe") -> None:
     """DBT_VARS, the build's resolved config, for its commands. Cleared for a recipe
     without config, so one build's values never reach another's commands."""
@@ -224,12 +229,11 @@ def run_single_command(
         and os.environ.get("BUILD_ENGINE_DB")
         and os.environ.get("BUILD_ENGINE_SCHEMA")
     ):
-        build_engine = (
-            f"{os.environ['BUILD_ENGINE_SERVER']}/"
-            f"{os.environ['BUILD_ENGINE_DB']}?"
-            f"options=--search_path%3D{os.environ['BUILD_ENGINE_SCHEMA']},public"
+        os.environ["BUILD_ENGINE"] = build_engine_url(
+            os.environ["BUILD_ENGINE_SERVER"],
+            os.environ["BUILD_ENGINE_DB"],
+            os.environ["BUILD_ENGINE_SCHEMA"],
         )
-        os.environ["BUILD_ENGINE"] = build_engine
 
     # Set BUILD_ENV_OUTPUT_DIR if build_directory is provided (needed for all commands)
     if build_directory:

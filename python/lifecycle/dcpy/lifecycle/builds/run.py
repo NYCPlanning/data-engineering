@@ -280,6 +280,16 @@ def _stage_env(recipe: Recipe, product_folder: str) -> dict[str, str | None]:
     databases = engine.build_databases()
     if databases:
         env["BUILD_ENGINE_DB"] = databases.database(product_folder)
+    # Load needs it too, not only the commands: a recipe's preprocessors can read it at
+    # import (facdb's do).
+    server = os.environ.get("BUILD_ENGINE_SERVER")
+    database = env.get("BUILD_ENGINE_DB") or os.environ.get("BUILD_ENGINE_DB")
+    if server and database:
+        from dcpy.lifecycle.builds import build as build_build
+
+        env["BUILD_ENGINE"] = build_build.build_engine_url(
+            server, database, str(env["BUILD_ENGINE_SCHEMA"])
+        )
     return env
 
 
