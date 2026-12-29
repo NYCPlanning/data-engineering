@@ -84,6 +84,35 @@ def _cache_entries(datasets: list[InputDataset], cache_dir: Path) -> set[Path]:
     return found
 
 
+def _pull_and_import(ds: InputDataset, cache_dir: Path, engines) -> ImportedDataset:
+    """Pull a dataset and load it. A dataset the cache doesn't have is pulled into the run's
+    own folder, and kept in the cache afterward only if it's small (input_cache.settle)."""
+    limit = input_cache.max_entry_bytes()
+    staging = config.local_data_path_for_stage(LIFECYCLE_STAGE)
+    if (
+        limit is None
+        or not (ds.is_resolved and ds.source)
+        or staging.resolve() == cache_dir.resolve()
+    ):
+        file_path = data_loader.pull_dataset(ds, stage=LIFECYCLE_STAGE, root=cache_dir)
+        return import_dataset(ds, file_path, engines)
+
+    try:
+        cached = input_cache.entry(cache_dir, data_loader.pull_dir(ds, cache_dir))
+        staged = input_cache.entry(staging, data_loader.pull_dir(ds, staging))
+    except Exception as e:
+        logger.debug(f"No input cache entry for {ds.id}: {e}")
+        file_path = data_loader.pull_dataset(ds, stage=LIFECYCLE_STAGE, root=cache_dir)
+        return import_dataset(ds, file_path, engines)
+
+    root = cache_dir if cached.exists() else staging
+    file_path = data_loader.pull_dataset(ds, stage=LIFECYCLE_STAGE, root=root)
+    imported = import_dataset(ds, file_path, engines)
+    if root == staging:
+        input_cache.settle(staged, cached, limit)
+    return imported
+
+
 def load_source_data_from_resolved_recipe(
     recipe_or_path: "plan.Recipe | Path",
     clear_pg_schema: bool = True,
@@ -176,11 +205,8 @@ def load_source_data_from_resolved_recipe(
             and cache.table_exists(table_name)
         )
         if not use_cached:  # business as usual. Pull data and load it.
-            file_path = data_loader.pull_dataset(
-                ds, stage=LIFECYCLE_STAGE, root=cache_dir
-            )
-            imported_datasets[ds.id][str(ds.version)] = import_dataset(
-                ds, file_path, engines
+            imported_datasets[ds.id][str(ds.version)] = _pull_and_import(
+                ds, cache_dir, engines
             )
         else:
             assert cache is not None

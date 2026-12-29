@@ -14,6 +14,7 @@ def _setting(client: duckdb_utils.DuckDBClient, name: str):
 def no_duckdb_env(monkeypatch):
     monkeypatch.delenv("DUCKDB_MEMORY_LIMIT", raising=False)
     monkeypatch.delenv("DUCKDB_THREADS", raising=False)
+    monkeypatch.delenv("DUCKDB_MAX_TEMP_DIRECTORY_SIZE", raising=False)
 
 
 def test_client_honours_memory_and_thread_env_vars(tmp_path, monkeypatch):
@@ -23,6 +24,13 @@ def test_client_honours_memory_and_thread_env_vars(tmp_path, monkeypatch):
     # DuckDB reports memory_limit in binary units: 1GB == 953.6 MiB
     assert _setting(client, "memory_limit") == "953.6 MiB"
     assert _setting(client, "threads") == 1
+
+
+def test_client_caps_spill_files_next_to_the_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("DUCKDB_MAX_TEMP_DIRECTORY_SIZE", "1GB")
+    client = duckdb_utils.DuckDBClient(db_path=tmp_path / "x.duckdb", schema="s")
+    assert _setting(client, "max_temp_directory_size") == "953.6 MiB"
+    assert _setting(client, "temp_directory") == str(tmp_path / "x.duckdb.tmp")
 
 
 def test_client_uses_duckdb_defaults_without_env_vars(tmp_path, no_duckdb_env):

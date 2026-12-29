@@ -134,3 +134,18 @@ def test_sensor_sweeps(runs):
         result = run_data.lifecycle_run_dirs(build_sensor_context(instance=instance))
     assert result.skip_message == "Deleted 1 run dir(s); 0 left"
     assert not (runs / failed).exists()
+
+
+def test_a_runs_first_op_deletes_other_runs_dirs_even_failed_ones(runs, monkeypatch):
+    monkeypatch.setenv(run_data.KEEP_FAILED_ENV_VAR, "3600")
+    with DagsterInstance.ephemeral() as instance:
+        failed = _add_run(instance, DagsterRunStatus.FAILURE)
+        started = _add_run(instance, DagsterRunStatus.STARTED)
+        _dir(runs, failed)
+        _dir(runs, started)
+        assert run_data.sweep(instance) == {}
+
+        result = two_ops.execute_in_process(instance=instance)
+
+        assert result.success
+        assert set(run_dirs.run_dirs()) == {started, result.run_id}

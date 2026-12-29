@@ -3,9 +3,11 @@ product: cscl
 version: 26d  # set once: export filenames derive from it ({{ version }})
 duckdb_filename: cscl.duckdb
 # Load and dbt both read these (profiles.yml, dcpy.utils.duckdb). The runner's 8 GiB is shared with
-# another run, and GEOS allocates outside DuckDB's limit.
+# another run, and GEOS allocates outside DuckDB's limit. Spill files are capped to keep the
+# runner's disk for the database.
 env:
   DUCKDB_MEMORY_LIMIT: 2GB
+  DUCKDB_MAX_TEMP_DIRECTORY_SIZE: 3GB
   DUCKDB_THREADS: "2"
 
 # The LDF documents the change between two LION releases, and its header also needs

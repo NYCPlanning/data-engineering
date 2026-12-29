@@ -77,6 +77,10 @@ class DuckDBClient:
         # the build is. Unset means DuckDB's own defaults.
         if memory_limit := os.environ.get("DUCKDB_MEMORY_LIMIT"):
             config["memory_limit"] = memory_limit
+        # Spill files go to `<db_path>.tmp`, DuckDB's default, so they sit in the build dir and
+        # go with it; this caps them.
+        if max_temp := os.environ.get("DUCKDB_MAX_TEMP_DIRECTORY_SIZE"):
+            config["max_temp_directory_size"] = max_temp
         if threads := os.environ.get("DUCKDB_THREADS"):
             config["threads"] = int(threads)
         self.conn = duckdb.connect(str(db_path), config=config)

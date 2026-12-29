@@ -7,6 +7,11 @@ immutable, so a later build reuses the folder (dcpy.connectors.ingest_datastore)
 Pruning is on when DCPY_LIFECYCLE_CACHE_DIR or DCPY_LIFECYCLE_CACHE_MAX_GIB is set; the cap
 defaults to 3 GiB. Before a load, `prepare` marks the versions the build needs as used (the
 folder's mtime), then deletes the least recently used others until the cache is under the cap.
+A dataset not in the cache yet is pulled into the run's own folder first (`settle`): after the
+load it moves into the cache, unless it's bigger than DCPY_LIFECYCLE_CACHE_MAX_ENTRY_GIB
+(default a quarter of the cap), when it's deleted instead, so one large input never takes the
+cache's room or outlives the load.
+
 It never deletes:
 - a version the build needs,
 - a version used within DCPY_LIFECYCLE_CACHE_IN_USE_SECONDS (default an hour), which another
@@ -29,6 +34,7 @@ from dcpy.utils.logging import logger
 
 MAX_GIB_ENV = "DCPY_LIFECYCLE_CACHE_MAX_GIB"
 DEFAULT_MAX_GIB = 3.0
+MAX_ENTRY_GIB_ENV = "DCPY_LIFECYCLE_CACHE_MAX_ENTRY_GIB"
 IN_USE_SECONDS_ENV = "DCPY_LIFECYCLE_CACHE_IN_USE_SECONDS"
 DEFAULT_IN_USE_SECONDS = 3600
 PARTIAL_SUFFIX = ".partial"
@@ -41,6 +47,15 @@ def max_bytes() -> int | None:
     if not gib and not os.environ.get(config.CACHE_DIR_ENV):
         return None
     return int(float(gib or DEFAULT_MAX_GIB) * 1024**3)
+
+
+def max_entry_bytes() -> int | None:
+    """The size above which an input isn't kept in the cache, or None when pruning is off."""
+    cap = max_bytes()
+    if cap is None:
+        return None
+    gib = os.environ.get(MAX_ENTRY_GIB_ENV)
+    return int(float(gib) * 1024**3) if gib else cap // 4
 
 
 def in_use_seconds() -> float:
@@ -173,3 +188,24 @@ def prepare(cache_dir: Path, needed: Iterable[Path]) -> list[Path]:
     if cap is None:
         return []
     return prune(cache_dir, cap, needed, in_use=in_use_seconds())
+
+
+def settle(staged: Path, cached: Path, limit: int) -> bool:
+    """After a load from `staged` (a dataset pulled into the run's folder): move it to `cached`
+    when it's within `limit` bytes, else delete it. Returns whether it was kept."""
+    size, _ = _scan(staged)
+    keep = size <= limit
+    if keep and not cached.exists():
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            staged.rename(cached)
+            return True
+        except OSError:
+            logger.warning(f"Input cache: couldn't move {staged} to {cached}")
+    shutil.rmtree(staged, ignore_errors=True)
+    if not keep:
+        logger.info(
+            f"Input cache: {cached.name} is {size / 1024**3:.2f} GiB, over the "
+            f"{limit / 1024**3:.2f} GiB an entry may take: not kept after the load"
+        )
+    return keep and cached.exists()
