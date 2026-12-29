@@ -21,23 +21,17 @@ def test_expected_files_cover_flat_files_ldf_and_district_gdb():
     assert not off & set(expected) - {"LDF.dat", "LDF.header"}
 
 
-def test_found_files_lists_only_top_level_files(monkeypatch):
-    keys = ["cscl_etl/26d/", "cscl_etl/26d/SND.txt", "cscl_etl/26d/x.gdb/a.gdbtable"]
-    monkeypatch.setattr(
-        bps.s3, "list_objects", lambda bucket, prefix: [{"Key": k} for k in keys]
-    )
-    assert bps.found_files("26d") == {"SND.txt"}
-
-
 def test_missing_inputs_lists_missing_files_and_lion_gdb(monkeypatch):
     expected = bps.expected_files("26d")
-    monkeypatch.setattr(bps, "found_files", lambda v: set(expected) - {"SND.txt"})
+    monkeypatch.setattr(
+        bps.prod_files, "list_files", lambda v: set(expected) - {"SND.txt"}
+    )
     monkeypatch.setattr(bps, "url_exists", lambda url: False)
     assert bps.missing_inputs("26d") == [
         "cscl_etl/26d/SND.txt",
         bps.LION_GDB_URL.format(version="26d"),
     ]
-    monkeypatch.setattr(bps, "found_files", lambda v: set(expected))
+    monkeypatch.setattr(bps.prod_files, "list_files", lambda v: set(expected))
     monkeypatch.setattr(bps, "url_exists", lambda url: True)
     assert bps.missing_inputs("26d") == []
 

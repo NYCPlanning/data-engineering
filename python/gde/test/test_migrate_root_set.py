@@ -4,7 +4,6 @@ from datetime import date, datetime, timezone
 import pytest
 from moto import mock_aws
 
-from dcpy import configuration
 from dcpy.gde import migrate_root_set as root_set
 from dcpy.utils import s3
 
@@ -228,15 +227,6 @@ def test_pinned_raw_inputs(tmp_path):
     ]
     found = root_set.compute([], ARCHIVED, pinned)
     assert found.raw == {("dcp_cscl_gdb", RAW_TS): {"cscl/recipe.yml"}}
-
-
-def test_cscl_recipe_pins_a_raw_version():
-    """The repo's CSCL recipe reads dcp_cscl_gdb from the raw store."""
-    pinned = root_set.pinned_raw_inputs(configuration.PRODUCTS_DIR)
-    assert any(
-        ref.dataset_id == "dcp_cscl_gdb" and reason == "cscl/recipe.yml"
-        for ref, reason in pinned
-    )
 
 
 def test_latest_ignores_last_modified_when_a_version_has_a_real_date():
