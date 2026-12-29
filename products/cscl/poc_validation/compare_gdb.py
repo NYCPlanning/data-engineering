@@ -8,7 +8,7 @@ Run from the products/cscl directory:
 The GDBs, their layers and the version are resolved from recipe.yml. By default:
     dev:  each layer's parquet, <BUILD_DIR>/parquet/<input>.parquet (exports.tables):
           what the package stage writes into the FGDB
-    prod: edm-private/cscl_etl/<version>/<filename>  (fetched to <QA_DIR>/prod/)
+    prod: GR's delivery, cscl_etl/<version>/<filename> in edm.private  (fetched to <QA_DIR>/prod/)
 
 Both sides are linear, by the same code: our parquet holds the build's linear geometry,
 and prod's layers are read through dcpy.geospatial.curves as the build reads its sources
@@ -71,6 +71,7 @@ from pathlib import Path
 import exports
 import geopandas as gpd
 import pandas as pd
+import prod_files
 import typer
 from paths import parquet_dir, prod_files_dir, validation_dir
 from pyogrio import read_dataframe
@@ -81,12 +82,10 @@ from dcpy.geospatial.gdb import fgdb
 from dcpy.geospatial.gdb import report as gdb_report
 from dcpy.geospatial.gdb.write import layer_geometry_type
 from dcpy.lifecycle.builds import plan
-from dcpy.utils import s3
 from dcpy.utils.logging import logger
 
 OUTPUT_DIR = validation_dir()
 LION_OUTPUTS_SEED_PATH = Path("seeds/lion_outputs.csv")
-PROD_BUCKET = "edm-private"
 
 # Layers with a known, already-understood structural diff - the layer note gets a
 # "KNOWN: " prefix instead of reading like a fresh problem every run.
@@ -384,7 +383,7 @@ def run(
         None,
         "--prod-version",
         "-v",
-        help="Prod CSCL version under edm-private/cscl_etl/. Defaults to recipe version.",
+        help="Prod CSCL version, as in cscl_etl/<version>/. Defaults to recipe version.",
     ),
     dev: Path | None = typer.Option(
         None,
@@ -431,11 +430,8 @@ def run(
         if prod is not None:
             prod_path = prod
         else:
-            prod_path = prod_files_dir() / filename
-            prod_path.parent.mkdir(parents=True, exist_ok=True)
-            key = f"cscl_etl/{version}/{filename}"
-            logger.info(f"Fetching prod GDB s3://{PROD_BUCKET}/{key}")
-            s3.download_file(PROD_BUCKET, key, prod_path)
+            logger.info(f"Fetching prod GDB {prod_files.location(version)}{filename}")
+            prod_path = prod_files.download(version, filename, prod_files_dir())
 
         logger.info(f"dev:  {tables.resolve()} ({len(dev_layers)} layers)")
         logger.info(f"prod: {prod_path.resolve()}")

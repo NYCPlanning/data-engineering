@@ -12,7 +12,7 @@ See [Design Doc Appendix A](./design_doc.md#appendix-a-conceptsterminology)
 
 ## Source Data
 
-All source datasets (per version) come from the same gdb file. See any "dcp_cscl" ingest templates for an example of how to add additional layers.
+All source layers come from one gdb: the ETL Working GDB in GR's delivery for the release (see [Setup](#setup)), read straight from the inbox with no ingest. To add a layer, add a `cscl_etl` input to `recipe.yml` with its `custom.layer_name` (`load_engine: curves` if it has curved geometry).
 
 ## Organization of models
 
@@ -33,7 +33,7 @@ This workflow is written for the fixed-width text outputs (Geosupport inputs). G
 Basically, for a new file output, you must
 - [setup](#setup):
   - make sure we have "prod" files from GR. Prod outputs live [here](https://nyco365.sharepoint.com/:f:/r/sites/NYCPLANNING/itd/edm/Shared%20Documents/DOCUMENTATION/GRU/CSCL/ETL?csf=1&web=1&e=XfVWF2).
-  - put said "prod" files in `edm-private/cscl-etl/{version}/`.
+  - put said "prod" files in GR's delivery, `cscl_etl/{version}/` (see [Setup](#setup)).
   - create a "dat" formatting csv in `./seeds/text_formatting`.
     - if this is not a "dat" file with formatting rules for fields, strict field lengths, etc, you might need to make a tweak to `./poc_validation/prod_data_loader.py`. Look at cases like "enders", "last_word" in both `recipe.yml` and how they're handled (based on file format, and formatting) in prod_data_loader.
   - add them to `recipe.yml`: the table in `exports.tables` (with its `where`/`order_by`), and the file in the `package` section's `flat_files` entries (`archive: flat_files.zip`). See others as examples. The entry's `custom.formatting` names the formatting csv seed prod's file is parsed with (QA reads it; packaging formats with `layout`).
@@ -51,11 +51,11 @@ Basically, for a new file output, you must
 
 When GR has a new release, they will put files in a folder [here](https://nyco365.sharepoint.com/:f:/r/sites/NYCPLANNING/itd/edm/Shared%20Documents/DOCUMENTATION/GRU/CSCL/ETL?csf=1&web=1&e=XfVWF2)
 
-**All files should be downloaded, ETL Working GDB should be zipped, then they should be uploaded to `edm-private/cscl_etl/{version}`. Norm for version here is lowercase letter.** This is where
-- ingest template looks for a working gdb to ingest
-- `./poc_validation/build_prod_snapshot.py` (using `prod_data_loader.py`'s parsers) looks for prod outputs to turn into the prod snapshot used for comparison.
+**All files should be downloaded and uploaded, as they are, to the recipes bucket's inbox, `recipes/inbox/cscl_etl/{version}/` (the `edm.private` connector's `cscl_etl`; `edm-private/cscl_etl/{version}/` on DigitalOcean, where 26c and earlier were delivered). Norm for version here is lowercase letter. The ETL Working GDB goes up as its folder, `ETL Working GDB.gdb/`, not zipped.** This is where
+- the build reads its source layers: every GDB input in `recipe.yml` is `cscl_etl` from `edm.private`, at the build's own version (`version_env_var: VERSION`), `custom.filename: ETL Working GDB.gdb`. Planning fails if the release's folder isn't there.
+- the QA stage (`poc_validation/prod_files.py`) and `./poc_validation/build_prod_snapshot.py` (using `prod_data_loader.py`'s parsers) look for prod outputs to compare against and to turn into the prod snapshot.
 
-Then build the release's prod snapshot: run the "CSCL - Prod snapshot" workflow (`cscl_prod_snapshot.yml`) with the version. It lists what it expects in `edm-private/cscl_etl/{version}/` (plus `nyclion_{version}.zip` on the DCP website) and fails if anything is missing, and it refuses to replace an existing snapshot unless `overwrite` is checked. The recipe input `dcp_cscl_production_outputs` takes the build's own version, so bumping `version` in `recipe.yml` is the only edit; a CI build for a version with no snapshot fails right after planning and says to run the workflow (`python poc_validation/build_prod_snapshot.py check-snapshot -v {version}` checks it locally).
+Then build the release's prod snapshot: run the "CSCL - Prod snapshot" workflow (`cscl_prod_snapshot.yml`) with the version. It lists what it expects in `cscl_etl/{version}/` (plus `nyclion_{version}.zip` on the DCP website) and fails if anything is missing, and it refuses to replace an existing snapshot unless `overwrite` is checked. The recipe input `dcp_cscl_production_outputs` takes the build's own version, so bumping `version` in `recipe.yml` is the only edit; a CI build for a version with no snapshot fails right after planning and says to run the workflow (`python poc_validation/build_prod_snapshot.py check-snapshot -v {version}` checks it locally).
 
 Formatting csvs are then created. I've copied and pasted from the old etl design doc, then done some editing. When done, you should have these columns:
 | header | used in formatting macro | used in prod_data_loader |
@@ -281,7 +281,7 @@ when it's bumped, since nothing ties them together automatically.
 
 ### Validating
 
-GR archives their own `LDF.dat` and `LDF.header` in `edm-private/cscl_etl/<version>/`, so
+GR delivers their own `LDF.dat` and `LDF.header` in `cscl_etl/<version>/` (see [Setup](#setup)), so
 this output has direct ground truth — unlike most others, no separate prod pull is needed.
 
 The prior release's citywide LION and LDF header - what `int__ldf_nodes.sql`/
@@ -411,28 +411,16 @@ Run local commands from `products/cscl` with direnv loaded (see
 
 A release has two inputs, and both have to be in place before you build:
 
-- **The source**: CSCL's ETL Working GDB for this release, ingested into `edm-recipes`.
+- **The source**: CSCL's ETL Working GDB for this release, in GR's delivery.
 - **Prod**: GR's legacy-pipeline outputs for the same release, which QA compares against.
 
 ### 1. Preconditions
 
 1. **GR delivers the legacy outputs** (see [Setup](#setup)). Everything for the release goes
-   in `edm-private/cscl_etl/<v>/`: the flat files, the LDF, and the zipped ETL Working
-   GDB. The prod snapshot also downloads `nyclion_<v>.zip` from the DCP website, so that
-   has to be published too.
-2. **Ingest the source GDB** (`ingest_templates/dcp_cscl_gdb.yml`). The template reads
-   `recipes/inbox/qa_app/inbox/dcp_cscl_gdb/<v>/ETL Working GDB.gdb.zip` (`edm-recipes/inbox/...` on DigitalOcean). That's the QA
-   app's inbox, not `cscl_etl/<v>/`, so upload the zip there too. Then either:
-   - use the QA app's **Inbox Ingest** page (`dcp_cscl_gdb`, version `<v>`), **checking
-     "Tag as latest"**, which is off by default; or
-   - run the **Ingest Single Dataset** workflow (`ingest_single.yml`) with dataset
-     `dcp_cscl_gdb`, version `<v>`, and `latest` left checked.
-
-   The tag matters because the recipe doesn't pin the GDB: it loads whatever
-   `edm-recipes/raw/dcp_cscl_gdb/latest/` points to. Raw versions are named by ingest
-   timestamp (the latest so far is `2026-09-17T14:26:25...`). The per-layer datasets
-   (`edm-recipes/datasets/dcp_cscl_centerline/<v>/` etc.) carry the clean version.
-3. **Product metadata**: nothing to bump. The lion datasets' BYTES links and descriptions
+   in `recipes/inbox/cscl_etl/<v>/`: the flat files, the LDF, and the ETL Working GDB
+   folder, which is also the build's source: nothing to ingest. The prod snapshot also
+   downloads `nyclion_<v>.zip` from the DCP website, so that has to be published too.
+2. **Product metadata**: nothing to bump. The lion datasets' BYTES links and descriptions
    are rendered with the version packaged, and packaging and distributing default to the
    newest published version.
 
@@ -442,7 +430,7 @@ Run the **"CSCL - Prod snapshot"** workflow
 ([`cscl_prod_snapshot.yml`](../../.github/workflows/cscl_prod_snapshot.yml)) with `version`
 set to `<v>`:
 
-- `version`: lowercase, as in `edm-private/cscl_etl/`.
+- `version`: lowercase, as in `cscl_etl/`.
 - `overwrite`: leave it off. It refuses to replace an existing snapshot unless this is
   checked. Turn it on only to rebuild a snapshot on purpose (e.g. after adding a new output).
 - `dev_image`: off, unless you're testing a branch image.
@@ -460,8 +448,9 @@ checks that it exists.
 
 Make a branch and edit `recipe.yml`:
 
-- **The top-level `version:`** (`26c` -> `26d`). Everything else follows it: the prod
-  snapshot input (`dcp_cscl_production_outputs`, `version_env_var: VERSION`) and every
+- **The top-level `version:`** (`26c` -> `26d`). Everything else follows it: the source
+  GDB and the prod snapshot inputs (`cscl_etl` and `dcp_cscl_production_outputs`,
+  `version_env_var: VERSION`) and every
   export filename that embeds the release (`nyclion_{{ version }}.zip` x4,
   `v{{ version | upper }}_Districts.gdb.zip` x43). Those names have to match prod's for the
   QA comparisons to line up. `build.yml`'s `version` input overrides it for a one-off build.
@@ -536,8 +525,7 @@ The stages, with times from a recent run (about 27 min in total):
 **Good**: every step is green. The step summary has the timings,
 `validation_summary.csv`, the diffs report table (with deltas against main) and the
 source freshness report. Check `flat_files/attachments/source_data_versions.csv` in the package
-folder: `dcp_cscl_gdb` should be the timestamp of your step 1 ingest, and
-`dcp_cscl_production_outputs` should be `<v>`.
+folder: `cscl_etl` and `dcp_cscl_production_outputs` should both be `<v>`.
 
 ### 5. Reading QA
 

@@ -1,5 +1,5 @@
 """
-The legacy pipeline's production outputs: pulling them from edm-private (`pull`, used by
+The legacy pipeline's production outputs: pulling them from GR's delivery (`pull`, used by
 the QA stage's file comparisons) and parsing them into tables, which
 build_prod_snapshot.py writes into the production_outputs parquet bundle.
 
@@ -14,11 +14,11 @@ from typing import Literal, Protocol
 
 import exports
 import pandas as pd
+import prod_files
 import typer
 from paths import prod_files_dir
 
 from dcpy.lifecycle.builds import plan
-from dcpy.utils import s3
 
 LOAD_FOLDER = prod_files_dir()
 
@@ -130,7 +130,7 @@ def load_datasets(sink: Sink, datasets: list[str], folder: Path):
 
 
 def load_flat_files(sink: Sink, version: str, local_folder: Path) -> list[str]:
-    """Download this release's flat files from edm-private and load each one; returns
+    """Download this release's flat files from GR's delivery and load each one; returns
     the datasets loaded."""
     # compare_file: false datasets (e.g. ldf_base/ldf_header) have no prod file to load -
     # their `filename` is dev's own export name, not something GR archives. `_pull`
@@ -143,11 +143,7 @@ def load_flat_files(sink: Sink, version: str, local_folder: Path) -> list[str]:
 
     for dataset in datasets:
         file_name = datasets_by_name[dataset].file_name
-        s3.download_file(
-            "edm-private",
-            f"cscl_etl/{version}/{file_name}",
-            local_folder / file_name,
-        )
+        prod_files.download(version, file_name, local_folder)
 
     load_datasets(sink, datasets, local_folder)
     return datasets
@@ -170,11 +166,7 @@ def load_citywide_lion(sink: Sink, version: str, table_name: str, local_folder: 
     frames = []
     for dataset in lion_datasets:
         local_path = local_folder / version / dataset.file_name
-        s3.download_file(
-            "edm-private",
-            f"cscl_etl/{version}/{dataset.file_name}",
-            local_path,
-        )
+        prod_files.download(version, dataset.file_name, local_path.parent)
         assert dataset.formatting_path, f"{dataset.name} has no formatting csv"
         frames.append(parse_file(local_path, formatting_path=dataset.formatting_path))
 
@@ -195,7 +187,7 @@ def load_prod_ldf(sink: Sink, version: str, local_folder: Path):
         ("LDF.header", "ldf_header"),
     ]:
         local_path = local_folder / version / file_name
-        s3.download_file("edm-private", f"cscl_etl/{version}/{file_name}", local_path)
+        prod_files.download(version, file_name, local_path.parent)
         with open(local_path) as f:
             rows = [line.rstrip("\n") for line in f if line.strip()]
         bad = {len(r) for r in rows} - {100}
@@ -212,7 +204,7 @@ def _district_gdb_filename(version: str) -> str:
     Capitalization is inconsistent with everywhere else this script deals with
     `version`: the S3 folder segment stays lowercase (cscl_etl/26c/...) but the file
     itself only uppercases the trailing release letter - confirmed against the real
-    object at cscl_etl/26c/v26C_Districts.gdb.zip, not a documented convention.
+    file at cscl_etl/26c/v26C_Districts.gdb.zip, not a documented convention.
     """
     return f"v{version[:-1]}{version[-1].upper()}_Districts.gdb.zip"
 
@@ -273,11 +265,7 @@ def _pull(
         if not output.compare_file:
             print(f"skipping {output.file_name}: compare_file is off in recipe.yml")
             continue
-        s3.download_file(
-            "edm-private",
-            f"cscl_etl/{version}/{output.file_name}",
-            local_folder / output.file_name,
-        )
+        prod_files.download(version, output.file_name, local_folder)
 
 
 if __name__ == "__main__":

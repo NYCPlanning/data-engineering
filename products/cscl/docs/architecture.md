@@ -24,8 +24,7 @@ flowchart TD
         leg_legacy["from legacy production outputs"]:::legacy
     end
 
-    gdb["ETL Working GDB, exported from CSCL by GR"]
-    ingest["Ingest: dcp_cscl_gdb template, archived to edm-recipes"]
+    gdb["ETL Working GDB, exported from CSCL by GR: inbox cscl_etl/{version}/ (edm.private)"]
     prev["Previous release: citywide LION and LDF header (dcp_cscl_temp_mock_previous_release)"]:::legacy
     load["Load: one table per GDB layer; curved layers as a linear table plus table_arcs"]
     duckdb[("cscl.duckdb")]
@@ -38,7 +37,7 @@ flowchart TD
     package["Package section: flat_files.zip; FGDBs re-curved on one xy grid, with Esri metadata; shapefiles; docs"]
     upload["Upload: the build, package and QA folders"]
 
-    etl["edm-private/cscl_etl/{version}/: flat files and Districts FGDB"]:::legacy
+    etl["inbox cscl_etl/{version}/: flat files and Districts FGDB"]:::legacy
     web["nyclion_{version}.zip on the DCP website"]:::legacy
     snapshot["Prod snapshot workflow: production_outputs.zip"]:::legacy
     po[("production_outputs schema")]:::legacy
@@ -46,7 +45,7 @@ flowchart TD
     qa["QA stage: diffs, file and FGDB comparisons, district review, freshness, metadata drift"]
     vo["validation_output/"]
 
-    gdb --> ingest --> load --> duckdb
+    gdb --> load --> duckdb
     prev --> load
     duckdb --> stg --> int --> prod
     seeds --> int
@@ -147,10 +146,11 @@ Which arcs each layer is re-curved from (`arcs` on its `exports.tables` entry in
 ### Plan and load
 
 - **What**: `builds plan` resolves the recipe into `recipe.lock.yml` (input versions; the
-  prod snapshot takes the build's own version through `version_env_var: VERSION`).
+  source GDB and the prod snapshot take the build's own version through
+  `version_env_var: VERSION`).
   `builds load` downloads each input and loads it into `cscl.duckdb`.
-- **Inputs**: 57 layers of `dcp_cscl_gdb` (the ETL Working GDB, archived by
-  [`ingest_templates/dcp_cscl_gdb.yml`](../../../ingest_templates/dcp_cscl_gdb.yml)),
+- **Inputs**: 58 layers of `cscl_etl` (the ETL Working GDB folder in GR's delivery for the
+  build's version, read from `edm.private` with no ingest),
   the two previous-release CSVs, and `dcp_cscl_production_outputs` (file type
   `parquet_bundle`: each parquet in the zip becomes a table in schema
   `production_outputs`).
@@ -257,7 +257,7 @@ flowchart TD
         leg_legacy["from legacy production outputs"]:::legacy
     end
 
-    etl["edm-private/cscl_etl/{version}/"]:::legacy
+    etl["inbox cscl_etl/{version}/ (edm.private)"]:::legacy
     web["nyclion_{version}.zip, DCP website"]:::legacy
     snap["build_prod_snapshot.py via cscl_prod_snapshot.yml"]:::legacy
     bundle["edm-private datasets/dcp_cscl_production_outputs/{version}/production_outputs.zip"]:::legacy
