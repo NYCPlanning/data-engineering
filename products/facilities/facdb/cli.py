@@ -237,8 +237,6 @@ def _cli_export():
         (output_dir / folder).mkdir(parents=True, exist_ok=True)
 
     shutil.copy("facdb/metadata.yml", output_dir / "metadata.yml")
-    shutil.copy("build_metadata.json", output_dir / "build_metadata.json")
-    shutil.copy("source_data_versions.csv", output_dir / "source_data_versions.csv")
 
     pg = postgres.PostgresClient()
 

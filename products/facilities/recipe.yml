@@ -290,7 +290,7 @@ stage_config:
         run: python -m facdb.cli reformat_facdb
         command_type: shell
       - name: dbt_deps
-        run: dbt deps
+        run: '[ -d dbt_packages ] || dbt deps'
         command_type: shell
       - name: dbt_test
         run: dbt test
