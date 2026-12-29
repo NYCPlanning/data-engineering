@@ -84,7 +84,9 @@ def _cache_entries(datasets: list[InputDataset], cache_dir: Path) -> set[Path]:
     return found
 
 
-def _pull_and_import(ds: InputDataset, cache_dir: Path, engines) -> ImportedDataset:
+def _pull_and_import(
+    ds: InputDataset, cache_dir: Path, engines: Mapping[str, Engine]
+) -> ImportedDataset:
     """Pull a dataset and load it. A dataset the cache doesn't have is pulled into the run's
     own folder, and kept in the cache afterward only if it's small (input_cache.settle)."""
     limit = input_cache.max_entry_bytes()
