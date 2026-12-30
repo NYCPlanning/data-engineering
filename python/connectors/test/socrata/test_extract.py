@@ -1,3 +1,4 @@
+import csv
 from unittest import mock
 
 import pytest
@@ -99,8 +100,9 @@ def iter_then_raise(chunk: bytes):
     raise requests.exceptions.ChunkedEncodingError("connection broken")
 
 
+@mock.patch("dcpy.connectors.socrata.extract._get_number_columns", return_value=set())
 @mock.patch("dcpy.connectors.socrata.extract._socrata_request")
-def test_download_streams_the_export_to_disk(socrata_request, tmp_path):
+def test_download_streams_the_export_to_disk(socrata_request, _, tmp_path):
     response = mock.Mock()
     response.iter_content.return_value = [b"route_id\n", b"B1\n", b"B2\n"]
     socrata_request.return_value = response
@@ -111,6 +113,39 @@ def test_download_streams_the_export_to_disk(socrata_request, tmp_path):
     assert path.read_bytes() == b"route_id\nB1\nB2\n"
     assert socrata_request.call_args.args[0].endswith(f"/v3/views/{UID}/export.csv")
     assert socrata_request.call_args.kwargs["stream"] is True
+
+
+@mock.patch("dcpy.connectors.socrata.extract._socrata_request")
+def test_download_strips_formatting_from_number_columns_only(socrata_request, tmp_path):
+    export = mock.Mock()
+    export.iter_content.return_value = [
+        b'"Name","Total Units","Budget","Spent","Fee"\n',
+        b'"A, B","1,320","$-5,297,376","82.38%","$1,000"\n',
+        b'"line\nbreak",,"$380.39","0%",\n',
+    ]
+    metadata = mock.Mock()
+    metadata.json.return_value = {
+        "columns": [
+            {"name": "Name", "dataTypeName": "text"},
+            {"name": "Total Units", "dataTypeName": "number"},
+            {"name": "Budget", "dataTypeName": "number"},
+            {"name": "Spent", "dataTypeName": "number"},
+            {"name": "Fee", "dataTypeName": "text"},
+        ]
+    }
+    socrata_request.side_effect = [export, metadata]
+
+    path = tmp_path / "projects.csv"
+    extract.download(ORG, UID, "csv", path)
+
+    with open(path, newline="") as f:
+        rows = list(csv.reader(f))
+    assert rows == [
+        ["Name", "Total Units", "Budget", "Spent", "Fee"],
+        ["A, B", "1320", "-5297376", "82.38", "$1,000"],
+        ["line\nbreak", "", "380.39", "0", ""],
+    ]
+    assert [p.name for p in tmp_path.iterdir()] == ["projects.csv"]
 
 
 def test_query_url_rejects_shapefile():

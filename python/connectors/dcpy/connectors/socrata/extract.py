@@ -1,3 +1,4 @@
+import csv
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -116,6 +117,38 @@ def _download_query_csv(org: Org, uid: str, path: Path, where: str | None) -> No
             )
 
 
+# The export writes number columns the way the site displays them, e.g. "$1,402" or "82.38%".
+DISPLAY_SYMBOLS = str.maketrans("", "", "$,%")
+NUMBER_TYPES = {"number", "money", "percent"}
+
+
+def _get_number_columns(org: Org, uid: str) -> set[str]:
+    """Display names (the export's headers) of a dataset's number columns."""
+    columns = _socrata_request(get_metadata_url(org, uid), "GET").json()["columns"]
+    return {c["name"] for c in columns if c["dataTypeName"] in NUMBER_TYPES}
+
+
+def _strip_number_formatting(path: Path, number_columns: set[str]) -> None:
+    """Rewrite a csv with plain numbers in `number_columns`. Text columns keep their symbols."""
+    # some datasets have geometries longer than the default field limit
+    csv.field_size_limit(1_000_000_000)
+    plain_path = path.with_name(f"{path.name}.plain")
+    with (
+        open(path, encoding="utf-8", newline="") as formatted,
+        open(plain_path, "w", encoding="utf-8", newline="") as plain,
+    ):
+        reader = csv.reader(formatted)
+        writer = csv.writer(plain, lineterminator="\n")
+        header = next(reader, [])
+        writer.writerow(header)
+        indices = [i for i, name in enumerate(header) if name in number_columns]
+        for row in reader:
+            for i in indices:
+                row[i] = row[i].translate(DISPLAY_SYMBOLS)
+            writer.writerow(row)
+    plain_path.replace(path)
+
+
 def download(
     org: Org,
     uid: str,
@@ -146,3 +179,8 @@ def download(
     # streamed to disk, so a large download never has to fit in memory
     with open(path, "wb") as f:
         _write_stream(response, f)
+
+    if format == "csv":
+        number_columns = _get_number_columns(org, uid)
+        if number_columns:
+            _strip_number_formatting(path, number_columns)
