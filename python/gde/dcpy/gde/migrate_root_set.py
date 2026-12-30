@@ -9,14 +9,17 @@ A dataset version is in the root set when
   `recipe.inputs.datasets`, or, when it names none, its `source_data_versions.csv` rows
   (`schema_name`, `v`). Only inputs from the recipes store count: `edm.recipes.datasets`, the
   legacy `edm.recipes`, or no source at all.
+- a current product recipe (`products/*/recipe.yml`) pins it: an input from the recipes store with
+  a literal version (not `freshest`, `version_env_var` or a template), so a pin no build has
+  used yet is copied too.
 - it's the latest archived version of its dataset (by archive date, see archived_versions),
   templated or not, so the next build finds what it would have found on DigitalOcean.
 
 Inputs read straight from the raw store (`source: edm.recipes.raw_datasets`, CSCL's) name a raw
 folder, `raw/<id>/<timestamp>/`, not a processed version. They're kept apart, in `RootSet.raw`:
-those a build record's build_metadata.json names, and those a current product recipe
-(`products/*/recipe.yml`, directly or through `dataset_defaults`) pins, so a pinned version is
-copied before any build has used it.
+those a build record's build_metadata.json names, and those a current product recipe pins
+(directly or through `dataset_defaults`), so a pinned version is copied before any build has
+used it.
 
 The same set is the GC root for a later prune: a version outside it, older than a grace period,
 was used by no build and isn't any dataset's latest. Gathering (DigitalOcean listings and reads)
@@ -171,17 +174,31 @@ def raw_inputs(record: BuildRecord) -> list[InputRef]:
     return _dedupe(r for r in refs if r.source in RAW_SOURCES)
 
 
-def recipe_raw_inputs(recipe: dict) -> list[InputRef]:
-    """A parsed recipe.yml's raw-store inputs with a pinned version, a dataset's own `source`
-    first, else `inputs.dataset_defaults.source`. Deduplicated."""
+def _recipe_inputs(recipe: dict) -> list[InputRef]:
+    """A parsed recipe.yml's inputs with a literal version, a dataset's own `source` first, else
+    `inputs.dataset_defaults.source`. Not `freshest`, `version_env_var` or templated ones."""
     recipe_inputs = recipe.get("inputs") or {}
     default = (recipe_inputs.get("dataset_defaults") or {}).get("source")
-    refs = [
+    return [
         InputRef(d["name"], str(d["version"]), d.get("source") or default)
         for d in recipe_inputs.get("datasets") or []
-        if isinstance(d, dict) and d.get("name") and d.get("version")
+        if isinstance(d, dict)
+        and d.get("name")
+        and d.get("version")
+        and not d.get("version_env_var")
+        and str(d["version"]) != "freshest"
+        and "{" not in str(d["version"])
     ]
-    return _dedupe(r for r in refs if r.source in RAW_SOURCES)
+
+
+def recipe_raw_inputs(recipe: dict) -> list[InputRef]:
+    """A parsed recipe.yml's raw-store inputs with a pinned version. Deduplicated."""
+    return _dedupe(r for r in _recipe_inputs(recipe) if r.source in RAW_SOURCES)
+
+
+def recipe_pinned_inputs(recipe: dict) -> list[InputRef]:
+    """A parsed recipe.yml's recipes-store inputs with a pinned version. Deduplicated."""
+    return _dedupe(r for r in _recipe_inputs(recipe) if r.source in RECIPES_SOURCES)
 
 
 def _dedupe(refs: Iterable[InputRef]) -> list[InputRef]:
@@ -236,7 +253,7 @@ class RootSet:
     @property
     def build_used(self) -> frozenset[tuple[str, str]]:
         """Those some build record used."""
-        return self._used_by(lambda r: r != LATEST_REASON)
+        return self._used_by(lambda r: r != LATEST_REASON and not _is_recipe(r))
 
     @property
     def published_pairs(self) -> frozenset[tuple[str, str]]:
@@ -245,8 +262,12 @@ class RootSet:
 
     @property
     def latest_only(self) -> frozenset[tuple[str, str]]:
-        """Latest versions no build used."""
+        """Latest or pinned versions no build used."""
         return self.pairs - self.build_used
+
+
+def _is_recipe(reason: str) -> bool:
+    return reason.rsplit("/", 1)[-1] == RECIPE_FILE
 
 
 def latest_version(found: dict[str, Archive]) -> str:
@@ -266,10 +287,18 @@ def compute(
     records: Iterable[BuildRecord],
     archived: Archived,
     pinned_raw: Iterable[tuple[InputRef, str]] = (),
+    pinned: Iterable[tuple[InputRef, str]] = (),
 ) -> RootSet:
     """The root set (see the module docstring), from the build records, what's archived, and
-    the raw versions current recipes pin (each with the recipe naming it)."""
+    the raw and recipes-store versions current recipes pin (each with the recipe naming it)."""
     result = RootSet()
+    for ref, reason in pinned:
+        if ref.version in archived.get(ref.dataset_id, {}):
+            result.add(ref.dataset_id, ref.version, reason)
+        else:
+            result.unresolved.setdefault((ref.dataset_id, ref.version), set()).add(
+                reason
+            )
     for ref, reason in pinned_raw:
         result.add_raw(ref.dataset_id, ref.version, reason)
     for record in records:
@@ -416,6 +445,15 @@ def archived_versions(
 def pinned_raw_inputs(products_dir: Path) -> list[tuple[InputRef, str]]:
     """The raw versions `products_dir/*/recipe.yml` pin, each with its recipe's path relative to
     `products_dir`. A recipe that isn't plain YAML is skipped with a warning."""
+    return _pinned(products_dir, recipe_raw_inputs)
+
+
+def pinned_inputs(products_dir: Path) -> list[tuple[InputRef, str]]:
+    """The recipes-store versions `products_dir/*/recipe.yml` pin, as pinned_raw_inputs."""
+    return _pinned(products_dir, recipe_pinned_inputs)
+
+
+def _pinned(products_dir: Path, read) -> list[tuple[InputRef, str]]:
     found = []
     for path in sorted(products_dir.glob(f"*/{RECIPE_FILE}")):
         name = str(path.relative_to(products_dir))
@@ -425,7 +463,7 @@ def pinned_raw_inputs(products_dir: Path) -> list[tuple[InputRef, str]]:
             logger.warning(f"Skipping {name}, not plain YAML: {e}")
             continue
         if isinstance(recipe, dict):
-            found += [(ref, name) for ref in recipe_raw_inputs(recipe)]
+            found += [(ref, name) for ref in read(recipe)]
     return found
 
 
@@ -438,13 +476,15 @@ def gather(
     products_dir: Path | None = None,
 ) -> tuple[RootSet, Archived]:
     """The root set from DigitalOcean (reads only), and what's archived there. `products_dir`
-    (configuration.PRODUCTS_DIR unless given) holds the recipes whose raw pins count."""
+    (configuration.PRODUCTS_DIR unless given) holds the recipes whose pins count."""
     records = build_records(client, publishing_bucket, prefixes)
     archived = archived_versions(client, recipes_bucket)
-    pinned = pinned_raw_inputs(products_dir or configuration.PRODUCTS_DIR)
+    products_dir = products_dir or configuration.PRODUCTS_DIR
+    pinned_raw = pinned_raw_inputs(products_dir)
+    pinned = pinned_inputs(products_dir)
     logger.info(
         f"Root set: {len(records)} build records, "
         f"{sum(len(v) for v in archived.values())} archived dataset versions, "
-        f"{len(pinned)} raw versions pinned in recipes"
+        f"{len(pinned_raw)} raw and {len(pinned)} recipes-store versions pinned in recipes"
     )
-    return compute(records, archived, pinned), archived
+    return compute(records, archived, pinned_raw, pinned), archived

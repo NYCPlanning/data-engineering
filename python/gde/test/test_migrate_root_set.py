@@ -229,6 +229,36 @@ def test_pinned_raw_inputs(tmp_path):
     assert found.raw == {("dcp_cscl_gdb", RAW_TS): {"cscl/recipe.yml"}}
 
 
+def test_pinned_inputs(tmp_path):
+    (tmp_path / "ff").mkdir()
+    (tmp_path / "ff" / "recipe.yml").write_text(
+        "inputs:\n  dataset_defaults:\n    source: edm.recipes.datasets\n"
+        "  datasets:\n"
+        "  - name: dcp_pop_acs\n    version: '2024'\n"
+        "  - name: fresh\n    version: freshest\n"
+        "  - name: env\n    version: '1'\n    version_env_var: V\n"
+        "  - name: templated\n    version: '{{ version }}'\n"
+        "  - name: unversioned\n"
+        f"  - name: raw\n    version: '{RAW_TS}'\n    source: {RAW}\n"
+        "  - name: gone\n    version: '9'\n"
+    )
+    pinned = root_set.pinned_inputs(tmp_path)
+    assert [(r.dataset_id, r.version) for r, _ in pinned] == [
+        ("dcp_pop_acs", "2024"),
+        ("gone", "9"),
+    ]
+    archived = {
+        "dcp_pop_acs": {
+            "2023": root_set.Archive(_at("2024-01-01"), 1),
+            "2024": root_set.Archive(_at("2023-01-01"), 1),
+        }
+    }
+    found = root_set.compute([], archived, pinned=pinned)
+    assert found.reasons[("dcp_pop_acs", "2024")] == {"ff/recipe.yml"}
+    assert found.unresolved == {("gone", "9"): {"ff/recipe.yml"}}
+    assert ("dcp_pop_acs", "2024") not in found.build_used
+
+
 def test_latest_ignores_last_modified_when_a_version_has_a_real_date():
     found = {
         "26a": root_set.Archive(_at("2026-01-01"), 1, "config"),
