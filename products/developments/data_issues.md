@@ -43,6 +43,7 @@ intermediate output, not yet confirmed directly).
 | [DEVDB-HNY-09](#devdb-hny-09) | HNY | Geocodes from different runs drop matches | Watch | 26Q2.1 |
 | [DEVDB-SRC-01](#devdb-src-01) | Source data | `20260812_internal` HNY archive is Open Data | Open | 26Q2 |
 | [DEVDB-SRC-02](#devdb-src-02) | Source data | A few COs DOB emailed aren't in Open Data | Open | 26Q2.1 |
+| [DEVDB-SRC-03](#devdb-src-03) | Source data | Open Data added about 400,000 BIS jobs, mostly from 1989-1999 | Open | 26Q4 test build |
 
 ---
 
@@ -481,3 +482,29 @@ Two new buildings whose only CO is in the emailed file:
 
 **What is still open:** whether Open Data leaves these out by mistake or because DOB voided them.
 That's a question for DOB.
+
+### DEVDB-SRC-03
+
+**Open Data added about 400,000 BIS jobs, mostly from 1989-1999** · Open · Last verified 26Q4 test
+build · Evidence: measured
+
+`dob_bis_applications/20261025` has 401,598 jobs that `20261018` doesn't, and all but a few were
+filed from 1989 to 1999. Rows filed before 2000 went from 21 to 463,033. Any build that uses
+`20261025` or later picks these jobs up.
+
+Compared with published 26Q2.1, in the
+[26Q4 test build](https://github.com/NYCPlanning/data-engineering/actions/runs/51146271459):
+
+| | 26Q2.1 | 26Q4 test build |
+|---|---|---|
+| Jobs in `devdb.csv` | 807,652 | 893,876 |
+| BIS jobs filed before 2000 | 4 | 86,117 |
+| `classa_net` total in `devdb.csv` | 891,774 | 986,784 |
+
+1,411 of the jobs filed before 2000 are new in the external `HousingDB_post2010`, with a
+`ClassANet` total of 924. Most of the added jobs are inactive, and that file leaves those out.
+
+The build keeps these jobs for now.
+
+**What is still open:** whether the Housing team wants them in the product, and whether DOB means
+the addition to be permanent.
