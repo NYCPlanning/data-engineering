@@ -111,9 +111,9 @@ def mock_request_get(
 
     test_files = {
         "https://www.bklynlibrary.org/locations/json": "bpl_libraries.json",
-        "https://data.cityofnewyork.us/api/views/w7w3-xahh/rows.csv": "dca_operatingbusinesses.csv",
+        "https://data.cityofnewyork.us/api/v3/views/w7w3-xahh/export.csv": "dca_operatingbusinesses.csv",
         "https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/pad_24a.zip": "pad_24a.zip",
-        "https://health.data.ny.gov/api/views/izta-vnpq/rows.csv": "nysdoh_nursinghomes.csv",
+        "https://health.data.ny.gov/api/v3/views/izta-vnpq/export.csv": "nysdoh_nursinghomes.csv",
         "https://data.cityofnewyork.us/api/views/w7w3-xahh.json": "dca_operatingbusinesses_metadata.json",
         "https://services.arcgis.com/1xFZPtKn1wKC6POA/ArcGIS/rest/services/National_Register_Building_Listings/FeatureServer": "arcfs_metadata.json",
         "https://services.arcgis.com/1xFZPtKn1wKC6POA/ArcGIS/rest/services/National_Register_Building_Listings_Zero/FeatureServer": "arcfs_metadata_no_layers.json",

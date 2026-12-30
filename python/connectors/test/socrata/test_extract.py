@@ -109,7 +109,7 @@ def test_download_streams_the_export_to_disk(socrata_request, tmp_path):
     extract.download(ORG, UID, "csv", path)
 
     assert path.read_bytes() == b"route_id\nB1\nB2\n"
-    assert socrata_request.call_args.args[0].endswith(f"/views/{UID}/rows.csv")
+    assert socrata_request.call_args.args[0].endswith(f"/v3/views/{UID}/export.csv")
     assert socrata_request.call_args.kwargs["stream"] is True
 
 

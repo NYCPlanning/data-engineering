@@ -25,7 +25,7 @@ def get_download_url(org: Org, uid: str, format: ValidFormat) -> str:
     base_url = _get_base_url(org)
     match format:
         case "csv":
-            url = f"{base_url}/views/{uid}/rows.csv"
+            url = f"{base_url}/v3/views/{uid}/export.csv"
         case "geojson":
             url = f"{base_url}/geospatial/{uid}?method=export&format=GeoJSON"
         case "shapefile":
