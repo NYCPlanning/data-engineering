@@ -3,6 +3,7 @@
 Compares all indicator CSVs across two build versions to identify differences.
 """
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -67,8 +68,12 @@ def get_build_paths() -> tuple[Path, Path]:
     # The loaded EDDE dataset has a "dataset_files" subdirectory containing the actual CSVs
     old_build_path = Path(edde_data.destination) / "dataset_files"
 
-    # Get new build path from current build output directory (using build_name, not version)
-    new_build_path = get_build_dir(PRODUCT_NAME, current_build_name) / "dataset_files"
+    if "BUILD_ENV_OUTPUT_DIR" in os.environ:
+        new_build_path = Path(os.environ["BUILD_ENV_OUTPUT_DIR"]) / "dataset_files"
+    else:
+        new_build_path = (
+            get_build_dir(PRODUCT_NAME, current_build_name) / "dataset_files"
+        )
 
     logger.info(f"Previous EDDE version (loaded): {edde_version_key}")
     logger.info(f"Current build version: {current_version}")
