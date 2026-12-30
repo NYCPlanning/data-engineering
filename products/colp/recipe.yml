@@ -39,6 +39,9 @@ exports:
     - name: ipis_hnum_errors
       format: csv
       group: qaqc
+    - name: ipis_hnum_fixes
+      format: csv
+      group: qaqc
     - name: ipis_bbl_errors
       format: csv
       group: qaqc
