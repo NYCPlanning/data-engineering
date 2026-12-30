@@ -233,6 +233,9 @@ def all_indicators(
                 year, geo = ind_csv_parts
             else:
                 geo = ind_csv_parts[0]
+            # e.g. demographics_0812.csv, every geography in one file
+            if geo not in GEOS:
+                continue
 
             logger.info(f"      Loading {file.name} (geo={geo}, year={year})")
 
@@ -316,12 +319,15 @@ def compare_builds():
     # - If 2025 is zero and 2026 is not zero: use inf or a large value
     # - Otherwise: normal percent change calculation
     # Use numpy's divide with where parameter to handle division by zero safely
+    # As float arrays: on object-dtype Series, np.divide ignores `where`
+    old_values = pd.to_numeric(comparison["2025"], errors="coerce").to_numpy(float)
+    new_values = pd.to_numeric(comparison["2026"], errors="coerce").to_numpy(float)
     comparison["pct_change"] = (
         np.divide(
-            (comparison["2026"] - comparison["2025"]),
-            comparison["2025"],
-            out=np.zeros_like(comparison["2025"], dtype=float),
-            where=comparison["2025"] != 0,
+            new_values - old_values,
+            old_values,
+            out=np.zeros_like(old_values),
+            where=old_values != 0,
         )
         * 100
     )
