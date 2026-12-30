@@ -9,8 +9,8 @@ import config
 import geopandas as gp
 import pandas as pd
 
-from dcpy.lifecycle.builds import load
 from dcpy.geospatial import parquet
+from dcpy.lifecycle.builds import load
 from dcpy.utils.logging import logger
 
 
