@@ -1,0 +1,20 @@
+id: dob_now_approved_permits
+
+attributes:
+  name: "DOB NOW: Build – Approved Permits"
+  description: >-
+    List of all approved construction permits in DOB NOW except for Electrical, Elevator, and
+    Limited Alteration Application (LAA) which have their own datasets.
+  url: https://data.cityofnewyork.us/Housing-Development/DOB-NOW-Build-Approved-Permits/rbx6-tga4/about_data
+
+ingestion:
+  source:
+    type: socrata
+    org: nyc
+    uid: rbx6-tga4
+    format: csv
+    # Socrata retired the export endpoint (rows.csv) for this portal
+    download_from: query
+  file_format:
+    type: csv
+    dtype: str

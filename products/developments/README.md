@@ -87,4 +87,5 @@ If HPD sends an extract before publishing on Open Data, archive it as `hpd_hny_u
 - [ ] `dob_now_cofos` -> from [Open Data](https://data.cityofnewyork.us/Housing-Development/DOB-NOW-Certificate-of-Occupancy/pkdm-hqz6), covers March 2021 onward. Updated by the weekly data sync.
 - [ ] `dob_cofos` -> frozen at `20260107`, safe to ignore. DOB used to email it. It's still needed for certificates from before March 2021. See [DEVDB-SRC-02](data_issues.md#devdb-src-02).
 - [ ] `dob_now_applications` -> DOB contacts us via email that the data is ready, the data is downloaded from the DOB FTP using credentials, manually uploaded to DO and archived through ingest
-- [ ] `dob_now_permits` -> DOB contacts us via email that the data is ready, the data is downloaded from the DOB FTP using credentials, manually uploaded to DO and archived through ingest
+- [ ] `dob_now_approved_permits` -> from [Open Data](https://data.cityofnewyork.us/Housing-Development/DOB-NOW-Build-Approved-Permits/rbx6-tga4). Updated by the weekly data sync.
+- [ ] `dob_now_permits` -> frozen at `20260630`, safe to ignore. DOB used to send it by FTP. It's still used for the few permits that aren't on Open Data. See [DEVDB-SRC-04](data_issues.md#devdb-src-04).

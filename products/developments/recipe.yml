@@ -46,7 +46,11 @@ inputs:
       import_as: hpd_hny_units_by_building
     - name: hpd_historical_units_by_building
     - name: dob_now_applications
+    # frozen: DOB no longer needs to send new files, dob_now_approved_permits is more complete.
+    # Kept for the few jobs with permits that aren't on Open Data
     - name: dob_now_permits
+      version: 20260630
+    - name: dob_now_approved_permits
     # frozen: DOB no longer needs to email new files, dob_now_cofos has COs from 2021-03 on
     - name: dob_cofos
       version: 20260107
