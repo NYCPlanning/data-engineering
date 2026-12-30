@@ -543,3 +543,51 @@ def test_cached_input_is_used_in_place(tmp_path, monkeypatch):
     )
     assert (cached / "a.csv").exists()
     assert not staged.exists()
+
+
+def test_big_input_read_by_several_layers_is_pulled_once(tmp_path, monkeypatch):
+    from dcpy.lifecycle import config
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(config.CACHE_DIR_ENV, str(cache))
+    monkeypatch.setenv(input_cache.MAX_ENTRY_GIB_ENV, "0.000001")
+    monkeypatch.setitem(config.CONF, "local_data_path", str(tmp_path / "run"))
+    recipe = MagicMock()
+    recipe.name = "Tester"
+    recipe.inputs.datasets = [
+        InputDataset(
+            id="gdb",
+            version="v1",
+            source="registered",
+            file_type=recipes.DatasetType.csv,
+            destination=InputDatasetDestination.file,
+            import_as=layer,
+        )
+        for layer in ["one", "two", "three"]
+    ]
+    downloads = []
+
+    def pull_dataset(ds, stage, root):
+        path = root / ds.id / ds.version
+        if not path.exists():
+            downloads.append(path)
+            path.mkdir(parents=True)
+            (path / "a.csv").write_bytes(b"x" * 2000)
+        return path / "a.csv"
+
+    with (
+        patch.object(
+            load.data_loader,
+            "pull_dir",
+            side_effect=lambda ds, root: root / ds.id / ds.version,
+        ),
+        patch.object(load.data_loader, "pull_dataset", side_effect=pull_dataset),
+    ):
+        load.load_source_data_from_resolved_recipe(
+            recipe, target_schema="build_schema", _write_metadata_file=False
+        )
+
+    staged = config.local_data_path_for_stage(load.LIFECYCLE_STAGE) / "gdb" / "v1"
+    assert downloads == [staged]
+    assert not staged.exists()
+    assert not (cache / "gdb").exists()

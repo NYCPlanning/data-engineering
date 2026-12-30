@@ -84,11 +84,22 @@ def _cache_entries(datasets: list[InputDataset], cache_dir: Path) -> set[Path]:
     return found
 
 
+def _last_uses(datasets: list[InputDataset]) -> list[bool]:
+    """Per dataset, whether it's the last of the recipe's inputs to read its pull."""
+    keys = [(ds.source, ds.id, str(ds.version), ds.file_type) for ds in datasets]
+    last = {k: i for i, k in enumerate(keys)}
+    return [last[k] == i for i, k in enumerate(keys)]
+
+
 def _pull_and_import(
-    ds: InputDataset, cache_dir: Path, engines: Mapping[str, Engine]
+    ds: InputDataset,
+    cache_dir: Path,
+    engines: Mapping[str, Engine],
+    last_use: bool = True,
 ) -> ImportedDataset:
     """Pull a dataset and load it. A dataset the cache doesn't have is pulled into the run's
-    own folder, and kept in the cache afterward only if it's small (input_cache.settle)."""
+    own folder, and kept in the cache afterward only if it's small (input_cache.settle).
+    Several inputs can read one pull (a gdb's layers): only the `last_use` settles it."""
     limit = input_cache.max_entry_bytes()
     staging = config.local_data_path_for_stage(LIFECYCLE_STAGE)
     if (
@@ -110,7 +121,7 @@ def _pull_and_import(
     root = cache_dir if cached.exists() else staging
     file_path = data_loader.pull_dataset(ds, stage=LIFECYCLE_STAGE, root=root)
     imported = import_dataset(ds, file_path, engines)
-    if root == staging:
+    if root == staging and last_use:
         input_cache.settle(staged, cached, limit)
     return imported
 
@@ -193,7 +204,9 @@ def load_source_data_from_resolved_recipe(
     input_cache.prepare(cache_dir, _cache_entries(recipe.inputs.datasets, cache_dir))
 
     imported_datasets: dict[str, dict[str, ImportedDataset]] = defaultdict(dict)
-    for ds in recipe.inputs.datasets:
+    for ds, last_use in zip(
+        recipe.inputs.datasets, _last_uses(recipe.inputs.datasets), strict=True
+    ):
         # source_data_versions is keyed by dataset id, so a multi-layer source (one
         # id imported under several `import_as` names) reports every layer as cached
         # once any one of them is. Confirm the table is really there before using it.
@@ -208,7 +221,7 @@ def load_source_data_from_resolved_recipe(
         )
         if not use_cached:  # business as usual. Pull data and load it.
             imported_datasets[ds.id][str(ds.version)] = _pull_and_import(
-                ds, cache_dir, engines
+                ds, cache_dir, engines, last_use
             )
         else:
             assert cache is not None
