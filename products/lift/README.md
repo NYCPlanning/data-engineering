@@ -35,7 +35,6 @@ when DCAS sends a new revision.
 | `hpd_limited_affordability_areas` | `edm-private` | Limited Affordability Area boundaries |
 | `hpd_poa_commitments` | `edm-private` | HPD's Points of Agreement (POA) commitments tracker, by BBL |
 | `dcp_housing_ahft` | `edm-private` | DCP's Affordable Housing Fair Share (AHFT) tracker - housing production stats and rank, by community district |
-| `dcp_nta2020` | `edm-recipes` | NTA names and boundaries; no longer used in any model (see Limitations) |
 | `cityhall_public_sites_for_housing` | `edm-private` | City Hall's "Public Sites for Housing" tracker - redevelopment strategy/priority/cost fields, by BBL |
 
 DCAS assembles the extract on their side from several IPIS tables plus a block of PLUTO fields
@@ -167,11 +166,6 @@ short/long split like the data dictionary implies (`poa` = "short description", 
 likely a dropped leading zero on the lot number somewhere upstream. `stg__hpd_poa_commitments`
 doesn't try to guess the correct value, so this row silently fails to join to any LIFT bbl; worth
 raising with HPD if/when the mapping above gets confirmed.
-
-**`dcp_nta2020` is no longer used anywhere in the pipeline.** It's a leftover from the prior
-NTA-based rezoning crosswalk (replaced, then removed entirely in favor of HPD's new BBL-keyed POA
-commitments tracker) - still an input in `recipe.yml` and can be dropped if nothing else picks it
-up.
 
 **The Public Sites for Housing field mapping is unconfirmed - raise these at the City Hall
 meeting.** The mapping was supplied by email (2026-09-21) and applied naively, without back-and-
