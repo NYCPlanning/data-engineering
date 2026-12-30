@@ -360,6 +360,17 @@ requests.
 - de-tools has a connectors page: every configured connector and every source host, with a
   button to check connectivity from inside the VNet (`dcpy doctor --network`).
 
+## Runners
+
+Undecided; the options and a proposal are in [RUNNERS.md](RUNNERS.md). Whatever we pick:
+
+- One run's failure (memory, disk, a crash) never takes another run with it.
+- Deploying code never kills a running run.
+- Any run can be re-executed from its failed op, whatever happened to the machine it ran on:
+  op outputs and stage hand-offs live in blob or Postgres, never only on a runner's disk.
+- Each product declares its size once; the runner and the tools' caps follow from it.
+- The webserver shows every run's logs.
+
 ## Migration
 
 Product builds move first: on Azure they read recipes from DigitalOcean, reachable from our
