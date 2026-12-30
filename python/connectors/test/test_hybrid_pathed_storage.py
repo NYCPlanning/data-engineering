@@ -154,3 +154,30 @@ def test_s3_push_writes_azure_safe_metadata(create_buckets, tmp_path: Path):
     assert raw == {"date_created": "d"}
     md = conn.get_metadata("f.txt")
     assert md["date-created"] == md["Date_Created"] == "d"
+
+
+@pytest.mark.parametrize("root_folder", ["", "root"])
+def test_s3_get_subfolders_lists_folders_in_one_call(create_buckets, root_folder):
+    from dcpy.utils import s3
+
+    from .conftest import TEST_BUCKET
+
+    base = f"{root_folder}/" if root_folder else ""
+    for key in ["publish/26v1/a/b.csv", "publish/26v2/a.csv", "publish/loose.txt"]:
+        s3.client().put_object(Bucket=TEST_BUCKET, Key=f"{base}{key}", Body=b"x")
+    conn = PathedStorageConnector.from_storage_kwargs(
+        conn_type="test",
+        storage_backend=StorageType.S3,
+        s3_bucket=TEST_BUCKET,
+        root_folder=root_folder,
+        _validate_root_path=False,
+    )
+    calls = []
+    conn.storage.root_path.client.client.meta.events.register(
+        "before-call.s3", lambda model, **_: calls.append(model.name)
+    )
+
+    assert sorted(conn.get_subfolders("publish")) == ["26v1", "26v2"]
+    assert calls == ["ListObjectsV2"]
+    assert conn.get_subfolders("publish/") == conn.get_subfolders("publish")
+    assert conn.get_subfolders("missing") == []
