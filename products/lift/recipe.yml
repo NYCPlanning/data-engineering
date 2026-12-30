@@ -75,6 +75,7 @@ inputs:
       import_as: cpdb_projects_poly
       custom:
         filename: cpdb_projects_poly.shp.zip
+        stage: build
     - name: cpdb
       source: edm.publishing.published
       version: freshest
@@ -82,6 +83,7 @@ inputs:
       import_as: cpdb_projects_points
       custom:
         filename: cpdb_projects_pts.shp.zip
+        stage: build
 
 exports:
   output_folder: output
