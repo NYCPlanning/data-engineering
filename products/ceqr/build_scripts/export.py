@@ -85,9 +85,6 @@ def export():
 
     pg_client = postgres.PostgresClient()
 
-    # copy build metadata
-    shutil.copy("build_metadata.json", OUTPUT_DIR / "build_metadata.json")
-
     # export dataset versions table
     dataset_versions = pg_client.read_table_df("dataset_versions")
     dataset_versions_export_path = (OUTPUT_DIR / "dataset_versions").with_suffix(".csv")

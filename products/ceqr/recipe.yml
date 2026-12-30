@@ -98,7 +98,7 @@ stage_config:
   builds.build:
     commands:
       - name: dbt_deps
-        run: dbt deps
+        run: '[ -d dbt_packages ] || dbt deps'
         command_type: shell
       - name: dbt_seeds
         run: dbt build --select config.materialized:seed --indirect-selection=cautious --full-refresh
