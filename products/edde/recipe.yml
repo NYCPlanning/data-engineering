@@ -11,8 +11,6 @@ inputs:
   - name: edde
     version: freshest
     source: edm.publishing.published
-    custom:
-      stage: build  # the published version's build output, not all its stages
 
   - name: doi_evictions_geocoded # 3.09 (geocoded version)
     version: freshest

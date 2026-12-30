@@ -175,6 +175,14 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         )
         return self._config.key_factory(key, version, version_parts)
 
+    @property
+    def default_read_stage(self) -> str | None:
+        """The stage a recipe input reads when it names none: a draft's or published
+        version holds its build's stage folders, and inputs want the build's output."""
+        if self._config.folder_name in ("draft", "publish"):
+            return LAYOUT.CONTENT_STAGE
+        return None
+
     def version_path(self, key: str, version: str, **kwargs) -> str:
         """Where a product version sits in this store."""
         return self._path(self._key(key, version, kwargs))

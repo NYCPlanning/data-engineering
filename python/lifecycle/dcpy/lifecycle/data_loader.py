@@ -55,13 +55,16 @@ def pull_dataset(
 
     ds.custom["file_type"] = ds.file_type or "Other"
     connector = connectors.pull[ds.source]
+    pull_conf = dict(ds.custom)
+    if read_stage := getattr(connector, "default_read_stage", None):
+        pull_conf.setdefault("stage", read_stage)
 
     pull_res = connector.pull(
         key=ds.id,
         version=ds.version,
         destination_path=dest_dir_override
         or pull_dir(ds, root or config.local_data_path_for_stage(stage)),
-        **ds.custom,
+        **pull_conf,
     )
     logger.info(f"Pulled {ds.id} to {pull_res['path']}.")
     return pull_res["path"].absolute()

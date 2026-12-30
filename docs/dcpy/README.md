@@ -397,6 +397,8 @@ Promoting a build copies the whole build, stage folders and all, into the draft,
 copies the whole draft. Reading a file from a draft or published version reads its `build/`
 folder (`LAYOUT.files_path`; pass `stage=` to a connector for another), which is where a build's
 output and `build_metadata.json` are.
+A recipe input from a draft or published version reads that folder too, a whole folder or one
+file (`custom: {stage: package}` picks another).
 
 Builds are disposable: on Azure, a lifecycle management rule on the storage account deletes blobs
 under `builds/` 90 days after they were last modified. That's storage account config, not dcpy

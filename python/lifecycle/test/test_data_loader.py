@@ -212,3 +212,48 @@ def test_load_dataset_into_engine_picks_the_loader_by_engine_name(
 
     with pytest.raises(Exception, match="No loader for engine 'sqlite'"):
         data_loader.load_dataset_into_engine(ds, "sqlite", engine, tmp_path)
+
+
+def test_pull_dataset_reads_a_published_versions_build_output(
+    create_buckets, tmp_path, monkeypatch
+):
+    """A published version holds its build's stage folders: an input that names no stage
+    gets the build's output, not the whole version."""
+    from dcpy.connectors.hybrid_pathed_storage import (
+        PathedStorageConnector,
+        StorageType,
+    )
+    from dcpy.lifecycle import config, connector_registry
+    from dcpy.lifecycle.stores.connectors import PublishedConnector
+    from dcpy.lifecycle.stores.models import LAYOUT, PublishKey
+    from dcpy.utils import s3
+
+    from .conftest import TEST_BUCKET
+
+    root = LAYOUT.path(PublishKey("prev", "26v1"))
+    for key in ["build/dataset_files/a.csv", "package/prev/dataset_files/a.csv"]:
+        s3.client().put_object(Bucket=TEST_BUCKET, Key=f"{root}/{key}", Body=b"x\n1\n")
+    published = PublishedConnector.create(
+        storage=PathedStorageConnector.from_storage_kwargs(
+            conn_type="edm.publishing.published",
+            storage_backend=StorageType.S3,
+            s3_bucket=TEST_BUCKET,
+            s3_endpoint_url="https://s3.amazonaws.com",  # where moto intercepts
+            root_folder="",
+            _validate_root_path=False,
+        )
+    )
+    connector_registry.connectors.register(
+        published, conn_type="edm.publishing.published"
+    )
+    monkeypatch.setattr(config, "local_data_path_for_stage", lambda _: tmp_path)
+    ds = InputDataset(
+        id="prev", version="26v1", source="edm.publishing.published", file_type="csv"
+    )
+    try:
+        path = data_loader.pull_dataset(ds, stage="builds.load")
+    finally:
+        connector_registry.reload()
+
+    assert (path / "dataset_files" / "a.csv").exists()
+    assert not (path / "package").exists()
