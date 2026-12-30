@@ -97,7 +97,8 @@ def disk_report(run_key: str) -> str | None:
     if root is None:
         return None
     path = root / _checked_key(run_key)
-    free = shutil.disk_usage(root if root.exists() else root.parent).free
+    existing = next(p for p in (root, *root.parents) if p.exists())
+    free = shutil.disk_usage(existing).free
     return (
         f"Disk: run dir {path} is {_size(path) / 1024**3:.2f} GiB, "
         f"{free / 1024**3:.2f} GiB free"

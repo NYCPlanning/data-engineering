@@ -83,3 +83,10 @@ def test_disk_report_names_the_run_dir_size_and_free_space(lifecycle_env, tmp_pa
     report = run_dirs.disk_report("run-1")
     assert report is not None
     assert "run-1 is 0.00 GiB" in report and "GiB free" in report
+
+
+def test_disk_report_before_any_run_dir_exists(lifecycle_env, tmp_path):
+    monkeypatch, _ = lifecycle_env
+    monkeypatch.setenv(run_dirs.RUNS_DIR_ENV, str(tmp_path / "data" / "runs"))
+    report = run_dirs.disk_report("run-1")
+    assert report is not None and "GiB free" in report
