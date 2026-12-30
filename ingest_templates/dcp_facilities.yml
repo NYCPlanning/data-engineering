@@ -1,4 +1,5 @@
 id: dcp_facilities
+version_scheme: major_minor
 
 attributes:
   name: Facilities Database (FacDB)

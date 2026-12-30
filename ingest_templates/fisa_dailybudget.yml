@@ -1,4 +1,5 @@
 id: fisa_dailybudget
+version_scheme: date
 
 attributes:
   name: FISA Daily Budget
