@@ -16,6 +16,9 @@ dependencies = [
     "dagster-postgres",
     "dagster-webserver",
     "PyYAML",
+    # product build commands: edde's data checks (pytest) and packager (simplejson)
+    "pytest",
+    "simplejson",
 ]
 
 [tool.uv.sources]

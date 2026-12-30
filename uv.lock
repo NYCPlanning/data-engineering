@@ -1420,7 +1420,9 @@ dependencies = [
     { name = "dcpy-lifecycle", extra = ["geo"] },
     { name = "dcpy-product-metadata" },
     { name = "dcpy-services", extra = ["migrations"] },
+    { name = "pytest" },
     { name = "pyyaml" },
+    { name = "simplejson" },
 ]
 
 [package.metadata]
@@ -1432,7 +1434,9 @@ requires-dist = [
     { name = "dcpy-lifecycle", extras = ["geo"], editable = "python/lifecycle" },
     { name = "dcpy-product-metadata", editable = "python/product-metadata" },
     { name = "dcpy-services", extras = ["migrations"], editable = "python/services" },
+    { name = "pytest" },
     { name = "pyyaml" },
+    { name = "simplejson" },
 ]
 
 [[package]]
