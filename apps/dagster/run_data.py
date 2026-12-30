@@ -27,6 +27,7 @@ from dagster import (
     DagsterInstance,
     DagsterRunStatus,
     DefaultSensorStatus,
+    HookContext,
     OpExecutionContext,
     RunsFilter,
     SensorEvaluationContext,
@@ -61,19 +62,20 @@ def use_run_dir(context: OpExecutionContext) -> None:
             context.log.info(f"Deleted the lifecycle data dir of run {other} ({why})")
 
 
-def _log_disk(context) -> None:
-    key = context.run.root_run_id or context.run_id
+def _log_disk(context: HookContext) -> None:
+    run = context.instance.get_run_by_id(context.run_id)
+    key = (run and run.root_run_id) or context.run_id
     if report := run_dirs.disk_report(key):
         context.log.info(report)
 
 
 @success_hook
-def log_disk_on_success(context) -> None:
+def log_disk_on_success(context: HookContext) -> None:
     _log_disk(context)
 
 
 @failure_hook
-def log_disk_on_failure(context) -> None:
+def log_disk_on_failure(context: HookContext) -> None:
     _log_disk(context)
 
 

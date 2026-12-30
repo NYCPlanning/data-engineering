@@ -149,3 +149,17 @@ def test_a_runs_first_op_deletes_other_runs_dirs_even_failed_ones(runs, monkeypa
 
         assert result.success
         assert set(run_dirs.run_dirs()) == {started, result.run_id}
+
+
+@job(hooks={run_data.log_disk_on_success, run_data.log_disk_on_failure})
+def hooked():
+    second(first())
+
+
+def test_disk_hooks_run_without_errors(runs):
+    with DagsterInstance.ephemeral() as instance:
+        result = hooked.execute_in_process(instance=instance)
+        assert result.success
+        kinds = [e.event_type_value for e in result.all_events]
+        assert "HOOK_ERRORED" not in kinds
+        assert kinds.count("HOOK_COMPLETED") == 2
