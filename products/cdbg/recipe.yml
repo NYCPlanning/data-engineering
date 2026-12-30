@@ -13,6 +13,7 @@ inputs:
   - name: dcp_ct2020_wi
   - name: hud_lowmodincomebyblockgroup
   - name: dcp_projectbbls_cy
+    version: CY25
 
 exports:
   datasets:
@@ -45,9 +46,8 @@ exports:
 stage_config:
   builds.build:
     commands:
-    commands:
       - name: dbt_deps
-        run: dbt deps
+        run: '[ -d dbt_packages ] || dbt deps'
         command_type: shell
       - name: dbt_build
         run: dbt build
