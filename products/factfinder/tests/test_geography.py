@@ -1,7 +1,6 @@
 import importlib
 
 import pandas as pd
-
 from factfinder.calculate import Calculate
 
 from . import api_key

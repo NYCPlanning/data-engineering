@@ -9,7 +9,8 @@ import pandas as pd
 
 from dcpy.utils import string
 
-from . import DATA_PATH, OUTPUT_FOLDER
+from . import DATA_PATH
+from . import output_folder as default_output_folder
 
 COLUMN_CLEANUP = {"Male ": "Male", "Male P": "MaleP"}
 
@@ -19,7 +20,7 @@ def process_metadata(
     excel_file: Path,
     sheet_name: str | None = None,
     skiprows: int = 0,
-    output_folder: Path = OUTPUT_FOLDER,
+    output_folder: Path | None = None,
     append=False,
 ) -> dict[str, Path]:
     if sheet_name is None:
@@ -55,6 +56,7 @@ def process_metadata(
     string_dtypes = df.convert_dtypes().select_dtypes("string")
     df[string_dtypes.columns] = string_dtypes.apply(lambda x: x.str.strip())
 
+    output_folder = output_folder or default_output_folder()
     files: dict[str, Path] = {}
     for year, year_df in df.groupby("year"):
         year = str(year)
@@ -199,14 +201,13 @@ def pivot_factfinder_table(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def export_df(df: pd.DataFrame, dataset: str, year: str, copy_metadata=False):
-    output_file = OUTPUT_FOLDER / dataset / year / f"{dataset}.csv"
+    out = default_output_folder()
+    output_file = out / dataset / year / f"{dataset}.csv"
     output_file.parent.mkdir(parents=True, exist_ok=True)
     header = not output_file.exists()
     df.to_csv(output_file, index=False, mode="a", header=header)
     if copy_metadata:
-        shutil.copy(
-            DATA_PATH / dataset / year / "metadata.json", OUTPUT_FOLDER / dataset / year
-        )
+        shutil.copy(DATA_PATH / dataset / year / "metadata.json", out / dataset / year)
 
 
 def json_records_list_to_csv(ds_id: str, records: list[dict]):

@@ -7,7 +7,7 @@ import pandas as pd
 from dcpy.lifecycle.builds import load
 from dcpy.utils import logging
 
-from . import DATA_PATH, OUTPUT_FOLDER
+from . import DATA_PATH, output_folder
 from .utils import (
     apply_ccd_prefix,
     export_df,
@@ -110,7 +110,7 @@ def build(load_result: load.LoadResult):
     assert isinstance(latest.destination, Path)
 
     for year in ["2010", latest.version]:
-        year_folder = OUTPUT_FOLDER / DATASET / year
+        year_folder = output_folder() / DATASET / year
         if year_folder.is_dir():
             shutil.rmtree(year_folder)
 

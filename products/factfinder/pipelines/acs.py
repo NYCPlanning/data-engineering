@@ -2,9 +2,8 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-from pathos.pools import ProcessPool
-
 from factfinder.calculate import Calculate
+from pathos.pools import ProcessPool
 
 from . import API_KEY
 from .utils import parse_args
