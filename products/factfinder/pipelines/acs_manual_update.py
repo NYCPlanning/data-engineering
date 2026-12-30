@@ -107,7 +107,8 @@ def process_latest_data(file: Path, year: str):
 
 def build(load_result: load.LoadResult):
     latest = load_result.get_latest_version("dcp_pop_acs")
-    assert isinstance(latest.destination, Path)
+    latest_file = load.get_imported_filepath(load_result, "dcp_pop_acs", latest.version)
+    assert isinstance(latest_file, Path)
 
     for year in ["2010", latest.version]:
         year_folder = output_folder() / DATASET / year
@@ -115,7 +116,7 @@ def build(load_result: load.LoadResult):
             shutil.rmtree(year_folder)
 
     process_2010_data(load_result)
-    process_latest_data(latest.destination, latest.version)
+    process_latest_data(latest_file, latest.version)
 
 
 def run_metadata(excel_file: Path):

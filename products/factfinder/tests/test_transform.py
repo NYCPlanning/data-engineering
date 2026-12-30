@@ -51,7 +51,9 @@ def load_result(tmp_path):
             destination_type="file",
         )
     }
-    return LoadResult(name="factfinder", build_name="b", datasets=datasets)
+    # as the build command gets it: through build_metadata.json
+    loaded = LoadResult(name="factfinder", build_name="b", datasets=datasets)
+    return LoadResult.model_validate_json(loaded.model_dump_json())
 
 
 def test_acs_build_writes_to_output_dir(load_result, tmp_path, monkeypatch):
