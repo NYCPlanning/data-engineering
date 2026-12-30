@@ -105,9 +105,13 @@ A recipe (or ingest template) names a size; the launch request may raise it.
 | `standard` | 4 / 8 GiB | 8 GiB *(unverified: the Consumption cap)* | most builds |
 | `large` | more than Consumption gives | 20+ GiB | GFT, CSCL if they don't fit `standard` |
 
-Consumption tops out at 4 CPU / 8 GiB per replica, with ephemeral disk that grows with CPU up to
-8 GiB *(unverified)*. `large` needs a Dedicated workload profile (D/E series) or an Azure Files
-mount for scratch *(unverified; both untried here)*.
+Consumption tops out at 4 CPU / 8 GiB per replica. A replica's local writes, the container's
+writable layer and any EmptyDir (ephemeral) volume together, get one budget that follows vCPU: 1,
+2, 4, then 8 GiB above 1 vCPU, whatever the workload profile
+([storage mounts](https://learn.microsoft.com/en-us/azure/container-apps/storage-mounts)). An
+ephemeral volume is the right home for a job's scratch (fresh per execution, wiped after) but adds
+no space. `large` needs an Azure Files mount for scratch, or a Dedicated profile if it turns out
+to allow more *(untried here)*.
 
 ## Options
 
@@ -307,8 +311,10 @@ re-execution on today's runner, and B needs all of it anyway.
    platform package), or our own on a dcpy connector (~150 lines)?
 3. Which runs stay on the code server: all `small` (ingest, distribute, catalog, migrations,
    app_db), or everything in jobs once cold start is measured?
-4. Do GFT and CSCL fit `standard` (4 CPU / 8 GiB / 8 GiB disk) alone? If not, a Dedicated profile
-   or an Azure Files mount?
+4. GFT and CSCL fit `standard` (4 CPU / 8 GiB / 8 GiB disk) alone, as measured on the shared
+   runner (CSCL 26d: 33 min, once big inputs stay out of the cache). Is that enough margin, or do
+   they get an Azure Files scratch mount anyway? The mount needs a private endpoint for the
+   storage account's `file` subresource.
 5. Automatic retry of runs whose worker died (once, from failure), or always by hand?
 6. The cost cap: how many job executions at once?
 7. Branch runs in phase 1 (a digest per run), or later?
