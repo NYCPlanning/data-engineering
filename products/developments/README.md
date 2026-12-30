@@ -78,7 +78,7 @@ env:
 
 - [ ] `hpd_hny_units_by_building`
 
-If HPD sends an extract before publishing on Open Data, archive it as `hpd_hny_units_by_building_internal` and use that in the recipe. Check first that addresses and BBLs are masked for `CONFIDENTIAL` projects.
+If HPD sends an extract before publishing on Open Data, archive it as `hpd_hny_units_by_building_internal` and use that in the recipe. The extract isn't public, so keep it in private storage.
 - [ ]  `dob_bis_permits`
 - [ ]  `dob_bis_applications`
 
