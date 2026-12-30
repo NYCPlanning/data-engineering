@@ -10,9 +10,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dep_wwtc/{{ version }}/dep_wwtc.csv
+    type: inbox
+    key: dep_wwtc/{{ version }}/dep_wwtc.csv
   file_format:
     type: csv
     dtype: str

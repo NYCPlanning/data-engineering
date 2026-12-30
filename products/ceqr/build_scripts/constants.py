@@ -11,6 +11,6 @@ DATASETS_DIR = PRODUCT_PATH / "datasets"
 DATA_DIR = PRODUCT_PATH / ".data"
 OUTPUT_DIR = PRODUCT_PATH / "output"
 
-PRODUCT_S3_NAME = "db-ceqr"
+PRODUCT_S3_NAME = "ceqr"
 BUILD_NAME = metadata.build_name()
 BUILD_KEY = BuildKey(product=PRODUCT_S3_NAME, build=BUILD_NAME)

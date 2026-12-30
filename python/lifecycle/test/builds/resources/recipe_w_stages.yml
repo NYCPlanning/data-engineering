@@ -14,8 +14,8 @@ stage_config:
   builds.build:
     destination: edm.publish.builds_mock
     connector_args:
-      - name: acl
-        value: public
+      - name: label
+        value: test
       - name: build_note
         value_from:
           env: "BUILD_NOTE"
@@ -23,5 +23,5 @@ stage_config:
   build.publish_published:
     destination: edm.publish.published_mock
     connector_args:
-      - name: acl
-        value: public
+      - name: label
+        value: test

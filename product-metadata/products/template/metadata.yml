@@ -1,0 +1,11 @@
+id: template
+version_scheme: date
+# a version a quarter: 24Q3, 24Q4, ...
+cadence: quarterly
+
+
+datasets:
+- template
+# curved geometry, and its linear variant
+- template_curves
+- template_curves_linear

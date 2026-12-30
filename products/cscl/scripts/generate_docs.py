@@ -12,7 +12,7 @@ only knows how to *interpret* those directives for CSCL specifically - a `dat_fi
 table means "join this model's text_formatting__* seed"; another product's generator
 would give its own custom directives their own meaning.
 
-Requires target/manifest.json to already exist (run `dbt parse`, or any other dbt
+Requires the dbt target's manifest.json ($DBT_TARGET_PATH, else target/) to already exist (run `dbt parse`, or any other dbt
 invocation, first) - see dcpy.utils.dbt_project.load_dbt_project_from_manifest.
 
 Usage:
@@ -58,7 +58,11 @@ from dcpy.utils.doc_config import (
 from dcpy.utils.glossary import load_glossary
 
 PRODUCT_ROOT = Path(__file__).resolve().parent.parent
-MANIFEST_PATH = PRODUCT_ROOT / "target" / "manifest.json"
+# A build's dbt writes its target outside the product directory (DBT_TARGET_PATH, which
+# dbt itself reads); run by hand, it's target/.
+MANIFEST_PATH = (
+    Path(os.environ.get("DBT_TARGET_PATH") or PRODUCT_ROOT / "target") / "manifest.json"
+)
 DOC_CONFIG_PATH = PRODUCT_ROOT / "doc_config.yml"
 GLOSSARY_PATH = PRODUCT_ROOT / "glossary.csv"
 SEEDS_DIR = PRODUCT_ROOT / "seeds" / "text_formatting"

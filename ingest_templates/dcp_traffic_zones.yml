@@ -8,9 +8,8 @@ attributes:
 ingestion:
   target_crs: EPSG:4326
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dcp/dcp_traffic_zones/{{ version }}/CEQR Traffic Zones Shapefiles.zip
+    type: inbox
+    key: dcp/dcp_traffic_zones/{{ version }}/CEQR Traffic Zones Shapefiles.zip
   file_format:
     type: shapefile
     unzipped_filename: CEQR Traffic Zones Shapefile/ceqr_data_traffic_zones_2019.shp

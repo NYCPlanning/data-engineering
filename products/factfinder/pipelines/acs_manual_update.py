@@ -7,7 +7,7 @@ import pandas as pd
 from dcpy.lifecycle.builds import load
 from dcpy.utils import logging
 
-from . import DATA_PATH, OUTPUT_FOLDER
+from . import DATA_PATH, output_folder
 from .utils import (
     apply_ccd_prefix,
     export_df,
@@ -105,17 +105,18 @@ def process_latest_data(file: Path, year: str):
         process_domain_data(df, domain, year)
 
 
-def build(version, load_result: load.LoadResult):
+def build(load_result: load.LoadResult):
     latest = load_result.get_latest_version("dcp_pop_acs")
-    assert isinstance(latest.destination, Path)
+    latest_file = load.get_imported_filepath(load_result, "dcp_pop_acs", latest.version)
+    assert isinstance(latest_file, Path)
 
     for year in ["2010", latest.version]:
-        year_folder = OUTPUT_FOLDER / "acs" / year
+        year_folder = output_folder() / DATASET / year
         if year_folder.is_dir():
             shutil.rmtree(year_folder)
 
     process_2010_data(load_result)
-    process_latest_data(latest.destination, latest.version)
+    process_latest_data(latest_file, latest.version)
 
 
 def run_metadata(excel_file: Path):

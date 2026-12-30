@@ -10,9 +10,8 @@ attributes:
 
 ingestion:
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dcp/dcp_projectbbls_cy/{{ version }}/Multiple BBL {{ version }} CDBG.xlsx
+    type: inbox
+    key: dcp/dcp_projectbbls_cy/{{ version }}/Multiple BBL {{ version }} CDBG.xlsx
   file_format:
     type: xlsx
     sheet_name: {{ version }} CDBG

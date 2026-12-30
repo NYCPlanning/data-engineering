@@ -27,10 +27,10 @@ REQUIRED_ENV_VARS = [
     "GHP_TOKEN",
     "PUBLISHING_BUCKET",
 ]
-OPTIONAL_ENV_VARS = ["RECIPES_BUCKET"]
+OPTIONAL_ENV_VARS = ["RECIPES_BUCKET", "BUILDS_BUCKET"]
 
-# The only Postgres the app uses is edm-qaqc on DigitalOcean (the ZTL source report), which isn't
-# reachable from Azure. Off until the app has a Postgres it needs.
+# The only Postgres the app uses is QAQC_DB (the ZTL source report), which the app can't reach.
+# Off until the app has a Postgres it needs.
 POSTGRES_CHECK_ENABLED = False
 
 
@@ -142,6 +142,12 @@ def check_s3(client=None) -> list[CheckResult]:
     return [
         check_s3_bucket("publishing", configuration.PUBLISHING_BUCKET, client),
         check_s3_bucket("recipes", configuration.RECIPES_BUCKET, client),
+        # unset, builds share the publishing bucket
+        *(
+            [check_s3_bucket("builds", configuration.BUILDS_BUCKET, client)]
+            if configuration.BUILDS_BUCKET
+            else []
+        ),
     ]
 
 

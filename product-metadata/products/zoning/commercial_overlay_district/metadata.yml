@@ -7,7 +7,7 @@ attributes:
 
     Polygon features representing the within-tax-block limits for commercial overlay districts, as shown on the DCP zoning maps. Commercial overlay district designations are indicated in the OVERLAY attribute.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__zoning_features }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_zoning }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__zoning_features }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Commercial Overlay (NYCO)
   each_row_is_a: Commercial Overlay district
   publishing_frequency: Monthly
@@ -19,15 +19,6 @@ attributes:
   - DCP
   - Commercial Overlay Districts
   - nyco
-
-assembly:
-- id: dcm_multilayer
-  filename: nyc_zoning_features_shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: zoning_commercial_overlays
 
 custom: {}
 
@@ -47,9 +38,11 @@ destinations:
   - id: bytes
     type: bytes
     files:
-      - id: dcm_multilayer
+      - id: shapefile
         custom:
+          file_id: dcm_multilayer
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyc_zoning_features_shp.zip
+          shapefile_layer: zoning_commercial_overlays
       - id: oti_data_dictionary
         custom:
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/excel/data-tools/bytes/zoning_commercial_overlays_data_dictionary.xlsx

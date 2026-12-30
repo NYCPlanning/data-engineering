@@ -11,7 +11,7 @@ attributes:
 
     To report data errors or for questions, email <a href="mailto:zap_feedback_dl@planning.nyc.gov">zap_feedback_dl@planning.nyc.gov</a>.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__zap }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_zap }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__zap }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Zoning Application Portal (ZAP) - BBL
   each_row_is_a: tax lot associated to a project in the Zoning Application Portal (ZAP)
   tags:
@@ -32,17 +32,6 @@ attributes:
   - department of city planning
   - dcp
 
-assembly:
-- id: csv_package
-  filename: zapprojectbbls_csv.zip
-  type: zip
-  contents:
-  # TODO: Id is somewhat wrong
-  - id: zapprojects_datadictionary.xlsx
-    filename: zapprojectbbls_datadictionary.xlsx
-  - id: bbls
-    filename: zap_projectbbls.csv
-
 custom: {}
 
 destinations:
@@ -60,9 +49,16 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: csv_package
+  - id: zapprojects_datadictionary.xlsx
     custom:
-      url: "{{ bytes_zip_prefix_url }}/zap/zapprojectbbls_{{ current_version_zap }}csv.zip"
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/zap/zapprojectbbls_{{ version }}csv.zip"
+      unzip: zapprojectbbls_datadictionary.xlsx
+  - id: bbls
+    custom:
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/zap/zapprojectbbls_{{ version }}csv.zip"
+      unzip: zap_projectbbls.csv
 
 files:
 - file:

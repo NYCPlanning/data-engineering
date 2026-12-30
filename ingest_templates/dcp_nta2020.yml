@@ -1,5 +1,6 @@
 id: dcp_nta2020
 version_schedule: geosupport_quarterly
+version_scheme: geosupport_release
 
 attributes:
   name: NYC 2020 NTAs

@@ -2,20 +2,22 @@ import json
 import textwrap
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 import geopandas as gpd
 import pandas as pd
 
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.geospatial import data, transform
 from dcpy.geospatial import parquet as geoparquet
+from dcpy.lifecycle.ingest.connectors import get_processed_datastore_connector
 from dcpy.lifecycle.ingest.models import (
     Column,
     ProcessingResult,
     ProcessingStep,
     ProcessingSummary,
 )
-from dcpy.lifecycle.stores import recipes
 from dcpy.utils import formats as file
 from dcpy.utils.logging import logger
 
@@ -279,10 +281,24 @@ class ProcessingFunctions:
             ),
         )
 
+    def _read_previous(self, version: str) -> pd.DataFrame:
+        """A version of this dataset (parquet, else csv) from ingest's processed archive."""
+        archive = get_processed_datastore_connector()
+        file_type = archive.get_preferred_file_type(
+            self.dataset_id, version, [DatasetType.parquet, DatasetType.csv]
+        )
+        with TemporaryDirectory() as tmp_dir:
+            path = archive.pull_versioned(
+                self.dataset_id, version, Path(tmp_dir), file_type=file_type
+            )["path"]
+            if file_type == DatasetType.parquet:
+                return pd.read_parquet(path)
+            return pd.read_csv(path)
+
     def append_prev(
         self, df: pd.DataFrame, version: str = "latest"
     ) -> ProcessingResult:
-        prev_df = recipes.read_df(recipes.Dataset(id=self.dataset_id, version=version))
+        prev_df = self._read_previous(version)
         appended = pd.concat((prev_df, df))
         appended = appended.reset_index(drop=True)
         summary = ProcessingSummary(
@@ -302,7 +318,7 @@ class ProcessingFunctions:
         missing_key_behavior: Literal["null", "coalesce", "error"] = "error",
     ) -> ProcessingResult:
         assert key, "Must provide non-empty list of columns to be used as keys"
-        prev_df = recipes.read_df(recipes.Dataset(id=self.dataset_id, version=version))
+        prev_df = self._read_previous(version)
         df_initial_cols = set(df.columns)
         df = data.upsert_df_columns(
             prev_df,

@@ -1,0 +1,24 @@
+name: Comprehensive stack tests
+# apps/stack's comprehensive tier (`-m comprehensive`, docs/testing.md): the thorough round trips
+# PR runs skip. Nightly, by hand, and on a PR labeled full-tests (each push while it has it).
+# GitHub fires `schedule` only from the default branch.
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [main, ar-cutover]
+    types: [labeled, opened, synchronize, reopened]
+
+concurrency:
+  group: full-tests-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-tests')
+    uses: ./.github/workflows/stack_test.yml
+    secrets: inherit
+    with:
+      name: Comprehensive stack tests
+      command: apps/stack/test.sh -v -m comprehensive

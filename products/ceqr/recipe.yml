@@ -1,9 +1,9 @@
 name: CEQR
-product: db-ceqr
+product: ceqr
 version_strategy: today
 
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
 
   dataset_defaults:
     file_type: parquet
@@ -92,3 +92,122 @@ inputs:
     - name: nysdec_title_v_facility_permits
     - name: dcp_air_quality_vent_towers
     - name: dcm_arterial_highways
+
+
+stage_config:
+  builds.build:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dbt_seeds
+        run: dbt build --select config.materialized:seed --indirect-selection=cautious --full-refresh
+        command_type: shell
+      - name: dbt_build
+        run: dbt build
+        command_type: shell
+      - name: build_markdown
+        run: python3 -m build_scripts.build_markdown
+        command_type: shell
+      - name: export
+        run: python3 -m build_scripts.export
+        command_type: shell
+    destination: edm.publishing.builds
+
+# The transform's scripts write output/; exporting nothing from the engine, this makes
+# that folder the build's output (what's uploaded as build/ and packaged below).
+exports:
+  output_folder: output
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. CEQR has no product metadata:
+# every file in ceqr, one per downloadable dataset in seeds/datasets.csv, plus the data
+# hub's tables.
+package:
+  files:
+  - {dataset: ceqr, input: dcp_mappluto_clipped.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_population_projections.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_projects.csv, format: copy}
+  - {dataset: ceqr, input: dcp_zoningdistricts.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_commercialoverlay.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_specialpurpose.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_limitedheight.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_specialpurposesubdistricts.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_zoningmapamendments.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_pfirms.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_limwa.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_floodplain_2050_100.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_wrp_coastal_zone_boundary.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_wrp_sensitive_maritime_and_industrial_area.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_wrp_priority_marine_activity_zones.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_wrp_recognized_ecological_complexes.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_wrp_significant_maritime_and_industrial_area.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_wrp_special_natural_waterfront_areas.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_lion.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_boroboundaries.shp.zip, format: copy}
+  - {dataset: ceqr, input: dpr_parksproperties.shp.zip, format: copy}
+  - {dataset: ceqr, input: doitt_roadbed.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_ct2020_wi.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_vulnerable_population_estimate.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_school_districts.shp.zip, format: copy}
+  - {dataset: ceqr, input: doe_school_subdistricts.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_projected_housing_by_school_district.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_facilities.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_pops.shp.zip, format: copy}
+  - {dataset: ceqr, input: dot_pedplazas.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_waterfront_public_access_areas_footprints.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_publicly_owned_waterfront.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysparks_parks.shp.zip, format: copy}
+  - {dataset: ceqr, input: usnps_parks.shp.zip, format: copy}
+  - {dataset: ceqr, input: dpr_active_passive_recreation.csv, format: copy}
+  - {dataset: ceqr, input: dpr_capitalprojects.shp.zip, format: copy}
+  - {dataset: ceqr, input: dpr_walk_to_a_park.shp.zip, format: copy}
+  - {dataset: ceqr, input: lpc_landmarks.shp.zip, format: copy}
+  - {dataset: ceqr, input: lpc_historic_district_areas.shp.zip, format: copy}
+  - {dataset: ceqr, input: lpc_scenic_landmarks.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysshpo_historic_buildings_points.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysshpo_historic_buildings_polygons.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysparks_historicplaces.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysdec_freshwater_wetlands.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysdec_tidal_wetlands.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysdec_priority_lakes.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysdec_priority_estuaries.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysdec_priority_streams.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysdec_natural_heritage_communities.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_beaches.shp.zip, format: copy}
+  - {dataset: ceqr, input: usfws_nyc_wetlands.shp.zip, format: copy}
+  - {dataset: ceqr, input: dpr_forever_wild.shp.zip, format: copy}
+  - {dataset: ceqr, input: dpr_schoolyard_to_playgrounds.shp.zip, format: copy}
+  - {dataset: ceqr, input: nysshpo_archaeological_buffer_areas.shp.zip, format: copy}
+  - {dataset: ceqr, input: dob_natural_resource_check_flags.csv, format: copy}
+  - {dataset: ceqr, input: usfws_habitats_poly_proposed.shp.zip, format: copy}
+  - {dataset: ceqr, input: dep_stormwater_extreme_2080.shp.zip, format: copy}
+  - {dataset: ceqr, input: dep_stormwater_moderate_2050.shp.zip, format: copy}
+  - {dataset: ceqr, input: dep_stormwater_moderate_current.shp.zip, format: copy}
+  - {dataset: ceqr, input: dep_stormwater_limited_current.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_housing.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_capacity_and_enrollment.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_green_fast_track_lots.shp.zip, format: copy}
+  - {dataset: ceqr, input: dot_bike_routes.shp.zip, format: copy}
+  - {dataset: ceqr, input: dot_open_streets.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_transportation_trip_generation.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_modal_split_percentage_by_boro_and_land_use.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_directional_split_percentage.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_transportation_vehicle_occupancy.xlsx, format: copy}
+  - {dataset: ceqr, input: dcp_transportation_truck_generation.xlsx, format: copy}
+  - {dataset: ceqr, input: nysdot_annual_average_daily_trafic.shp.zip, format: copy}
+  - {dataset: ceqr, input: dot_traffic_sample_volume_counts.csv, format: copy}
+  - {dataset: ceqr, input: dot_truck_routes.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_traffic_zones.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcp_edesignation_csv.csv, format: copy}
+  - {dataset: ceqr, input: dcp_cscl_complex.shp.zip, format: copy}
+  - {dataset: ceqr, input: panynj_jfk_65db.shp.zip, format: copy}
+  - {dataset: ceqr, input: panynj_lga_65db.shp.zip, format: copy}
+  - {dataset: ceqr, input: dep_cats_permits.csv, format: copy}
+  - {dataset: ceqr, input: nysdec_state_facility_permits.csv, format: copy}
+  - {dataset: ceqr, input: nysdec_title_v_facility_permits.csv, format: copy}
+  - {dataset: ceqr, input: dcp_air_quality_vent_towers.shp.zip, format: copy}
+  - {dataset: ceqr, input: dcm_arterial_highways.shp.zip, format: copy}
+  - {dataset: ceqr, input: dataset_versions.csv, format: copy}
+  - {dataset: ceqr, input: datasets_table.md, format: copy}
+  - {dataset: ceqr, input: chapters_tables.md, format: copy}

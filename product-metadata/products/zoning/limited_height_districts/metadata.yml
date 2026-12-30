@@ -7,7 +7,7 @@ attributes:
 
     Limited Height Districts contain restrictions on the height of buildings and other structures. A Limited Height district may be superimposed on an area designated as an historic district by the Landmarks Preservation Commission (LPC).
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__zoning_features }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_zoning }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__zoning_features }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Limited Height Districts (NYLH)
   each_row_is_a: Limited Height district
   publishing_frequency: Monthly
@@ -19,15 +19,6 @@ attributes:
   - DCP
   - Limited Height Districts
   - nylh
-
-assembly:
-- id: dcm_multilayer
-  filename: nyc_zoning_features_shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: zoning_limited_height
 
 custom: {}
 
@@ -47,9 +38,11 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: dcm_multilayer
+  - id: shapefile
     custom:
+      file_id: dcm_multilayer
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyc_zoning_features_shp.zip
+      shapefile_layer: zoning_limited_height
   - id: oti_data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/zoning_limited_height_data_dictionary.xlsx

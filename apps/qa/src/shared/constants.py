@@ -4,8 +4,6 @@ import pandas as pd
 
 COLOR_SCHEME = ["#003f5c", "#ffa600", "#58508d", "#ff6361", "#bc5090"]
 
-BUCKET_NAME = "edm-publishing"
-
 SQL_FILE_DIRECTORY = Path().absolute() / ".data/sql"
 
 PAGES = {
@@ -25,16 +23,17 @@ PAGES = {
     "Inbox Ingest": "inbox_ingest",
     "Connection Checks": "connection_checks",
     "Connectors": "connectors",
+    "Version Health": "version_health",
 }
 
 DATASET_NAMES = {
-    "ztl": "db-zoningtaxlots",
-    "facdb": "db-facilities",
+    "ztl": "zoningtaxlots",
+    "facdb": "facilities",
 }
 
 # NOTE this is a placeholder for an un-implemented feature
 DATASET_SOURCE_VERSIONS = {
-    "db-facilities": pd.DataFrame.from_records(
+    "facilities": pd.DataFrame.from_records(
         [
             ("doitt_buildingfootprints", "XXX"),
             ("dcp_mappluto_wi", "XXX"),

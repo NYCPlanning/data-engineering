@@ -106,5 +106,5 @@ Then run the export script
 ### Upload
 
 ```bash
-python3 -m dcpy.lifecycle.stores.publishing upload --product db-green-fast-track --acl "$(python3 -m dcpy lifecycle builds build acl db-green-fast-track)"
+python3 -m dcpy.lifecycle.stores.publishing upload --product db-green-fast-track
 ```

@@ -7,7 +7,7 @@ attributes:
 
     Questions about this database can be directed to <b><a href="mailto:dcpopendata@planning.nyc.gov">dcpopendata@planning.nyc.gov</a></b>.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__facilities }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_facilities }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__facilities }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Facilities Database
   each_row_is_a: Public or Private Facility Licensed to Operate in NYC
   publishing_frequency: Bi-annually
@@ -31,13 +31,12 @@ attributes:
   - 'selected facilities and program sites: text'
   - dcp
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: data_dictionary
     custom:
@@ -130,10 +129,11 @@ destinations:
     four_four: ji82-xba5
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/facilities-database/facilities_{{ current_version_facilities }}_shp.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/facilities-database/facilities_{{ version }}_shp.zip
   - id: data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/excel/data-tools/bytes/facilities_datadictionary.xlsx

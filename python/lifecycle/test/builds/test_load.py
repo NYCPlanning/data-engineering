@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from dcpy.lifecycle import input_cache
 from dcpy.lifecycle.builds import load
 from dcpy.lifecycle.builds.models import (
     ImportedDataset,
@@ -63,13 +64,39 @@ class TestImportDatasets(TestCase):
         assert isinstance(res.destination, Path)
         assert res.destination.exists()
 
+    def test_import_into_an_engine_by_destination(self):
+        ds = InputDataset(
+            id="test",
+            version="1",
+            file_type=recipes.DatasetType.parquet,
+            destination=InputDatasetDestination.duckdb,
+        )
+        engines = {"postgres": MagicMock(), "duckdb": MagicMock()}
+        with patch.object(
+            load.data_loader, "load_dataset_into_engine", return_value="s.test"
+        ) as load_into:
+            res = load.import_dataset(ds, Path("x.parquet"), engines)
+        load_into.assert_called_once_with(
+            ds, "duckdb", engines["duckdb"], Path("x.parquet")
+        )
+        assert res.destination == "s.test"
+
+    def test_no_destination_goes_into_postgres(self):
+        ds = InputDataset(id="test", version="1", file_type=recipes.DatasetType.csv)
+        engines = {"postgres": MagicMock()}
+        with patch.object(
+            load.data_loader, "load_dataset_into_engine", return_value="s.test"
+        ) as load_into:
+            load.import_dataset(ds, Path("x.csv"), engines)
+        assert load_into.call_args.args[1:3] == ("postgres", engines["postgres"])
+
     def test_no_version_fails(self):
         ds = InputDataset(id="test")
         with pytest.raises(Exception, match=load.ERROR_UNRESOLVED_DATASET_VERSION):
             load.import_dataset(ds, Path("./"), None)
 
     def test_unresolved_version_fails(self):
-        ds = InputDataset(id="test", version="latest")
+        ds = InputDataset(id="test", version="freshest")
         with pytest.raises(Exception, match=load.ERROR_UNRESOLVED_DATASET_VERSION):
             load.import_dataset(ds, Path("./"), None)
 
@@ -136,10 +163,11 @@ class TestGetDataset:
         df = load.get_imported_df(self.load_result, "df")
         assert df.equals(_test_df)
 
-    @patch("dcpy.utils.postgres.PostgresClient")
-    def test_df_from_pg(self, pg_client):
+    @patch.object(load.build_engine, "get")
+    def test_df_from_pg(self, get_engine):
         _df = load.get_imported_df(self.load_result, "pg_dump")
-        pg_client.return_value.read_table_df.assert_called_with("pg_dump")
+        get_engine.assert_called_once_with("postgres", schema="test")
+        get_engine.return_value.read_table_df.assert_called_with("pg_dump")
 
     def test_df_from_csv(self):
         df = load.get_imported_df(self.load_result, "csv")
@@ -200,17 +228,23 @@ class TestCachedLoad:
         return recipe
 
     def _load(self, table_exists: bool):
-        pg_client = MagicMock()
-        pg_client.table_or_view_exists.return_value = table_exists
+        build, cache = MagicMock(), MagicMock()
+        build.relation.side_effect = lambda name: f'"build_schema"."{name}"'
+        cache.relation.side_effect = lambda name: f'"recipe_cache"."{name}"'
+        cache.table_exists.return_value = table_exists
+        engines = {"build_schema": build, "recipe_cache": cache}
         # source_data_versions reports the *dataset id*, so the cache looks populated
         # for every layer of a multi-layer source once any one of them is cached.
         versions = pd.DataFrame(
             [{"schema_name": "multi_layer_source", "v": "v1", "file_type": "csv"}]
         )
         with (
-            patch.object(load.postgres, "PostgresClient", return_value=pg_client),
+            patch.object(
+                load.build_engine,
+                "get",
+                side_effect=lambda name, schema, path=None: engines[schema],
+            ),
             patch.object(load, "get_source_data_versions", return_value=versions),
-            patch.object(load, "setup_build_pg_schema"),
             patch.object(load.data_loader, "pull_dataset", return_value=CSV),
             patch.object(
                 load,
@@ -231,19 +265,20 @@ class TestCachedLoad:
                 target_schema="build_schema",
                 _write_metadata_file=False,
             )
-        return pg_client, import_dataset
+        return build, cache, import_dataset
 
     def test_uses_cache_when_table_present(self):
-        pg_client, import_dataset = self._load(table_exists=True)
-        pg_client.create_view.assert_called_once_with("layer_b", "recipe_cache")
+        build, _, import_dataset = self._load(table_exists=True)
+        build.execute_query.assert_called_once_with(
+            'CREATE VIEW "build_schema"."layer_b" AS '
+            'SELECT * FROM "recipe_cache"."layer_b"'
+        )
         import_dataset.assert_not_called()
 
     def test_falls_back_to_pull_when_table_absent(self):
-        pg_client, import_dataset = self._load(table_exists=False)
-        pg_client.table_or_view_exists.assert_called_once_with(
-            "layer_b", schema="recipe_cache"
-        )
-        pg_client.create_view.assert_not_called()
+        build, cache, import_dataset = self._load(table_exists=False)
+        cache.table_exists.assert_called_once_with("layer_b")
+        build.execute_query.assert_not_called()
         import_dataset.assert_called_once()
 
 
@@ -327,16 +362,20 @@ class TestPostgresSetup:
         return recipe
 
     def _load(self, recipe, tmp_path, **kwargs):
+        engines: dict[str, MagicMock] = {}
+
+        def get_engine(name, schema, path=None):
+            engines[name] = MagicMock(schema=schema, path=path)
+            return engines[name]
+
         with (
             patch.object(
                 load.build_config, "get_build_output_dir", return_value=tmp_path
             ),
             patch.object(
-                load.build_config, "get_duckdb_path", return_value=tmp_path / "x.duckdb"
+                load.build_engine, "duckdb_path", return_value=tmp_path / "x.duckdb"
             ),
-            patch.object(load.postgres, "PostgresClient") as pg_client_cls,
-            patch.object(load.duckdb_utils, "DuckDBClient") as duckdb_client_cls,
-            patch.object(load, "setup_build_pg_schema") as setup_pg,
+            patch.object(load.build_engine, "get", side_effect=get_engine),
             patch.object(load.data_loader, "pull_dataset", return_value=PARQUET),
             patch.object(
                 load,
@@ -350,35 +389,38 @@ class TestPostgresSetup:
                 _write_metadata_file=False,
                 **kwargs,
             )
-        return pg_client_cls, duckdb_client_cls, setup_pg, import_dataset
+        return engines, import_dataset
 
     def test_duckdb_only_recipe_never_touches_postgres(self, tmp_path):
         recipe = self._recipe(
             InputDatasetDestination.duckdb, InputDatasetDestination.duckdb
         )
-        pg_client_cls, duckdb_client_cls, setup_pg, import_dataset = self._load(
-            recipe, tmp_path, clear_pg_schema=True
+        engines, import_dataset = self._load(recipe, tmp_path, clear_pg_schema=True)
+        assert list(engines) == ["duckdb"]
+        assert engines["duckdb"].path == tmp_path / "x.duckdb"
+        engines["duckdb"].clear_schema.assert_not_called()
+        assert all(
+            list(call.args[2]) == ["duckdb"] for call in import_dataset.call_args_list
         )
-        pg_client_cls.assert_not_called()
-        setup_pg.assert_not_called()
-        duckdb_client_cls.assert_called_once()
-        assert all(call.args[2] is None for call in import_dataset.call_args_list)
+
+    def test_duckdb_schema_cleared_when_asked(self, tmp_path):
+        recipe = self._recipe(InputDatasetDestination.duckdb)
+        engines, _ = self._load(recipe, tmp_path, clear_duckdb_schema=True)
+        engines["duckdb"].clear_schema.assert_called_once_with()
 
     def test_postgres_recipe_clears_schema(self, tmp_path):
         recipe = self._recipe(
             InputDatasetDestination.postgres, InputDatasetDestination.duckdb
         )
-        pg_client_cls, _, setup_pg, _ = self._load(recipe, tmp_path)
-        pg_client_cls.assert_called_once_with(schema="build_schema")
-        setup_pg.assert_called_once_with(pg_client_cls.return_value)
+        engines, _ = self._load(recipe, tmp_path)
+        assert engines["postgres"].schema == "build_schema"
+        engines["postgres"].clear_schema.assert_called_once_with()
 
     def test_postgres_recipe_keeps_schema_when_asked(self, tmp_path):
         recipe = self._recipe(InputDatasetDestination.postgres)
-        pg_client_cls, _, setup_pg, _ = self._load(
-            recipe, tmp_path, clear_pg_schema=False
-        )
-        pg_client_cls.assert_called_once_with(schema="build_schema")
-        setup_pg.assert_not_called()
+        engines, _ = self._load(recipe, tmp_path, clear_pg_schema=False)
+        assert engines["postgres"].schema == "build_schema"
+        engines["postgres"].clear_schema.assert_not_called()
 
     def test_logs_skipped_postgres_for_duckdb_only_recipe(self, tmp_path, caplog):
         recipe = self._recipe(InputDatasetDestination.duckdb)
@@ -392,3 +434,160 @@ class TestPostgresSetup:
         with caplog.at_level("INFO", logger="dcpy"):
             self._load(recipe, tmp_path)
         assert "Clearing Postgres schema build_schema" in caplog.text
+
+
+def test_load_pulls_into_the_input_cache_after_preparing_it(tmp_path, monkeypatch):
+    """The input cache (DCPY_LIFECYCLE_CACHE_DIR) is pruned first, keeping every version the
+    recipe needs. One whose connector isn't registered is left out. A dataset the cache doesn't
+    have is pulled into the run's folder, and one whose connector can't say where goes straight
+    to the cache."""
+    from dcpy.lifecycle import config
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(config.CACHE_DIR_ENV, str(cache))
+    recipe = MagicMock()
+    recipe.name = "Tester"
+    recipe.inputs.datasets = [
+        InputDataset(
+            id=name,
+            version="v1",
+            source=source,
+            file_type=recipes.DatasetType.csv,
+            destination=InputDatasetDestination.file,
+        )
+        for name, source in [("a", "registered"), ("b", "unregistered")]
+    ]
+
+    def pull_dir(ds, root):
+        if ds.source == "unregistered":
+            raise KeyError(ds.source)
+        return root / ds.id / ds.version
+
+    with (
+        patch.object(load.data_loader, "pull_dir", side_effect=pull_dir),
+        patch.object(load.input_cache, "prepare") as prepare,
+        patch.object(load.data_loader, "pull_dataset", return_value=CSV) as pull,
+    ):
+        load.load_source_data_from_resolved_recipe(
+            recipe, target_schema="build_schema", _write_metadata_file=False
+        )
+
+    prepare.assert_called_once_with(cache, {cache / "a" / "v1"})
+    staging = config.local_data_path_for_stage(load.LIFECYCLE_STAGE)
+    assert [c.kwargs["root"] for c in pull.call_args_list] == [staging, cache]
+
+
+def _load_one_file_input(tmp_path, monkeypatch, *, cached: bool, size: int, limit: str):
+    from dcpy.lifecycle import config
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(config.CACHE_DIR_ENV, str(cache))
+    monkeypatch.setenv(input_cache.MAX_ENTRY_GIB_ENV, limit)
+    monkeypatch.setitem(config.CONF, "local_data_path", str(tmp_path / "run"))
+    recipe = MagicMock()
+    recipe.name = "Tester"
+    recipe.inputs.datasets = [
+        InputDataset(
+            id="a",
+            version="v1",
+            source="registered",
+            file_type=recipes.DatasetType.csv,
+            destination=InputDatasetDestination.file,
+        )
+    ]
+    if cached:
+        (cache / "a" / "v1").mkdir(parents=True)
+        (cache / "a" / "v1" / "a.csv").write_bytes(b"x" * size)
+
+    def pull_dataset(ds, stage, root):
+        path = root / ds.id / ds.version
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "a.csv").write_bytes(b"x" * size)
+        return path / "a.csv"
+
+    with (
+        patch.object(
+            load.data_loader,
+            "pull_dir",
+            side_effect=lambda ds, root: root / ds.id / ds.version,
+        ),
+        patch.object(load.data_loader, "pull_dataset", side_effect=pull_dataset),
+    ):
+        load.load_source_data_from_resolved_recipe(
+            recipe, target_schema="build_schema", _write_metadata_file=False
+        )
+    return cache / "a" / "v1", config.local_data_path_for_stage(
+        load.LIFECYCLE_STAGE
+    ) / "a" / "v1"
+
+
+def test_small_pulled_input_moves_into_the_cache_after_the_load(tmp_path, monkeypatch):
+    cached, staged = _load_one_file_input(
+        tmp_path, monkeypatch, cached=False, size=10, limit="1"
+    )
+    assert (cached / "a.csv").exists()
+    assert not staged.exists()
+
+
+def test_big_pulled_input_is_deleted_after_the_load(tmp_path, monkeypatch):
+    cached, staged = _load_one_file_input(
+        tmp_path, monkeypatch, cached=False, size=2000, limit="0.000001"
+    )
+    assert not cached.exists()
+    assert not staged.exists()
+
+
+def test_cached_input_is_used_in_place(tmp_path, monkeypatch):
+    cached, staged = _load_one_file_input(
+        tmp_path, monkeypatch, cached=True, size=2000, limit="0.000001"
+    )
+    assert (cached / "a.csv").exists()
+    assert not staged.exists()
+
+
+def test_big_input_read_by_several_layers_is_pulled_once(tmp_path, monkeypatch):
+    from dcpy.lifecycle import config
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(config.CACHE_DIR_ENV, str(cache))
+    monkeypatch.setenv(input_cache.MAX_ENTRY_GIB_ENV, "0.000001")
+    monkeypatch.setitem(config.CONF, "local_data_path", str(tmp_path / "run"))
+    recipe = MagicMock()
+    recipe.name = "Tester"
+    recipe.inputs.datasets = [
+        InputDataset(
+            id="gdb",
+            version="v1",
+            source="registered",
+            file_type=recipes.DatasetType.csv,
+            destination=InputDatasetDestination.file,
+            import_as=layer,
+        )
+        for layer in ["one", "two", "three"]
+    ]
+    downloads = []
+
+    def pull_dataset(ds, stage, root):
+        path = root / ds.id / ds.version
+        if not path.exists():
+            downloads.append(path)
+            path.mkdir(parents=True)
+            (path / "a.csv").write_bytes(b"x" * 2000)
+        return path / "a.csv"
+
+    with (
+        patch.object(
+            load.data_loader,
+            "pull_dir",
+            side_effect=lambda ds, root: root / ds.id / ds.version,
+        ),
+        patch.object(load.data_loader, "pull_dataset", side_effect=pull_dataset),
+    ):
+        load.load_source_data_from_resolved_recipe(
+            recipe, target_schema="build_schema", _write_metadata_file=False
+        )
+
+    staged = config.local_data_path_for_stage(load.LIFECYCLE_STAGE) / "gdb" / "v1"
+    assert downloads == [staged]
+    assert not staged.exists()
+    assert not (cache / "gdb").exists()

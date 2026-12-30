@@ -1,12 +1,16 @@
-from urllib.parse import urlencode, urljoin
 from zipfile import ZipFile
 
 import geopandas as gpd
 import pandas as pd
 
-from dcpy.configuration import PUBLISHING_BUCKET
 from dcpy.lifecycle.builds import builds, drafts, published
-from dcpy.lifecycle.stores.models import BuildKey, DraftKey, ProductKey, PublishKey
+from dcpy.lifecycle.stores.models import (
+    BuildKey,
+    DraftKey,
+    ProductKey,
+    PublishKey,
+    bucket_for,
+)
 from dcpy.utils import s3
 
 
@@ -16,8 +20,7 @@ def unzip_csv(csv_filename: str, zipfile: ZipFile) -> pd.DataFrame:
 
 
 def read_file_metadata(product_key: ProductKey, filepath: str) -> s3.Metadata:
-    assert PUBLISHING_BUCKET, "PUBLISHING_BUCKET must be defined"
-    return s3.get_metadata(PUBLISHING_BUCKET, f"{product_key.path}/{filepath}")
+    return s3.get_metadata(bucket_for(product_key), f"{product_key.path}/{filepath}")
 
 
 def read_csv_cached(product_key: ProductKey, filepath: str, **kwargs) -> pd.DataFrame:
@@ -81,16 +84,3 @@ def get_zip_cached(product_key: ProductKey, filepath: str) -> ZipFile:
         return published.get_zip(product_key.product, product_key.version, filepath)
     else:
         raise TypeError(f"Unsupported product key type: {type(product_key)}")
-
-
-def get_data_directory_url(product_key: ProductKey) -> str:
-    """Get Digital Ocean data directory URL for any lifecycle stage."""
-    assert PUBLISHING_BUCKET, "PUBLISHING_BUCKET must be defined"
-    path = product_key.path
-    if not path.endswith("/"):
-        path += "/"
-    endpoint = urlencode({"path": path})
-    url = urljoin(
-        f"https://cloud.digitalocean.com/spaces/{PUBLISHING_BUCKET}", "?" + endpoint
-    )
-    return url

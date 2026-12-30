@@ -7,9 +7,8 @@ attributes:
 ingestion:
   target_crs: EPSG:4326
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/dcm_arterial_highways/{{ version }}/dcm_arterial_highways.zip
+    type: inbox
+    key: dcm_arterial_highways/{{ version }}/dcm_arterial_highways.zip
   file_format:
     type: shapefile
     unzipped_filename: dcm_arterial_highway.shp

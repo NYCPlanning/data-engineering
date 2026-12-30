@@ -1,3 +1,6 @@
+-- levenshtein()
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch SCHEMA public;
+
 -- Add geometries to cbbr based on fuzzy string matching
 -- Join Park geoms to records via park name
 -- round 1: like statements with compliations like 'bridge park' removed

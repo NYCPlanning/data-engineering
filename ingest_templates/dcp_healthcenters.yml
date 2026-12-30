@@ -1,5 +1,6 @@
 id: dcp_healthcenters
 version_schedule: geosupport_quarterly
+version_scheme: geosupport_release
 
 attributes:
   name: NYC Health Centers

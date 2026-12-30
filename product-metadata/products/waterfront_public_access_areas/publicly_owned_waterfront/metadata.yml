@@ -5,7 +5,7 @@ attributes:
   description: |-
     City, State, and Federally owned public parks and facilities that provide waterfront parkland and open space for public enjoyment, as shown on the NYC DCP Waterfront Access Map (WAM) - waterfrontaccess.planning.nyc.gov.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__waterfront_public_access_areas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_waterfront_public_access_areas }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__waterfront_public_access_areas }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Publicly Owned Waterfront
   each_row_is_a: City, State, and Federally owned public parks and facilities that provide waterfront parkland and open space
   publishing_frequency: As-Needed
@@ -22,8 +22,6 @@ attributes:
     - dcp
     - nyc
     - recreation
-
-assembly: []
 
 custom: {}
 

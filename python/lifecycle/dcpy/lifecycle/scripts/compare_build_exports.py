@@ -45,8 +45,8 @@ def comparison_report(
     dev = _load_export(product, build_name_dev, file_name_dev)
     prod = _load_export(product, build_name_prod, file_name_prod)
     print(
-        f"Comparing {product}/build/{build_name_dev}/{file_name_dev} (dev) "
-        f"to {product}/build/{build_name_prod}/{file_name_prod} (prod)"
+        f"Comparing {product} build {build_name_dev}/{file_name_dev} (dev) "
+        f"to build {build_name_prod}/{file_name_prod} (prod)"
     )
     report = compare.get_df_keyed_report(dev, prod, key_columns)
     print(indented_report(report.model_dump(), include_line_breaks=True))
@@ -54,9 +54,7 @@ def comparison_report(
 
 @app.command("compare")
 def _compare_cli(
-    product: str = typer.Argument(
-        help="The product name in edm-publishing, e.g. db-cpdb"
-    ),
+    product: str = typer.Argument(help="The product, e.g. cpdb"),
     build_name_dev: str = typer.Argument(help="The dev build name"),
     file_name: str = typer.Argument(
         help="The prod and (if identical) dev exported file name, e.g. "

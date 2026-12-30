@@ -8,7 +8,8 @@ export DUCKDB_PATH=$(python3 -m dcpy lifecycle builds build path --duckdb --reci
 echo "Using DuckDB file: ${DUCKDB_PATH}"
 
 echo "Setup dbt"
-dbt deps
+# dbt packages are installed in the image; install them only when they're missing (local dev).
+[ -d dbt_packages ] || dbt deps
 dbt debug
 
 echo "Test source tables"

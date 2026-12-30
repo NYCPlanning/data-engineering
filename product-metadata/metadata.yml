@@ -23,6 +23,12 @@ attributes:
     purpose or use the dataset, or applications utilizing the dataset, provided by any
     third party.
 
+# Per destination type. `auto`: whether a newly packaged version is distributed there
+# automatically (default true). BYTES pushes are launched by hand.
+destination_type_defaults:
+  bytes:
+    auto: false
+
 products:
 - building_elevation_and_subgrade
 - census_equivalency_tract_table
@@ -37,19 +43,19 @@ products:
 - facilities
 - fresh_zoning_boundary
 - inclusionary_housing_designated_areas
-- lion
+- cscl
 - lower_density_growth_management_areas
 - mandatory_inclusionary_housing
 - new_york_city_neighborhood_name_centroid
 - pluto
 - pops
 - projected_sea_level_rise
-- template_db
+- template
 - test_dcpy
 - transit_zones
 - waterfront_public_access_areas
 - waterfront_revitalization_program
 - zap
 - zoning
-- ztl
+- zoningtaxlots
 - zoning_map_index

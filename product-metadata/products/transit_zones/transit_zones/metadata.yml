@@ -5,13 +5,11 @@ attributes:
     Shapefile of Transit Zone boundaries where parking requirements are
     eliminated or reduced for a range of affordable and senior housing units.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__transit_zones }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_transit_zones }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__transit_zones }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   publishing_frequency: As-Needed
 
   display_name: Transit Zones
   each_row_is_a: Transit Zone
-
-assembly: []
 
 custom: {}
 destinations:
@@ -31,7 +29,7 @@ destinations:
     files:
       - id: shapefile
         custom:
-          url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyctransitzones_{{ current_version_transit_zones }}.zip
+          url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nyctransitzones_{{ version }}.zip
       - id: readme_pdf
         custom:
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nyctransitzones_metadata.pdf

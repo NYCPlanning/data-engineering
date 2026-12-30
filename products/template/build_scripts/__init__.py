@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from dcpy.configuration import BUILD_NAME
-from dcpy.lifecycle import config as lifecycle_config
+from dcpy.lifecycle.builds import config as build_config
 from dcpy.lifecycle.builds import get_recipe_lock, metadata
 from dcpy.utils import postgres
 
@@ -15,15 +15,13 @@ BUILD_ENGINE_SCHEMA = metadata.build_name(BUILD_NAME)
 
 
 def get_output_dir() -> Path:
-    """Get the build output directory path from dcpy.
-
-    Returns:
-        Path to DCPY_LIFECYCLE_DATA_DIR/builds/build/{product}/{version}
-    """
+    """The build stage's output directory, from dcpy: BUILD_ENV_OUTPUT_DIR when the build
+    sets it, else DCPY_LIFECYCLE_DATA_DIR/builds/build/{product}/{version}/build (the
+    recipe's `package` section gives it stage dirs)."""
     recipe = get_recipe_lock(PRODUCT_PATH)
     if not recipe.version:
         raise ValueError("Recipe version not set")
-    return lifecycle_config.get_build_dir(recipe.product, recipe.version)
+    return build_config.get_recipe_build_dir(recipe.product, recipe.version, recipe)
 
 
 # For backwards compatibility, try to get OUTPUT_DIR

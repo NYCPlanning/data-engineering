@@ -12,7 +12,7 @@ attributes:
     job types that add or remove residential units: new buildings, major alterations, and demolitions, and can be used to
     determine the change in legal housing units across time and space.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__housing_database }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_developments }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__housing_database }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Housing Database by 2020 Census Tract
   each_row_is_a: census tract
   tags:
@@ -38,13 +38,12 @@ attributes:
   - community district
   date_made_public: "4/7/2021"
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: shapefile
     custom:
@@ -56,13 +55,14 @@ destinations:
     four_four: nahe-je7c
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_ctract_{{ current_version_developments }}_shp.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_ctract_{{ version | lower }}_shp.zip
   - id: csv
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_ctract_{{ current_version_developments }}_csv.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_ctract_{{ version | lower }}_csv.zip
   - id: data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/excel/data-tools/bytes/Housing_Summary_Files_Data_Dictionary.xlsx
@@ -70,11 +70,11 @@ destinations:
 files:
 - file:
     id: shapefile
-    filename: nychdb_ctract_{{ current_version_developments }}_shp.zip
+    filename: nychdb_ctract_{{ version | lower }}_shp.zip
     type: shapefile
 - file:
     id: csv
-    filename: nychdb_ctract_{{ current_version_developments }}_csv.zip
+    filename: nychdb_ctract_{{ version | lower }}_csv.zip
     type: csv
 - file:
     id: data_dictionary

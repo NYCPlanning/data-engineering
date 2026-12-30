@@ -13,7 +13,7 @@ def _row(
     dataset,
     destination_id="socrata",
     up_to_date=False,
-    matches=True,
+    newer=True,
     bytes_known=True,
     open_data_known=True,
     readable=True,
@@ -23,10 +23,10 @@ def _row(
         "dataset": dataset,
         "destination_id": destination_id,
         "bytes_version": "26v1",
-        "metadata_version": "26v1" if matches else "25v4",
+        "published_version": "26v1" if newer else "25v4",
         "open_data_versions": "25v4" if open_data_known else "",
         "up_to_date": up_to_date,
-        "metadata_matches_bytes": matches,
+        "published_newer": newer,
         "bytes_version_known": bytes_known,
         "open_data_version_known": open_data_known,
         "open_data_version_readable": readable,
@@ -42,7 +42,7 @@ def test_up_to_date_rows_are_excluded():
     groups = _outdated(
         _versions(
             [
-                _row("pluto", "pluto", up_to_date=True),
+                _row("pluto", "pluto", up_to_date=True, newer=False),
                 _row("pluto", "mappluto", up_to_date=False),
             ]
         )
@@ -58,7 +58,7 @@ def test_datasets_of_a_product_batch_into_one_dispatch():
 
 
 def test_destination_ids_do_not_batch_together():
-    """The distribute CLI intersects --datasets with --destination-ids, so a batch spanning
+    """A distribute request intersects datasets with destination_ids, so a batch spanning
     destination ids could redistribute an up-to-date pairing of the two."""
     groups = _outdated(
         _versions(
@@ -74,12 +74,12 @@ def test_destination_ids_do_not_batch_together():
     ]
 
 
-def test_stale_metadata_version_blocks_a_dataset():
+def test_nothing_newer_published_blocks_a_dataset():
     groups = _outdated(
         _versions(
             [
-                _row("pluto", "pluto", matches=True),
-                _row("pluto", "mappluto", matches=False),
+                _row("pluto", "pluto", newer=True),
+                _row("pluto", "mappluto", newer=False),
             ]
         )
     )
@@ -88,13 +88,23 @@ def test_stale_metadata_version_blocks_a_dataset():
 
 
 def test_group_with_nothing_ready_yields_no_datasets_to_dispatch():
-    groups = _outdated(_versions([_row("pluto", "pluto", matches=False)]))
+    groups = _outdated(_versions([_row("pluto", "pluto", newer=False)]))
     assert groups[0].ready.empty
     assert list(groups[0].blocked["dataset"]) == ["pluto"]
 
 
+def test_a_newer_published_version_needs_attention_when_bytes_matches():
+    """Open Data on Bytes' version, and a newer one published: distributing pushes it."""
+    groups = _outdated(_versions([_row("pluto", "pluto", up_to_date=True)]))
+    assert [g.version for g in groups] == ["26v1"]
+    assert list(groups[0].ready["dataset"]) == ["pluto"]
+
+
 def test_no_outdated_rows_yields_no_groups():
-    assert _outdated(_versions([_row("pluto", "pluto", up_to_date=True)])) == []
+    assert (
+        _outdated(_versions([_row("pluto", "pluto", up_to_date=True, newer=False)]))
+        == []
+    )
 
 
 def test_comparison_dataframe_composes_from_the_three_stages(monkeypatch):
@@ -112,10 +122,6 @@ def test_comparison_dataframe_composes_from_the_three_stages(monkeypatch):
     )
     snapshot = vc.MetadataSnapshot(
         keys=["pluto.pluto.socrata", "pluto.mappluto.socrata"],
-        current_versions={
-            "pluto.pluto.socrata": "25v4",  # matches Bytes -> distributable
-            "pluto.mappluto.socrata": "25v3",  # stale -> blocked
-        },
         four_fours={"pluto.pluto.socrata": "abcd-1234", "pluto.mappluto.socrata": None},
         version_tag_in_description={
             "pluto.pluto.socrata": True,
@@ -126,20 +132,23 @@ def test_comparison_dataframe_composes_from_the_three_stages(monkeypatch):
     df = vc.make_comparison_dataframe(
         snapshot,
         {"pluto.pluto": "25v4", "pluto.mappluto": "25v4"},
-        {"pluto.pluto.socrata": "25v3", "pluto.mappluto.socrata": "25v3"},
+        {"pluto.pluto.socrata": "25v3", "pluto.mappluto.socrata": "25v4"},
+        {"pluto": "25v4"},
     )
     row = df.loc[("pluto", "pluto")]
 
-    assert row["metadata_version"] == "25v4"
-    assert row["metadata_matches_bytes"]  # metadata caught up with Bytes
-    assert not row["up_to_date"]  # but Open Data has not been pushed yet
+    assert row["published_version"] == "25v4"
+    assert row["published_newer"]  # published is ahead of Open Data
+    assert row["published_matches_bytes"]
+    assert not row["up_to_date"]  # Open Data has not been pushed yet
     assert row["open_data_url"] == "https://data.cityofnewyork.us/d/abcd-1234"
     assert row["bytes_url"] == "bytes://pluto.pluto"
+
+    assert not df.loc[("pluto", "mappluto")]["published_newer"]  # Open Data has it
 
     groups = _outdated(vc.sort_by_outdated_products(df))
     assert len(groups) == 1
     assert list(groups[0].ready["dataset"]) == ["pluto"]
-    assert list(groups[0].blocked["dataset"]) == ["mappluto"]
 
 
 def _fake_bytes_connector(monkeypatch, vc):
@@ -162,7 +171,6 @@ def test_failed_fetches_do_not_reach_the_dataframe_as_exceptions(monkeypatch):
     _fake_bytes_connector(monkeypatch, vc)
     snapshot = vc.MetadataSnapshot(
         keys=["pluto.pluto.socrata"],
-        current_versions={"pluto.pluto.socrata": "25v4"},
         four_fours={"pluto.pluto.socrata": "abcd-1234"},
         version_tag_in_description={"pluto.pluto.socrata": True},
     )
@@ -171,9 +179,11 @@ def test_failed_fetches_do_not_reach_the_dataframe_as_exceptions(monkeypatch):
         snapshot,
         {"pluto.pluto": KeyError("no sitemap entry")},
         {"pluto.pluto.socrata": "25v3"},
+        {"pluto": LookupError("nothing published")},
     )
 
     assert df.loc[("pluto", "pluto")]["bytes_version"] == "error: KeyError"
+    assert df.loc[("pluto", "pluto")]["published_version"] == "error: LookupError"
     # The real failure mode: st.dataframe hands the frame to pyarrow.
     pa.Table.from_pandas(df.reset_index())
 
@@ -185,7 +195,6 @@ def test_two_failed_fetches_are_not_treated_as_matching(monkeypatch):
     _fake_bytes_connector(monkeypatch, vc)
     snapshot = vc.MetadataSnapshot(
         keys=["pluto.pluto.socrata"],
-        current_versions={"pluto.pluto.socrata": "error: KeyError"},
         four_fours={"pluto.pluto.socrata": None},
         version_tag_in_description={"pluto.pluto.socrata": True},
     )
@@ -194,11 +203,13 @@ def test_two_failed_fetches_are_not_treated_as_matching(monkeypatch):
         snapshot,
         {"pluto.pluto": KeyError("boom")},
         {"pluto.pluto.socrata": KeyError("boom")},
+        {"pluto": KeyError("boom")},
     ).loc[("pluto", "pluto")]
 
     assert row["bytes_version"] == row["open_data_versions"] == "error: KeyError"
     assert not row["up_to_date"]
-    assert not row["metadata_matches_bytes"]
+    assert not row["published_matches_bytes"]
+    assert not row["published_newer"]
 
 
 @pytest.mark.parametrize(
@@ -217,7 +228,7 @@ def test_render_version_flattens_to_strings(value, expected):
 
 
 @pytest.mark.parametrize(
-    "bytes_version, metadata_version, expected",
+    "bytes_version, published_version, expected",
     [
         ("25v4", "25v4", True),
         ("25v4", "25v3", False),
@@ -225,13 +236,13 @@ def test_render_version_flattens_to_strings(value, expected):
         ("", "25v4", False),
     ],
 )
-def test_metadata_matches_bytes_uses_fuzzy_comparison(
-    bytes_version, metadata_version, expected
+def test_published_matches_bytes_uses_fuzzy_comparison(
+    bytes_version, published_version, expected
 ):
     from dcpy.lifecycle.scripts.version_compare import FuzzyVersion
 
     assert (
-        FuzzyVersion(bytes_version).probably_equals(FuzzyVersion(metadata_version))
+        FuzzyVersion(bytes_version).probably_equals(FuzzyVersion(published_version))
         is expected
     )
 
@@ -245,7 +256,7 @@ def test_unreadable_open_data_version_is_not_reported_as_outdated():
                 _row("pluto", "pluto", open_data_known=True),
                 _row("cpdb", "cpdb", open_data_known=False, readable=True),
                 _row(
-                    "lion", "borough_boundaries", open_data_known=False, readable=False
+                    "cscl", "borough_boundaries", open_data_known=False, readable=False
                 ),
             ]
         )
@@ -257,13 +268,24 @@ def test_unreadable_open_data_version_is_not_reported_as_outdated():
 
 
 def test_unreachable_bytes_version_is_not_reported_as_outdated():
-    """Without a Bytes version there is nothing to compare against, so it cannot be `outdated`."""
+    """Without a Bytes version, or a newer published one, there is nothing to compare against,
+    so it cannot be `outdated`."""
     attention = helpers.needs_attention(
-        _versions([_row("pluto", "pluto", bytes_known=False, readable=True)])
+        _versions(
+            [_row("pluto", "pluto", bytes_known=False, readable=True, newer=False)]
+        )
     )
 
     assert attention.outdated == []
     assert [g.product for g in attention.unconfirmed] == ["pluto"]
+
+
+def test_unreachable_bytes_version_with_a_newer_published_one_is_outdated():
+    attention = helpers.needs_attention(
+        _versions([_row("pluto", "pluto", bytes_known=False, readable=True)])
+    )
+
+    assert [g.product for g in attention.outdated] == ["pluto"]
 
 
 def test_a_readable_page_version_wins_over_missing_metadata_tag():
@@ -280,7 +302,7 @@ def test_no_version_tag_rows_are_not_dispatchable():
     """They get no buttons: distributing cannot make an absent marker readable."""
     attention = helpers.needs_attention(
         _versions(
-            [_row("lion", "atomic_polygons", open_data_known=False, readable=False)]
+            [_row("cscl", "atomic_polygons", open_data_known=False, readable=False)]
         )
     )
 
@@ -324,8 +346,14 @@ def test_up_to_date_datasets_can_still_be_at_risk_of_losing_their_version():
     attention = helpers.needs_attention(
         _versions(
             [
-                _row("lion", "borough_boundaries", up_to_date=True, readable=False),
-                _row("pluto", "pluto", up_to_date=True, readable=True),
+                _row(
+                    "cscl",
+                    "borough_boundaries",
+                    up_to_date=True,
+                    readable=False,
+                    newer=False,
+                ),
+                _row("pluto", "pluto", up_to_date=True, readable=True, newer=False),
             ]
         )
     )
@@ -341,9 +369,87 @@ def test_datasets_with_no_readable_version_anywhere_are_not_at_risk():
     """Nothing to lose if the page has no version either — those belong in no_version_tag."""
     attention = helpers.needs_attention(
         _versions(
-            [_row("lion", "atomic_polygons", open_data_known=False, readable=False)]
+            [_row("cscl", "atomic_polygons", open_data_known=False, readable=False)]
         )
     )
 
     assert attention.would_lose_version.empty
     assert list(attention.no_version_tag["dataset"]) == ["atomic_polygons"]
+
+
+class _Backend:
+    """Just enough of a run backend (dcpy.lifecycle.launch.RunBackend) to launch through."""
+
+    def __init__(self):
+        self.launched: list[tuple[str, dict]] = []
+
+    def active_run(self, job, tags):
+        return None
+
+    def launch(self, job, request, tags):
+        from dcpy.lifecycle.launch import Run, RunStatus
+
+        self.launched.append((job, request))
+        return Run(
+            run_id="r1",
+            job=job,
+            status=RunStatus.queued,
+            url="http://runs.test/runs/r1",
+            tags=dict(tags),
+        )
+
+
+def test_distribute_button_launches_the_distribute_job(monkeypatch):
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    from dcpy.lifecycle import launch
+
+    backend = _Backend()
+    st.cache_data.clear()
+    monkeypatch.setattr(launch, "get_backend", lambda: backend)
+    versions = _versions(
+        [
+            {**_row("pluto", "pluto"), "bytes_url": None, "open_data_url": None},
+            {
+                **_row("pluto", "mappluto", newer=False),
+                "bytes_url": None,
+                "open_data_url": None,
+            },
+        ]
+    )
+    snapshot = type("Snapshot", (), {"keys": ["pluto.pluto.socrata"]})()
+    monkeypatch.setattr(helpers, "get_metadata_snapshot", lambda: snapshot)
+    monkeypatch.setattr(helpers, "get_open_data_versions", lambda keys: {})
+    monkeypatch.setattr(helpers, "get_bytes_versions", lambda keys: {})
+    monkeypatch.setattr(helpers, "get_published_versions", lambda keys: {})
+    monkeypatch.setattr(helpers, "compare", lambda *args: versions)
+
+    at = AppTest.from_string(
+        "from pages.distribution.distribution import distribution\ndistribution()",
+        default_timeout=60,
+    )
+    at.session_state["show_versions"] = True
+    at.run()
+    assert not at.exception
+    (button,) = [b for b in at.button if b.label == "Distribute"]
+    button.click().run()
+    assert not at.exception
+
+    assert backend.launched == [
+        (
+            "distribute",
+            {
+                "product": "pluto",
+                "version": "26v1",
+                "destination_ids": ["socrata"],
+                "datasets": ["pluto"],
+                "destination_tags": [],
+                "destination_types": [],
+                "publish": False,
+                "metadata_only": False,
+                "dry_run": False,
+            },
+        )
+    ]
+    assert any("Launched: distribute [r1]" in s.value for s in at.success)

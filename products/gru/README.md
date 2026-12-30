@@ -19,9 +19,11 @@ It needs a Geosupport install (the `nycplanning/build-geosupport` image has one)
 
 ## Outputs
 
-Uploads go to `edm-publishing` under
+Uploads go to the publishing store (`PUBLISHING_BUCKET`: `products` on Azure) under
 
-    db-gru-qaqc/<geosupport version>/<check>/latest/
-    db-gru-qaqc/<geosupport version>/<check>/<run date>/
+    gru-qaqc/<geosupport version>/<check>/latest/
+    gru-qaqc/<geosupport version>/<check>/<run date>/
 
-The folder is still called `db-gru-qaqc` so results from before the move still show up in the QA app.
+On DigitalOcean the folder was `db-gru-qaqc`, the old repo's name. Azure has no `db-*` names:
+copying it over (`python -m dcpy.gde migrate-do-to-azure copy --area publishing --dataset
+db-gru-qaqc`) renames it to `gru-qaqc`, where the QA app reads.

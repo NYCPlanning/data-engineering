@@ -87,9 +87,11 @@ function get_geosupport_version {
 }
 
 
-# Outputs keep the old repo's folder name, so the QA app still finds results from before the
-# checks moved here. Don't rename it without moving the existing outputs too.
-OUTPUT_ROOT=db-gru-qaqc
+# Outputs' folder in the publishing store, where the QA app reads them. DigitalOcean's results
+# are under db-gru-qaqc/, the old repo's name; Azure has no db-* names, and the DigitalOcean copy
+# renames that folder to this one (python -m dcpy.gde migrate-do-to-azure copy --area publishing
+# --dataset db-gru-qaqc).
+OUTPUT_ROOT=gru-qaqc
 
 function Upload {
   local name=$1

@@ -28,7 +28,7 @@ attributes:
     sum of all three construction job types that add or remove residential units: new buildings, major alterations, and
     demolitions. These files can be used to determine the change in legal housing units across time and space.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__housing_database }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_developments }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__housing_database }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Housing Database
   each_row_is_a: DOB-approved housing construction or demolition job
   tags:
@@ -55,13 +55,12 @@ attributes:
   - construction
   date_made_public: "4/7/2021"
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data_bytes_link # Probably a better way to do this - I just don't want it to show up as out-of-date on our dashboard
+  auto: false
   files:
   - id: data_dictionary
     custom:
@@ -70,16 +69,17 @@ destinations:
     four_four: 6umk-irkx
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: csv
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychousingdb_{{ current_version_developments }}_csv.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychousingdb_{{ version | lower }}_csv.zip
   - id: gdb
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychousingdb_{{ current_version_developments }}_gdb.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychousingdb_{{ version | lower }}_gdb.zip
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychousingdb_{{ current_version_developments }}_shp.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychousingdb_{{ version | lower }}_shp.zip
   - id: data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/excel/data-tools/bytes/Housing_Database_Data_Dictionary.xlsx
@@ -90,15 +90,15 @@ destinations:
 files:
 - file:
     id: csv
-    filename: nychousingdb_{{ current_version_developments }}_csv.zip
+    filename: nychousingdb_{{ version | lower }}_csv.zip
     type: csv
 - file:
     id: shapefile
-    filename: nychousingdb_{{ current_version_developments }}_shp.zip
+    filename: nychousingdb_{{ version | lower }}_shp.zip
     type: shapefile
 - file:
     id: gdb
-    filename: nychousingdb_{{ current_version_developments }}_gdb.zip
+    filename: nychousingdb_{{ version | lower }}_gdb.zip
     type: fgdb
 - file:
     id: data_dictionary

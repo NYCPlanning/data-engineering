@@ -1,0 +1,31 @@
+# Overlay: run the de-apps services from the code baked into DE_APPS_IMAGE, without mounting the
+# repo over it. CI uses this on main to test a freshly built image before pushing it.
+#
+#   DE_APPS_IMAGE=<image> docker compose -f apps/stack/docker-compose.yml \
+#     -f apps/stack/docker-compose.image.yml up -d --wait
+
+services:
+  # The stack's ingest template and product directories (see docker-compose.yml) stay: they
+  # link into the image's copy of the repo.
+  stack-init:
+    volumes: !override
+      - ingest-templates:/stack/ingest_templates
+      - stack-products:/stack/products
+  de-dagster:
+    volumes: !reset []
+  de-dagster-runner:
+    volumes: !override
+      - ../../.devcontainer/sftp:/stack/sftp:ro
+      - ingest-templates:/stack/ingest_templates
+      - stack-products:/stack/products
+  de-tools:
+    volumes: !override
+      - ingest-templates:/stack/ingest_templates
+      - stack-products:/stack/products
+  de-tools-marimo:
+    volumes: !override
+      - notebooks:/notebooks
+  de-tools-proxy:
+    image: ${DE_APPS_IMAGE:-de-apps:local}
+    platform: linux/amd64
+    volumes: !reset []

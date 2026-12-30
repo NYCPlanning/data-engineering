@@ -4,7 +4,7 @@ from dcpy.lifecycle.stores import publishing
 from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import read_csv_cached
 
-PRODUCT = "db-facilities"
+PRODUCT = "facilities"
 REPO_NAME = "data-engineering"
 # CAPS's subgroup priorities, highest first. Builds before 27v1 don't have them.
 PRIORITIES = ["High", "Medium", "Low"]

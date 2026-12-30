@@ -66,7 +66,7 @@ def get_archive_date(ds: Dataset | DatasetKey) -> datetime | None:
         return timestamp
     name = CONFIG_FILENAME if CONFIG_FILENAME in files else sorted(files)[0]
     metadata = s3.get_metadata(_bucket(), f"{folder}/{name}")
-    # Ingest archives on DigitalOcean say "date-created"; s3_metadata reads either spelling.
+    # Older archives say "date-created"; s3_metadata reads either spelling.
     date_created = metadata.custom.get(s3_metadata.DATE_CREATED)
     if date_created:
         return datetime.fromisoformat(date_created)

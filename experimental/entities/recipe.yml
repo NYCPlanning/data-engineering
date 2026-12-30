@@ -17,4 +17,4 @@ inputs:
   - name: doitt_buildingfootprints
   - name: doitt_buildingfootprints_historical
 
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest

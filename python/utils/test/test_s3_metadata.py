@@ -78,7 +78,7 @@ def test_for_read_accepts_every_spelling(stored):
 def test_round_trip_through_s3(create_buckets, tmp_path: Path):
     path = tmp_path / "f.txt"
     path.write_text("x")
-    s3.upload_file(TEST_BUCKET, path, "f.txt", "private", metadata={"my-key": "v"})
+    s3.upload_file(TEST_BUCKET, path, "f.txt", metadata={"my-key": "v"})
 
     raw = s3.client().head_object(Bucket=TEST_BUCKET, Key="f.txt")["Metadata"]
     for key in raw:
@@ -94,7 +94,6 @@ def test_round_trip_through_s3(create_buckets, tmp_path: Path):
         TEST_BUCKET,
         "f.txt",
         "g.txt",
-        "private",
         metadata={"date-created": "2020-01-01"},
     )
     copied = s3.get_custom_metadata(TEST_BUCKET, "g.txt")

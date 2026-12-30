@@ -1,5 +1,6 @@
 id: dcp_stateassemblydistricts_wi
 version_schedule: geosupport_quarterly
+version_scheme: geosupport_release
 
 attributes:
   name: NYC State Assembly Districts (Water Included)

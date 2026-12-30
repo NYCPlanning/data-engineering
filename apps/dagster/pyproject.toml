@@ -8,8 +8,9 @@ dependencies = [
     "dcpy-lifecycle[geo]",
     "dcpy-gde",
     "dcpy-product-metadata",
-    # the version catalog: planning reads it, ingest writes through to it (dcpy.services.catalog)
-    "dcpy-services",
+    # the version catalog: planning reads it, ingest writes through to it (dcpy.services.catalog);
+    # app_db_schemas runs app schema migrations (dcpy.services.migrations, Alembic)
+    "dcpy-services[migrations]",
     "dagster",
     # instance storage (runs, event logs, schedules) in Postgres when DAGSTER_PG_URL is set
     "dagster-postgres",

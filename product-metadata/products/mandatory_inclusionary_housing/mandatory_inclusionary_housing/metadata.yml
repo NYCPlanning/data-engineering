@@ -8,7 +8,7 @@ attributes:
     the City Planning Commission and the City Council will apply one or more options to
     require affordable housing as part of new residential construction.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__mandatory_inclusionary_housing }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_mandatory_inclusionary_housing }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__mandatory_inclusionary_housing }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Mandatory Inclusionary Housing
   date_made_public: "3/14/2017"
   publishing_frequency: Monthly
@@ -18,8 +18,6 @@ attributes:
   - house
   - building
   - development
-
-assembly: []
 
 custom: {}
 
@@ -48,7 +46,7 @@ destinations:
   files:
   - id: primary_shapefile
     custom:
-      url: "{{ bytes_zip_prefix_url }}/mandatory-inclusionary-housing/nycmih_{{ current_version_mandatory_inclusionary_housing }}.zip"
+      url: "{{ bytes_zip_prefix_url }}/mandatory-inclusionary-housing/nycmih_{{ version }}.zip"
   - id: nycmih_metadata.pdf
     custom:
       url: "{{ bytes_pdf_prefix_url }}/nycmih_metadata.pdf"

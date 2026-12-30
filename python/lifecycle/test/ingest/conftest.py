@@ -10,6 +10,7 @@ from shapely import wkt
 
 from dcpy.connectors import filesystem, ingest_datastore
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle import connector_registry
 
 random.seed(0)
@@ -156,3 +157,11 @@ def setup_connectors(tmp_path):
     )
     yield
     connector_registry.reload()
+
+
+@pytest.fixture(autouse=True)
+def lifecycle_data(tmp_path, monkeypatch):
+    """The lifecycle data dir, where ingest's stages stage and the stores' cache is."""
+    path = tmp_path / "lifecycle_data"
+    monkeypatch.setitem(lifecycle_config.CONF, "local_data_path", str(path))
+    return path

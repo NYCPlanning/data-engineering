@@ -4,8 +4,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.lifecycle import connector_registry
 from dcpy.lifecycle.builds import load, plan
 from dcpy.lifecycle.builds.models import InputDatasetDestination
+from dcpy.lifecycle.stores import connectors
+from dcpy.lifecycle.stores.models import LAYOUT, DraftKey, PublishKey
 from dcpy.utils import postgres
 
 RESOURCES = Path(__file__).parent / "resources"
@@ -13,6 +17,37 @@ RECIPE_PATH = RESOURCES / "recipe.yml"
 RECIPE_WITH_JSON_PATH = RESOURCES / "recipe_with_json_input.yml"
 
 assert RESOURCES.exists()
+
+FACTFINDER_DRAFT = DraftKey("factfinder", "2023v1", "1-initial-build")
+FACTFINDER_PUBLISHED = PublishKey("factfinder", "2023v1")
+
+
+@pytest.fixture(autouse=True)
+def publishing_stores(tmp_path):
+    """Drafts and published stores on local disk, holding one factfinder draft and release.
+    Recipes inputs still come from the test recipes bucket."""
+    root = tmp_path / "publishing"
+    draft_files = root / LAYOUT.files_path(FACTFINDER_DRAFT) / "decennial_2010"
+    draft_files.mkdir(parents=True)
+    (draft_files / "decennial.csv").write_text("geoid,value\n1,10\n2,20\n")
+    published_files = root / LAYOUT.files_path(FACTFINDER_PUBLISHED) / "decennial_2010"
+    published_files.mkdir(parents=True)
+    shutil.copy(RESOURCES / "sample_recipe_input.json", published_files)
+
+    storage = PathedStorageConnector.from_storage_kwargs(
+        conn_type="local_publishing",
+        storage_backend=StorageType.LOCAL,
+        local_dir=root,
+    )
+    connector_registry.connectors.register(
+        connectors.create_drafts_connector(storage), conn_type="edm.publishing.drafts"
+    )
+    connector_registry.connectors.register(
+        connectors.create_published_connector(storage),
+        conn_type="edm.publishing.published",
+    )
+    yield
+    connector_registry.reload()
 
 
 def test_resolving_and_loading_recipes(tmp_path, pg_client: postgres.PostgresClient):
@@ -40,7 +75,9 @@ def test_resolving_and_loading_recipes(tmp_path, pg_client: postgres.PostgresCli
         if ds.destination_type == InputDatasetDestination.postgres
     }
 
-    source_data_versions = pd.read_csv(temp_dir / "source_data_versions.csv", dtype=str)
+    source_data_versions = pd.read_csv(
+        lock_path.parent / "source_data_versions.csv", dtype=str
+    )
     assert source_data_versions.columns.to_list() == [
         "schema_name",
         "dataset_name",
@@ -89,98 +126,3 @@ def test_loading_json(tmp_path, pg_client: postgres.PostgresClient, clean_build_
     assert {"A", "B"}.issubset(table_data.to_dict()), (
         "The column names should have been upcased by the preprocessor."
     )
-
-
-def test_get_source_data_versions_integration(pg_client: postgres.PostgresClient):
-    """Test get_source_data_versions with real published connector.
-
-    This test requires:
-    - Real published connector configured to test storage
-    - A published version with source_data_versions.csv
-    """
-    from dcpy.lifecycle.builds import utils
-    from dcpy.lifecycle.builds.connector import get_published_default_connector
-    from dcpy.lifecycle.stores.models import PublishKey
-
-    # Find a product with source_data_versions.csv
-    connector = get_published_default_connector()
-    product = "db-pluto"  # Use a product we know exists
-
-    versions_list = connector.list_versions(product, exclude_latest=True)
-    if not versions_list:
-        pytest.skip("Need published versions for this test")
-
-    product_key = PublishKey(product, versions_list[0])
-
-    # Check if file exists (using new interface method)
-    if not connector.resource_exists(
-        product, versions_list[0], "source_data_versions.csv"
-    ):
-        pytest.skip(f"Version {versions_list[0]} doesn't have source_data_versions.csv")
-
-    # Test: Read and transform CSV
-    result = utils.get_source_data_versions(product_key)
-
-    # Verify transformations
-    assert isinstance(result, pd.DataFrame)
-    assert "datalibrary_name" in result.columns, "Column should be renamed"
-    assert "version" in result.columns, "Column should be renamed"
-    assert "schema_name" not in result.columns, "Old column name should be gone"
-    assert result.index.name == "datalibrary_name", "Should be indexed"
-    assert len(result) > 0, "Should have some source data"
-
-
-def test_get_file_contents_integration(pg_client: postgres.PostgresClient):
-    """Test get_file_contents with real published connector."""
-    import json
-
-    from dcpy.lifecycle.builds import utils
-    from dcpy.lifecycle.builds.connector import get_published_default_connector
-    from dcpy.lifecycle.stores.models import PublishKey
-
-    connector = get_published_default_connector()
-    product = "db-pluto"
-
-    versions_list = connector.list_versions(product, exclude_latest=True)
-    if not versions_list:
-        pytest.skip("Need published versions for this test")
-
-    product_key = PublishKey(product, versions_list[0])
-
-    # Check if build_metadata.json exists
-    if not connector.resource_exists(product, versions_list[0], "build_metadata.json"):
-        pytest.skip(f"Version {versions_list[0]} doesn't have build_metadata.json")
-
-    # Test: Get file contents
-    contents = utils.get_file_contents(product_key, "build_metadata.json")
-
-    assert isinstance(contents, bytes)
-    assert len(contents) > 0
-
-    # Verify it's valid JSON
-    data = json.loads(contents)
-    assert "recipe" in data, "build_metadata.json should have recipe key"
-
-
-def test_resource_exists_connector_method(pg_client: postgres.PostgresClient):
-    """Test the new resource_exists() method on VersionedConnector."""
-    from dcpy.lifecycle.builds.connector import get_published_default_connector
-
-    connector = get_published_default_connector()
-    product = "db-pluto"
-
-    versions_list = connector.list_versions(product, exclude_latest=True)
-    if not versions_list:
-        pytest.skip("Need published versions for this test")
-
-    version = versions_list[0]
-
-    # Test: File that should exist
-    assert connector.resource_exists(product, version, "source_data_versions.csv"), (
-        "source_data_versions.csv should exist in most published versions"
-    )
-
-    # Test: File that shouldn't exist
-    assert not connector.resource_exists(
-        product, version, "nonexistent_file_xyz.txt"
-    ), "Random file should not exist"

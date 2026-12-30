@@ -1,12 +1,11 @@
 name: Community Development Block Grant
-product: db-cdbg
+product: cdbg
 version_strategy: first_of_month
 
 vars:
   CENSUS_TRACTS_YEAR: 2020
-
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: dcp_mappluto_clipped
     version: 24v4
@@ -15,9 +14,60 @@ inputs:
   - name: hud_lowmodincomebyblockgroup
   - name: dcp_projectbbls_cy
 
+exports:
+  datasets:
+  - name: cdbg_block_groups
+    format: csv
+  - name: cdbg_block_groups_excel
+    format: csv
+  - name: cdbg_tracts
+    format: csv
+  - name: cdbg_tracts_bytes_csv
+    filename: cdbg_eligible_2020_census_tracts.csv
+    format: csv
+  - name: cdbg_tracts_bytes_fgdb
+    filename: cdbg_eligible_2020_census_tracts.gdb.zip
+    format: gdb
+    custom: { geometry_type: polygons, layer: cdbg_eligible_2020_census_tracts, geom_column: geometry }
+  - name: cdbg_tracts_excel
+    format: csv
+  - name: cdbg_tracts_geosupport
+    format: csv
+  - name: cdbg_boroughs
+    format: csv
+  - name: cdbg_boroughs_excel
+    format: csv
+  - name: cdbg_zap_eligibility
+    format: csv
+  - name: cdbg_zap_eligibility_excel
+    format: csv
+
 stage_config:
   builds.build:
     commands:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
       - name: dbt_build
         run: dbt build
         command_type: shell
+    destination: edm.publishing.builds
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. The eligible tracts in cdbg, matched
+# to product metadata (the FGDB under its versioned name, `{{ version }}` the build's); the
+# build's working tables in qaqc.
+package:
+  files:
+  - {dataset: cdbg, input: dataset_files/cdbg_eligible_2020_census_tracts.csv, format: copy, file_id: csv}
+  - {dataset: cdbg, input: dataset_files/cdbg_eligible_2020_census_tracts.gdb.zip, format: copy, file_id: fgdb, filename: "nyc_cdbg_eligible_2020_census_tracts_{{ version }}_gdb.zip"}
+  - {dataset: qaqc, input: dataset_files/cdbg_block_groups.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_block_groups_excel.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_tracts.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_tracts_excel.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_tracts_geosupport.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_boroughs.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_boroughs_excel.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_zap_eligibility.csv, format: copy}
+  - {dataset: qaqc, input: dataset_files/cdbg_zap_eligibility_excel.csv, format: copy}

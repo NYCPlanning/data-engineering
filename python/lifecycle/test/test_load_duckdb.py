@@ -321,7 +321,15 @@ def test_load_recipe_with_geospatial_data(setup_test_connectors, tmp_path, monke
     import yaml
     from shapely.geometry import Point  # type: ignore
 
+    from dcpy.lifecycle.builds import engine as build_engine
     from dcpy.lifecycle.builds import load
+
+    # the duckdb engine, as a house package registers it
+    monkeypatch.setitem(build_engine._engines, build_engine.DUCKDB, None)  # restored
+    build_engine.register_engine(
+        build_engine.DUCKDB,
+        lambda *, schema, path: duckdb_utils.DuckDBClient(db_path=path, schema=schema),
+    )
 
     test_storage = setup_test_connectors
 

@@ -11,23 +11,35 @@ import typer
 
 from dcpy.lifecycle.builds import config as build_config
 from dcpy.lifecycle.builds import plan
-from dcpy.lifecycle.builds.models import ExportFormat, Recipe
+from dcpy.lifecycle.builds.models import Recipe
 from dcpy.utils.logging import logger
 
 
-def gdb_metadata_drift(recipe: Recipe) -> list[str]:
-    """For every gdb export entry that names its product-metadata dataset
-    (custom.product_metadata), compare the attrs in the packaged layer's Esri metadata
-    with the layer's fields, by name. Returns one line per problem: a missing FGDB or
-    metadata, fields without an attr, attrs without a field. Esri-managed fields
-    (OBJECTID, the geometry) aren't layer fields here: their attrs (data source Esri)
-    are allowed without one."""
-    assert recipe.exports and recipe.version
-    stamped = [
-        ds
-        for ds in recipe.exports.datasets
-        if ds.format == ExportFormat.gdb and (ds.custom or {}).get("product_metadata")
+def _stamped_package_layers(
+    recipe: Recipe, package_dir: Path | None = None
+) -> list[tuple[str, Path, str]]:
+    """(label, FGDB, layer) for every layer the recipe's `package` section stamps, in
+    `package_dir` (default: the build's local package folder)."""
+    from dcpy.lifecycle.builds import packaging
+
+    assert recipe.version
+    package_dir = package_dir or build_config.get_package_output_dir(
+        recipe.product, recipe.version
+    )
+    return [
+        (f"{path.relative_to(package_dir)}:{layer}", path, layer)
+        for path, layer in packaging.stamped_layers(recipe, package_dir)
     ]
+
+
+def gdb_metadata_drift(recipe: Recipe, package_dir: Path | None = None) -> list[str]:
+    """For every packaged FGDB layer the recipe's `package` section stamps from product
+    metadata, compare the attrs in the layer's Esri metadata with the layer's fields, by
+    name. Returns one line per
+    problem: a missing FGDB or metadata, fields without an attr, attrs without a field.
+    Esri-managed fields (OBJECTID, the geometry) aren't layer fields here: their attrs
+    (data source Esri) are allowed without one."""
+    stamped = _stamped_package_layers(recipe, package_dir) if recipe.package else []
     if not stamped:
         return []
     # local imports: dcpy-geospatial only ships with the `geo` extra
@@ -36,20 +48,14 @@ def gdb_metadata_drift(recipe: Recipe) -> list[str]:
     from dcpy.geospatial.gdb import fgdb
     from dcpy.geospatial.shapefile_metadata import Metadata
 
-    dataset_files = (
-        build_config.get_package_output_dir(recipe.product, recipe.version)
-        / "dataset_files"
-    )
     problems = []
-    for ds in stamped:
-        where = f"{ds.output_path}:{ds.layer_name}"
-        path = dataset_files / str(ds.output_path)
+    for where, path, layer in stamped:
         if not path.exists():
             problems.append(f"{where}: packaged file {path} not found")
             continue
         gdb = fgdb.resolve_gdb_path(path)
-        fields = list(pyogrio.read_info(gdb, layer=ds.layer_name)["fields"])
-        xml = pyogrio.read_dataframe(gdb, sql=f"GetLayerMetadata {ds.layer_name}")
+        fields = list(pyogrio.read_info(gdb, layer=layer)["fields"])
+        xml = pyogrio.read_dataframe(gdb, sql=f"GetLayerMetadata {layer}")
         if not xml.iloc[0, 0]:
             problems.append(f"{where}: no layer metadata")
             continue
@@ -68,9 +74,9 @@ def gdb_metadata_drift(recipe: Recipe) -> list[str]:
     return problems
 
 
-def check_gdb_metadata(recipe: Recipe) -> None:
+def check_gdb_metadata(recipe: Recipe, package_dir: Path | None = None) -> None:
     """Raise if any stamped FGDB layer's metadata has drifted from its fields."""
-    problems = gdb_metadata_drift(recipe)
+    problems = gdb_metadata_drift(recipe, package_dir)
     if problems:
         raise ValueError(
             "FGDB layer metadata doesn't match the layers' fields (update the "
@@ -79,19 +85,29 @@ def check_gdb_metadata(recipe: Recipe) -> None:
     logger.info("FGDB layer metadata matches the packaged layers' fields")
 
 
-def run_qa(recipe_lock_path: Path, product_path: Path | None = None) -> Path:
+def run_qa(
+    recipe_lock_path: Path,
+    product_path: Path | None = None,
+    build_folder: Path | None = None,
+    package_dir: Path | None = None,
+) -> Path:
+    """The recipe's QA commands, with BUILD_DIR the build output QA'd (`build_folder`) and
+    PACKAGE_DIR its packages (`package_dir`), by default the build's own local folders.
+    Returns the QA dir."""
     recipe = plan.recipe_from_yaml(Path(recipe_lock_path))
     assert recipe.version, "Recipe version must be set for QA"
     if build_config.QA_STAGE_KEY not in recipe.stage_config:
         raise ValueError(
             f"Recipe has no stage_config.{build_config.QA_STAGE_KEY}.commands to run"
         )
-    dirs = build_config.stage_dirs_env(recipe.product, recipe.version)
+    dirs = build_config.stage_dirs_env(
+        recipe.product, recipe.version, build_folder, package_dir
+    )
     Path(dirs["QA_DIR"]).mkdir(parents=True, exist_ok=True)
     os.environ.update(dirs)
     logger.info(f"Running QA for {recipe.product} {recipe.version}: {dirs}")
-    if recipe.exports:
-        check_gdb_metadata(recipe)
+    if recipe.package:
+        check_gdb_metadata(recipe, package_dir)
 
     from dcpy.lifecycle.builds.build import run_build_commands
 

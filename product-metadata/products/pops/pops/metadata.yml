@@ -14,7 +14,7 @@ attributes:
     the New York City Department of City Planning and created in collaboration  with
     Jerold S. Kayden and The Municipal Art Society of New York.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__pops }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_pops }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__pops }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Privately Owned Public Spaces (POPS)
   date_made_public: 7/9/2019
   each_row_is_a: Privately Owned Public Space
@@ -23,14 +23,6 @@ attributes:
   - dcp
   - privately owned public space database
   - pops
-
-assembly:
-- id: primary_csv_zip
-  filename: csv.zip
-  type: zip
-  contents:
-  - id: primary_csv
-    filename: pops_{{ current_version_pops }}.csv
 
 destinations:
 - id: socrata
@@ -128,14 +120,14 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: primary_csv_zip
+  - id: primary_csv
     custom:
-      url: "{{ bytes_zip_prefix_url }}/privately-owned-public-space/pops_{{ current_version_pops
-        }}_csv.zip"
+      file_id: primary_csv_zip
+      url: "{{ bytes_zip_prefix_url }}/privately-owned-public-space/pops_{{ version }}_csv.zip"
+      unzip: pops_{{ version }}.csv
   - id: primary_shapefile
     custom:
-      url: "{{ bytes_zip_prefix_url }}/privately-owned-public-space/pops_{{ current_version_pops
-        }}_shp.zip"
+      url: "{{ bytes_zip_prefix_url }}/privately-owned-public-space/pops_{{ version }}_shp.zip"
   - id: pops_datadictionary_xlsx
     custom:
       url: "{{ bytes_xl_prefix_url }}/pops_datadictionary.xlsx"

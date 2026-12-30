@@ -30,12 +30,14 @@ DEV_FLAG = env.get("DEV_FLAG") == "true"
 # Defaulting this is maybe not ideal. However, it does enable us ensure
 # that we're NOT using the default bucket in integration tests.
 # This should also probably eventually live in pyproject.
-_DEFAULT_RECIPES_BUCKET = "edm-recipes"
+# Azure's recipes bucket. DigitalOcean's (edm-recipes) is set by its workflows' env.
+_DEFAULT_RECIPES_BUCKET = "recipes"
 RECIPES_BUCKET = env.get("RECIPES_BUCKET", _DEFAULT_RECIPES_BUCKET)
 
-# Folder in the recipes bucket that ingest's datasets/ and raw/ sit under; empty means the bucket
-# root (DigitalOcean). Read at call time, through recipes_bucket_folder.
+# Folder in the recipes bucket that ingest's datasets/ and raw/ sit under: `ingest` unless set;
+# set it empty for the bucket root. Read at call time, through recipes_bucket_folder.
 RECIPES_BUCKET_ROOT_FOLDER_ENV_VAR = "RECIPES_BUCKET_ROOT_FOLDER"
+DEFAULT_RECIPES_BUCKET_ROOT_FOLDER = "ingest"
 
 
 def normalize_root_folder(root_folder: str | None) -> str:
@@ -49,7 +51,9 @@ def join_root_folder(root_folder: str | None, folder: str) -> str:
 
 
 def recipes_bucket_root_folder() -> str:
-    return normalize_root_folder(env.get(RECIPES_BUCKET_ROOT_FOLDER_ENV_VAR))
+    return normalize_root_folder(
+        env.get(RECIPES_BUCKET_ROOT_FOLDER_ENV_VAR, DEFAULT_RECIPES_BUCKET_ROOT_FOLDER)
+    )
 
 
 def recipes_bucket_folder(folder: str) -> str:
@@ -57,27 +61,8 @@ def recipes_bucket_folder(folder: str) -> str:
     return join_root_folder(recipes_bucket_root_folder(), folder)
 
 
-_DEFAULT_PRIVATE_BUCKET = "edm-private"
-PRIVATE_BUCKET = env.get("PRIVATE_BUCKET", _DEFAULT_PRIVATE_BUCKET)
-
-# Inbox-style source files: ingest templates with an `s3` source name `bucket: edm-private`
-# directly. With INBOX_ROOT_FOLDER set (Azure has no edm-private), those reads go to the recipes
-# bucket under that folder instead. Unset means off.
-INBOX_ROOT_FOLDER_ENV_VAR = "INBOX_ROOT_FOLDER"
-INBOX_SOURCE_BUCKET = _DEFAULT_PRIVATE_BUCKET
-
-
-def inbox_location(bucket: str, key: str) -> tuple[str, str]:
-    """Where an object named `bucket`/`key` actually lives, read at call time.
-
-    Unchanged unless INBOX_ROOT_FOLDER is set and `bucket` is edm-private; then it's
-    RECIPES_BUCKET / <INBOX_ROOT_FOLDER>/<key>.
-    """
-    root = normalize_root_folder(env.get(INBOX_ROOT_FOLDER_ENV_VAR))
-    if not root or bucket != INBOX_SOURCE_BUCKET:
-        return bucket, key
-    return env.get("RECIPES_BUCKET", RECIPES_BUCKET), f"{root}/{key.lstrip('/')}"
-
+# Private datasets share the recipes bucket (and its root folder) unless set.
+PRIVATE_BUCKET = env.get("PRIVATE_BUCKET", RECIPES_BUCKET)
 
 # The S3 endpoint and keys (AWS_S3_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) are read
 # when a client is made, through dcpy.utils.s3.resolve_endpoint / resolve_credentials, not here:
@@ -85,20 +70,22 @@ def inbox_location(bucket: str, key: str) -> tuple[str, str]:
 
 PUBLISHING_BUCKET = env.get("PUBLISHING_BUCKET")
 PUBLISHING_BUCKET_ROOT_FOLDER: str = env.get("PUBLISHING_BUCKET_ROOT_FOLDER", "")
+# Builds and their plans: at the root of a bucket of their own when set (Azure's `builds`), or
+# under `builds/` in PUBLISHING_BUCKET when unset (DigitalOcean). See dcpy.lifecycle.stores.models.
+BUILDS_BUCKET = env.get("BUILDS_BUCKET") or None
 
-LOGGING_DB = "edm-qaqc"
 LOGGING_SCHEMA = "product_data"
 LOGGING_TABLE_NAME = "event_logging"
 PRODUCTS_TO_LOG = [
-    "db-cbbr",
-    "db-colp",
-    "db-cpdb",
-    "db-developments",
-    "db-facilities",
-    "db-green-fast-track",
-    "db-pluto",
-    "db-template",
-    "db-zoningtaxlots",
+    "cbbr",
+    "colp",
+    "cpdb",
+    "developments",
+    "facilities",
+    "green_fast_track",
+    "pluto",
+    "template",
+    "zoningtaxlots",
 ]
 IGNORED_LOGGING_BUILDS = ["nightly_qa", "compile_python_reqs"]
 

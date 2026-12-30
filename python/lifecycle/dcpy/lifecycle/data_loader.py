@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import duckdb
@@ -17,19 +18,35 @@ from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.geospatial import parquet as geoparquet
 from dcpy.geospatial.curves.layer import layer_to_parquet
 from dcpy.lifecycle import config
-from dcpy.lifecycle.builds.models import InputDataset
+from dcpy.lifecycle.builds.models import InputDataset, InputDatasetDestination
 from dcpy.lifecycle.connector_registry import connectors
 from dcpy.utils import duckdb as duckdb_utils
 from dcpy.utils import postgres
+from dcpy.utils.engines import Engine
 from dcpy.utils.logging import logger
 
 
+def pull_dir(ds: InputDataset, root: Path) -> Path:
+    """The folder under `root` a dataset is pulled to, by its connector's layout (by default
+    `<id>/<version>/`)."""
+    assert ds.source, f"Cannot import a dataset with no source: {ds}"
+    return root / connectors.pull[ds.source].get_pull_local_sub_path(
+        key=ds.id, version=ds.version, pull_conf=ds.custom
+    )
+
+
 def pull_dataset(
-    ds: InputDataset, stage: str, *, dest_dir_override: Path | None = None
+    ds: InputDataset,
+    stage: str,
+    *,
+    dest_dir_override: Path | None = None,
+    root: Path | None = None,
 ) -> Path:
+    """Pull a dataset to `dest_dir_override`, or else to its pull_dir under `root` (by
+    default the stage's local data path)."""
     logger.info(f"Pulling {ds.id} to destination: {ds.destination}")
 
-    if ds.version == "latest" or ds.version is None:
+    if not ds.is_resolved:
         raise Exception(f"Cannot import a dataset without a resolved version: {ds}")
     if ds.file_type is None:
         raise Exception(f"Cannot import a dataset without a resolved file type: {ds}")
@@ -39,14 +56,11 @@ def pull_dataset(
     ds.custom["file_type"] = ds.file_type or "Other"
     connector = connectors.pull[ds.source]
 
-    stage_path = config.local_data_path_for_stage(stage)
-    conn_sub_path = connector.get_pull_local_sub_path(
-        key=ds.id, version=ds.version, pull_conf=ds.custom
-    )
     pull_res = connector.pull(
         key=ds.id,
         version=ds.version,
-        destination_path=dest_dir_override or stage_path / conn_sub_path,
+        destination_path=dest_dir_override
+        or pull_dir(ds, root or config.local_data_path_for_stage(stage)),
         **ds.custom,
     )
     logger.info(f"Pulled {ds.id} to {pull_res['path']}.")
@@ -68,9 +82,10 @@ def _get_preprocessor(ds: InputDataset):
         return identity
 
 
-# Rows per batch when streaming a parquet file into Postgres. Sized to keep peak
-# memory well under a standard CI runner (~7GB) while limiting round-trips.
-PARQUET_LOAD_BATCH_SIZE = 100_000
+# Rows per batch when streaming a parquet file into Postgres; peak memory grows with
+# it, load time barely does. dcp_developments 26Q2.1 (808k rows, 120 columns) peaks at
+# 0.66 GiB with 10k rows, 1.0 GiB with 25k, 1.9 GiB with 100k, all in about 5 minutes.
+PARQUET_LOAD_BATCH_SIZE = 10_000
 
 
 def _sanitize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -116,22 +131,71 @@ def _load_parquet_chunked(
     pg_client: postgres.PostgresClient,
     include_ogc_fid_col: bool = True,
 ):
-    """Stream a parquet file into Postgres in batches, never holding it all in memory.
+    """Stream a parquet or geoparquet file into Postgres in batches, never holding it
+    all in memory. Makes the same table as loading the whole frame with _load_df.
 
-    Only safe for plain (non-geo, un-preprocessed) parquet — see load_dataset_into_pg
-    for why the preprocessor / geoparquet cases still read the whole frame.
+    The table is created from a sample with the whole file's dtypes and geometry types
+    (see geoparquet.read_sample_df), then emptied, and the batches appended to it: a
+    table created from the first batch could get a column or geometry type the later
+    batches don't fit. Not for datasets with a preprocessor (see load_dataset_into_pg).
     """
-    for i, batch in enumerate(
-        geoparquet.iter_batches_df(local_dataset_path, PARQUET_LOAD_BATCH_SIZE)
+    batch_size = PARQUET_LOAD_BATCH_SIZE
+    sample = geoparquet.read_sample_df(local_dataset_path, batch_size)
+    pg_client.insert_dataframe(
+        _drop_loader_owned_columns(_sanitize_columns(sample)), ds_table_name
+    )
+    pg_client.truncate_table(ds_table_name)
+    for batch in geoparquet.iter_batches_df(
+        local_dataset_path, batch_size, dtypes=sample.dtypes
     ):
+        if not len(batch):
+            continue
         pg_client.insert_dataframe(
             _drop_loader_owned_columns(_sanitize_columns(batch)),
             ds_table_name,
-            if_exists="replace" if i == 0 else "append",
+            if_exists="append",
         )
 
     if include_ogc_fid_col:
         pg_client.add_pk(ds_table_name, "ogc_fid")
+
+
+def _load_gdb_curves_into_pg(
+    ds: InputDataset,
+    pg_client: postgres.PostgresClient,
+    gdb_path: Path,
+    table_name: str,
+) -> None:
+    """``load_engine: curves`` into Postgres, as into DuckDB: one GDB layer through the
+    curve library, as a linear table plus its arcs in ``<table>_arcs``. Both keep the
+    curve library's ``ogc_fid`` (the layer's row number), so arcs join back to their
+    feature; the geometry column is ``geom`` and column names are lowercase, as ogr2ogr
+    loads a GDB. Reads each file whole, so it's for small layers (template's); large
+    curved inputs build on DuckDB (CSCL)."""
+    layer_name = (ds.custom or {}).get("layer_name")
+    if not layer_name:
+        raise Exception(f"GDB dataset {ds.id} ({table_name}) needs custom.layer_name")
+    with tempfile.TemporaryDirectory() as tmp:
+        linear, arcs = Path(tmp) / "linear.parquet", Path(tmp) / "arcs.parquet"
+        n_rows, stats = layer_to_parquet(gdb_path, layer_name, linear, arcs)
+        if not n_rows:
+            raise Exception(f"{ds.id} layer {layer_name} is empty: nothing to load")
+        import geopandas as gpd
+
+        gdf = gpd.GeoDataFrame(geoparquet.read_df(linear))
+        if gdf.geometry.name != "geom":
+            gdf = gdf.rename_geometry("geom")
+        gdf = gdf.rename(columns=str.lower)
+        arcs_df = pd.read_parquet(arcs)
+    pg_client.insert_dataframe(gdf, table_name)
+    pg_client.execute_query(
+        f'ALTER TABLE "{pg_client.schema}"."{table_name}" ADD PRIMARY KEY (ogc_fid)'
+    )
+    pg_client.insert_dataframe(arcs_df, f"{table_name}_arcs")
+    logger.info(
+        f"Loaded {layer_name} into {table_name} ({n_rows} rows, {stats.curved} curved) "
+        f"and its {stats.arcs} arcs into {table_name}_arcs"
+    )
 
 
 def load_dataset_into_pg(
@@ -159,6 +223,10 @@ def load_dataset_into_pg(
         )
 
     match engine, ds.file_type:
+        case "curves", DatasetType.geodatabase:
+            _load_gdb_curves_into_pg(
+                ds, pg_client, _unzipped_gdb(local_dataset_path), ds_table_name
+            )
         case _, DatasetType.pg_dump:
             logger.info(f"DatasetType pg_dump specified, ignoring engine '{engine}'")
             if has_preprocessor:
@@ -199,12 +267,12 @@ def load_dataset_into_pg(
             df = preprocessor(ds.id, raw_df) if has_preprocessor else raw_df
             _load_df(df, ds_table_name, pg_client, include_ogc_fid_col)
         case "pandas", DatasetType.parquet:
-            # A preprocessor may need the whole frame, and geoparquet needs geometry
-            # reconstructed into a GeoDataFrame — neither is safe to stream in batches.
-            # The plain path streams to keep large files off the runner's memory.
-            if has_preprocessor or geoparquet.is_geoparquet(local_dataset_path):
+            # A preprocessor may need the whole frame (it can aggregate, dedupe or
+            # reshape across rows), so it isn't safe to stream in batches. Everything
+            # else streams to keep large files off the runner's memory.
+            if has_preprocessor:
                 raw_df = geoparquet.read_df(local_dataset_path)
-                df = preprocessor(ds.id, raw_df) if has_preprocessor else raw_df
+                df = preprocessor(ds.id, raw_df)
                 _load_df(df, ds_table_name, pg_client, include_ogc_fid_col)
             else:
                 _load_parquet_chunked(
@@ -397,6 +465,27 @@ def load_dataset_into_duckdb(
         )
 
     return f"{duckdb_client.schema}.{duckdb_utils.sanitize_name(ds_table_name)}"
+
+
+# Each engine bulk-loads files its own way (pg_dump, ogr2ogr and COPY into Postgres; DuckDB's
+# own readers into DuckDB), so loaders go by the engine's name: a registered engine of that
+# name (dcpy.lifecycle.builds.engine) must be the client its loader is written against.
+_LOADERS: dict[str, Callable[..., str]] = {
+    InputDatasetDestination.postgres.value: load_dataset_into_pg,
+    InputDatasetDestination.duckdb.value: load_dataset_into_duckdb,
+}
+
+
+def load_dataset_into_engine(
+    ds: InputDataset, engine_name: str, engine: Engine, local_dataset_path: Path
+) -> str:
+    """Load a dataset into build engine ``engine_name``. Returns the table it made."""
+    loader = _LOADERS.get(engine_name)
+    if loader is None:
+        raise Exception(
+            f"No loader for engine {engine_name!r} (loaders: {sorted(_LOADERS)})"
+        )
+    return loader(ds, engine, local_dataset_path=local_dataset_path)
 
 
 def import_dataset(

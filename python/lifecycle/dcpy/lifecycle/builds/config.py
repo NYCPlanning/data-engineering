@@ -68,17 +68,13 @@ def get_build_metadata_path(product_path: Path) -> Path:
 
 def uses_stage_dirs(recipe: "Recipe") -> bool:
     """Whether a recipe opts into separate build/, package/ and qa/ stage dirs, by using
-    a feature that needs them: parquet-first packaging, export groups, or packaging / QA
-    stage commands. Other recipes keep a single build dir holding every output."""
+    a feature that needs them: a `package` section, export groups, or packaging / QA
+    stage commands. Other recipes keep a single build dir
+    holding every output."""
     exports = recipe.exports
     return bool(
-        (
-            exports
-            and (
-                exports.package_from_parquet
-                or any(dataset.group for dataset in exports.datasets)
-            )
-        )
+        recipe.package
+        or (exports and any(dataset.group for dataset in exports.datasets))
         or PACKAGE_STAGE_KEY in recipe.stage_config
         or QA_STAGE_KEY in recipe.stage_config
     )
@@ -132,12 +128,19 @@ def get_qa_output_dir(product: str, version: str) -> Path:
     return get_build_root(product, version) / "qa"
 
 
-def stage_dirs_env(product: str, version: str) -> dict[str, str]:
-    """BUILD_DIR / PACKAGE_DIR / QA_DIR, for a stage-dirs recipe's stage commands."""
+def stage_dirs_env(
+    product: str,
+    version: str,
+    build_dir: Path | None = None,
+    package_dir: Path | None = None,
+) -> dict[str, str]:
+    """BUILD_DIR / PACKAGE_DIR / QA_DIR, for a stage-dirs recipe's stage commands.
+    `build_dir`, `package_dir`: the build output and packages the stage was given (default:
+    the build's own local folders)."""
+    build_dir = build_dir or get_build_output_dir(product, version, staged=True)
+    package_dir = package_dir or get_package_output_dir(product, version)
     return {
-        "BUILD_DIR": str(
-            get_build_output_dir(product, version, staged=True).absolute()
-        ),
-        "PACKAGE_DIR": str(get_package_output_dir(product, version).absolute()),
+        "BUILD_DIR": str(build_dir.absolute()),
+        "PACKAGE_DIR": str(package_dir.absolute()),
         "QA_DIR": str(get_qa_output_dir(product, version).absolute()),
     }

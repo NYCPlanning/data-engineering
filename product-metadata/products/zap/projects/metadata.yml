@@ -11,7 +11,7 @@ attributes:
 
     To report data errors or for questions, email <a href="mailto:zap_feedback_dl@planning.nyc.gov">zap_feedback_dl@planning.nyc.gov</a>.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__zap }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_zap }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__zap }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Zoning Application Portal (ZAP) - Project Data
   each_row_is_a: project in the Zoning Application Portal (ZAP)
   tags:
@@ -27,16 +27,6 @@ attributes:
   - affordable housing
   - department of city planning
   - dcp
-
-assembly:
-- id: csv_package
-  filename: zapprojects_csv.zip
-  type: zip
-  contents:
-  - id: zapprojects_datadictionary.xlsx
-    filename: zapprojects_datadictionary.xlsx
-  - id: projects
-    filename: zap_projects.csv
 
 custom: {}
 
@@ -55,9 +45,16 @@ destinations:
 - id: bytes
   type: bytes
   files:
-  - id: csv_package
+  - id: zapprojects_datadictionary.xlsx
     custom:
-      url: "{{ bytes_zip_prefix_url }}/zap/zapprojects_{{ current_version_zap }}csv.zip"
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/zap/zapprojects_{{ version }}csv.zip"
+      unzip: zapprojects_datadictionary.xlsx
+  - id: projects
+    custom:
+      file_id: csv_package
+      url: "{{ bytes_zip_prefix_url }}/zap/zapprojects_{{ version }}csv.zip"
+      unzip: zap_projects.csv
 
 files:
 - file:

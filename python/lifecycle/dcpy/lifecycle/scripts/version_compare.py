@@ -1,118 +1,27 @@
-import re
-from datetime import datetime
+"""Newest published vs Bytes vs Open Data: is each Open Data destination on the version Bytes
+has, and is there a newer published version to distribute to it?
+
+Versions come from dcpy.lifecycle.destination_versions: the version catalog where it has them,
+else listed live from the published store, Bytes and Open Data."""
+
 from typing import NamedTuple
 
 import pandas as pd
-from dateutil.parser import parse as dateutil_parse
 
 from dcpy.lifecycle import product_metadata
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.destination_versions import (
+    Comparison,
+    FuzzyVersion,
+    VersionRef,
+    latest_versions,
+    published_store,
+)
 
+__all__ = ["FuzzyVersion", "run"]
 
-class FuzzyVersion:
-    """A version string that supports fuzzy comparison including with various date formats."""
-
-    def __init__(self, version_string):
-        self.original = version_string
-        self.normalized = self._normalize() if version_string else version_string
-
-    def probably_equals(self, other: "str | FuzzyVersion"):
-        fuzzy_other = FuzzyVersion(other) if isinstance(other, str) else other
-
-        if not (self.normalized and fuzzy_other.normalized):
-            return False
-
-        return self.normalized == fuzzy_other.normalized
-
-    def _normalize(self):
-        """
-        Convert various date formats to a standardized form (YYYYMM).
-
-        Returns:
-            str: Normalized version string in YYYYMM format, or original if no pattern matches
-        """
-        if not self.original:
-            return self.original
-
-        version = self.original.lower().strip()
-
-        # Handle quarter notation (e.g., "25q1", "24Q2")
-        quarter_match = re.match(r"^(\d{2})q([1-4])$", version)
-        if quarter_match:
-            year_suffix = quarter_match.group(1)
-            quarter = int(quarter_match.group(2))
-            # Convert 2-digit year to 4-digit (assuming 20XX)
-            year = 2000 + int(year_suffix)
-            # Quarter to month mapping: Q1=March, Q2=June, Q3=September, Q4=December
-            month = quarter * 3
-            return f"{year:04d}{month:02d}"
-
-        # Handle YYYYMMDD format
-        if re.match(r"^\d{8}$", version):
-            return version[:6]  # Take first 6 digits (YYYYMM)
-
-        # Handle YYYYMM format (already in target format)
-        if re.match(r"^\d{6}$", version):
-            return version
-
-        # Handle month name + year using dateutil, but be selective
-        # Only try to parse if it contains month names or reasonable date patterns
-        if any(
-            month in version
-            for month in [
-                "january",
-                "february",
-                "march",
-                "april",
-                "may",
-                "june",
-                "july",
-                "august",
-                "september",
-                "october",
-                "november",
-                "december",
-                "jan",
-                "feb",
-                "mar",
-                "apr",
-                "may",
-                "jun",
-                "jul",
-                "aug",
-                "sep",
-                "oct",
-                "nov",
-                "dec",
-            ]
-        ):
-            try:
-                parsed_date = dateutil_parse(
-                    version, fuzzy=True, default=datetime(2000, 1, 1)
-                )
-                # Only return if the parsed date seems reasonable (not the default year)
-                if parsed_date.year >= 2000:
-                    return f"{parsed_date.year:04d}{parsed_date.month:02d}"
-            except (ValueError, TypeError):
-                pass
-
-        # Return original if no pattern matches
-        return version
-
-    def __str__(self):
-        return self.original or ""
-
-    def __repr__(self):
-        return f"FuzzyVersion({self.original!r})"
-
-    def __eq__(self, other):
-        """Strict equality - delegates to probably_equals for fuzzy comparison."""
-        if isinstance(other, FuzzyVersion):
-            return self.original == other.original
-        return False
-
-    def __hash__(self):
-        return hash(self.original)
+OPEN_DATA = "open_data"
+BYTES = "bytes"
 
 
 def open_data_page_url(four_four: str) -> str:
@@ -171,8 +80,6 @@ class MetadataSnapshot(NamedTuple):
 
     keys: list[str]
     """Every open_data destination, as product.dataset.destination_id."""
-    current_versions: dict[str, str]
-    """Per key, the current_version product-metadata declares."""
     four_fours: dict[str, str | None]
     """Per key, the Socrata four-four, for building Open Data page urls."""
     version_tag_in_description: dict[str, bool]
@@ -210,47 +117,31 @@ def get_metadata_snapshot() -> MetadataSnapshot:
         version_tag_in_description[key] = VERSION_TAG in description
     return MetadataSnapshot(
         keys=keys,
-        current_versions=get_metadata_versions(metadata),
         four_fours=four_fours,
         version_tag_in_description=version_tag_in_description,
     )
 
 
 def get_open_data_versions(all_keys):
-    open_data_con = connectors["open_data"]
-    versions = {}
-    for k in all_keys:
-        try:
-            versions[k] = open_data_con.get_latest_version(k)
-        except Exception as e:
-            versions[k] = e
-    return versions
+    """{product.dataset.destination_id: version, or the exception listing it raised}."""
+    refs = {k: VersionRef(*k.split(".")) for k in all_keys}
+    found = latest_versions(OPEN_DATA, list(refs.values()))
+    return {k: found[ref] for k, ref in refs.items()}
 
 
 def get_bytes_versions(all_keys):
+    """{product.dataset: version, or the exception listing it raised}."""
     bytes_keys = {k.rsplit(".", 1)[0] for k in all_keys}
-
-    bytes_con = connectors["bytes"]
-    versions_by_key = {}
-    for k in bytes_keys:
-        try:
-            versions_by_key[k] = bytes_con.get_latest_version(k)
-        except Exception as e:
-            versions_by_key[k] = e
-    return versions_by_key
+    refs = {k: VersionRef(*k.split(".")) for k in bytes_keys}
+    found = latest_versions(BYTES, list(refs.values()))
+    return {k: found[ref] for k, ref in refs.items()}
 
 
-def get_metadata_versions(metadata) -> dict[str, str]:
-    """Map each product.dataset.destination_id to the current_version product-metadata declares.
-
-    This is the version a distribution run would stamp onto Open Data — the connector reads a
-    dataset's Open Data version back out of its rendered description, so `open_data_versions`
-    is really this value as of the *last* run, not a fact about the data itself.
-    """
-    return dict(
-        line.split("|", 1)  # type: ignore[misc]
-        for line in metadata.get_all_destination_current_versions()
-    )
+def get_published_versions(all_keys):
+    """{product: its newest published version, or the exception listing it raised}."""
+    refs = {k.split(".", 1)[0]: None for k in all_keys}
+    found = latest_versions(published_store(), [VersionRef(p) for p in refs])
+    return {p: found[VersionRef(p)] for p in refs}
 
 
 def render_version(value) -> str:
@@ -267,45 +158,59 @@ def render_version(value) -> str:
     return str(value)
 
 
-def make_comparison_dataframe(metadata_snapshot, bytes_versions, open_data_versions):
+def _known(value) -> str | Exception:
+    """A fetched version as Comparison takes it: the exception, or the rendered string."""
+    return value if isinstance(value, Exception) else render_version(value)
+
+
+def make_comparison_dataframe(
+    metadata_snapshot, bytes_versions, open_data_versions, published_versions
+):
     rows = []
     for key in open_data_versions:
         product, dataset, destination_id = key.split(".")
         four_four = metadata_snapshot.four_fours.get(key)
         open_data_url = open_data_page_url(four_four) if four_four else None
-        bytes_url = connectors["bytes"].get_page_url(f"{product}.{dataset}")
+        bytes_url = connectors[BYTES].get_page_url(f"{product}.{dataset}")
         raw_bytes_version = bytes_versions.get(f"{product}.{dataset}")
         raw_open_data_vers = open_data_versions.get(key)
+        raw_published = published_versions.get(product)
         bytes_version = render_version(raw_bytes_version)
         open_data_vers = render_version(raw_open_data_vers)
-
-        metadata_version = metadata_snapshot.current_versions.get(key, "")
+        published_version = render_version(raw_published)
 
         # A failed fetch is never "equal" to anything: two errors of the same type render to the
         # same string, which would otherwise compare equal and read as up to date.
         bytes_ok = not isinstance(raw_bytes_version, Exception)
         open_data_ok = not isinstance(raw_open_data_vers, Exception)
+        published_known = not isinstance(raw_published, Exception) and bool(
+            published_version
+        )
+        open_data_known = open_data_ok and bool(open_data_vers)
 
-        # Determine if versions are up to date using fuzzy comparison
-        up_to_date = False
-        if bytes_ok and open_data_ok:
-            try:
-                up_to_date = FuzzyVersion(bytes_version).probably_equals(
-                    FuzzyVersion(open_data_vers)
-                )
-            except Exception:
-                pass
-
-        # Distributing can only close the gap when product-metadata already declares the
-        # version that's on Bytes; otherwise the run republishes under the stale version.
-        metadata_matches_bytes = False
-        if bytes_ok:
-            try:
-                metadata_matches_bytes = FuzzyVersion(bytes_version).probably_equals(
-                    FuzzyVersion(metadata_version)
-                )
-            except Exception:
-                pass
+        up_to_date = Comparison(
+            source_store=BYTES,
+            source_version=_known(raw_bytes_version),
+            dest_store=OPEN_DATA,
+            dest_version=_known(raw_open_data_vers),
+        ).same
+        published_vs_open_data = Comparison(
+            source_store=published_store(),
+            source_version=_known(raw_published),
+            dest_store=OPEN_DATA,
+            dest_version=_known(raw_open_data_vers),
+        )
+        # Distributing pushes the newest published version: it closes a gap only when that's
+        # newer than Open Data's, or Open Data's can't be read.
+        published_newer = published_known and (
+            published_vs_open_data.source_newer or not open_data_known
+        )
+        published_matches_bytes = Comparison(
+            source_store=published_store(),
+            source_version=_known(raw_published),
+            dest_store=BYTES,
+            dest_version=_known(raw_bytes_version),
+        ).same
 
         rows.append(
             {
@@ -313,12 +218,13 @@ def make_comparison_dataframe(metadata_snapshot, bytes_versions, open_data_versi
                 "dataset": dataset,
                 "destination_id": destination_id,
                 "bytes_version": bytes_version,
-                "metadata_version": metadata_version,
+                "published_version": published_version,
                 "open_data_versions": open_data_vers,
                 "up_to_date": up_to_date,
-                "metadata_matches_bytes": metadata_matches_bytes,
+                "published_newer": published_newer,
+                "published_matches_bytes": published_matches_bytes,
                 "bytes_version_known": bytes_ok and bool(bytes_version),
-                "open_data_version_known": open_data_ok and bool(open_data_vers),
+                "open_data_version_known": open_data_known,
                 "open_data_version_readable": metadata_snapshot.version_tag_in_description.get(
                     key, False
                 ),
@@ -340,7 +246,8 @@ def run():
     metadata_snapshot = get_metadata_snapshot()
     open_data_versions = get_open_data_versions(metadata_snapshot.keys)
     bytes_versions = get_bytes_versions(metadata_snapshot.keys)
+    published_versions = get_published_versions(metadata_snapshot.keys)
     df = make_comparison_dataframe(
-        metadata_snapshot, bytes_versions, open_data_versions
+        metadata_snapshot, bytes_versions, open_data_versions, published_versions
     )
     return sort_by_outdated_products(df)

@@ -1,0 +1,3 @@
+v,expected
+23v1,"[{""field"": ""zonedist1"", ""values"": [""M1-4/R7-3"", ""R6""]}, {""field"": ""zonedist2"", ""values"": [""M1-4/R9"", null]}, {""field"": ""zonedist3"", ""values"": [null]}, {""field"": ""zonedist4"", ""values"": [null]}, {""field"": ""overlay1"", ""values"": [null, ""C1-2"", ""C2-3""]}, {""field"": ""overlay2"", ""values"": [null, ""C1-1""]}]"
+22v3,"[{""field"": ""zonedist1"", ""values"": [""R6""]}, {""field"": ""zonedist2"", ""values"": [null]}, {""field"": ""zonedist3"", ""values"": [null]}, {""field"": ""zonedist4"", ""values"": [null]}, {""field"": ""overlay1"", ""values"": [null, ""C1-2""]}, {""field"": ""overlay2"", ""values"": [null, ""C1-1""]}]"

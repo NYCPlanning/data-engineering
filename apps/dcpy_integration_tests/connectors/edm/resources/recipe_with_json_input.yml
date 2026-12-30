@@ -5,7 +5,7 @@ inputs:
   dataset_defaults:
     destination: postgres
   datasets:
-  - name: db-factfinder
+  - name: factfinder
     source: edm.publishing.published
     version: 2023v1
     file_type: json

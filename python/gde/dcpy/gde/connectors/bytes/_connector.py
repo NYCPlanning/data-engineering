@@ -113,12 +113,16 @@ class BytesConnector(VersionedConnector):
 
     def _key_to_product_dataset(self, key: str) -> tuple[str, str]:
         """e.g.
-        - lion.atomic_polygons -> (lion, atomic_polygons)
+        - cscl.atomic_polygons -> (cscl, atomic_polygons)
         - lion -> (lion, lion)
+        - pluto.pluto.bytes -> (pluto, pluto): a destination key, as distribute and the version
+          catalog name a Bytes destination. A dataset has one page on Bytes, whichever
+          destination points at it.
         """
         split = key.split(".")
-        assert len(split) <= 2, (
-            f"Expected a key in the format of `product`, or a `product.dataset`. Got {key}"
+        assert len(split) <= 3, (
+            "Expected a key in the format of `product`, `product.dataset`, or "
+            f"`product.dataset.destination_id`. Got {key}"
         )
         product = split[0]
         dataset = (
@@ -169,6 +173,14 @@ class BytesConnector(VersionedConnector):
         return self._parse_most_recent_version_from_html(
             *self._key_to_product_dataset(key)
         )
+
+    def stated_latest_version(self, key: str) -> str | None:
+        """The version the dataset's Bytes page says is its latest release, or None when the
+        page doesn't say. What the version catalog marks latest, over the newest by scheme."""
+        try:
+            return self.get_latest_version(key)
+        except AssertionError:  # no "Latest Release:" on the page
+            return None
 
     def get_page_url(self, key: str) -> str | None:
         try:

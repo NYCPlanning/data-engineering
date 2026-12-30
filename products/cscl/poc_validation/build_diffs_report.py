@@ -42,10 +42,10 @@ import os
 from collections import Counter
 from pathlib import Path
 
+import exports
 import requests
 from paths import validation_dir
 
-from dcpy.lifecycle.builds import plan
 from dcpy.utils.duckdb import DuckDBClient
 
 RECIPE_PATH = Path("recipe.yml")
@@ -288,14 +288,8 @@ def load_gdb_layer_stats() -> dict[str, dict]:
     """
     if not RECIPE_PATH.exists():
         return {}
-    recipe = plan.recipe_from_yaml(RECIPE_PATH)
-    assert recipe.exports
     gdb_filenames = sorted(
-        {
-            export.filename
-            for export in recipe.exports.datasets
-            if export.format.value == "gdb" and export.filename
-        }
+        {layer.filename for layer in exports.gdb_layers(RECIPE_PATH)}
     )
 
     stats: dict[str, dict] = {}

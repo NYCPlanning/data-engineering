@@ -14,6 +14,8 @@ from dcpy.services.catalog import ingest_versions as iv
 
 STORE = "edm.recipes.datasets"
 INGEST_TS = "2026-11-01T22:30:00-04:00"
+EARLIER_TS = "2026-10-01T22:30:00-04:00"
+LATER_TS = "2026-12-01T22:30:00-05:00"
 
 
 def _ingest_config(key: str, version: str, ts: str = INGEST_TS) -> dict:
@@ -35,12 +37,13 @@ def _write(root: Path, path: str, body: bytes | dict = b"") -> None:
 def store(tmp_path) -> tuple[IngestDatastore, Path]:
     root = tmp_path / "datasets"
     _write(root, "a/v1/a.parquet")
-    _write(root, "a/v1/config.json", _ingest_config("a", "v1"))
+    _write(root, "a/v1/config.json", _ingest_config("a", "v1", EARLIER_TS))
     _write(root, "a/v2/a.parquet")
     _write(root, "a/v2/a.csv")
     _write(root, "a/v2/config.json", _ingest_config("a", "v2"))
+    # DigitalOcean's pointer folder, naming the older version: ignored
     _write(root, "a/latest/a.parquet")
-    _write(root, "a/latest/config.json", _ingest_config("a", "v2"))
+    _write(root, "a/latest/config.json", _ingest_config("a", "v1", LATER_TS))
     # set aside by an overwrite: not a version
     _write(root, "a/v1_library/a.sql")
     _write(
@@ -148,18 +151,27 @@ def test_sweep_reuses_unchanged_configs(store, monkeypatch):
     conn, root = store
     first, _ = iv.sweep(conn, STORE)
     rows, stats = iv.sweep(conn, STORE, previous=first)
-    assert stats.configs_read == 0 and stats.latest_read == 0
+    assert stats.configs_read == 0
     assert [(r.key, r.version, r.is_latest, r.details) for r in rows] == [
         (r.key, r.version, r.is_latest, r.details) for r in first
     ]
 
-    # a new version, latest moved to it
+    # a new version archived: latest moves to it
     _write(root, "a/v3/a.parquet")
-    _write(root, "a/v3/config.json", _ingest_config("a", "v3"))
-    _write(root, "a/latest/config.json", _ingest_config("a", "v3"))
+    _write(root, "a/v3/config.json", _ingest_config("a", "v3", LATER_TS))
     rows, stats = iv.sweep(conn, STORE, previous=first)
-    assert stats.configs_read == 1 and stats.latest_read == 1
+    assert stats.configs_read == 1
     assert {r.version for r in rows if r.key == "a" and r.is_latest} == {"v3"}
+
+
+def test_latest_is_the_most_recently_archived(store):
+    """An older version re-archived last is latest."""
+    conn, root = store
+    _write(root, "a/v0/a.parquet")
+    _write(root, "a/v0/config.json", _ingest_config("a", "v0", LATER_TS))
+    rows, _ = iv.sweep(conn, STORE)
+    assert {r.version for r in rows if r.key == "a" and r.is_latest} == {"v0"}
+    assert conn.get_latest_version("a") == "v0"
 
 
 def test_sweep_records_unreadable_config(store):
@@ -181,9 +193,3 @@ def test_not_configured(monkeypatch):
         catalog.query("ingest")
     monkeypatch.setenv(catalog.CATALOG_PG_URL_ENV_VAR, " ")
     assert not catalog.is_configured()
-
-
-def test_migration_files_are_numbered():
-    names = [p.name for p in catalog.migration_files()]
-    assert names[0] == "0001_create_versions.sql"
-    assert len({n.split("_", 1)[0] for n in names}) == len(names)

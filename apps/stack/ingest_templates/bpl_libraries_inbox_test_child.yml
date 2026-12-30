@@ -1,0 +1,23 @@
+id: bpl_libraries_inbox_test_child
+depends_on:
+  - bpl_libraries_inbox_test
+
+attributes:
+  name: BPL Libraries (Inbox Test) - Child
+  description: >-
+    Scratch dataset for exercising ingest dependencies end to end (apps/stack's tests): ingested
+    at each version of bpl_libraries_inbox_test, from that version's archive.
+
+ingestion:
+  source:
+    type: edm.recipes.datasets
+    key: bpl_libraries_inbox_test
+    # the version is the parent's, the partition Dagster ingests this at
+  file_format:
+    type: parquet
+
+columns:
+- id: title
+  data_type: text
+- id: address
+  data_type: text

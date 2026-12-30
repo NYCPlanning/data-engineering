@@ -29,7 +29,7 @@ attributes:
     href='https://www.hud.gov/sites/dfiles/OA/documents/CPD-24-04.pdf'>HUD Office of
     Community Planning and Development (CPD) Notice CPD-24-04</a>.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__cdbg }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cdbg }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__cdbg }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Community Development Block Grant (CDBG) Eligibility by Census Tract
   each_row_is_a: Census Tract
   publishing_frequency: As-Needed
@@ -42,17 +42,12 @@ attributes:
   - residential
   - census tracts
 
-assembly:
-- id: csv_zip
-  filename: cdbg_census_tracts_csv_{{ current_version_cdbg }}.zip
-  contents:
-  - id: csv
-
 custom: {}
 
 destinations:
 - id: socrata_fgdb
   type: open_data
+  auto: false
   files:
   - id: fgdb
     dataset_overrides:
@@ -68,6 +63,7 @@ destinations:
     is_unparsed_dataset: true
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: csv
     dataset_overrides:
@@ -82,17 +78,18 @@ destinations:
     four_four: qmcw-ur37
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: csv_zip
+  - id: csv
     custom:
+      file_id: csv_zip
       url: "{{ bytes_zip_prefix_url
-        }}/community-development-block-grant/nyc_cdbg_eligible_2020_census_tracts_{{
-        current_version_cdbg }}_csv.zip"
+        }}/community-development-block-grant/nyc_cdbg_eligible_2020_census_tracts_{{ version }}_csv.zip"
+      unzip: cdbg_eligible_2020_census_tracts.csv
   - id: fgdb
     custom:
       url: "{{ bytes_zip_prefix_url
-        }}/community-development-block-grant/nyc_cdbg_eligible_2020_census_tracts_{{
-        current_version_cdbg }}_gdb.zip"
+        }}/community-development-block-grant/nyc_cdbg_eligible_2020_census_tracts_{{ version }}_gdb.zip"
   - id: metadata_pdf
     custom:
       url: "{{ bytes_pdf_prefix_url }}/cdbg_eligible_2020_census_tracts_metadata.pdf"
@@ -104,7 +101,7 @@ files:
     type: csv
 - file:
     id: fgdb
-    filename: nyc_cdbg_eligible_2020_census_tracts_{{ current_version_cdbg }}_gdb.zip
+    filename: nyc_cdbg_eligible_2020_census_tracts_{{ version }}_gdb.zip
 - file:
     id: metadata_pdf
     filename: cdbg_census_tracts_metadata.pdf

@@ -1,12 +1,14 @@
 import csv
 import os
 import shutil
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 import yaml
+from hypothesis import settings
 
 # Must be set before dcpy.configuration is imported anywhere in this test run: it
 # otherwise defaults BUILD_ENGINE_SCHEMA to the sanitized git branch name, which makes
@@ -15,9 +17,17 @@ import yaml
 os.environ["RECIPES_BUCKET"] = "test-recipes"
 os.environ["PUBLISHING_BUCKET"] = "test-publishing"
 os.environ["BUILD_ENGINE_SCHEMA"] = "unit_tests"
+# Unconfigured, whatever the shell has: tests register what they use.
+os.environ.pop("DCPY_SETUP", None)
+os.environ.pop("DCPY_SETUP_EXTRA", None)
 
-# No connectors from the shell's DCPY_CONFIG: tests register what they use.
-os.environ["DCPY_CONFIG"] = ""
+# Generated (hypothesis) tests: modest example counts so the suite stays fast, and no deadline,
+# so a slow first example (imports, a cold cache) isn't a failure. HYPOTHESIS_PROFILE=thorough
+# searches harder.
+settings.register_profile("dcpy", max_examples=50, deadline=None)
+settings.register_profile("thorough", max_examples=2000, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dcpy"))
+
 
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds import plan
@@ -60,6 +70,34 @@ def ensure_no_callouts():
         raise Exception("No internet allowed in the unit tests!")
 
     socket.socket = guard
+
+
+def _tracked_test_files() -> dict[Path, bytes | None]:
+    """Contents of the git-tracked files under this test dir; empty outside a git checkout."""
+    test_dir = Path(__file__).parent
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(test_dir), "ls-files", "-z"],
+            capture_output=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    paths = [test_dir / p for p in listed.decode().split("\0") if p]
+    return {p: p.read_bytes() if p.exists() else None for p in paths}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def leaves_tracked_files_alone():
+    """Fail the run if a test deleted or rewrote a tracked file under test/. Write to tmp_path."""
+    before = _tracked_test_files()
+    yield
+    changed = sorted(
+        str(p)
+        for p, content in before.items()
+        if (p.read_bytes() if p.exists() else None) != content
+    )
+    assert not changed, f"Tests changed tracked files: {changed}"
 
 
 @pytest.fixture(autouse=True)

@@ -19,6 +19,7 @@ import tempfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -27,7 +28,13 @@ from pyogrio.raw import write_arrow
 
 from dcpy.geospatial.convert import SHAPEFILE_NAME_LIMIT, SHAPEFILE_PARTS
 from dcpy.geospatial.curves.wkb import CurveStats, split_curve_wkb
-from dcpy.geospatial.gdb.write import _crs_wkt, _geo_metadata, _layer_type
+from dcpy.geospatial.gdb.write import (
+    _crs_wkt,
+    _geo_metadata,
+    _layer_type,
+    gdal_array,
+    gdal_field,
+)
 
 # ISO WKB curve type codes (2D, Z, M and ZM variants share the last two digits)
 _CURVE_CODES = {8, 9, 10, 11, 12}
@@ -176,6 +183,8 @@ def write_shapefile_from_parquet(
     field_names: dict[str, str] | None = None,
     zip_folder: str | None = None,
     metadata_xml: str | Callable[[dict[str, str]], str] | None = None,
+    crs: str | None = None,
+    encoding: Literal["ascii", "utf-8"] = "ascii",
     batch_size: int = 10_000,
 ) -> int:
     """Write the GeoParquet at ``parquet_path`` as shapefile ``name`` (default: the
@@ -188,6 +197,10 @@ def write_shapefile_from_parquet(
         zip_folder: Folder inside the zip holding the shapefile parts (default: none).
         metadata_xml: Esri metadata, written as ``<name>.shp.xml``; or a function
             from the written fields' Esri types (``dbf_field_types``) to it.
+        crs: The CRS to write when the parquet declares none (e.g. "EPSG:2263").
+        encoding: "ascii" (default) refuses non-ASCII text and leaves out the .cpg, like
+            prod's shapefiles (see above); "utf-8" writes any text, with a .cpg saying
+            UTF-8.
     """
     name = name or shp_zip.name.removesuffix(".zip")
     parquet = pq.ParquetFile(str(parquet_path))
@@ -205,18 +218,16 @@ def write_shapefile_from_parquet(
     non_ascii_names = [n for n in field_names.values() if not n.isascii()]
     if non_ascii_names:
         raise ValueError(f"Shapefile {name}: non-ASCII field names {non_ascii_names}")
-    _validate_ascii(parquet, name, list(field_names))
+    if encoding == "ascii":
+        _validate_ascii(parquet, name, list(field_names))
 
     source = parquet.schema_arrow
     # An all-null column has Arrow's null type, which GDAL can't make a field from
     schema = pa.schema(
         [
-            pa.field(
-                field_names[c],
-                pa.string()
-                if pa.types.is_null(source.field(c).type)
-                else source.field(c).type,
-            )
+            pa.field(field_names[c], pa.string())
+            if pa.types.is_null(source.field(c).type)
+            else gdal_field(source.field(c)).with_name(field_names[c])
             for c in field_names
         ]
         + [pa.field(geom_col, pa.binary())]
@@ -234,7 +245,7 @@ def write_shapefile_from_parquet(
                 geoms = _linearize(geoms, stats)
             yield pa.RecordBatch.from_arrays(
                 [
-                    batch.column(c).cast(schema.field(field_names[c]).type)
+                    gdal_array(batch.column(c), schema.field(field_names[c]))
                     for c in field_names
                 ]
                 + [geoms],
@@ -250,7 +261,7 @@ def write_shapefile_from_parquet(
             geometry_name=geom_col,
             # a re-curved file declares none: the driver takes the first feature's
             geometry_type=geometry_type,
-            crs=_crs_wkt(geo["columns"][geom_col].get("crs")),
+            crs=_crs_wkt(geo["columns"][geom_col].get("crs") or crs),
         )
         # pyogrio always sets ENCODING=UTF-8 for shapefiles (an empty ENCODING is
         # replaced), so the .cpg can't be suppressed at write time; leave it out of the
@@ -264,7 +275,7 @@ def write_shapefile_from_parquet(
         prefix = f"{zip_folder}/" if zip_folder else ""
         with zipfile.ZipFile(shp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
             for suffix in (*SHAPEFILE_PARTS, ".shp.xml"):
-                if suffix == ".cpg":
+                if suffix == ".cpg" and encoding == "ascii":
                     continue
                 part = shp.with_name(f"{name}{suffix}")
                 if part.exists():

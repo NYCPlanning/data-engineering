@@ -7,7 +7,7 @@ inputs:
     preprocessor:
       module: facdb.pipelines
       function: dispatch
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
   - name: has_version_from_env
     version_env_var: VERSION_PREV

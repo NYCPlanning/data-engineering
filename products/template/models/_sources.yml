@@ -87,3 +87,26 @@ sources:
               - not_null::
                   config:
                     severity: warn
+
+      # Curved geometry (template_curves, load_engine: curves): each layer is a linear table
+      # plus its arcs in <table>_arcs, which packaging re-curves the FGDB from.
+      - name: template_curve_lines
+        columns:
+          - name: name
+            tests:
+              - unique
+              - not_null
+          - name: geom
+            tests:
+              - not_null
+      - name: template_curve_lines_arcs
+      - name: template_curve_polygons
+        columns:
+          - name: name
+            tests:
+              - unique
+              - not_null
+          - name: geom
+            tests:
+              - not_null
+      - name: template_curve_polygons_arcs

@@ -1,8 +1,9 @@
 name: CPDB
-product: db-cpdb
+product: cpdb
 version: 26exec
+
 inputs:
-  missing_versions_strategy: find_latest
+  missing_versions_strategy: find_freshest
   datasets:
     - name: dcp_boroboundaries_wi
     - name: dcp_stateassemblydistricts
@@ -40,3 +41,69 @@ inputs:
     - name: edc_capitalprojects
     - name: ddc_capitalprojects_infrastructure
     - name: ddc_capitalprojects_publicbuildings
+
+
+stage_config:
+  builds.build:
+    commands:
+      - name: dbt_deps
+        run: dbt deps
+        command_type: shell
+      - name: dbt_seeds
+        run: dbt build --select config.materialized:seed --indirect-selection=cautious --full-refresh
+        command_type: shell
+      - name: dbt_staging
+        run: dbt build --select staging
+        command_type: shell
+      - name: preprocessing
+        run: ./bash/01_preprocessing.sh
+        command_type: shell
+      - name: build
+        run: ./bash/02_build.sh
+        command_type: shell
+      - name: dbt_models
+        run: dbt build --select intermediate core product
+        command_type: shell
+      - name: analysis
+        run: ./bash/04_analysis.sh
+        command_type: shell
+      - name: export
+        run: ./bash/05_export.sh
+        command_type: shell
+    destination: edm.publishing.builds
+
+# The transform's scripts write output/; exporting nothing from the engine, this makes
+# that folder the build's output (what's uploaded as build/ and packaged below).
+# bash/05_export.sh doesn't clear output/ first, so a local build can package a file an earlier
+# run wrote. Builds on the runner start from an empty folder; locally, clear output/ before
+# building.
+exports:
+  output_folder: output
+
+# The build's package stage: each file as the transform exports it today (format: copy,
+# byte-identical), by dataset, into package/{dataset}/. Files matched to product metadata
+# by file_id; the rest of the deliverables in cpdb, the per-geography project lists (as
+# their zip) in projects_in_geographies, the review files in qaqc.
+package:
+  files:
+  - {dataset: commitments, input: cpdb_planned_commitments.csv, format: copy, file_id: commitments}
+  - {dataset: projects, input: cpdb_projects.csv, format: copy, file_id: projects_csv}
+  - {dataset: projects, input: cpdb_projects_pts.shp.zip, format: copy, file_id: projects_points}
+  - {dataset: projects, input: cpdb_projects_poly.shp.zip, format: copy, file_id: projects_polygons}
+  - {dataset: cpdb, input: cpdb_adminbounds.csv, format: copy}
+  - {dataset: cpdb, input: cpdb_budget_data.csv, format: copy}
+  - {dataset: cpdb, input: cpdb_budgets.csv, format: copy}
+  - {dataset: cpdb, input: checkbook_spending_by_year.csv, format: copy}
+  - {dataset: cpdb, input: cpdb_projects_boundaries.csv, format: copy}
+  - {dataset: cpdb, input: cpdb_projects_boundaries_pts.shp.zip, format: copy}
+  - {dataset: cpdb, input: cpdb_projects_boundaries_poly.shp.zip, format: copy}
+  - {dataset: cpdb, input: cpdb_projects_boundaries.gpkg, format: copy}
+  - {dataset: cpdb, input: cpdb_dcpattributes_pts.shp.zip, format: copy}
+  - {dataset: cpdb, input: cpdb_dcpattributes_poly.shp.zip, format: copy}
+  - {dataset: cpdb, input: version.txt, format: copy}
+  - {dataset: projects_in_geographies, input: projects_in_geographies/projects_in_geographies.zip, format: copy}
+  - {dataset: qaqc, input: geospatial_check.csv, format: copy}
+  - {dataset: qaqc, input: cpdb_projects_without_budget_data.csv, format: copy}
+  - {dataset: qaqc, input: cpdb_mapping_summary_by_source.csv, format: copy}
+  - {dataset: qaqc, input: cpdb_mapping_summary_by_source_and_agency.csv, format: copy}
+  - {dataset: qaqc, input: cpdb_mapping_review.gpkg, format: copy}

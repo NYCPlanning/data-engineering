@@ -8,7 +8,7 @@ attributes:
 
     For additional information, please visit  <a href="https://www.ibo.nyc.ny.us/iboreports/IBOCBG.pdf">A Guide to The Capital Budget</a>
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__cpdb }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_cpdb }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__cpdb }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Capital Projects Database (CPDB) - Commitments
   each_row_is_a: Capital Commitment
   tags:
@@ -18,19 +18,12 @@ attributes:
   - budget
   - omb
 
-assembly:
-- id: commitments_zip
-  filename: cpdb_planned_commitments_{{ current_version_cpdb }}.zip
-  type: zip
-  contents:
-  - id: commitments
-    filename: cpdb_planned_commitments_{{ current_version_cpdb }}.csv
-
 custom: {}
 
 destinations:
 - id: socrata
   type: open_data
+  auto: false
   files:
   - id: commitments
     dataset_overrides:
@@ -65,10 +58,13 @@ destinations:
     four_four: djxg-kcfi
 - id: bytes
   type: bytes
+  auto: false
   files:
-  - id: commitments_zip
+  - id: commitments
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_planned_commitments_{{ current_version_cpdb }}.zip
+      file_id: commitments_zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/capital-projects-database/cpdb_planned_commitments_{{ version }}.zip
+      unzip: cpdb_planned_commitments_{{ version }}.csv
 
 files:
 - file:

@@ -9,7 +9,7 @@ attributes:
     Parkways and Toll Crossings on the adopted Master Plan of Arterial Highways and
     Major Streets. {{ streets_map_app_link }}
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__dcm }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_dcm }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__dcm }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Digital City Map (DCM) - Arterials and Major Streets
   each_row_is_a: Designated rights-of-way
   publishing_purpose:
@@ -27,15 +27,6 @@ attributes:
     - Parkways
     - Toll Crossing
     - Archive
-
-assembly:
-- id: dcm_multilayer
-  filename: dcm_{{ current_version_dcm }}shp.zip
-  type: multilayer_shapefile
-  contents:
-  - id: shapefile
-    custom:
-      layer_name: DCM_ArterialsMajorStreets
 
 custom: {}
 
@@ -65,7 +56,10 @@ destinations:
   - id: bytes
     type: bytes
     files:
-      - id: dcm_multilayer
+      - id: shapefile
+        custom:
+          file_id: dcm_multilayer
+          shapefile_layer: DCM_ArterialsMajorStreets
       - id: data_dictionary_pdf
 
 files:

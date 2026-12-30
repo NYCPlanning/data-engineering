@@ -96,7 +96,7 @@ def parse_pdf_text(
 
 @app.command("write_metadata")
 def _write_metadata(
-    product_name: str = typer.Argument(..., help="Name of product. Example: 'lion'"),
+    product_name: str = typer.Argument(..., help="Name of product. Example: 'cscl'"),
     dataset_name: str = typer.Argument(
         ..., help="Name of dataset. Example: 'pseudo-lots'"
     ),
@@ -143,7 +143,7 @@ def write_metadata(
     Generates a new XML with defaults and applies product-specific values.
 
     Args:
-        product_name (str): Name of product. e.g. "lion"
+        product_name (str): Name of product. e.g. "cscl"
         dataset_name (str): Name of dataset within a product. e.g. "pseudo-lots"
         file_id (str): File identifier from within the org. metadata yaml. e.g. "mappluto_unclipped_gdb"
         path_to_file (Path): For shapefiles, path to the parent directory or zip file containing

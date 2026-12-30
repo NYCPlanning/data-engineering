@@ -10,6 +10,7 @@ from shapely import wkb, wkt
 from tabulate import tabulate  # type: ignore
 
 import dcpy.product_metadata.models.metadata.product as dataset_md
+from dcpy.lifecycle import package_layout
 from dcpy.utils.logging import logger
 
 
@@ -288,9 +289,6 @@ def validate_package_files(
     metadata = metadata_override or dataset_md.Metadata.from_path(
         package_path / "metadata.yml"
     )
-    dataset_files_path = (
-        package_path / "dataset_files"
-    )  # TODO: wrong place for this calculation. Move it.
     file_validations: list[DatasetFileValidation] = []
 
     for md_file_with_overrides in metadata.files:
@@ -298,7 +296,7 @@ def validate_package_files(
         ignored_columns = md_file.custom.get("ignore_validation", [])
 
         if not md_file.is_metadata:
-            ds_path = dataset_files_path / md_file.filename
+            ds_path = package_layout.file_path(package_path, md_file)
             try:
                 dataset = metadata.calculate_file_dataset_metadata(file_id=md_file.id)
 
@@ -341,7 +339,7 @@ def validate_package_files(
                     )
                 )
         else:
-            if not (package_path / "attachments" / md_file.filename).exists():
+            if not package_layout.file_path(package_path, md_file).exists():
                 file_validations.append(
                     DatasetFileValidation(
                         dataset_file_id=md_file.id,

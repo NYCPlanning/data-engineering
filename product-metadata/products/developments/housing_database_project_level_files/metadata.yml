@@ -18,7 +18,7 @@ attributes:
     href="https://storymaps.arcgis.com/stories/1c9138dc24064b2e8142ff156345a719">here. Additional Housing and Economic analyses
     are also  <a href="https://www.nyc.gov/site/planning/planning-level/housing-economy/housing-economy.page">available</a>.
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__housing_database_project_level_files }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_developments }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__housing_database_project_level_files }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: Housing Database Project Level Files
   each_row_is_a: unique job record at the Department of Buildings to alter or demolish an existing building or construct a new one.
   tags:
@@ -46,13 +46,12 @@ attributes:
   geocoded: true
   contains_address: true
 
-assembly: []
-
 custom: {}
 
 destinations:
 - id: socrata_inactive_included
   type: open_data
+  auto: false
   #overrides:
   #  display_name: Housing Database Project Level Files - Inactive Included
   files:
@@ -66,19 +65,20 @@ destinations:
     four_four: br6q-ssj3
 - id: bytes
   type: bytes
+  auto: false
   files:
   - id: shapefile
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_{{ current_version_developments }}_shp.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_{{ version | lower }}_shp.zip
   - id: csv
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_{{ current_version_developments }}_csv.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_{{ version | lower }}_csv.zip
   - id: shapefile_inactive_included
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_inactiveincluded_{{ current_version_developments }}_shp.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_inactiveincluded_{{ version | lower }}_shp.zip
   - id: csv_inactive_included
     custom:
-      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_inactiveincluded_{{ current_version_developments }}_csv.zip
+      url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/nychdb_inactiveincluded_{{ version | lower }}_csv.zip
   - id: data_dictionary
     custom:
       url: https://s-media.nyc.gov/agencies/dcp/assets/files/excel/data-tools/bytes/Housing_Database_Data_Dictionary.xlsx
@@ -86,7 +86,7 @@ destinations:
 files:
 - file:
     id: shapefile
-    filename: nychdb_{{ current_version_developments }}_shp.zip
+    filename: nychdb_{{ version | lower }}_shp.zip
     type: shapefile
   dataset_overrides:
     overridden_columns:
@@ -96,11 +96,11 @@ files:
         api_name: hpd_jobrel
 - file:
     id: csv
-    filename: nychdb_{{ current_version_developments }}_csv.zip
+    filename: nychdb_{{ version | lower }}_csv.zip
     type: csv
 - file:
     id: shapefile_inactive_included
-    filename: nychdb_inactiveincluded_{{ current_version_developments }}_shp.zip
+    filename: nychdb_inactiveincluded_{{ version | lower }}_shp.zip
     type: shapefile
   dataset_overrides:
     overridden_columns:
@@ -110,7 +110,7 @@ files:
         api_name: hpd_jobrel
 - file:
     id: csv_inactive_included
-    filename: nychdb_inactiveincluded_{{ current_version_developments }}_csv.zip
+    filename: nychdb_inactiveincluded_{{ version | lower }}_csv.zip
     type: csv
 - file:
     id: data_dictionary

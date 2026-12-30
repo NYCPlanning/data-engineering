@@ -16,7 +16,6 @@ STORE = "edm.recipes.datasets"
 EVENT = events.DatasetsArchived(
     store=STORE,
     datasets=(events.ArchivedVersion("a", "v2"),),
-    latest=True,
 )
 
 
@@ -29,7 +28,7 @@ def datastore(tmp_path):
         "attributes": {"name": "a name"},
         "transformation": {"run_details": {"timestamp": "2026-11-01T22:30:00-04:00"}},
     }
-    for folder in ["v2", "latest"]:
+    for folder in ["v2"]:
         (root / "a" / folder).mkdir(parents=True)
         (root / "a" / folder / "a.parquet").write_bytes(b"")
         (root / "a" / folder / "config.json").write_text(json.dumps(config))

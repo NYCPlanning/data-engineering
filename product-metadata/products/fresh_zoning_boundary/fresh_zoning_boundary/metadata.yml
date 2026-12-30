@@ -7,7 +7,7 @@ attributes:
     available for the development, expansion and renovation of full line grocery stores
     and supermarkets
 
-    All previously released versions of this data are available on the <a href="{{ bytes_url__fresh_zoning_boundary }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ current_version_fresh_zoning_boundary }}
+    All previously released versions of this data are available on the <a href="{{ bytes_url__fresh_zoning_boundary }}">DCP Website: BYTES of the BIG APPLE</a>. Current version: {{ version }}
   display_name: FRESH Food Stores Zoning Boundaries
   publishing_frequency: As-Needed
   each_row_is_a: FRESH boundary
@@ -24,8 +24,6 @@ attributes:
     - discretionary tax incentives
     - NYC Department of City Planning
     - NYC Industrial Development Agency
-
-assembly: []
 
 custom: {}
 
@@ -46,7 +44,7 @@ destinations:
     files:
       - id: shapefile
         custom:
-          url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/fresh/nycfreshzoning_{{ current_version_fresh_zoning_boundary }}.zip
+          url: https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/fresh/nycfreshzoning_{{ version }}.zip
       - id: metadata_pdf
         custom:
           url: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/nycfreshzoning_metadata.pdf

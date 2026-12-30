@@ -11,9 +11,8 @@ attributes:
 ingestion:
   target_crs: EPSG:4326
   source:
-    type: s3
-    bucket: edm-recipes
-    key: inbox/doitt_zipcodeboundaries/{{ version }}/ZIP_CODE_040114.zip
+    type: inbox
+    key: doitt_zipcodeboundaries/{{ version }}/ZIP_CODE_040114.zip
   file_format:
     type: shapefile
     unzipped_filename: ZIP_CODE_040114.shp

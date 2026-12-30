@@ -1,15 +1,19 @@
 # These are tests to be run after a full build
+import os
+
 import pytest
 from build_scripts import PG_CLIENT
-
-from dcpy.configuration import BUILD_NAME
 
 # TODO: publishing connector refactor - replace with: from dcpy.lifecycle.builds import builds
 from dcpy.lifecycle.stores import publishing
 from dcpy.lifecycle.stores.models import BuildKey
 
-PRODUCT_S3_NAME = "db-template"
-BUILD_KEY = BuildKey(product=PRODUCT_S3_NAME, build=str(BUILD_NAME))
+PRODUCT_S3_NAME = "template"
+
+
+def _build_key() -> BuildKey:
+    """The id planning assigned, passed on by the build job (template_build.yml)."""
+    return BuildKey.from_build_id(PRODUCT_S3_NAME, os.environ["TEMPLATE_BUILD_ID"])
 
 
 # * test Transform stage
@@ -31,8 +35,8 @@ def test_transform_staging():
 # * test Export stage
 @pytest.mark.end_to_end()
 def test_export_build():
-    # TODO: publishing connector refactor - replace with: builds.list_builds(product=BUILD_KEY.product)
-    assert BUILD_KEY.build in publishing.get_builds(product=BUILD_KEY.product)
+    # TODO: publishing connector refactor - replace with: builds.list_builds(product=_build_key().product)
+    assert _build_key().build_id in publishing.get_builds(product=_build_key().product)
 
 
 @pytest.mark.end_to_end()
@@ -62,8 +66,8 @@ def test_export_files():
         # Diagnostics
         "diagnostics/dbt.zip",
     }
-    # TODO: publishing connector refactor - replace with: builds.get_filenames(BUILD_KEY.product, BUILD_KEY.build)
-    actual_files = publishing.get_filenames(BUILD_KEY)
+    # TODO: publishing connector refactor - replace with: builds.get_filenames(_build_key().product, _build_key().build)
+    actual_files = publishing.get_filenames(_build_key())
 
     # Check that all expected files are present
     assert expected_export_file_names.issubset(actual_files), (

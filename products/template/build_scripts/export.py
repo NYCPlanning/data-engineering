@@ -22,17 +22,17 @@ def generate_data_dictionaries():
 
     yaml_writer.write_yaml(
         org_metadata=org_metadata,
-        product="template_db",
+        product="template",
         output_path=attachments_dir / "data_dictionary.yml",
     )
     pdf_writer.write_pdf(
         org_metadata=org_metadata,
-        product="template_db",
+        product="template",
         output_path=attachments_dir / "data_dictionary.pdf",
     )
     xlsx_writer.write_xlsx(
         org_md=org_metadata,
-        product="template_db",
+        product="template",
         output_path=attachments_dir / "data_dictionary.xlsx",
     )
 

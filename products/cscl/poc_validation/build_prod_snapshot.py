@@ -1,7 +1,7 @@
 """Build production_outputs.zip: one release's production outputs as parquet, for QA.
 
 QA compares the build against the legacy pipeline's outputs. This turns those outputs
-(the flat files and the two FGDBs, from edm-private/cscl_etl/<version>/ and the DCP
+(the flat files and the two FGDBs, from GR's delivery, cscl_etl/<version>/, and the DCP
 website) into one parquet file per table, named as the production_outputs tables the QA
 models read, zipped into a single bundle. The build loads the bundle as a recipe input
 (file_type parquet_bundle) into its production_outputs schema.
@@ -40,6 +40,7 @@ os.environ.setdefault(
 )
 sys.path.insert(0, str(Path(__file__).parent))
 import prod_data_loader as pdl  # noqa: E402
+import prod_files  # noqa: E402
 
 from dcpy import configuration  # noqa: E402
 from dcpy.geospatial.curves.layer import layer_to_parquet  # noqa: E402
@@ -50,9 +51,7 @@ from dcpy.utils.logging import logger  # noqa: E402
 DATASET = "dcp_cscl_production_outputs"
 BUNDLE_NAME = "production_outputs.zip"
 LION_GDB_URL = "https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/lion/nyclion_{version}.zip"
-# the legacy outputs live in edm-private/cscl_etl/ (as prod_data_loader reads them); the
-# snapshot goes where the recipe input's edm.private connector looks for it
-LEGACY_BUCKET = "edm-private"
+# the snapshot goes where the recipe input's edm.private connector looks for it
 SNAPSHOT_BUCKET = configuration.PRIVATE_BUCKET
 WORKFLOW = "CSCL - Prod snapshot"
 
@@ -62,17 +61,10 @@ def snapshot_key(version: str) -> str:
 
 
 def expected_files(version: str) -> list[str]:
-    """What build() reads from edm-private/cscl_etl/<version>/: the flat files QA
+    """What build() reads from GR's delivery, cscl_etl/<version>/: the flat files QA
     compares, the LDF, and the district FGDB."""
     flat = {d.file_name for d in pdl.datasets_by_name.values() if d.compare_file}
     return sorted(flat | {"LDF.dat", "LDF.header", pdl._district_gdb_filename(version)})
-
-
-def found_files(version: str) -> set[str]:
-    """Files directly under edm-private/cscl_etl/<version>/ (not inside a .gdb folder)."""
-    prefix = f"cscl_etl/{version}/"
-    keys = [o["Key"] for o in s3.list_objects(LEGACY_BUCKET, prefix)]
-    return {k[len(prefix) :] for k in keys if "/" not in k[len(prefix) :]} - {""}
 
 
 def url_exists(url: str) -> bool:
@@ -87,15 +79,15 @@ def missing_inputs(version: str) -> list[str]:
     """Inputs build() needs for this release that aren't there yet, logging expected
     vs found."""
     expected = expected_files(version)
-    found = found_files(version)
+    found = prod_files.list_files(version)
     missing = [f"cscl_etl/{version}/{f}" for f in expected if f not in found]
     lion_url = LION_GDB_URL.format(version=version)
     if not url_exists(lion_url):
         missing.append(lion_url)
     if not found:
-        logger.warning(f"edm-private/cscl_etl/{version}/ is missing or empty")
+        logger.warning(f"{prod_files.location(version)} is missing or empty")
     logger.info(
-        f"edm-private/cscl_etl/{version}/: expected {len(expected)} files, "
+        f"{prod_files.location(version)}: expected {len(expected)} files, "
         f"found {len(set(expected) & found)} of them ({len(found)} files in all)"
     )
     for f in expected:
@@ -246,9 +238,7 @@ def build(version: str, out_dir: Path) -> Path:
     urllib.request.urlretrieve(LION_GDB_URL.format(version=version), lion_zip)
     _gdb_layers(lion_zip, set(), tables)
     districts = pdl._district_gdb_filename(version)
-    s3.download_file(
-        "edm-private", f"cscl_etl/{version}/{districts}", files / districts
-    )
+    prod_files.download(version, districts, files)
     _gdb_layers(files / districts, pdl._frozen_district_layers(), tables)
 
     bundle = out_dir / BUNDLE_NAME
@@ -309,7 +299,7 @@ def _build(
     _check_inputs(version)
     bundle = build(version, out_dir)
     if upload:
-        s3.upload_file(SNAPSHOT_BUCKET, bundle, key, "private")
+        s3.upload_file(SNAPSHOT_BUCKET, bundle, key)
         logger.info(f"Uploaded to s3://{SNAPSHOT_BUCKET}/{key}")
 
 

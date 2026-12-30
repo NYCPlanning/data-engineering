@@ -17,15 +17,14 @@ from pathlib import Path
 
 import exports
 import file_order
+import prod_files
 import typer
 
 # TODO: publishing connector refactor - replace with: from dcpy.lifecycle.builds import builds
 from dcpy.lifecycle.stores import publishing
 from dcpy.lifecycle.stores.models import BuildKey
-from dcpy.utils import s3
 
-PRODUCT = "db-cscl"
-PROD_BUCKET = "edm-private"
+PRODUCT = "cscl"
 VALIDATION_OUTPUT_DIR = Path("output/validation_output")
 
 # Files present in the build S3 folder that are not CSCL output files
@@ -59,9 +58,7 @@ def _compute_file_diff(
         line for line in dev_bytes.decode("latin-1").splitlines() if line.strip()
     }
 
-    prod_bytes = s3.get_file_as_stream(
-        PROD_BUCKET, f"cscl_etl/{prod_version}/{filename}"
-    ).read()
+    prod_bytes = prod_files.read_bytes(prod_version, filename)
     prod_lines = {
         line for line in prod_bytes.decode("latin-1").splitlines() if line.strip()
     }

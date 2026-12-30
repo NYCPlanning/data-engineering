@@ -5,7 +5,6 @@ from dcpy.lifecycle import events
 EVENT = events.DatasetsArchived(
     store="edm.recipes.datasets",
     datasets=(events.ArchivedVersion("a", "v1"),),
-    latest=False,
 )
 
 
@@ -46,3 +45,12 @@ def test_handlers_load_once(monkeypatch):
     events.emit(EVENT)
     events.emit(EVENT)
     assert calls == [1]
+
+
+def test_emit_logs_every_event(handlers, monkeypatch):
+    from unittest import mock
+
+    logger = mock.Mock()
+    monkeypatch.setattr(events, "logger", logger)
+    events.emit(EVENT)
+    logger.info.assert_called_once_with(f"Lifecycle event: {EVENT}")

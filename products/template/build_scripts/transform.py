@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from dbt.cli.main import dbtRunner, dbtRunnerResult
 from dbt.contracts.results import RunExecutionResult
 
@@ -27,7 +29,9 @@ def _invoke_dbt(run_args=list[str]):
 
 
 if __name__ == "__main__":
-    _invoke_dbt(["deps"])
+    # dbt packages are installed in the image; install them only when they're missing.
+    if not Path("dbt_packages").is_dir():
+        _invoke_dbt(["deps"])
     _invoke_dbt(["debug"])
     _invoke_dbt(["seed"])
     _invoke_dbt(["test", "--select", "source:*"])

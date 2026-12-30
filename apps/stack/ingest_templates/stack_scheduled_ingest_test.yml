@@ -1,0 +1,15 @@
+id: stack_scheduled_ingest_test
+
+attributes:
+  name: Stack Scheduled Ingest (Test)
+  description: >-
+    Test dataset for the local stack (apps/stack), ingested by its `stack_test` ingest group's
+    schedule. Reads the stack's seeded qpl_libraries archive, whose store reports its newest
+    version, so the template takes none, as a scheduled ingest needs. Not a real source.
+
+ingestion:
+  source:
+    type: edm.recipes.datasets
+    key: qpl_libraries
+  file_format:
+    type: parquet

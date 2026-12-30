@@ -42,7 +42,7 @@ class ChangesReport:
 
         if self.applied_changes is None or self.not_applied_changes is None:
             st.info(
-                "There are no available changes reports for this branch. This is likely due to a problem on the backend with the files on Digital Ocean."
+                "There are no available changes reports for this branch. This is likely due to a problem on the backend with the files in the publishing bucket."
             )
             return
 

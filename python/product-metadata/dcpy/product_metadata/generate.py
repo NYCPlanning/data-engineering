@@ -6,7 +6,6 @@ from dcpy.product_metadata.models.metadata.org import OrgMetadata
 from dcpy.product_metadata.models.metadata.product import (
     DestinationPackageMetadata,
     File,
-    Package,
 )
 from dcpy.product_metadata.writers.oti_xlsx.xlsx_writer import (
     EXCEL_DATA_DICT_METADATA_FILE_TYPE,
@@ -94,45 +93,27 @@ def generate_metadata_assets(
                 dest_metadata_dir = destinations_dir / dest_id
                 dest_metadata_dir.mkdir(parents=True, exist_ok=True)
 
-                # Build sets for quick lookup
                 file_ids = {f.file.id for f in dataset_md.files}
-                assembly_ids = {a.id for a in dataset_md.assembly}
 
-                # Find dataset files (not metadata files) to generate metadata for
-                dataset_files = []
-                for dest_file in destination.files:
-                    if dest_file.id in assembly_ids:
-                        # It's a package/assembly, include it
-                        dataset_files.append(dest_file.id)
-                    elif dest_file.id in file_ids:
-                        # It's a file, check if it's metadata
-                        file_obj = dataset_md.get_file_and_overrides(dest_file.id).file
-                        if not file_obj.is_metadata:
-                            dataset_files.append(dest_file.id)
+                # Dataset files (not metadata files) to generate metadata for
+                dataset_files = [
+                    df.id
+                    for df in destination.files
+                    if df.id in file_ids
+                    and not dataset_md.get_file_and_overrides(df.id).file.is_metadata
+                ]
 
-                # Collect ALL files for this destination (with overrides applied)
-                all_files: list[File | Package] = []
-                for dest_file in destination.files:
-                    if dest_file.id in file_ids:
-                        # It's a file - calculate metadata with overrides
-                        file_metadata = dataset_md.calculate_destination_metadata(
-                            file_id=dest_file.id, destination_id=dest_id
-                        )
-                        all_files.append(file_metadata.file)
-                    elif dest_file.id in assembly_ids:
-                        # It's a package/assembly - add the package itself
-                        package = dataset_md.get_package(dest_file.id)
-                        all_files.append(package)
+                # ALL files for this destination (with overrides applied)
+                all_files: list[File] = [
+                    dataset_md.calculate_destination_metadata(
+                        file_id=df.id, destination_id=dest_id
+                    ).file
+                    for df in destination.files
+                    if df.id in file_ids
+                ]
 
                 # For each dataset file, create metadata that includes ALL files for this destination
                 for dataset_file_id in dataset_files:
-                    if dataset_file_id in assembly_ids:
-                        # Skip assemblies for now - they need special handling
-                        logger.debug(
-                            f"Skipping assembly {dataset_file_id} for destination {dest_id}"
-                        )
-                        continue
-
                     # Get the dataset metadata for this specific dataset file
                     primary_file_metadata = dataset_md.calculate_destination_metadata(
                         file_id=dataset_file_id, destination_id=dest_id

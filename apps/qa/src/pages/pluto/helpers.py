@@ -6,27 +6,33 @@ import pandas as pd
 from dcpy.lifecycle.stores.models import ProductKey
 from shared.utils.publishing import get_zip_cached, read_csv_cached, unzip_csv
 
-PRODUCT = "db-pluto"
+PRODUCT = "pluto"
+
+
+def read_qaqc_csv(product_key: ProductKey, qaqc_type: str, **kwargs) -> pd.DataFrame:
+    return read_csv_cached(
+        product_key,
+        f"qaqc/qaqc_{qaqc_type}.csv",
+        true_values=["t"],
+        false_values=["f"],
+        **kwargs,
+    )
+
+
+def read_expected(product_key: ProductKey) -> pd.DataFrame:
+    return read_qaqc_csv(product_key, "expected", converters={"expected": json.loads})
 
 
 def get_data(product_key: ProductKey) -> dict[str, pd.DataFrame]:
     data = {}
 
     def read_pluto_csv(qaqc_type, **kwargs):
-        return read_csv_cached(
-            product_key,
-            f"qaqc/qaqc_{qaqc_type}.csv",
-            true_values=["t"],
-            false_values=["f"],
-            **kwargs,
-        )
+        return read_qaqc_csv(product_key, qaqc_type, **kwargs)
 
     data["df_mismatch"] = read_pluto_csv("mismatch")
     data["df_null"] = read_pluto_csv("null")
     data["df_aggregate"] = read_pluto_csv("aggregate")
-    data["df_expected"] = read_pluto_csv(
-        "expected", converters={"expected": json.loads}
-    )
+    data["df_expected"] = read_expected(product_key)
     data["df_outlier"] = read_pluto_csv("outlier", converters={"outlier": json.loads})
 
     # only PLUTO 23v3+ versions are expected to have a bbl_diffs table
