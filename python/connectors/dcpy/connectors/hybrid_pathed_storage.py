@@ -451,8 +451,26 @@ class PathedStorageConnector(Connector, arbitrary_types_allowed=True):
         return path.read_bytes()
 
     def get_subfolders(self, prefix: str) -> list[str]:
-        # List subfolders under the given prefix
-        folder = self.storage.root_path / prefix
+        """Names of the folders directly under the given prefix.
+
+        On S3 the store groups the keys by folder, so this doesn't make a call per folder.
+        """
+        root = self.storage.root_path
+        if self.storage.storage_type == StorageType.S3:
+            parts = [root.key.strip("/"), prefix.strip("/")]  # type: ignore[union-attr]
+            full_prefix = "".join(f"{part}/" for part in parts if part)
+            pages = root.client.client.get_paginator("list_objects_v2").paginate(  # type: ignore[union-attr]
+                Bucket=root.bucket,  # type: ignore[union-attr]
+                Prefix=full_prefix,
+                Delimiter="/",
+            )
+            return [
+                folder["Prefix"][len(full_prefix) :].rstrip("/")
+                for page in pages
+                for folder in page.get("CommonPrefixes", [])
+            ]
+
+        folder = root / prefix
         if not folder.exists() or not folder.is_dir():
             return []
         return [f.name for f in folder.iterdir() if f.is_dir()]

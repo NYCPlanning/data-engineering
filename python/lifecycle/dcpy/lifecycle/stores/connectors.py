@@ -321,8 +321,6 @@ class EdmConnector(VersionedConnector, arbitrary_types_allowed=True):
         else:
             # Default implementation
             folder_key = f"{mapped_key}/{self._config.folder_name}"
-            if not self.storage.exists(folder_key):
-                return []
             versions = self.storage.get_subfolders(folder_key)
             # Filter out 'latest' for published
             if "exclude_latest" in kwargs and kwargs["exclude_latest"]:
