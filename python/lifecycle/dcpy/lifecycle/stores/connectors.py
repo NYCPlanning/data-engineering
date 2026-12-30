@@ -439,20 +439,26 @@ def _list_draft_versions(
     connector: "EdmConnector", key: str, kwargs: dict
 ) -> list[str]:
     """List draft versions in version.revision format.
+
+    Finding the revisions takes a listing per version folder, so callers that don't need
+    them all can pass `version` (only that version's revisions) or `include_revisions=False`
+    (just the version folder names).
     Note: key is already mapped by the time it reaches this function."""
     draft_folder_key = f"{key}/draft"
-    if not connector.storage.exists(draft_folder_key):
-        return []
+    version = kwargs.get("version")
+    version_folders = (
+        [version] if version else connector.storage.get_subfolders(draft_folder_key)
+    )
+    if not kwargs.get("include_revisions", True):
+        return version_folders
 
-    versions = []
-    version_folders = connector.storage.get_subfolders(draft_folder_key)
-    for version_name in version_folders:
-        revision_folder_key = f"{key}/draft/{version_name}"
-        revision_folders = connector.storage.get_subfolders(revision_folder_key)
-        for revision_name in revision_folders:
-            versions.append(f"{version_name}.{revision_name}")
-
-    return versions
+    return [
+        f"{version_name}.{revision_name}"
+        for version_name in version_folders
+        for revision_name in connector.storage.get_subfolders(
+            f"{draft_folder_key}/{version_name}"
+        )
+    ]
 
 
 def _list_plan_versions(connector: "EdmConnector", key: str, kwargs: dict) -> list[str]:
