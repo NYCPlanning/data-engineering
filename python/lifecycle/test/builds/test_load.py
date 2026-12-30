@@ -453,7 +453,7 @@ def test_load_pulls_into_the_input_cache_after_preparing_it(tmp_path, monkeypatc
             version="v1",
             source=source,
             file_type=recipes.DatasetType.csv,
-            destination=InputDatasetDestination.file,
+            destination=InputDatasetDestination.df,
         )
         for name, source in [("a", "registered"), ("b", "unregistered")]
     ]
@@ -467,6 +467,7 @@ def test_load_pulls_into_the_input_cache_after_preparing_it(tmp_path, monkeypatc
         patch.object(load.data_loader, "pull_dir", side_effect=pull_dir),
         patch.object(load.input_cache, "prepare") as prepare,
         patch.object(load.data_loader, "pull_dataset", return_value=CSV) as pull,
+        patch.object(load, "import_dataset", side_effect=_imported),
     ):
         load.load_source_data_from_resolved_recipe(
             recipe, target_schema="build_schema", _write_metadata_file=False
@@ -477,7 +478,19 @@ def test_load_pulls_into_the_input_cache_after_preparing_it(tmp_path, monkeypatc
     assert [c.kwargs["root"] for c in pull.call_args_list] == [staging, cache]
 
 
-def _load_one_file_input(tmp_path, monkeypatch, *, cached: bool, size: int, limit: str):
+def _imported(ds, path, engines):
+    return load.ImportedDataset.from_input(ds, str(path))
+
+
+def _load_one_file_input(
+    tmp_path,
+    monkeypatch,
+    *,
+    cached: bool,
+    size: int,
+    limit: str,
+    destination=InputDatasetDestination.df,
+):
     from dcpy.lifecycle import config
 
     cache = tmp_path / "cache"
@@ -492,7 +505,7 @@ def _load_one_file_input(tmp_path, monkeypatch, *, cached: bool, size: int, limi
             version="v1",
             source="registered",
             file_type=recipes.DatasetType.csv,
-            destination=InputDatasetDestination.file,
+            destination=destination,
         )
     ]
     if cached:
@@ -512,6 +525,7 @@ def _load_one_file_input(tmp_path, monkeypatch, *, cached: bool, size: int, limi
             side_effect=lambda ds, root: root / ds.id / ds.version,
         ),
         patch.object(load.data_loader, "pull_dataset", side_effect=pull_dataset),
+        patch.object(load, "import_dataset", side_effect=_imported),
     ):
         load.load_source_data_from_resolved_recipe(
             recipe, target_schema="build_schema", _write_metadata_file=False
@@ -560,7 +574,7 @@ def test_big_input_read_by_several_layers_is_pulled_once(tmp_path, monkeypatch):
             version="v1",
             source="registered",
             file_type=recipes.DatasetType.csv,
-            destination=InputDatasetDestination.file,
+            destination=InputDatasetDestination.df,
             import_as=layer,
         )
         for layer in ["one", "two", "three"]
@@ -582,6 +596,7 @@ def test_big_input_read_by_several_layers_is_pulled_once(tmp_path, monkeypatch):
             side_effect=lambda ds, root: root / ds.id / ds.version,
         ),
         patch.object(load.data_loader, "pull_dataset", side_effect=pull_dataset),
+        patch.object(load, "import_dataset", side_effect=_imported),
     ):
         load.load_source_data_from_resolved_recipe(
             recipe, target_schema="build_schema", _write_metadata_file=False
@@ -591,3 +606,16 @@ def test_big_input_read_by_several_layers_is_pulled_once(tmp_path, monkeypatch):
     assert downloads == [staged]
     assert not staged.exists()
     assert not (cache / "gdb").exists()
+
+
+def test_file_input_is_pulled_straight_into_the_cache(tmp_path, monkeypatch):
+    cached, staged = _load_one_file_input(
+        tmp_path,
+        monkeypatch,
+        cached=False,
+        size=2000,
+        limit="0.000001",
+        destination=InputDatasetDestination.file,
+    )
+    assert (cached / "a.csv").exists()
+    assert not staged.exists()

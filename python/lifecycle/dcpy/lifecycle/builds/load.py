@@ -102,9 +102,11 @@ def _pull_and_import(
     Several inputs can read one pull (a gdb's layers): only the `last_use` settles it."""
     limit = input_cache.max_entry_bytes()
     staging = config.local_data_path_for_stage(LIFECYCLE_STAGE)
+    # A `file` input is read by the build later, from the path recorded now: it can't move.
     if (
         limit is None
         or not (ds.is_resolved and ds.source)
+        or ds.destination == InputDatasetDestination.file
         or staging.resolve() == cache_dir.resolve()
     ):
         file_path = data_loader.pull_dataset(ds, stage=LIFECYCLE_STAGE, root=cache_dir)
