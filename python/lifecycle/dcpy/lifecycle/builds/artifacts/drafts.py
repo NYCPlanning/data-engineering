@@ -28,18 +28,9 @@ def get_dataset_versions(product: str) -> list[str]:
     Note: keys for drafts have both the dataset version (e.g. "24v1")
     and the revision, e.g. 1-my-draft. This returns just the versions.
     """
-    draft_versions = get_drafts_default_connector().list_versions(
-        product, sort_desc=True
+    return get_drafts_default_connector().list_versions(
+        product, sort_desc=True, include_revisions=False
     )
-
-    # Extract just the version part from version.revision format
-    versions_set = set()
-    for version_revision in draft_versions:
-        if "." in version_revision:
-            version = version_revision.split(".")[0]
-            versions_set.add(version)
-
-    return sorted(list(versions_set), reverse=True)
 
 
 def get_dataset_version_revisions(product: str, version: str) -> list[str]:
@@ -47,7 +38,7 @@ def get_dataset_version_revisions(product: str, version: str) -> list[str]:
 
     e.g. return all revisions (1-my-draft, 2-my-other-draft) for a version"""
     all_draft_versions = get_drafts_default_connector().list_versions(
-        product, sort_desc=True
+        product, sort_desc=True, version=version
     )
 
     # Filter to only revisions for the specific version
