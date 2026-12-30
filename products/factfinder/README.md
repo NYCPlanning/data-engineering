@@ -19,7 +19,7 @@ are integrated into recipes. There are two types of dataset that might require n
 
 The Population files for the current window (`dcp_pop_acs`, `dcp_pop_decennial_dhc`, `dcp_pop_decennial_ddhca`) have no ingest template.
 Their sheet layouts change between deliveries, and we plan to stop relying on hand-made Excel files from Population.
-Until then, archive a delivery by uploading the workbook as-is to `s3://edm-recipes/datasets/<dataset>/<version>/<dataset>.xlsx`, then pin that version in `recipe.yml`.
+Until then, archive a delivery by uploading the workbook as-is to `recipes/ingest/datasets/<dataset>/<version>/<dataset>.xlsx`, then pin that version in `recipe.yml`.
 That's all library did for these files. Its old templates, with notes on each file, are in `ingest_templates/library_deprecated/`.
 
 #### Census
@@ -64,22 +64,16 @@ the 2019-2023 window). The current ACS vintage is the version of `dcp_pop_acs` p
 
 ### Build
 
-Run from the **repo root**, with the environment loaded (direnv, or an activated `.venv`, so
-`API_KEY` and the storage credentials are set):
+The build runs on the Dagster stack, or locally from the product directory with the environment
+loaded: plan and load the recipe, then run its `build` command (`transform.py`), which writes ACS and
+decennial into `BUILD_ENV_OUTPUT_DIR`. It reads the loaded Excel and parquet inputs from
+`build_metadata.json`, so it needs no Census API key and no network.
+
+To regenerate ACS metadata from Population's data dictionary into `factfinder/data/`:
 
 ```bash
-python3 -m products.factfinder.run <version>
-# e.g. the first 2027 release:
-python3 -m products.factfinder.run 27v1
-# build locally without uploading:
-python3 -m products.factfinder.run 27v1 --no-upload
-# regenerate ACS metadata from Population's data dictionary, into factfinder/data/:
-python3 -m products.factfinder.run --metadata-only <file.xlsx>
+python transform.py <file.xlsx>
 ```
-
-It plans `recipe.yml` at that version, loads the inputs, builds ACS and decennial into
-`.lifecycle/builds/build/factfinder/`, writes `build_metadata.json`, and uploads the folder as a
-build. It prints the build id (`20270301T1200-27v1`).
 
 ### Output
 
@@ -93,7 +87,7 @@ build_metadata.json
 
 ACS drafts should also carry `metadata_diffs.txt`, the variables added and dropped versus the
 previous ACS year: generate it with `qa/compare_acs_metadata.py <current_year> <previous_year>`
-(e.g. `2024 2023`) before building, and add it to the output.
+(e.g. `2024 2023`) before building, and add it to the draft by hand.
 
 ### Draft and publish
 

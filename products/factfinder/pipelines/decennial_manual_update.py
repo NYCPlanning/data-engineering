@@ -6,7 +6,7 @@ import pandas as pd
 from dcpy.lifecycle.builds import load
 from dcpy.utils.logging import logger
 
-from . import OUTPUT_FOLDER
+from . import output_folder
 from .utils import apply_ccd_prefix, export_df, process_metadata
 
 DATASET = "decennial"
@@ -74,7 +74,7 @@ def process_file(dataset: str, excel: Path):
 
 def build(load_result: load.LoadResult):
     for year in YEARS:
-        year_folder = OUTPUT_FOLDER / DATASET / year
+        year_folder = output_folder() / DATASET / year
         if year_folder.is_dir():
             shutil.rmtree(year_folder)
 
