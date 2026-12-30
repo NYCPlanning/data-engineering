@@ -22,6 +22,7 @@ sources:
       - name: hpd_historical_units_by_building
       - name: dob_now_applications
       - name: dob_now_permits
+      - name: dob_now_approved_permits
       - name: dob_cofos
       - name: dob_now_cofos
       - name: doitt_buildingfootprints

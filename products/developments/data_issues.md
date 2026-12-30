@@ -44,6 +44,7 @@ intermediate output, not yet confirmed directly).
 | [DEVDB-SRC-01](#devdb-src-01) | Source data | `20260812_internal` HNY archive is Open Data | Open | 26Q2 |
 | [DEVDB-SRC-02](#devdb-src-02) | Source data | A few COs DOB emailed aren't in Open Data | Open | 26Q2.1 |
 | [DEVDB-SRC-03](#devdb-src-03) | Source data | Open Data added about 400,000 BIS jobs, mostly from 1989-1999 | Open | 26Q4 test build |
+| [DEVDB-SRC-04](#devdb-src-04) | Source data | DOB's DOB NOW permits file was missing permits | Watch | 26Q4 test build |
 
 ---
 
@@ -508,3 +509,31 @@ The build keeps these jobs for now.
 
 **What is still open:** whether the Housing team wants them in the product, and whether DOB means
 the addition to be permanent.
+
+### DEVDB-SRC-04
+
+**DOB's DOB NOW permits file was missing permits** · Watch · Last verified 26Q4 test build ·
+Evidence: measured
+
+`_status_q.sql` used to take a DOB NOW job's first permit date only from the file DOB sends
+(`dob_now_permits`). Open Data
+([Approved Permits](https://data.cityofnewyork.us/d/rbx6-tga4)) has permits that file doesn't. Of the
+general construction, structural, foundation and earth work permits issued from 2022 to 2025,
+11,000 to 12,300 a year aren't in `dob_now_permits/20260630`.
+
+Effect on DOB NOW jobs in the external `HousingDB_post2010` from the
+[26Q4 test build](https://github.com/NYCPlanning/data-engineering/actions/runs/51146271459), counting
+Open Data permits issued by 2026-06-28:
+
+| | Jobs |
+|---|---|
+| No permit date, but Open Data has one | 1,235 |
+| Open Data's first permit is earlier | 1,402 |
+| Open Data's first permit is later | 20 |
+| Permit date, but no permits on Open Data | 32 |
+
+794 of the 1,235 were completed jobs with no permit date. For 1,199 of the 1,235, Open Data's date is
+the same as `permitissueddate` in `dob_now_applications`.
+
+The build now takes the earliest date across Open Data (`dob_now_approved_permits`) and DOB's file,
+which is frozen at `20260630`.

@@ -22,6 +22,7 @@ jobs:
           - dob_bis_permits
           - dob_bis_applications
           - dob_now_cofos
+          - dob_now_approved_permits
           - hpd_hny_units_by_building
     steps:
       - uses: actions/checkout@v7

@@ -14,6 +14,16 @@ INPUTS:
         issuance_date
     )
 
+    dob_now_permits (
+        job_filing_number,
+        issued_date
+    )
+
+    dob_now_approved_permits (
+        job_filing_number,
+        issued_date
+    )
+
 OUTPUTS:
     STATUS_Q_devdb (
         job_number text,
@@ -35,6 +45,18 @@ permits AS (
         issuance_date AS issuancedate
     FROM dob_bis_permits
 ),
+-- neither source has every permit, so a job's first permit can be in either one
+now_permits AS (
+    SELECT
+        job_filing_number,
+        issued_date::date AS issued_date
+    FROM dob_now_approved_permits
+    UNION ALL
+    SELECT
+        job_filing_number,
+        issued_date::date AS issued_date
+    FROM dob_now_permits
+),
 status_q_create AS (
     SELECT
         jobnum AS job_number,
@@ -47,8 +69,8 @@ status_q_create AS (
     UNION
     SELECT
         left(job_filing_number, strpos(job_filing_number, '-') - 1)::text AS job_number,
-        min(issued_date::date) AS date_permittd
-    FROM dob_now_permits
+        min(issued_date) AS date_permittd
+    FROM now_permits
     GROUP BY left(job_filing_number, strpos(job_filing_number, '-') - 1)::text
 )
 SELECT
