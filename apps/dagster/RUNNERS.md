@@ -107,7 +107,7 @@ A recipe (or ingest template) names a size; the launch request may raise it.
 
 Consumption tops out at 4 CPU / 8 GiB per replica. A replica's local writes, the container's
 writable layer and any EmptyDir (ephemeral) volume together, get one budget that follows vCPU: 1,
-2, 4, then 8 GiB above 1 vCPU, whatever the workload profile
+2, 4, then 8 GiB above 1 vCPU
 ([storage mounts](https://learn.microsoft.com/en-us/azure/container-apps/storage-mounts)). An
 ephemeral volume is the right home for a job's scratch (fresh per execution, wiped after) but adds
 no space. `large` needs an Azure Files mount for scratch, or a Dedicated profile if it turns out
