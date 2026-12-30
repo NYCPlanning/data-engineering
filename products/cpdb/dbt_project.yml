@@ -8,6 +8,10 @@ tests:
   +store_failures: true
   schema: "_tests"
 
+# levenshtein(), in int__project_geom_candidates_string_match
+on-run-start:
+  - CREATE EXTENSION IF NOT EXISTS fuzzystrmatch SCHEMA public
+
 models:
   cpdb:
     staging:

@@ -21,9 +21,6 @@ mkdir -p output && (
     csv_export cpdb_mapping_summary_by_source &
     csv_export cpdb_mapping_summary_by_source_and_agency &
 
-    cp ../source_data_versions.csv ./
-    cp ../build_metadata.json ./
-
     shp_export cpdb_dcpattributes_pts MULTIPOINT &
     shp_export cpdb_dcpattributes_poly MULTIPOLYGON &
     shp_export cpdb_projects_pts MULTIPOINT &
