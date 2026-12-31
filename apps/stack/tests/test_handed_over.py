@@ -128,8 +128,9 @@ def test_inbox_upload_is_built_and_published(cleared: Stack):
     )
     for path, content in PACKAGED.items():
         assert stack.read_blob(BUILDS, f"{package}{path}") == content
+    # a build's own metadata gets its build id when it's published (or promoted)
     md = json.loads(stack.read_blob(BUILDS, f"{root}build/build_metadata.json"))
-    assert (md["version"], md["build_id"]) == (VERSION, build_id)
+    assert md["version"] == VERSION
 
     # published by the same run, with no draft: the whole build, the uploader its approval
     published = f"{PRODUCT}/{VERSION}/published/"

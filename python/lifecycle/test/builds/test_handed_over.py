@@ -4,6 +4,7 @@ built end to end from an upload in a private store on the local filesystem, and 
 (faked) with its own recipe."""
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -12,6 +13,7 @@ import yaml
 
 from dcpy.configuration import PRODUCTS_DIR
 from dcpy.connectors.hybrid_pathed_storage import PathedStorageConnector, StorageType
+from dcpy.connectors.ingest_datastore import DatasetType
 from dcpy.connectors.registry import VersionedConnector
 from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle import connector_registry, destination_files, product_metadata
@@ -19,6 +21,7 @@ from dcpy.lifecycle.builds import handed_over, run
 from dcpy.lifecycle.builds.artifacts import published as published_artifacts
 from dcpy.lifecycle.builds.models import (
     ImportedDataset,
+    InputDatasetDestination,
     LoadResult,
     Recipe,
 )
@@ -42,7 +45,7 @@ def _storage(conn_type: str, root: Path) -> PathedStorageConnector:
 
 
 @pytest.fixture
-def stores(tmp_path, monkeypatch) -> tuple[Path, Path]:
+def stores(tmp_path, monkeypatch) -> Iterator[tuple[Path, Path]]:
     """The private store uploads go to, and the builds store, both folders. Returns where
     uploads and builds are in them."""
     for var in ("BUILD_ENV_OUTPUT_DIR", "BUILD_ENV_ROOT_DIR", "BUILD_ENGINE_DB"):
@@ -226,9 +229,9 @@ def _load_result(output: Path, datasets: dict[str, Path]) -> None:
                 "1": ImportedDataset(
                     id=name,
                     version="1",
-                    file_type="Other",
+                    file_type=DatasetType.other,
                     destination=path,
-                    destination_type="file",
+                    destination_type=InputDatasetDestination.file,
                 )
             }
             for name, path in datasets.items()

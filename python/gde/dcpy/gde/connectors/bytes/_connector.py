@@ -136,22 +136,22 @@ class BytesConnector(VersionedConnector):
     ) -> dict:
         product, dataset = self._key_to_product_dataset(key)
         file_id = kwargs["file_id"]
-        url = kwargs.get("url")
+        url: str | None = kwargs.get("url")
         # A file the site map doesn't know, at the url its product-metadata destination gives
-        mapped = not url or _sitemap.has_file(product, dataset, file_id)
-        file_url = (
-            _sitemap.get_file_url(product, dataset, file_id, version=version)
-            if mapped
-            else url
+        unmapped_url = (
+            url if url and not _sitemap.has_file(product, dataset, file_id) else None
+        )
+        file_url = unmapped_url or _sitemap.get_file_url(
+            product, dataset, file_id, version=version
         )
 
         if (
             not destination_path.suffix
         ):  # If it lacks a suffix (e.g. .txt), we'll guess that it's a dir
             filename = (
-                _sitemap.get_filename(product, dataset, file_id, version=version)
-                if mapped
-                else Path(urlparse(url).path).name
+                Path(urlparse(unmapped_url).path).name
+                if unmapped_url
+                else _sitemap.get_filename(product, dataset, file_id, version=version)
             )
             out_path = destination_path / filename
             destination_path.mkdir(exist_ok=True, parents=True)
