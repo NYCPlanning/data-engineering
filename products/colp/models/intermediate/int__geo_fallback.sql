@@ -73,8 +73,8 @@ dcas_points AS (
         ) AS geom
     FROM not_geocoded
     WHERE
-        x_coord ~ '^\s*[0-9.]+\s*$'
-        AND y_coord ~ '^\s*[0-9.]+\s*$'
+        cast(x_coord AS text) ~ '^\s*[0-9.]+\s*$'
+        AND cast(y_coord AS text) ~ '^\s*[0-9.]+\s*$'
         AND cast(x_coord AS numeric) > 0
         AND cast(y_coord AS numeric) > 0
 ),
