@@ -9,19 +9,19 @@ between this code and the original SQL files.
 
 ## Running it
 
-- **`./run_e2e.sh [output.csv] [limit]`** -- the full pipeline, sourcing
-  `melissa_input` from `edm-private` via `recipe.yml`/`dcp_load_recipe`. This
-  is the normal way to run it. Pass a `limit` to only process the first N rows
-  of `melissa_input`, for a cheap sanity check before a full (~4M row) run.
-- **`./run_geocode.sh`** / **`./run_geocode_automated.sh <s3-url>`** -- run
-  against a local pipe-delimited file or one fetched ad hoc from an S3 URL,
-  bypassing the recipe entirely. See `README_AUTOMATED.md`.
-- **`.github/workflows/melissa_geocode.yml`** -- the same `run_e2e.sh` flow as
-  a manually-triggered GitHub Action.
+A normal lifecycle build: load puts `melissa_input` and `dcp_nta2020` into DuckDB, then
+one `build` command (`transform.py:build`, running `pipeline.py` against that file)
+geocodes and writes `melissa_geocoded.csv` to the build output, which the package
+stage copies as is.
 
-Either way, the real work (`pipeline.py`) needs `python-geosupport`, which
-only exists inside the `nycplanning/build-geosupport` Docker image -- it is
-**not** installed in this repo's own `.venv`.
+- **Azure**: launch the Dagster `build` job for `melissa`. Set the `row_limit` config
+  (first N input rows) for a cheap sanity run; the default, 0, geocodes every row.
+- **Locally**: needs `python-geosupport`, so run it in the `nycplanning/build-geosupport`
+  image with dcpy installed, using the `dcpy lifecycle builds` plan, load and build
+  commands (see `docs/development.md`, "Running a build locally").
+
+Geocoding is resumable: results are committed to the build's DuckDB file in chunks, so
+rerunning against the same file skips what's done.
 
 ## Data flow
 
@@ -30,8 +30,7 @@ Python processing happens:
 
 - **`melissa_input`** (the ~4.35M-row vendor file) and **`dcp_nta2020`** (NYC's
   2020 NTA reference dataset, code -> name) are pulled from `edm-private` /
-  `edm-recipes` by `dcp_load_recipe` (on the host, since it needs this repo's
-  `dcpy` package) and loaded straight into DuckDB tables via `read_csv_auto`
+  `edm-recipes` by the build's load stage and loaded straight into DuckDB tables via `read_csv_auto`
   / `read_parquet` -- a bulk, set-oriented load, no row-by-row Python.
 - **`melissa_corrections`** / **`melissa_outsideofnyc`** (small local CSVs
   checked into `data/`) are read with `pandas.read_csv` in `pipeline.py`'s

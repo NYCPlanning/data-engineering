@@ -34,3 +34,20 @@ inputs:
     # right for the melissa dataset above.
     - name: dcp_nta2020
       file_type: parquet
+
+config:
+  row_limit:
+    type: int
+    default: 0
+    description: "Geocode only the first N input rows, for a sanity run; 0 means every row"
+
+stage_config:
+  builds.build:
+    commands:
+      - name: geocode
+        run: transform:build
+        command_type: python
+
+package:
+  files:
+  - {dataset: melissa, input: melissa_geocoded.csv, format: copy}
