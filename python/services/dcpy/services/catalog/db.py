@@ -276,7 +276,8 @@ def last_refreshed(
                 f"SELECT max(refreshed_at) FROM {SCHEMA}.versions WHERE domain = ANY(%s)",
                 [domains],
             )
-            return cur.fetchone()[0]
+            row = cur.fetchone()
+            return row[0] if row else None
 
 
 def query(
