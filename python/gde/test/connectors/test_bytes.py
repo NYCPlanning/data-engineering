@@ -114,6 +114,7 @@ def test_developments_file_urls(dataset, file_id, path):
         ("cscl.atomic_polygons", ("cscl", "atomic_polygons")),
         # a destination key: distribute and the version catalog name Bytes destinations so
         ("pluto.pluto.bytes", ("pluto", "pluto")),
+        ("zoning.zoning_districts.bytes", ("zoning", "zoning_districts")),
     ],
 )
 def test_key_to_product_dataset(key, expected):

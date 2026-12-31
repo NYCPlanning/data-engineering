@@ -112,6 +112,9 @@ def destination_versions(context: AssetExecutionContext) -> MaterializeResult:
         raise Failure(f"{catalog.CATALOG_PG_URL_ENV_VAR} isn't set on the runner")
     require_at_head("catalog")
     results = dv.refresh()
+    for domain, r in results.items():
+        for error in r.errors:
+            context.log.warning(f"{domain}: can't list {error}")
     metadata = {
         domain: {
             "listed": r.listed,

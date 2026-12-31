@@ -11,7 +11,9 @@ when it's configured):
 
 An index is a DestinationVersionIndex. Whatever it can't answer (None) is listed live from the
 store's connector, and so is everything when none is installed or it raises, so an index can make
-a lookup faster but never changes what it finds, other than by being stale.
+a lookup faster but never changes what it finds, other than by being stale. A caller that
+wants only the cache passes `live=False` to `latest_versions`: what no index answers comes back
+as `NotCached`.
 
 A store is a connector's registry name. For a destination, its product metadata `type` (e.g.
 `open_data`, `bytes`); for published versions, the connector builds publish to. A published
@@ -53,11 +55,25 @@ class VersionRef:
         )
 
 
+class NotCached(LookupError):
+    """No index has an answer, and the caller asked not to list the store live."""
+
+
+@dataclass(frozen=True)
+class IndexStatus:
+    configured: bool
+    """Whether the index has a cache to read at all."""
+    refreshed_at: datetime | None = None
+    """When the cache was last refreshed; None when it's off or empty."""
+
+
 class DestinationVersionIndex(Protocol):
     def latest(self, store: str, refs: Sequence[VersionRef]) -> list[str | None]:
         """One result per ref, in order: the latest version in `store`, or None where the index
         can't answer, and the store is listed live."""
         ...
+
+    # An index may also define `status() -> IndexStatus`, which `index_status` reports.
 
 
 def published_store() -> str:
@@ -109,6 +125,20 @@ def _from_indexes(store: str, refs: Sequence[VersionRef]) -> list[str | None]:
     return answers
 
 
+def index_status() -> IndexStatus | None:
+    """The first installed index's status; None when no index is installed or can say."""
+    for name, index in indexes():
+        status = getattr(index, "status", None)
+        if status is None:
+            continue
+        try:
+            return status()
+        except Exception as e:
+            logger.warning(f"Destination version index {name} status failed: {e}")
+            return IndexStatus(configured=True)
+    return None
+
+
 def _live(store: str, ref: VersionRef) -> str:
     connector: Any = connectors[store]
     if store == published_store():
@@ -143,10 +173,11 @@ def newest_published(product: str) -> str | None:
 
 
 def latest_versions(
-    store: str, refs: Sequence[VersionRef], *, use_index: bool = True
+    store: str, refs: Sequence[VersionRef], *, use_index: bool = True, live: bool = True
 ) -> dict[VersionRef, str | Exception]:
     """The latest version in `store` for each ref: from an index where one answers, else listed
-    live. A live listing that fails is returned as its exception, not raised."""
+    live. A live listing that fails is returned as its exception, not raised. With `live=False`
+    nothing is listed: a ref no index answers is a `NotCached`."""
     refs = list(dict.fromkeys(refs))
     indexed = _from_indexes(store, refs) if use_index else [None] * len(refs)
     found: dict[VersionRef, str | Exception] = {}
@@ -154,13 +185,17 @@ def latest_versions(
         if version is not None:
             found[ref] = version
             continue
+        if not live:
+            found[ref] = NotCached(f"{ref.key} isn't in the version cache")
+            continue
         try:
             found[ref] = _live(store, ref)
         except Exception as e:
             found[ref] = e
     answered = sum(1 for v in indexed if v is not None)
     logger.info(
-        f"{store}: {answered} of {len(refs)} version(s) from an index, the rest listed live"
+        f"{store}: {answered} of {len(refs)} version(s) from an index, the rest "
+        f"{'listed live' if live else 'not cached'}"
     )
     return found
 

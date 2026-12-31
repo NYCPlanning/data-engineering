@@ -4,6 +4,9 @@ from typing import NamedTuple
 import pandas as pd
 import streamlit as st
 
+from dcpy.lifecycle import destination_versions
+from dcpy.lifecycle.scripts import version_compare
+
 REQUIRED_COLUMNS = (
     "destination_id",
     "bytes_version",
@@ -26,53 +29,13 @@ def _schema() -> str:
     remembered to bump a constant by hand. Deriving the key from the shapes themselves means it
     changes exactly when the stored value would no longer fit.
     """
-    from dcpy.lifecycle.scripts import version_compare
-
     parts = REQUIRED_COLUMNS + version_compare.MetadataSnapshot._fields
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
 
 
 @st.cache_data(show_spinner=False, persist=True)
 def _metadata_snapshot(schema: str):
-    from dcpy.lifecycle.scripts import version_compare
-
     return version_compare.get_metadata_snapshot()
-
-
-@st.cache_data(show_spinner=False, persist=True)
-def _open_data_versions(schema: str, keys: list[str]):
-    from dcpy.lifecycle.scripts import version_compare
-
-    return version_compare.get_open_data_versions(keys)
-
-
-@st.cache_data(show_spinner=False, persist=True)
-def _bytes_versions(schema: str, keys: list[str]):
-    from dcpy.lifecycle.scripts import version_compare
-
-    return version_compare.get_bytes_versions(keys)
-
-
-@st.cache_data(show_spinner=False, persist=True)
-def _published_versions(schema: str, keys: list[str]):
-    from dcpy.lifecycle.scripts import version_compare
-
-    return version_compare.get_published_versions(keys)
-
-
-@st.cache_data(show_spinner=False, persist=True)
-def _comparison(
-    schema: str, keys: list[str], _snapshot, _bytes, _open_data, _published
-):
-    """Keyed on (schema, keys) alone — the underscore-prefixed frames are skipped by Streamlit's
-    hasher, and they're already determined by the four cached stages above."""
-    from dcpy.lifecycle.scripts import version_compare
-
-    return version_compare.sort_by_outdated_products(
-        version_compare.make_comparison_dataframe(
-            _snapshot, _bytes, _open_data, _published
-        )
-    )
 
 
 def get_metadata_snapshot():
@@ -80,26 +43,28 @@ def get_metadata_snapshot():
 
 
 def get_open_data_versions(keys):
-    return _open_data_versions(_schema(), keys)
+    return version_compare.get_open_data_versions(keys, live=False)
 
 
 def get_bytes_versions(keys):
-    return _bytes_versions(_schema(), keys)
+    return version_compare.get_bytes_versions(keys, live=False)
 
 
 def get_published_versions(keys):
-    return _published_versions(_schema(), keys)
+    return version_compare.get_published_versions(keys, live=False)
 
 
 def compare(snapshot, bytes_versions, open_data_versions, published_versions):
-    return _comparison(
-        _schema(),
-        snapshot.keys,
-        snapshot,
-        bytes_versions,
-        open_data_versions,
-        published_versions,
+    return version_compare.sort_by_outdated_products(
+        version_compare.make_comparison_dataframe(
+            snapshot, bytes_versions, open_data_versions, published_versions
+        )
     )
+
+
+def cache_status():
+    """The version cache's state, or None when no cache is installed."""
+    return destination_versions.index_status()
 
 
 class OutdatedGroup(NamedTuple):

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pandas as pd
 import pytest
 
@@ -212,6 +214,12 @@ def test_two_failed_fetches_are_not_treated_as_matching(monkeypatch):
     assert not row["published_newer"]
 
 
+from dcpy.lifecycle.destination_versions import (  # noqa: E402
+    IndexStatus,
+    NotCached,
+)
+
+
 @pytest.mark.parametrize(
     "value, expected",
     [
@@ -219,6 +227,7 @@ def test_two_failed_fetches_are_not_treated_as_matching(monkeypatch):
         (None, ""),
         ([], ""),
         (KeyError("x"), "error: KeyError"),
+        (NotCached("x"), "not cached"),
     ],
 )
 def test_render_version_flattens_to_strings(value, expected):
@@ -420,6 +429,11 @@ def test_distribute_button_launches_the_distribute_job(monkeypatch):
     )
     snapshot = type("Snapshot", (), {"keys": ["pluto.pluto.socrata"]})()
     monkeypatch.setattr(helpers, "get_metadata_snapshot", lambda: snapshot)
+    monkeypatch.setattr(
+        helpers,
+        "cache_status",
+        lambda: IndexStatus(configured=True, refreshed_at=datetime(2026, 1, 1)),
+    )
     monkeypatch.setattr(helpers, "get_open_data_versions", lambda keys: {})
     monkeypatch.setattr(helpers, "get_bytes_versions", lambda keys: {})
     monkeypatch.setattr(helpers, "get_published_versions", lambda keys: {})

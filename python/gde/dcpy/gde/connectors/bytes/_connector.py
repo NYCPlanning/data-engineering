@@ -116,7 +116,7 @@ class BytesConnector(VersionedConnector):
         """e.g.
         - cscl.atomic_polygons -> (cscl, atomic_polygons)
         - lion -> (lion, lion)
-        - pluto.pluto.bytes -> (pluto, pluto): a destination key, as distribute and the version
+        - zoning.zoning_districts.bytes -> (zoning, zoning_districts): a destination key, as distribute and the version
           catalog name a Bytes destination. A dataset has one page on Bytes, whichever
           destination points at it.
         """
@@ -127,7 +127,7 @@ class BytesConnector(VersionedConnector):
         )
         product = split[0]
         dataset = (
-            split[1] if len(split) == 2 else product
+            split[1] if len(split) >= 2 else product
         )  # Eg. pluto is the same as pluto.pluto
         return product, dataset
 

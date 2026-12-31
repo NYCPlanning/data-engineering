@@ -2,6 +2,7 @@
 through dcpy.lifecycle.destination_versions. The database is an in-memory table with
 db.record_listings' semantics (the real SQL is covered by apps/dcpy_integration_tests)."""
 
+from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
 
@@ -211,6 +212,37 @@ def test_empty_listing_clears_latest_failed_one_leaves_it(table, stores):
     assert results["destination"].errors == [
         "bytes pluto.pluto.bytes: OSError: bytes down"
     ]
+
+
+def test_each_failed_listing_is_logged(table, stores, caplog):
+    stores["bytes"].listed["pluto.pluto.bytes"] = OSError("bytes down")
+    with caplog.at_level("WARNING", logger="dcpy"):
+        dv.refresh()
+    assert any(
+        "bytes pluto.pluto.bytes: OSError: bytes down" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_catalog_only_read_never_lists_live(table, stores):
+    dv.refresh()
+    for s in stores.values():
+        s.asked.clear()
+    cached = VersionRef("pluto", "pluto", "socrata")
+    missing = VersionRef("pluto", "notindexed", "socrata")
+    found = lifecycle_dv.latest_versions("open_data", [cached, missing], live=False)
+    assert found[cached] == "25v3"
+    assert isinstance(found[missing], lifecycle_dv.NotCached)
+    assert stores["open_data"].asked == []
+
+
+def test_status_reports_configuration_and_refresh_time(monkeypatch):
+    when = datetime(2026, 12, 30, 7, 0)
+    monkeypatch.setattr(db, "is_configured", lambda: True)
+    monkeypatch.setattr(db, "last_refreshed", lambda domains, conn_url=None: when)
+    assert dv.CatalogDestinationIndex().status() == lifecycle_dv.IndexStatus(True, when)
+    monkeypatch.setattr(db, "is_configured", lambda: False)
+    assert dv.CatalogDestinationIndex().status() == lifecycle_dv.IndexStatus(False)
 
 
 def test_undecidable_scheme_has_no_latest():
