@@ -160,7 +160,9 @@ silent change in outputs fails the test.
 - A test product (the stack's own, linked into its PRODUCTS_DIR only) whose recipe's input is
   its upload.
 - Upload a version to the inbox: `inbox_uploads` launches `build` once; the build's output and
-  its package hold the upload as it is, and `<p>/builds` is materialized.
+  its package hold the upload as it is, and, the recipe saying `publish: {review: false}`, the
+  same run publishes it with the uploader as its approval: `<p>/builds` and `<p>/published` are
+  materialized, and there's no `<p>/drafts`.
 
 ## Ingest
 
@@ -331,14 +333,17 @@ BYTES, SFTP, ...).
 
 ### Products made elsewhere
 Some products are made by other teams, e.g. MIH areas, drawn by GIS. They're ordinary builds
-(dcpy.lifecycle.builds.handed_over): the recipe's one input is the upload, the transform copies
-it into the build output, and the package section copies each product-metadata file.
-- GIS uploads to the recipes inbox, `inbox/{product}/{version}/{dataset}/{filename}` (the
-  private store, `edm.private`).
-- `inbox_uploads` launches the build of each version uploaded, once. It's then promoted, reviewed
-  and published like any other build.
-- Until GIS uploads to us, `recipe-bytes.yml` builds the version from its files on BYTES,
-  launched from de-tools.
+(dcpy.lifecycle.builds.handed_over): the recipe's one input is the handed-over files, the
+transform copies them into the build output, and the package section copies each
+product-metadata file.
+- For now they're all read from BYTES (`bytes.products`), launched from de-tools with the
+  version. A product GIS uploads to the recipes inbox instead,
+  `inbox/{product}/{version}/{dataset}/{filename}` (`edm.private`), gets a recipe reading that,
+  and `inbox_uploads` launches the build of each version uploaded, once.
+- Their recipes say `publish: {review: false}`: after qa, the build job's `publish_build` op
+  publishes the build with no draft, the handover (BYTES's release, or the uploader) as its
+  approval. Any recipe can say it, whatever its transform (e.g. snapping GIS's geometry to a
+  grid). A version already published gets its next patch.
 
 ### Later
 - Holding back a dataset with a line on the approval issue.

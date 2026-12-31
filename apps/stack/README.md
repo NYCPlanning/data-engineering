@@ -442,7 +442,7 @@ a product made elsewhere (its recipe's input is its upload), and `stack-init` li
 repo's `products/*` into the `stack-products` volume, the `PRODUCTS_DIR` (`/stack/products`) of
 the runner and de-tools. `tests/test_handed_over.py` uploads a version of it to the inbox
 (`recipes/inbox/stack_handed_over_test/<version>/`); the `inbox_uploads` sensor launches its
-build. The runner sets `DAGSTER_INBOX_SETTLE_SECONDS=5`, so an upload is built seconds after its
+build, which publishes it with no review (`publish: {review: false}`). The runner sets `DAGSTER_INBOX_SETTLE_SECONDS=5`, so an upload is built seconds after its
 last file, not minutes.
 
 To test an image as built, without the repo mounted (what CI does on main; see

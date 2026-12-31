@@ -1,18 +1,18 @@
 """Products made elsewhere and handed over to us (e.g. MIH areas, drawn by GIS): built like any
 other product, from a recipe whose one input is the handover, named after the product.
 
-- `recipe.yml` reads the upload from the private store (`edm.private`: on Azure the recipes
-  bucket's inbox, `inbox/<product>/<version>/`), laid out `{dataset}/{filename}` as product
-  metadata names the files. Its version is pinned to the input's: a build launched with a
-  version reads that upload, one launched without reads the freshest.
+- The input reads the product's files, laid out `{dataset}/{filename}` as product metadata
+  names them, from wherever they're handed over: where they're published, e.g. BYTES
+  (`bytes.products`, a destination_files.ProductFilesConnector), or an upload to the private
+  store (`edm.private`: the recipes bucket's inbox, `inbox/<product>/<version>/`). Its version
+  is pinned to the input's: a build launched with a version reads that version of it.
 - Its transform, `copy_inputs`, puts the input's files in the build output as they are.
 - Its `package` section copies each product-metadata file into its dataset's package.
-- `recipe-<destination>.yml` (e.g. `recipe-bytes.yml`) is the same build reading the files
-  where the version is published (destination_files.ProductFilesConnector), for products
-  released there before they're uploaded to us.
+- `publish: {review: false}`: each build is published once it's packaged and QA'd, with no
+  draft, the handover recorded as its approval (run.publish_build).
 
-The build is then promoted, reviewed and published like any other. `recipes` writes these
-recipes from product metadata; `uploads` lists what's uploaded, for a sensor to build.
+`recipe` writes such a recipe from product metadata; `uploads` lists what's uploaded, for a
+sensor to build.
 """
 
 import os
@@ -191,85 +191,69 @@ def _dump(recipe: dict, header: str) -> str:
     return header + text
 
 
-def recipes(
+def recipe(
     product: str,
     source: str = DEFAULT_SOURCE,
-    destinations: dict[str, str] | None = None,
-) -> dict[str, str]:
-    """{filename: YAML} of a product made elsewhere's recipes: `recipe.yml`, reading its
-    upload from `source`, and per {destination id: connector} of `destinations` that some
-    dataset has, `recipe-<destination id>.yml`, reading it there."""
+    destination: str | None = None,
+    review: bool = False,
+) -> str:
+    """The recipe.yml of a product made elsewhere, as YAML: its input read from `source`,
+    packaging each file the product's destinations list (only `destination`'s, when given: the
+    files `source` serves), and published with no review unless `review`."""
     from dcpy.lifecycle import product_metadata
 
     product_md = product_metadata.load().product(product)
-    package = _package(product_md)
-    written = {
-        RECIPE_FILE: _dump(
-            {
-                "name": _name(product_md),
-                "product": product,
-                "version_strategy": {"pin_to_source_dataset": product},
-                "inputs": {"datasets": [_input(product, source)]},
-                "stage_config": {
-                    "builds.build": {
-                        "commands": [
-                            {
-                                "name": "copy_inputs",
-                                "run": COPY_INPUTS,
-                                "command_type": "python",
-                            }
-                        ]
-                    }
-                },
-                "package": package,
-            },
-            f"# Made elsewhere and handed over: the build packages the upload as it is, from\n"
-            f"# {source}, {product}/<version>/{{dataset}}/{{filename}}\n"
-            f"# (dcpy.lifecycle.builds.handed_over, which wrote this).\n",
-        )
-    }
-    for destination, connector in (destinations or {}).items():
-        at_destination = _package(product_md, destination)
-        if not at_destination["files"]:
-            continue
-        variant = {
-            "name": f"{_name(product_md)} (from {destination})",
+    package = _package(product_md, destination)
+    if not package["files"]:
+        raise ValueError(f"No dataset of {product} lists files to package")
+    return _dump(
+        {
+            "name": _name(product_md),
             "product": product,
-            "base_recipe": RECIPE_FILE,
             "version_strategy": {"pin_to_source_dataset": product},
-            "inputs": {"datasets": [_input(product, connector)]},
-        }
-        if at_destination != package:
-            variant["package"] = at_destination
-        written[f"recipe-{destination}.yml"] = _dump(
-            variant,
-            f"# recipe.yml, reading the version's files at destination {destination}\n"
-            f"# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).\n",
-        )
-    return written
+            "inputs": {"datasets": [_input(product, source)]},
+            "stage_config": {
+                "builds.build": {
+                    "commands": [
+                        {
+                            "name": "copy_inputs",
+                            "run": COPY_INPUTS,
+                            "command_type": "python",
+                        }
+                    ]
+                }
+            },
+            **({} if review else {"publish": {"review": False}}),
+            "package": package,
+        },
+        f"# Made elsewhere and handed over: the build packages {product}'s files as\n"
+        f"# {source} serves them, <version>/{{dataset}}/{{filename}}. Launch it with the\n"
+        "# version. Written by dcpy.lifecycle.builds.handed_over.\n",
+    )
 
 
 app = typer.Typer(add_completion=False)
 
 
-@app.command("recipes")
-def _cli_recipes(
+@app.command("recipe")
+def _cli_recipe(
     products: list[str] = typer.Argument(..., help="Products with metadata"),
     source: str = typer.Option(
-        DEFAULT_SOURCE, help="Connector the uploads are read from"
+        DEFAULT_SOURCE, help="Connector the input is read from, e.g. bytes.products"
     ),
-    destination: list[str] = typer.Option(
-        [],
-        help="<destination id>=<connector>: also write recipe-<destination id>.yml, reading "
-        "the files there, e.g. bytes=bytes.products",
+    destination: str = typer.Option(
+        None,
+        help="Package only the files this product-metadata destination lists (the ones the "
+        "source serves), e.g. bytes",
+    ),
+    review: bool = typer.Option(
+        False, help="Review builds as drafts, instead of publishing them after QA"
     ),
     products_dir: Path = typer.Option(PRODUCTS_DIR, help="Where products' folders are"),
 ):
-    """Write the recipes of products made elsewhere from their product metadata."""
-    destinations = dict(d.split("=", 1) for d in destination)
+    """Write the recipe.yml of products made elsewhere from their product metadata."""
     for product in products:
         folder = products_dir / product
         folder.mkdir(parents=True, exist_ok=True)
-        for filename, text in recipes(product, source, destinations).items():
-            (folder / filename).write_text(text)
-            typer.echo(f"Wrote {folder / filename}")
+        (folder / RECIPE_FILE).write_text(recipe(product, source, destination, review))
+        typer.echo(f"Wrote {folder / RECIPE_FILE}")

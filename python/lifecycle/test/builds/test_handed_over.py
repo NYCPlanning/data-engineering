@@ -1,6 +1,7 @@
-"""builds.handed_over: a product made elsewhere, built from its upload like any other product,
-and the recipes written for it from product metadata. MIH's own recipe is built end to end,
-from an upload in a private store on the local filesystem."""
+"""builds.handed_over: a product made elsewhere, built from what's handed over like any other
+product, published with no review, and the recipe written for it from product metadata. MIH is
+built end to end from an upload in a private store on the local filesystem, and from BYTES
+(faked) with its own recipe."""
 
 import json
 from pathlib import Path
@@ -15,8 +16,8 @@ from dcpy.connectors.registry import VersionedConnector
 from dcpy.lifecycle import config as lifecycle_config
 from dcpy.lifecycle import connector_registry, destination_files, product_metadata
 from dcpy.lifecycle.builds import handed_over, run
+from dcpy.lifecycle.builds.artifacts import published as published_artifacts
 from dcpy.lifecycle.builds.models import (
-    BuildMetadata,
     ImportedDataset,
     LoadResult,
     Recipe,
@@ -86,23 +87,35 @@ MIH_UPLOAD = {
 }
 
 
+@pytest.fixture
+def inbox_recipe(tmp_path) -> Path:
+    """MIH's recipe as written for an upload to the private store. Returns the products dir."""
+    products_dir = tmp_path / "products"
+    (products_dir / MIH).mkdir(parents=True)
+    (products_dir / MIH / "recipe.yml").write_text(handed_over.recipe(MIH, PRIVATE))
+    return products_dir
+
+
+def _build(products_dir: Path, **request) -> run.Built:
+    planned = run.plan(BuildRequest(product=MIH, **request), products_dir=products_dir)
+    loaded = run.load(planned.location, products_dir=products_dir)
+    return run.transform(planned.location, loaded, products_dir=products_dir)
+
+
 @pytest.mark.parametrize("version", [VERSION, None], ids=["launched", "freshest"])
-def test_mih_is_built_from_its_upload(stores, version):
+def test_mih_is_built_from_its_upload(stores, inbox_recipe, version):
     inbox, builds = stores
     _upload(inbox, MIH, "20260101", {f"{MIH}/nycmih.zip": "an older upload"})
     _upload(inbox, MIH, VERSION, MIH_UPLOAD)
 
-    planned = run.plan(BuildRequest(product=MIH, version=version))
-    assert planned.version == VERSION
-    loaded = run.load(planned.location)
-    built = run.transform(planned.location, loaded)
-    packaged = run.package(built.location)
+    built = _build(inbox_recipe, version=version)
+    assert built.metadata.version == VERSION
+    packaged = run.package(built.location, products_dir=inbox_recipe)
 
-    output = _files(builds / MIH / planned.build_id / "build")
+    build_id = built.location.build_id
+    output = _files(builds / MIH / build_id / "build")
     assert {k: output[k] for k in MIH_UPLOAD} == MIH_UPLOAD
-    md = BuildMetadata.model_validate_json(output["build_metadata.json"])
-    assert md.version == VERSION
-    package = builds / MIH / planned.build_id / "package" / MIH
+    package = builds / MIH / build_id / "package" / MIH
     assert _files(package / "dataset_files") == {"nycmih.zip": "a zipped shapefile"}
     assert _files(package / "attachments") == {"nycmih_metadata.pdf": "a pdf"}
     packaged_md = yaml.safe_load((package / "packaged_metadata.yml").read_text())
@@ -113,28 +126,27 @@ def test_mih_is_built_from_its_upload(stores, version):
     assert set(packaged.datasets) == {MIH}
 
 
-def test_a_launched_version_reads_that_upload(stores):
+def test_a_launched_version_reads_that_upload(stores, inbox_recipe):
     """The input is pinned to the build's version, not the freshest upload."""
     inbox, builds = stores
     _upload(inbox, MIH, "20260101", {f"{MIH}/nycmih.zip": "an older upload"})
     _upload(inbox, MIH, VERSION, MIH_UPLOAD)
-    planned = run.plan(BuildRequest(product=MIH, version="20260101"))
-    run.transform(planned.location, run.load(planned.location))
-    output = _files(builds / MIH / planned.build_id / "build")
+    built = _build(inbox_recipe, version="20260101")
+    output = _files(builds / MIH / built.location.build_id / "build")
     assert output[f"{MIH}/nycmih.zip"] == "an older upload"
 
 
-def test_a_missing_file_fails_the_package(stores):
+def test_a_missing_file_fails_the_package(stores, inbox_recipe):
     inbox, _ = stores
     _upload(inbox, MIH, VERSION, {f"{MIH}/nycmih.zip": "no pdf"})
-    planned = run.plan(BuildRequest(product=MIH, version=VERSION))
-    built = run.transform(planned.location, run.load(planned.location))
+    built = _build(inbox_recipe, version=VERSION)
     with pytest.raises(FileNotFoundError):
-        run.package(built.location)
+        run.package(built.location, products_dir=inbox_recipe)
 
 
-def test_mih_from_bytes_reads_the_destination(stores, monkeypatch):
-    """recipe-bytes.yml: the same build, its input pulled through bytes.products."""
+def test_mih_is_built_from_bytes_and_published(stores, monkeypatch):
+    """MIH's own recipe: its input pulled through bytes.products, then published with no
+    draft, BYTES's release its approval; a second build of the version is its next patch."""
     pulled = []
 
     def pull_product(product, destination, version, out):
@@ -151,15 +163,57 @@ def test_mih_from_bytes_reads_the_destination(stores, monkeypatch):
         ),
         conn_type="bytes.products",
     )
-    _, builds = stores
-    planned = run.plan(
-        BuildRequest(product=MIH, version=VERSION, recipe_file="recipe-bytes")
-    )
-    built = run.transform(planned.location, run.load(planned.location))
+    built = _build(PRODUCTS_DIR, version=VERSION)
     run.package(built.location)
     assert pulled == [(MIH, "bytes", VERSION)]
-    package = builds / MIH / planned.build_id / "package" / MIH
-    assert set(_files(package / "dataset_files")) == {"nycmih.zip"}
+
+    key = run.publish_build(built.location)
+    assert key.version == VERSION
+    published = published_artifacts.get_metadata(MIH, VERSION)
+    assert published.build_id == built.location.build_id
+    assert published.approval.approver == "bytes.products"
+    assert published.approval.link == f"bytes.products:{MIH}/{VERSION}"
+    assert published.approval.revision is None
+
+    with pytest.raises(ValueError, match="already exists"):
+        run.publish_build(built.location)
+    again = _build(PRODUCTS_DIR, version=VERSION)
+    assert run.publish_build(again.location, is_patch=True).version == f"{VERSION}.1"
+
+
+def test_a_reviewed_build_isnt_published_directly(stores, tmp_path):
+    inbox, _ = stores
+    products_dir = tmp_path / "reviewed"
+    (products_dir / MIH).mkdir(parents=True)
+    (products_dir / MIH / "recipe.yml").write_text(
+        handed_over.recipe(MIH, PRIVATE, review=True)
+    )
+    _upload(inbox, MIH, VERSION, MIH_UPLOAD)
+    built = _build(products_dir, version=VERSION)
+    with pytest.raises(ValueError, match="reviewed: promote"):
+        run.publish_build(built.location)
+
+
+def test_the_approval_names_the_uploader(stores, monkeypatch):
+    inbox, _ = stores
+    _upload(inbox, MIH, VERSION, MIH_UPLOAD)
+    storage = connector_registry.connectors[PRIVATE].storage
+    monkeypatch.setattr(
+        type(storage), "get_metadata", lambda self, key: {"uploader": "gis-person"}
+    )
+    recipe = Recipe.model_validate(
+        {
+            "name": "x",
+            "product": MIH,
+            "version": VERSION,
+            "inputs": {
+                "datasets": [{"name": MIH, "source": PRIVATE, "version": VERSION}]
+            },
+        }
+    )
+    approval = run.handover_approval(recipe)
+    assert approval.approver == "gis-person"
+    assert approval.link == f"{PRIVATE}:{MIH}/{VERSION}"
 
 
 ### copy_inputs
@@ -253,14 +307,18 @@ def test_upload_source(tmp_path):
 
 
 ### Recipes
-def test_recipes_from_product_metadata():
-    written = handed_over.recipes(MIH, destinations={"bytes": "bytes.products"})
-    assert set(written) == {"recipe.yml", "recipe-bytes.yml"}
-    recipe = yaml.safe_load(written["recipe.yml"])
+def test_recipe_from_product_metadata():
+    recipe = yaml.safe_load(handed_over.recipe(MIH, "bytes.products", "bytes"))
     assert recipe["inputs"]["datasets"] == [
-        {"name": MIH, "source": PRIVATE, "file_type": "Other", "destination": "file"}
+        {
+            "name": MIH,
+            "source": "bytes.products",
+            "file_type": "Other",
+            "destination": "file",
+        }
     ]
     assert recipe["version_strategy"] == {"pin_to_source_dataset": MIH}
+    assert recipe["publish"] == {"review": False}
     assert recipe["package"]["files"] == [
         {
             "dataset": MIH,
@@ -275,27 +333,21 @@ def test_recipes_from_product_metadata():
             "file_id": "nycmih_metadata.pdf",
         },
     ]
-    # every file is on BYTES: the variant packages as its base
-    variant = yaml.safe_load(written["recipe-bytes.yml"])
-    assert variant["base_recipe"] == "recipe.yml"
-    assert variant["inputs"]["datasets"][0]["source"] == "bytes.products"
-    assert "package" not in variant
-    assert "stage_config" not in variant
+    assert "publish" not in yaml.safe_load(handed_over.recipe(MIH, review=True))
+    with pytest.raises(ValueError, match="lists files to package"):
+        handed_over.recipe(MIH, destination="nowhere")
 
 
 def test_checked_in_recipes_are_written_from_product_metadata():
-    """The recipes in products/ are what `recipes` writes: regenerate them after a change to
-    product metadata (`dcpy lifecycle builds handed-over recipes`), or drop this product here
-    once its recipe is edited by hand."""
-    for folder in sorted(PRODUCTS_DIR.glob("*/")):
-        recipe = folder / "recipe.yml"
-        if not (recipe.is_file() and handed_over.COPY_INPUTS in recipe.read_text()):
+    """The recipes in products/ are what `recipe` writes, reading BYTES: regenerate them after a
+    change to product metadata (`dcpy lifecycle builds handed-over recipe --source bytes.products
+    --destination bytes <product>`), or drop this product here once its recipe is edited by
+    hand."""
+    for path in sorted(PRODUCTS_DIR.glob("*/recipe.yml")):
+        if handed_over.COPY_INPUTS not in path.read_text():
             continue
-        written = handed_over.recipes(
-            folder.name, destinations={"bytes": "bytes.products"}
-        )
-        on_disk = {p.name: p.read_text() for p in folder.glob("recipe*.yml")}
-        assert on_disk == written, folder.name
+        written = handed_over.recipe(path.parent.name, "bytes.products", "bytes")
+        assert path.read_text() == written, path.parent.name
 
 
 ### Pulling a product from a destination

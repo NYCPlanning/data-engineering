@@ -1,6 +1,6 @@
-# Made elsewhere and handed over: the build packages the upload as it is, from
-# edm.private, pops/<version>/{dataset}/{filename}
-# (dcpy.lifecycle.builds.handed_over, which wrote this).
+# Made elsewhere and handed over: the build packages pops's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
 name: Privately Owned Public Spaces (POPS)
 product: pops
 version_strategy:
@@ -8,7 +8,7 @@ version_strategy:
 inputs:
   datasets:
   - name: pops
-    source: edm.private
+    source: bytes.products
     file_type: Other
     destination: file
 stage_config:
@@ -17,6 +17,8 @@ stage_config:
     - name: copy_inputs
       run: dcpy.lifecycle.builds.handed_over:copy_inputs
       command_type: python
+publish:
+  review: false
 package:
   files:
   - {dataset: pops, input: pops/dcp_pops.shp.zip, format: copy, file_id: primary_shapefile}

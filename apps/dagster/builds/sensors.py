@@ -21,7 +21,7 @@
   reviewed and published like any other. The run key is the upload and its newest file's time,
   so an upload whose build failed launches again once it's replaced.
 - `auto_distribute`: when a `publish` run (packages built in the build, published with the
-  version) or a `package_datasets` run (packages made from BYTES) finishes, launch `distribute`
+  version; or a `build` run that published with no review) or a `package_datasets` run (packages made from BYTES) finishes, launch `distribute`
   for each package it reported, to that dataset's destinations without `auto: false`. It reads
   those runs, not the assets, so packages the mirror reports (a backfill, a copy) are never
   pushed. The run key is (product, version, dataset), so each package launches distribute
@@ -310,8 +310,9 @@ def make_inbox_sensor():
 
 
 # The jobs whose runs report packages: publish (packages built in the build, published with
-# the version) and package_datasets (packages made from BYTES).
-PACKAGING_JOBS = (publish_job.name, package_job.name)
+# the version), build (the same, for a build published with no review) and package_datasets
+# (packages made from BYTES).
+PACKAGING_JOBS = (publish_job.name, build_job.name, package_job.name)
 
 
 def distribute_run_key(product: str, version: str, dataset: str) -> str:

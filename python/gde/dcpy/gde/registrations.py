@@ -281,7 +281,7 @@ def register_connectors():
         _register(name, cls)
 
     # A product made elsewhere, as BYTES serves it: each dataset's files at its `bytes`
-    # destination, `{dataset}/{filename}`, for recipe-bytes.yml's input before uploads start
+    # destination, `{dataset}/{filename}`: the input of the recipes of products made elsewhere
     # (dcpy.lifecycle.builds.handed_over).
     _register(
         "bytes.products",

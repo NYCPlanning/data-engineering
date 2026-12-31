@@ -554,6 +554,14 @@ class PackageSection(BaseModel, extra="forbid"):
         return self
 
 
+class PublishSettings(BaseModel, extra="forbid"):
+    """How a product's builds are published."""
+
+    # False: each build is published once it's packaged and QA'd, with no draft and no
+    # approval (run.publish_build), e.g. a product made elsewhere, packaged as handed over
+    review: bool = True
+
+
 class Distribution(BaseModel, extra="forbid"):
     """Distribution configuration for publishing builds."""
 
@@ -708,6 +716,7 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     # The build's package stage: output files per dataset(-variant), from its parquet
     package: PackageSection | None = None
     distribution: Distribution | None = None
+    publish: PublishSettings = Field(default_factory=PublishSettings)
     stage_config: dict[str, StageConfig] = {}
     custom: dict[str, Any] | None = None
     duckdb_filename: str | None = None  # default: {product}_{version}.duckdb

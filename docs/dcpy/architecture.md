@@ -325,23 +325,43 @@ packaged = run.package(built.location)
 ### Products made elsewhere
 
 Products another team makes and hands over (MIH areas and zoning, drawn by GIS) are ordinary
-builds, planned, packaged, promoted, reviewed and published like any other
-(`dcpy.lifecycle.builds.handed_over`):
+builds (`dcpy.lifecycle.builds.handed_over`):
 
-- `recipe.yml`'s one input is named after the product: the upload, `edm.private`'s
-  `<product>/<version>/` (the inbox on Azure), laid out `{dataset}/{filename}` with product
-  metadata's filenames. `version_strategy: {pin_to_source_dataset: <product>}`: a build launched
-  with a version reads that upload, one without the freshest.
+- `recipe.yml`'s one input is named after the product: its files, laid out
+  `{dataset}/{filename}` with product metadata's filenames. For now every one reads BYTES
+  (`source: bytes.products`, a `destination_files.ProductFilesConnector`: each dataset's files at
+  its `bytes` destination). An upload to us would be `source: edm.private`,
+  `<product>/<version>/` in the inbox, and the `inbox_uploads` sensor (Dagster) builds each
+  version uploaded.
+- **Launch with the version**, e.g. `20261031` for MIH's `nycmih_20261031.zip`:
+  `version_strategy: {pin_to_source_dataset: <product>}` makes the input take the build's
+  version. BYTES states its versions as e.g. "october 2026", which no version scheme parses, so
+  a launch without one fails planning.
 - The transform is `dcpy.lifecycle.builds.handed_over:copy_inputs`, which copies the input's
   files into the build output as they are; the `package` section copies each product-metadata
   file into its dataset's package, by `file_id`.
-- `recipe-bytes.yml` (`base_recipe: recipe.yml`) reads the version from BYTES instead
-  (`bytes.products`, a `destination_files.ProductFilesConnector`: each dataset's files at its
-  `bytes` destination), until the product is uploaded to us. Launch it with `recipe_file:
-  recipe-bytes` and the version on BYTES.
-- The `inbox_uploads` sensor (Dagster) launches a build of each version uploaded.
-- `dcpy lifecycle builds handed-over recipes <product> --destination bytes=bytes.products`
-  writes both from product metadata; edit them like any recipe.
+- `dcpy lifecycle builds handed-over recipe --source bytes.products --destination bytes
+  <product>` writes the recipe from product metadata (`--source` points it elsewhere).
+  Products without working files on BYTES (census_equivalency_tract_table,
+  designated_areas_m_districts_appendix_j, directory_of_land_use_application_fees,
+  zoning_map_index) have no recipe yet.
+
+### Publishing without review
+
+A recipe can publish its builds without a draft or an approval:
+
+```yaml
+publish:
+  review: false
+```
+
+After package and QA, `run.publish_build(build)` publishes the whole build, as a draft would
+be, with the handover as its approval: whoever uploaded the inputs, where their store records it
+(an `uploader` on the files), else the inputs' sources, and each input's source and version as
+its link. Any recipe can say it, whatever its transform: a product made elsewhere packaged as it
+is, or one lightly transformed first. Published versions are immutable: `is_patch` publishes the
+next patch of a version already published, which is what the Dagster build job's
+`publish_build` op does. A reviewed recipe's build is refused: promote it.
 
 ### Ingest's stages
 

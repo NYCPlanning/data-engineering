@@ -1,6 +1,6 @@
-# Made elsewhere and handed over: the build packages the upload as it is, from
-# edm.private, new_york_city_neighborhood_name_centroid/<version>/{dataset}/{filename}
-# (dcpy.lifecycle.builds.handed_over, which wrote this).
+# Made elsewhere and handed over: the build packages new_york_city_neighborhood_name_centroid's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
 name: New York City Neighborhood Name Centroids
 product: new_york_city_neighborhood_name_centroid
 version_strategy:
@@ -8,7 +8,7 @@ version_strategy:
 inputs:
   datasets:
   - name: new_york_city_neighborhood_name_centroid
-    source: edm.private
+    source: bytes.products
     file_type: Other
     destination: file
 stage_config:
@@ -17,6 +17,8 @@ stage_config:
     - name: copy_inputs
       run: dcpy.lifecycle.builds.handed_over:copy_inputs
       command_type: python
+publish:
+  review: false
 package:
   files:
   - {dataset: new_york_city_neighborhood_name_centroid, input: new_york_city_neighborhood_name_centroid/nyc_nhoodsnames.shp.zip, format: copy, file_id: shapefile}

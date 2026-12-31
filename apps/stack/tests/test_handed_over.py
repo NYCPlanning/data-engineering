@@ -2,7 +2,8 @@
 upload to the inbox, `recipes/inbox/<product>/<version>/` (the private store, edm.private), makes
 the `inbox_uploads` sensor launch `build`, whose recipe's input is the upload: its transform
 copies the upload into the build output, and its package stage copies each file into the
-dataset's package. It's promoted and published like any other build (test_builds.py).
+dataset's package. Its recipe says `publish: {review: false}`, so the build job then publishes
+it, with no draft, the uploader recorded as its approval.
 
 stack_handed_over_test is the stack's own test product (apps/stack/products/), linked into the
 stack's PRODUCTS_DIR only. The runner builds an upload 5 seconds after its newest file
@@ -18,12 +19,18 @@ PRODUCT = "stack_handed_over_test"
 VERSION = "20261201"
 RECIPES = "recipes"
 BUILDS = "builds"
+PUBLISHING = "products"
+UPLOADER = "stack-test"
 UPLOAD = f"inbox/{PRODUCT}/{VERSION}/"
 INBOX_SENSOR = "inbox_uploads"
 MIRROR_SENSOR = "builds_mirror"
 # Seconds to wait for the sensor to launch the build and the run to finish.
 BUILD_TIMEOUT = 300
-BUILDS_ASSET = [PRODUCT, "builds"]
+ASSETS = {
+    "builds": [PRODUCT, "builds"],
+    "drafts": [PRODUCT, "drafts"],
+    "published": [PRODUCT, "published"],
+}
 
 # The upload, laid out `{dataset}/{filename}`, and what the build's output and its package hold.
 # Hardcoded so a change shows.
@@ -38,22 +45,25 @@ PACKAGED = {
     ],
 }
 
-# Upload files, as an uploading tool would. The act, not a check.
+# Upload files with the uploader in their metadata, as an uploading tool would. The act, not a
+# check.
 _UPLOAD = """
 import json, sys
 from dcpy.utils import s3
-bucket, prefix = sys.argv[1:3]
+bucket, prefix, uploader = sys.argv[1:4]
 for path, body in json.loads(sys.stdin.read()).items():
-    s3.client().put_object(Bucket=bucket, Key=prefix + path, Body=body.encode())
+    s3.client().put_object(
+        Bucket=bucket, Key=prefix + path, Body=body.encode(), Metadata={"uploader": uploader}
+    )
 """
 
 
-def _materialized(stack: Stack) -> list[str]:
+def _materialized(stack: Stack, asset: str) -> list[str]:
     rows = stack.sql(
         "dagster",
         "select distinct partition from event_logs "
         "where dagster_event_type = 'ASSET_MATERIALIZATION' "
-        f"and asset_key = '{json.dumps(BUILDS_ASSET)}' order by 1",
+        f"and asset_key = '{json.dumps(ASSETS[asset])}' order by 1",
     )
     return [r[0] for r in rows]
 
@@ -70,13 +80,14 @@ def _upload_runs(stack: Stack) -> list[list[str]]:
 
 @pytest.fixture
 def cleared(stack: Stack) -> Stack:
-    """Nothing uploaded, built or reported for the test product."""
+    """Nothing uploaded, built, published or reported for the test product."""
     stack.clear_blob(RECIPES, f"inbox/{PRODUCT}/")
     stack.clear_blob(BUILDS, f"{PRODUCT}/")
+    stack.clear_blob(PUBLISHING, f"{PRODUCT}/")
     # A mirror tick that listed the stores before they were cleared would report what was
     # there after the wipe below: wait for one that started after.
     stack.wait_for_ticks(MIRROR_SENSOR)
-    stack.wipe("/".join(BUILDS_ASSET))
+    stack.wipe(*("/".join(ASSETS[a]) for a in ("builds", "published")))
     stack.sql(
         "dagster",
         f"delete from dynamic_partitions where partitions_def_name like '{PRODUCT}\\_\\_%'",
@@ -90,11 +101,11 @@ def cleared(stack: Stack) -> Stack:
     return stack
 
 
-def test_inbox_upload_is_built(cleared: Stack):
+def test_inbox_upload_is_built_and_published(cleared: Stack):
     stack = cleared
 
     # GIS's upload: the sensor launches its build
-    stack.python(_UPLOAD, RECIPES, UPLOAD, input=json.dumps(UPLOADED))
+    stack.python(_UPLOAD, RECIPES, UPLOAD, UPLOADER, input=json.dumps(UPLOADED))
     deadline = time.time() + BUILD_TIMEOUT
     while time.time() < deadline and _upload_runs(stack) != [["SUCCESS"]]:
         time.sleep(1)
@@ -105,7 +116,7 @@ def test_inbox_upload_is_built(cleared: Stack):
     assert len(builds) == 1, builds
     build_id = builds.pop()
     assert build_id.endswith(f"-{VERSION}")
-    assert build_id in _materialized(stack)
+    assert build_id in _materialized(stack, "builds")
 
     # its output holds the upload as it is, and its package each file
     root = f"{PRODUCT}/{build_id}/"
@@ -120,6 +131,23 @@ def test_inbox_upload_is_built(cleared: Stack):
     md = json.loads(stack.read_blob(BUILDS, f"{root}build/build_metadata.json"))
     assert (md["version"], md["build_id"]) == (VERSION, build_id)
 
-    # later ticks launch nothing more for the upload
+    # published by the same run, with no draft: the whole build, the uploader its approval
+    published = f"{PRODUCT}/{VERSION}/published/"
+    for path, content in UPLOADED.items():
+        assert stack.read_blob(PUBLISHING, f"{published}build/{path}") == content
+    for path, content in PACKAGED.items():
+        assert stack.read_blob(PUBLISHING, f"{published}package/{path}") == content
+    assert _materialized(stack, "published") == [VERSION]
+    assert _materialized(stack, "drafts") == []
+    md = json.loads(
+        stack.read_blob(PUBLISHING, f"{published}build/build_metadata.json")
+    )
+    assert (md["version"], md["build_id"]) == (VERSION, build_id)
+    approval = md["approval"]
+    assert approval["approver"] == UPLOADER
+    assert approval["link"] == f"edm.private:{PRODUCT}/{VERSION}"
+    assert approval["revision"] is None
+
+    # later ticks launch nothing more: the version is published
     stack.wait_for_ticks(INBOX_SENSOR, n=2)
     assert _upload_runs(stack) == [["SUCCESS"]]

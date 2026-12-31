@@ -296,10 +296,10 @@ ingestion:
 `inbox` is an `S3Connector` dcpy-gde registers on `RECIPES_BUCKET` with `INBOX_ROOT_FOLDER/` as
 its prefix: `recipes/inbox/<key>` on Azure, `edm-recipes/inbox/<key>` with DigitalOcean's env.
 
-Products made elsewhere and handed over to us (MIH, zoning, ...) are uploaded to the inbox too,
-`inbox/<product>/<version>/{dataset}/{filename}`, and built from there (`source: edm.private`;
-see [Products made elsewhere](./architecture.md#products-made-elsewhere)). `bytes.products`
-(dcpy-gde) reads the same layout from BYTES, for versions that were never uploaded.
+Products made elsewhere and handed over to us (MIH, zoning, ...) are read from BYTES for now
+(`bytes.products`, dcpy-gde); one uploaded to us would sit in the inbox too,
+`inbox/<product>/<version>/{dataset}/{filename}` (`source: edm.private`). See
+[Products made elsewhere](./architecture.md#products-made-elsewhere).
 
 ### Reading DigitalOcean's recipes
 

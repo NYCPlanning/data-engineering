@@ -20,6 +20,9 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   yielded), and package and qa take the build from whichever ran (a fan-in of the two). A build
   from a build is a new build id of the same version, its build_metadata.json naming the build
   it's from.
+  A build whose recipe says `publish: {review: false}` is then published by `publish_build`
+  (run.publish_build), with no draft: qa hands it on, and for any other recipe publish_build is
+  skipped. A version already published gets its next patch.
   The product's build database (BUILD_ENGINE_DB) is lifecycle's business: its stages set it for
   the commands they run (dcpy.lifecycle.builds.engine.build_databases; DCP's from
   dcpy/gde/postgres_schemas.yml), and plan fails a Postgres product that isn't listed, or a
@@ -226,10 +229,11 @@ def package_op(context: OpExecutionContext, builds: list[dict]) -> dict:
     return packaged.model_dump(mode="json")
 
 
-@op(name="qa")
-def qa_op(context: OpExecutionContext, builds: list[dict], packaged: dict) -> None:
+@op(name="qa", out={"unreviewed": Out(dict, is_required=False)})
+def qa_op(context: OpExecutionContext, builds: list[dict], packaged: dict):
     """The QA stage, then the build reported as a partition of `<product>/builds`, from the
-    stages' receipts."""
+    stages' receipts. A build whose recipe says `publish: {review: false}` goes on to
+    publish_build; any other is done."""
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
 
@@ -260,6 +264,20 @@ def qa_op(context: OpExecutionContext, builds: list[dict], packaged: dict) -> No
             )
         ],
     )
+    if not built.metadata.recipe.publish.review:
+        yield Output(built.model_dump(mode="json"), "unreviewed")
+
+
+@op(name="publish_build")
+def publish_build_op(context: OpExecutionContext, built: dict) -> None:
+    """Publish a build whose recipe says it isn't reviewed: no draft, the handover recorded as
+    its approval (run.publish_build). A version already published gets its next patch."""
+    use_run_dir(context)
+    from dcpy.lifecycle.builds import run
+
+    location = run.Built.model_validate(built).location
+    key = run.publish_build(location, is_patch=True)
+    _report_published(context, location.product, key)
 
 
 _DBT_OK = {"success", "pass", "skipped", "warn"}
@@ -270,14 +288,15 @@ _DBT_OK = {"success", "pass", "skipped", "warn"}
     hooks={log_disk_on_success, log_disk_on_failure},
     description="Build one product (dcpy.lifecycle.launch.BuildRequest in build_request's "
     "config): plan, load, transform, package, qa, each pushing its output to the builds "
-    "store. With from_build: from_build (an earlier build's output), package, qa.",
+    "store. With from_build: from_build (an earlier build's output), package, qa. A recipe "
+    "with `publish: {review: false}`: then publish_build.",
 )
 def build_job():
     request = build_request_op()
     planned = plan_op(request.plan)
     transformed = transform_op(planned, load_op(planned))
     builds = [transformed, from_build_op(request.from_build)]
-    qa_op(builds, package_op(builds))
+    publish_build_op(qa_op(builds, package_op(builds)))
 
 
 ### promote
@@ -369,8 +388,6 @@ def _approval_metadata(approval) -> dict:
 def publish_op(context: OpExecutionContext) -> None:
     use_run_dir(context)
     from dcpy.lifecycle.builds import run
-    from dcpy.lifecycle.builds.artifacts import published
-    from dcpy.lifecycle.stores import packages
 
     request = _request(context, PublishRequest)
     key = run.publish(
@@ -379,18 +396,25 @@ def publish_op(context: OpExecutionContext) -> None:
         draft_revision_num=request.draft_revision_num,
         is_patch=request.is_patch,
     )
-    md = published.get_metadata(request.product, key.version)
+    _report_published(context, request.product, key)
+
+
+def _report_published(context: OpExecutionContext, product: str, key) -> None:
+    """A published version as a partition of `<product>/published`, and each package the
+    build made, published with it: the auto_distribute sensor distributes what this reports."""
+    from dcpy.lifecycle.builds.artifacts import published
+    from dcpy.lifecycle.stores import packages
+
+    md = published.get_metadata(product, key.version)
     context.log.info(f"Published {key}")
-    # The packages the build made, published with the version: the auto_distribute sensor
-    # distributes what this reports.
-    found = packages.published_packages(request.product, key.version)
+    found = packages.published_packages(product, key.version)
     for dataset, path in sorted(found.items()):
-        context.log.info(f"Package of {request.product}.{dataset}: {path}")
+        context.log.info(f"Package of {product}.{dataset}: {path}")
     reporting.report(
         context,
         [
             reporting.published(
-                request.product,
+                product,
                 key.version,
                 path=key.path,
                 draft_revision=md.draft_revision_name or "",
@@ -398,7 +422,7 @@ def publish_op(context: OpExecutionContext) -> None:
                 **_approval_metadata(md.approval),
             ),
             *(
-                reporting.packaged(request.product, dataset, key.version, package=path)
+                reporting.packaged(product, dataset, key.version, package=path)
                 for dataset, path in sorted(found.items())
             ),
         ],

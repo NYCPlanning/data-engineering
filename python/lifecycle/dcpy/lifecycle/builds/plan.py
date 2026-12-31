@@ -209,6 +209,8 @@ def _merge_base_recipe_inputs(
     # are one list, and `defaults` already applied to them)
     if recipe.package is None:
         recipe.package = base_recipe.package
+    if "publish" not in recipe.model_fields_set:
+        recipe.publish = base_recipe.publish
     # stage_config: per stage, the child's entry (if any) replaces the base's
     recipe.stage_config = {**base_recipe.stage_config, **recipe.stage_config}
     # config: per key, the child's declaration replaces the base's
@@ -508,8 +510,8 @@ def _resolve_stage_config_values(
 
 
 # What a build from another build's output takes from the current recipe (plan_from_build):
-# how to package, QA and upload. Everything else in its lock file made the output.
-FROM_CURRENT_RECIPE = ("package", "stage_config")
+# how to package, QA, upload and publish. Everything else in its lock file made the output.
+FROM_CURRENT_RECIPE = ("package", "stage_config", "publish")
 
 
 def plan_from_build(
