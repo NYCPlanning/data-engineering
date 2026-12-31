@@ -3,7 +3,7 @@ from datetime import datetime
 import pandas as pd
 import pytest
 
-from pages.distribution import helpers
+from pages.versions_cache import helpers
 
 
 def _versions(rows: list[dict]) -> pd.DataFrame:
@@ -440,7 +440,7 @@ def test_distribute_button_launches_the_distribute_job(monkeypatch):
     monkeypatch.setattr(helpers, "compare", lambda *args: versions)
 
     at = AppTest.from_string(
-        "from pages.distribution.distribution import distribution\ndistribution()",
+        "from pages.versions_cache.versions_cache import versions_cache\nversions_cache()",
         default_timeout=60,
     )
     at.session_state["show_versions"] = True

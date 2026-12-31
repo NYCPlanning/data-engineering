@@ -49,7 +49,7 @@ def run():
     )
     lifecycle = [
         st.Page(r.file, title=r.title, icon=r.icon, url_path=r.url_path)
-        for r in [routes.INDEX, *routes.JOBS.values()]
+        for r in [routes.INDEX, *routes.JOBS.values(), *routes.TOOLS.values()]
     ]
     pages = {routes.MENU_SECTION: lifecycle, "QA": [qa]}
     # Streamlit picks the page in st.navigation, so ask once to learn which page this is, then
