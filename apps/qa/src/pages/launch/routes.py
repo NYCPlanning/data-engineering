@@ -70,7 +70,29 @@ JOBS = {
     ),
 }
 
-LIFECYCLE_PATHS = {INDEX.url_path, *(r.url_path for r in JOBS.values())}
+# Pages that aren't jobs: they read what the jobs and the version cache hold.
+TOOLS = {
+    "versions_cache": Route(
+        "lifecycle/versions_cache.py",
+        "lifecycle-versions_cache",
+        "Versions Cache",
+        ":material/compare_arrows:",
+        "Published, Bytes and Open Data versions from the version cache, and what needs distributing.",
+    ),
+    "distribution_log": Route(
+        "lifecycle/distribution_log.py",
+        "lifecycle-distribution_log",
+        "Distribution Log",
+        ":material/receipt_long:",
+        "What has gone out to destinations: receipts and distribute runs, newest first.",
+    ),
+}
+
+LIFECYCLE_PATHS = {
+    INDEX.url_path,
+    *(r.url_path for r in JOBS.values()),
+    *(r.url_path for r in TOOLS.values()),
+}
 MENU_SECTION = "Lifecycle"
 
 

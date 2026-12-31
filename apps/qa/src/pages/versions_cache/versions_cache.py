@@ -10,13 +10,14 @@ def _helpful_links():
     )
 
 
-def distribution():
+def versions_cache():
     import streamlit as st
 
     from dcpy.lifecycle import launch as lc
 
     from . import helpers
 
+    st.title("Versions Cache")
     st.subheader("Version comparison between published, Bytes and Open Data")
     st.markdown(
         body="""
