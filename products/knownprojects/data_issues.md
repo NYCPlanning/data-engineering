@@ -30,7 +30,7 @@ output, not yet confirmed directly).
 | [KPDB-COR-02](#kpdb-cor-02) | Corrections | `apply_correction` reports corrections to missing records as applied | Open | 2026 dev build |
 | [KPDB-COR-03](#kpdb-cor-03) | Corrections | Some `corrections_project` rows don't hold in `kpdb` | Open | 2026 dev build |
 | [KPDB-DOC-01](#kpdb-doc-01) | Docs | Docs and build disagree about projects and corrections | Open | 2026 dev build |
-| [KPDB-DOB-01](#kpdb-dob-01) | DOB matching | An unreviewed DOB record matched to several projects counts in each | Open | 2026 dev build |
+| [KPDB-DOB-01](#kpdb-dob-01) | DOB matching | An unreviewed DOB record matched to several projects counts in each | Open | 2026 project corrections build |
 | [KPDB-ZAP-01](#kpdb-zap-01) | ZAP | Projects in `zap_record_ids` dropped for having no geometry | Open | 2026 geometry build |
 | [KPDB-PHS-01](#kpdb-phs-01) | Phasing | Docs and build disagree about which records get phasing | Open | 2026 exports build |
 | [KPDB-PRJ-01](#kpdb-prj-01) | Projects | Clustering keeps records together after dropping the record that linked them | Open | 2026 geometry build |
@@ -47,6 +47,9 @@ and corrections from `edm-private` folder `20261213`.
 
 "2026 whitelist build" is the `dm-kpdb-2026` build of 2026-12-16: ZAP 20261214, `dcp_housing` 26Q2,
 and corrections from `edm-private` folder `20261215`.
+
+"2026 project corrections build" is the `dm-kpdb-2026` build of 2026-12-31: ZAP 20261230,
+`dcp_housing` 26Q2, and corrections from `edm-private` folder `20261223`.
 
 ## Aggregation
 
@@ -203,24 +206,44 @@ of project.
 ### KPDB-DOB-01
 
 **An unreviewed DOB record matched to several projects counts in each** · Open · Last verified 2026
-dev build · Evidence: measured
+project corrections build · Evidence: measured
 
 A DOB record that overlaps more than one project is flagged `dob_multimatch` in `review_dob`.
-If no `corrections_dob` row resolves it, the build adds it to every project it matched, so its
-units count once per project. On the 2026 dev build, 41 DOB records are in more than one
-project, some in three. None of them have a `corrections_dob` row. Moving each into just one of
-its projects lowers total `units_net` by 407 to 2,279, depending on which project each belongs
-to. That's less than the DOB records' own units because, once a DOB record leaves a project,
-that project's other records keep units it had absorbed. `unique_kpdb_record_id` warns on these
-but doesn't fail the build until there are more than 250 (`max_duplicate_project_records`).
+If no `corrections_dob` row resolves it, the build adds it to every project it matched, with all
+of its units in each. `unique_kpdb_record_id` warns on these but doesn't fail the build until
+there are more than 250 (`max_duplicate_project_records`).
 
-The 41 are mostly expected on a first round after bumping `dcp_housing`: new DOB jobs nobody
-has reviewed yet. The defect is the default. An unresolved match is counted more than once instead of
-being held out.
+On the 2026 project corrections build, 13 DOB records are each in two projects, down from 41 on
+the 2026 dev build. Their units add up to 1,185, but that isn't how much they inflate the total.
+`dedup_units.py` takes a DOB record's units out of the other records in its project. When the
+DOB record leaves a project, those records get the units back. Keeping each of the 13 in just
+one of its projects lowers total `units_net` by 0 to 697, depending on which project each keeps.
 
-**What would settle it:** the Housing team resolves the 41 this round. Separately, decide
-whether an unresolved multimatch should be counted in neither project, or in one chosen by rule,
-until it's reviewed.
+Nearly all of that range comes from seven 99-unit DOB jobs (`M01338581`, `M01338583`,
+`M01338590`, `M01338597`, `M01338604`, `M01338609` and `M01338614`). They're in both the 1800 Park Ave transit easement project (`2019M0454`, no units of its own)
+and the East Harlem neighborhood study project (`east-harlem`). If they leave East Harlem, its
+records take the units back and the total barely changes. If they leave 1800 Park Ave, nothing
+takes back their 693 units.
+
+Three of the 13 (`B01364772`, `Q01118133`, `Q01285608`) are new on this build. The 12/23
+`corrections_project` rows split up projects those jobs used to share. Keeping each of them in
+one project doesn't change the total. Two `corrections_dob` rows name `S00855679`, but both name
+projects it's no longer in, so neither applies.
+
+The defect is the default. An unresolved match counts in full in every project it matched, not
+once.
+
+**Options** for the default, still undecided:
+
+| Option | How | Tradeoff |
+|---|---|---|
+| Housing resolves each | `corrections_dob` `remove` rows, one for each project a DOB record doesn't belong to | Exact, but manual every round, and each `dcp_housing` update brings new matches. |
+| Hold out | An unresolved match counts in no project until it's reviewed | Never counts twice, but leaves those units out until someone reviews them. |
+| Pick by rule | For example, the project it overlaps most, still flagged `dob_multimatch` | Counts once and repeats from build to build, but can pick the wrong project. `corrections_dob` can override it. |
+| Leave it | Today's default | Simplest. The total stays up to 697 units high on this build. |
+
+**What would settle it:** choosing one of the options above. Any of the last three can still
+take `corrections_dob` rows for the records the Housing team does review.
 
 ## Phasing
 
