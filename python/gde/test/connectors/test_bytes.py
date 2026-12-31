@@ -139,3 +139,34 @@ def test_stated_latest_version(monkeypatch):
         BytesConnector, "_parse_most_recent_version_from_html", unlabeled
     )
     assert bytes_.stated_latest_version("pluto.pluto.bytes") is None
+
+
+def test_pull_falls_back_to_the_destinations_url(monkeypatch, tmp_path):
+    """A file the site map doesn't know is pulled from the url product metadata gives it."""
+    downloaded = []
+    monkeypatch.setattr(
+        "dcpy.connectors.web.download_file",
+        lambda url, path: downloaded.append((url, path)),
+    )
+    url = "https://example.com/files/zoning_districts_data_dictionary.xlsx"
+    result = BytesConnector().pull_versioned(
+        "zoning.zoning_features",
+        version="20261031",
+        destination_path=tmp_path,
+        file_id="not_in_the_site_map",
+        url=url,
+    )
+    assert downloaded == [(url, tmp_path / "zoning_districts_data_dictionary.xlsx")]
+    assert result["path"] == tmp_path / "zoning_districts_data_dictionary.xlsx"
+
+    # a mapped file ignores it
+    BytesConnector().pull_versioned(
+        "facilities",
+        version="25v1",
+        destination_path=tmp_path,
+        file_id="shapefile",
+        url=url,
+    )
+    assert downloaded[-1][0] == _sitemap.get_file_url(
+        "facilities", "facilities", "shapefile", version="25v1"
+    )

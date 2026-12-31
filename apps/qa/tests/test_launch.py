@@ -1051,7 +1051,6 @@ JOB_TITLES = [
     "Publish",
     "Package",
     "Distribute",
-    "Collect",
 ]
 
 
@@ -1401,18 +1400,6 @@ def test_ingest_version_typed_onto_the_grid(fake, typing):
     assert not at.exception
     _launch_button(at, "ingest").click().run()
     assert _ingest_request(fake.launched[-1])["version"] == "26d.1"
-
-
-def test_collect_version_is_typed(fake, monkeypatch):
-    monkeypatch.setattr(choices, "collected_products", lambda: ["template"])
-    at = _page("collect").run()
-    at.selectbox(key="launch_collect_product").set_value("template").run()
-    assert not at.exception
-    version = at.text_input(key="launch_collect_version")
-    assert version.value == ""
-    version.set_value("26v2").run()
-    _launch_button(at, "collect").click().run()
-    assert fake.launched[-1]["request"]["version"] == "26v2"
 
 
 def test_distribute_version_defaults_to_the_newest_published(fake):

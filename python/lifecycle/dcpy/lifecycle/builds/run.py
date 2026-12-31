@@ -129,7 +129,6 @@ def plan(
             "A request with from_build isn't planned: it's built from that build (from_build)"
         )
     recipe_path = build_plan.request_recipe_path(request, products_dir)
-    _built_here(recipe_path, request.product)
     databases = engine.build_databases()
     database = databases.database(request.product) if databases else None
     recipe = build_plan.plan_recipe(
@@ -156,16 +155,6 @@ def plan(
         f"Planned {recipe.product} build {planned.build_id}: {planned.location}"
     )
     return planned
-
-
-def _built_here(recipe_path: Path, product: str) -> None:
-    from dcpy.lifecycle import products
-
-    if recipe_path.is_file() and products.is_collected(recipe_path):
-        raise ValueError(
-            f"{product} isn't built here: its build collects "
-            "(dcpy.lifecycle.builds.collect, the `collect` job)"
-        )
 
 
 def _connector(recipe: Recipe) -> str:
@@ -393,7 +382,6 @@ def from_build(request: BuildRequest, *, products_dir: Path = PRODUCTS_DIR) -> B
             f"{source} is a build of {source_recipe.product}, not {request.product}"
         )
     recipe_path = products_dir / request.product / f"{request.recipe_file}.yml"
-    _built_here(recipe_path, request.product)
     recipe = build_plan.plan_from_build(source_recipe, recipe_path)
     assert recipe.version and recipe.build_name
     if recipe.build_name == source.build_id:
@@ -572,6 +560,84 @@ def publish(
         )
     )
     return PublishKey(products.publishing_name(product), key.version)
+
+
+def publish_build(build: Location, *, is_patch: bool = False) -> PublishKey:
+    """Publish a build with no draft, once it's packaged and QA'd: a recipe whose builds aren't
+    reviewed (`publish: {review: false}`). The whole build, every stage folder, as a draft
+    would be. The approval recorded is the handover: the inputs it was built from
+    (handover_approval).
+
+    Published versions are immutable: an already-published version raises unless `is_patch`,
+    which publishes the next patch version."""
+    from dcpy.lifecycle import destination_versions, events, products
+    from dcpy.lifecycle.builds.artifacts import published
+
+    _, recipe = _pulled_recipe(build)
+    if recipe.publish.review:
+        raise ValueError(
+            f"{recipe.product}'s builds are reviewed: promote {build.build_id} to a draft "
+            "and publish that (its recipe would say `publish: {review: false}`)"
+        )
+    key = published.publish_build(
+        build.product,
+        build.build_id,
+        approval=handover_approval(recipe),
+        is_patch=is_patch,
+        builds_connector=build.connector,
+    )
+    events.emit(
+        events.VersionPublished(
+            store=destination_versions.published_store(),
+            product=build.product,
+            version=key.version,
+        )
+    )
+    return PublishKey(products.publishing_name(build.product), key.version)
+
+
+def _uploaders(source: str, key: str, version: str) -> set[str]:
+    """Who uploaded an input's files, where its connector's storage records it (an `uploader`
+    on each file, as an uploading tool sets it); none where it doesn't."""
+    from dcpy.lifecycle.connector_registry import connectors
+
+    storage = getattr(connectors[source], "storage", None)
+    if not (hasattr(storage, "list_files") and hasattr(storage, "get_metadata")):
+        return set()
+    try:
+        return {
+            uploader
+            for path, _ in storage.list_files(f"{key}/{version}/")  # type: ignore[union-attr]
+            if (uploader := storage.get_metadata(path).get("uploader"))  # type: ignore[union-attr]
+        }
+    except Exception as e:
+        logger.warning(f"Couldn't read who uploaded {source} {key} {version}: {e}")
+        return set()
+
+
+def handover_approval(recipe: Recipe):
+    """The approval of a build published with no review: the handover itself. Its approver is
+    whoever uploaded the inputs, where their store records it, else the inputs' sources (e.g.
+    `bytes.products`, the BYTES release); its link names each input's source and version (or
+    its url)."""
+    from datetime import datetime, timezone
+
+    from dcpy.lifecycle.approvals import Approval
+
+    assert recipe.version, "a planned recipe has a version"
+    approvers: set[str] = set()
+    links = []
+    for ds in recipe.inputs.datasets:
+        assert ds.source and ds.version, "a planned recipe's inputs are resolved"
+        approvers |= _uploaders(ds.source, ds.id, ds.version) or {ds.source}
+        links.append(ds.url or f"{ds.source}:{ds.id}/{ds.version}")
+    return Approval(
+        product=recipe.product,
+        version=recipe.version,
+        approver=", ".join(sorted(approvers)) or "no review",
+        time=datetime.now(timezone.utc),
+        link=" ".join(links) or None,
+    )
 
 
 def find_approval(product: str, version: str, revision: str):

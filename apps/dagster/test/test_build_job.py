@@ -8,6 +8,7 @@ from datetime import datetime
 
 import pytest
 from builds.jobs import build_job, run_config
+from builds.sensors import PACKAGING_JOBS
 from dagster import DagsterInstance
 
 from dcpy.lifecycle.builds import run
@@ -31,7 +32,9 @@ def _at(build_id: str, stage) -> locations.Location:
     return locations.location(BUILDS, PRODUCT, build_id, stage)
 
 
-def _metadata(build_id: str, version: str, from_build: str | None = None):
+def _metadata(
+    build_id: str, version: str, from_build: str | None = None, review: bool = True
+):
     recipe = Recipe.model_validate(
         {
             "name": "t",
@@ -39,6 +42,7 @@ def _metadata(build_id: str, version: str, from_build: str | None = None):
             "version": version,
             "build_name": build_id,
             "inputs": {},
+            "publish": {"review": review},
         }
     )
     return BuildMetadata(
@@ -138,7 +142,7 @@ def test_a_build_passes_each_stage_the_location_it_reads(calls):
     instance = DagsterInstance.ephemeral()
     result = _execute(BuildRequest(product=PRODUCT), instance)
     assert result.success
-    assert _steps(result, "STEP_SKIPPED") == {"from_build"}
+    assert _steps(result, "STEP_SKIPPED") == {"from_build", "publish_build"}
     assert _steps(result, "STEP_SUCCESS") == {
         "build_request",
         "plan",
@@ -174,7 +178,12 @@ def test_a_build_passes_each_stage_the_location_it_reads(calls):
 def test_from_build_skips_plan_load_and_transform(calls):
     result = _execute(BuildRequest(product=PRODUCT, from_build=SOURCE))
     assert result.success
-    assert _steps(result, "STEP_SKIPPED") == {"plan", "load", "transform"}
+    assert _steps(result, "STEP_SKIPPED") == {
+        "plan",
+        "load",
+        "transform",
+        "publish_build",
+    }
     assert _steps(result, "STEP_SUCCESS") == {
         "build_request",
         "from_build",
@@ -208,3 +217,46 @@ def test_a_failed_stage_fails_the_run_unreported(calls, monkeypatch):
     assert failure.step_key == "plan"
     assert "profiles.yml" in failure.event_specific_data.error.to_string()
     assert not _reported(result)
+
+
+def test_an_unreviewed_build_is_published_after_qa(calls, monkeypatch):
+    """A recipe with `publish: {review: false}`: publish_build runs after qa, publishing the
+    build (its next patch when the version is published), and reports it with its packages."""
+    from dcpy.lifecycle.builds.artifacts import published
+    from dcpy.lifecycle.stores import packages
+    from dcpy.lifecycle.stores.models import PublishKey
+
+    def transform(plan, loaded, **_):
+        return run.Built(
+            location=_at(PLANNED, "build"),
+            plan=plan,
+            metadata=_metadata(PLANNED, "26v2", review=False),
+        )
+
+    publishing = []
+
+    def publish_build(build, *, is_patch=False):
+        publishing.append((build, is_patch))
+        return PublishKey(PRODUCT, "26v2")
+
+    monkeypatch.setattr(run, "transform", transform)
+    monkeypatch.setattr(run, "publish_build", publish_build)
+    monkeypatch.setattr(
+        published,
+        "get_metadata",
+        lambda product, version: _metadata(PLANNED, "26v2", review=False),
+    )
+    monkeypatch.setattr(
+        packages, "published_packages", lambda product, version: {"lion": "lion/"}
+    )
+    result = _execute(BuildRequest(product=PRODUCT))
+    assert result.success
+    assert "publish_build" in _steps(result, "STEP_SUCCESS")
+    assert publishing == [(_at(PLANNED, "build"), True)]
+    assert [(m.asset_key.path, m.partition) for m in _reported(result)] == [
+        ([PRODUCT, "builds"], PLANNED),
+        ([PRODUCT, "published"], "26v2"),
+        ([PRODUCT, "lion.package"], "26v2"),
+    ]
+    # auto_distribute reads build runs too
+    assert build_job.name in PACKAGING_JOBS

@@ -2,8 +2,7 @@
 `product_<product>`:
 
 - `<product>/builds`: partition = build id (`{timestamp}-{version}`)
-- `<product>/drafts`: partition = `<version>/<revision>`. Not for a product we don't build
-  (dcpy.lifecycle.builds.collect): its builds are published with no draft.
+- `<product>/drafts`: partition = `<version>/<revision>`
 - `<product>/published`: partition = version
 
 and in `product_<product>_distribution`, partitioned like `published` (a dataset has its
@@ -93,11 +92,6 @@ def buildable_products() -> list[str]:
     return sorted(p.name for p in products.buildable())
 
 
-def collected_products() -> list[str]:
-    """Buildable products made elsewhere, whose builds collect and publish with no draft."""
-    return sorted(p.name for p in products.collected())
-
-
 def packaged_in_build(product_names: list[str]) -> list[tuple[str, str]]:
     """(product, dataset) of each dataset(-variant) a product's recipe packages in its build."""
     return sorted(
@@ -124,8 +118,8 @@ _DESCRIPTIONS = {
 }
 
 
-def product_specs(product: str, collected: bool = False) -> list[AssetSpec]:
-    """Its builds, drafts and published versions; no drafts for a `collected` product."""
+def product_specs(product: str) -> list[AssetSpec]:
+    """Its builds, drafts and published versions."""
     return [
         AssetSpec(
             key=asset_key(product, kind),
@@ -135,7 +129,6 @@ def product_specs(product: str, collected: bool = False) -> list[AssetSpec]:
             tags={"product": product},
         )
         for kind in KINDS
-        if not (collected and kind == DRAFTS)
     ]
 
 

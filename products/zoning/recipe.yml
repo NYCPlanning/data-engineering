@@ -1,0 +1,37 @@
+# Made elsewhere and handed over: the build packages zoning's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: Zoning
+product: zoning
+version_strategy:
+  pin_to_source_dataset: zoning
+inputs:
+  datasets:
+  - name: zoning
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: commercial_overlay_district, input: commercial_overlay_district/zoning_commercial_overlays.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: zoning_districts, input: zoning_districts/nyc_zoning_features.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: zoning_map_amendments, input: zoning_map_amendments/zoning_map_amendments.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: special_purpose_districts_subdistricts, input: special_purpose_districts_subdistricts/zoning_special_subdistricts.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: zoning_features, input: zoning_features/nyc_zoning_features_gdb.zip, format: copy, file_id: fgdb}
+  - {dataset: zoning_features, input: zoning_features/zoning_commercial_overlays_data_dictionary.xlsx, format: copy, file_id: zoning_commercial_overlays_data_dictionary}
+  - {dataset: zoning_features, input: zoning_features/zoning_limited_height_data_dictionary.xlsx, format: copy, file_id: zoning_limited_height_data_dictionary}
+  - {dataset: zoning_features, input: zoning_features/zoning_special_districts_data_dictionary.xlsx, format: copy, file_id: zoning_special_districts_data_dictionary}
+  - {dataset: zoning_features, input: zoning_features/zoning_special_subdistricts_data_dictionary.xlsx, format: copy, file_id: zoning_special_subdistricts_data_dictionary}
+  - {dataset: zoning_features, input: zoning_features/zoning_districts_data_dictionary.xlsx, format: copy, file_id: zoning_districts_data_dictionary}
+  - {dataset: zoning_features, input: zoning_features/zoning_map_amendments_data_dictionary.xlsx, format: copy, file_id: zoning_map_amendments_data_dictionary}
+  - {dataset: limited_height_districts, input: limited_height_districts/zoning_limited_height.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: special_purpose_districts, input: special_purpose_districts/zoning_special_purpose.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: georeferenced_nyc_zoning_maps, input: georeferenced_nyc_zoning_maps/nyc_zoning_georeferenced_maps_gdb.zip, format: copy, file_id: fgdb}

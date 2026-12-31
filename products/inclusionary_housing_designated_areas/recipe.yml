@@ -1,0 +1,25 @@
+# Made elsewhere and handed over: the build packages inclusionary_housing_designated_areas's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: Inclusionary Housing Designated Areas
+product: inclusionary_housing_designated_areas
+version_strategy:
+  pin_to_source_dataset: inclusionary_housing_designated_areas
+inputs:
+  datasets:
+  - name: inclusionary_housing_designated_areas
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: inclusionary_housing_designated_areas, input: inclusionary_housing_designated_areas/nycihda.zip, format: copy, file_id: shapefile}
+  - {dataset: inclusionary_housing_designated_areas, input: inclusionary_housing_designated_areas/nycihda_metadata.pdf, format: copy, file_id: metadata_pdf}

@@ -1,0 +1,25 @@
+# Made elsewhere and handed over: the build packages new_york_city_neighborhood_name_centroid's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: New York City Neighborhood Name Centroids
+product: new_york_city_neighborhood_name_centroid
+version_strategy:
+  pin_to_source_dataset: new_york_city_neighborhood_name_centroid
+inputs:
+  datasets:
+  - name: new_york_city_neighborhood_name_centroid
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: new_york_city_neighborhood_name_centroid, input: new_york_city_neighborhood_name_centroid/nyc_nhoodsnames.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: new_york_city_neighborhood_name_centroid, input: new_york_city_neighborhood_name_centroid/meta_nhood.pdf, format: copy, file_id: readme_pdf}

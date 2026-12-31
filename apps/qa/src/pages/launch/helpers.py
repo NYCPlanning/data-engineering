@@ -20,9 +20,9 @@ DISTRIBUTION_JOBS = ("package_datasets", "distribute")
 
 # Jobs whose version is picked from the product's grid (choices.product_grid_versions), when
 # it has one. Ingest's comes from its template's grid.
-GRID_JOBS = ("build", "collect")
+GRID_JOBS = ("build",)
 # Jobs whose version, when entered, is checked against the template's or product's scheme.
-CHECKED_VERSION_JOBS = ("ingest", "build", "collect")
+CHECKED_VERSION_JOBS = ("ingest", "build")
 TYPED_VERSION_HELP = " Pick one, or type another (a patch, e.g. 26v2.1.1)."
 
 # The field naming what a run is for, per job: its runs are tagged with it (dcpy's launch helper),
@@ -116,10 +116,7 @@ def _options(job: str, name: str, subject: str | None) -> list[str] | None:
         return None
     if name == "product":
         # Package and distribute also take products built elsewhere (product metadata only);
-        # collect only products we don't build; the rest act on builds and drafts, so only
-        # products with a folder under products/.
-        if job == "collect":
-            return choices.collected_products()
+        # the rest act on builds and drafts, so only products with a folder under products/.
         return (
             choices.products()
             if job in DISTRIBUTION_JOBS

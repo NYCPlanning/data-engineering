@@ -1,6 +1,25 @@
+# Made elsewhere and handed over: the build packages mandatory_inclusionary_housing's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
 name: Mandatory Inclusionary Housing
 product: mandatory_inclusionary_housing
-# Drawn by GIS, not built here: a build collects their upload, inbox/published/
-# mandatory_inclusionary_housing/<version>/, or the version's files on BYTES, and publishes it
-# with no draft (dcpy.lifecycle.builds.collect).
-collect: true
+version_strategy:
+  pin_to_source_dataset: mandatory_inclusionary_housing
+inputs:
+  datasets:
+  - name: mandatory_inclusionary_housing
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: mandatory_inclusionary_housing, input: mandatory_inclusionary_housing/nycmih.zip, format: copy, file_id: primary_shapefile}
+  - {dataset: mandatory_inclusionary_housing, input: mandatory_inclusionary_housing/nycmih_metadata.pdf, format: copy, file_id: nycmih_metadata.pdf}

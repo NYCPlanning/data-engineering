@@ -38,9 +38,20 @@ def _forget_runs(stack: Stack) -> None:
     )
 
 
+# Dagster creates a pool's default limit the first time the queue sees a run in it, after it has
+# read which pools have limits: that first batch is dequeued unlimited. On a fresh stack these
+# can be its first distribute runs, so create the limit first, as an earlier distribute would.
+_INIT_POOL = """
+from dagster import DagsterInstance
+instance = DagsterInstance.get()  # the storage holds it by weakref
+instance.event_log_storage.initialize_concurrency_limit_to_default("distribute")
+"""
+
+
 @pytest.fixture
 def cleared(stack: Stack) -> Stack:
     _forget_runs(stack)
+    stack.python(_INIT_POOL)
     yield stack
     _forget_runs(stack)
 

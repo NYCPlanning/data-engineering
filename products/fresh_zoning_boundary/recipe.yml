@@ -1,0 +1,25 @@
+# Made elsewhere and handed over: the build packages fresh_zoning_boundary's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: FRESH Food Stores Zoning Boundaries
+product: fresh_zoning_boundary
+version_strategy:
+  pin_to_source_dataset: fresh_zoning_boundary
+inputs:
+  datasets:
+  - name: fresh_zoning_boundary
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: fresh_zoning_boundary, input: fresh_zoning_boundary/nycfreshzoning.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: fresh_zoning_boundary, input: fresh_zoning_boundary/nyc_freshzoning_metadata.pdf, format: copy, file_id: metadata_pdf}

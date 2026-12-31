@@ -1,0 +1,30 @@
+# Made elsewhere and handed over: the build packages waterfront_public_access_areas's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: Waterfront Public Access Areas
+product: waterfront_public_access_areas
+version_strategy:
+  pin_to_source_dataset: waterfront_public_access_areas
+inputs:
+  datasets:
+  - name: waterfront_public_access_areas
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: hpb_launches, input: hpb_launches/WAM_hpb_launches_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: nyc_saltwaterfishingsites, input: nyc_saltwaterfishingsites/WAM_nyc_saltwaterfishingsites_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: publicly_owned_waterfront, input: publicly_owned_waterfront/WAM_nyc_saltwaterfishingsites_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: waterfront_public_access_areas, input: waterfront_public_access_areas/nycwpaas.zip, format: copy, file_id: fgdb}
+  - {dataset: wpaas, input: wpaas/WAM_wpaas_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: wpaas_accesspoints, input: wpaas_accesspoints/WAM_wpaas_accesspoints_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: wpaas_footprints, input: wpaas_footprints/WAM_wpaas_footprints_metadata.pdf, format: copy, file_id: readme_pdf}

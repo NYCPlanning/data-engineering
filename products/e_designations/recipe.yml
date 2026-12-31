@@ -1,0 +1,26 @@
+# Made elsewhere and handed over: the build packages e_designations's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: E-Designations
+product: e_designations
+version_strategy:
+  pin_to_source_dataset: e_designations
+inputs:
+  datasets:
+  - name: e_designations
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: e_designations, input: e_designations/nyedes_shape.zip, format: copy, file_id: shapefile}
+  - {dataset: e_designations, input: e_designations/nyedes.csv, format: copy, file_id: csv}
+  - {dataset: e_designations, input: e_designations/nyedes_metadata.pdf, format: copy, file_id: nyedes_metadata.pdf}

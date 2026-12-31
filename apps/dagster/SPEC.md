@@ -156,12 +156,13 @@ silent change in outputs fails the test.
   asset was materialized from it, and each destination's files pull back through the connector
   that pushed them.
 
-### Products we don't build
-- A test product (the stack's own, linked into its PRODUCTS_DIR only) whose recipe says
-  `collect: true`.
-- Upload a version to the inbox: `inbox_uploads` launches `collect` once; the build and the
-  published version hold the upload as it is, the published version's metadata has the upload as
-  its approval, `<p>/builds` and `<p>/published` are materialized, and there's no `<p>/drafts`.
+### Products made elsewhere
+- A test product (the stack's own, linked into its PRODUCTS_DIR only) whose recipe's input is
+  its upload.
+- Upload a version to the inbox: `inbox_uploads` launches `build` once; the build's output and
+  its package hold the upload as it is, and, the recipe saying `publish: {review: false}`, the
+  same run publishes it with the uploader as its approval: `<p>/builds` and `<p>/published` are
+  materialized, and there's no `<p>/drafts`.
 
 ## Ingest
 
@@ -330,17 +331,19 @@ BYTES, SFTP, ...).
   unset or unreachable), passes with a note. Run daily after the catalog's nightly refresh, and
   on demand. Other destination types join once their live version can be read.
 
-### Products we don't build
-Some products are made by other teams, e.g. MIH areas, drawn by GIS. They have builds and
-published versions, but no drafts.
-- GIS uploads to the recipes inbox, `inbox/published/{product}/{version}/`. The upload is the
-  approval.
-- A sensor on the inbox launches the build, whose one stage collects the files; the build then
-  publishes. No QA issue.
-- Until GIS uploads to us, the build collects from BYTES and is launched from de-tools.
-- From published on, they're distributed like any product.
-- The marker is the recipe: `products/<p>/recipe.yml` with `collect: true` and nothing else. It
-  makes the product buildable (so it gets assets), and its build is the `collect` job.
+### Products made elsewhere
+Some products are made by other teams, e.g. MIH areas, drawn by GIS. They're ordinary builds
+(dcpy.lifecycle.builds.handed_over): the recipe's one input is the handed-over files, the
+transform copies them into the build output, and the package section copies each
+product-metadata file.
+- For now they're all read from BYTES (`bytes.products`), launched from de-tools with the
+  version. A product GIS uploads to the recipes inbox instead,
+  `inbox/{product}/{version}/{dataset}/{filename}` (`edm.private`), gets a recipe reading that,
+  and `inbox_uploads` launches the build of each version uploaded, once.
+- Their recipes say `publish: {review: false}`: after qa, the build job's `publish_build` op
+  publishes the build with no draft, the handover (BYTES's release, or the uploader) as its
+  approval. Any recipe can say it, whatever its transform (e.g. snapping GIS's geometry to a
+  grid). A version already published gets its next patch.
 
 ### Later
 - Holding back a dataset with a line on the approval issue.

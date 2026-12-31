@@ -1,0 +1,25 @@
+# Made elsewhere and handed over: the build packages waterfront_revitalization_program's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: Waterfront Revitalization Program (WRP)
+product: waterfront_revitalization_program
+version_strategy:
+  pin_to_source_dataset: waterfront_revitalization_program
+inputs:
+  datasets:
+  - name: waterfront_revitalization_program
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: waterfront_revitalization_program, input: waterfront_revitalization_program/nycwrpgdb.zip, format: copy, file_id: shapefile}
+  - {dataset: waterfront_revitalization_program, input: waterfront_revitalization_program/meta_wap.pdf, format: copy, file_id: readme_pdf}

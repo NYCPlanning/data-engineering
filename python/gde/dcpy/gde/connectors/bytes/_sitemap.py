@@ -78,6 +78,11 @@ def reload_site_map():
     SITE_MAP = get_site_map()
 
 
+def has_file(product, dataset, file_id) -> bool:
+    conf = SITE_MAP.get(product, {}).get(dataset)
+    return conf is not None and file_id in conf.files
+
+
 def get_product_dataset_bytes_resource(product, dataset) -> str:
     """The Bytes convention for datasets seems to be that for each, there's a resource name like 'atomic-polygons' below:
             https://www.nyc.gov/content/planning/pages/resources/datasets/atomic-polygons

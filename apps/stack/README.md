@@ -437,13 +437,13 @@ repo's `ingest_templates/`, so production has no assets or runs for them: `bpl_l
 volume, the `TEMPLATE_DIR` (`/stack/ingest_templates`) of the runner and de-tools; a name in both
 fails `up`. A new or renamed test template needs `up` again to be linked, an edit doesn't.
 
-Test products work the same way: [`products/`](products/) here holds `stack_collect_test`, a
-product we don't build (its recipe says `collect: true`), and `stack-init` links it with the
+Test products work the same way: [`products/`](products/) here holds `stack_handed_over_test`,
+a product made elsewhere (its recipe's input is its upload), and `stack-init` links it with the
 repo's `products/*` into the `stack-products` volume, the `PRODUCTS_DIR` (`/stack/products`) of
-the runner and de-tools. `tests/test_collect.py` uploads a version of it to the inbox
-(`recipes/inbox/published/stack_collect_test/<version>/`); the `inbox_uploads` sensor collects
-and publishes it. The runner sets `DAGSTER_INBOX_SETTLE_SECONDS=5`, so an upload is collected
-seconds after its last file, not minutes.
+the runner and de-tools. `tests/test_handed_over.py` uploads a version of it to the inbox
+(`recipes/inbox/stack_handed_over_test/<version>/`); the `inbox_uploads` sensor launches its
+build, which publishes it with no review (`publish: {review: false}`). The runner sets `DAGSTER_INBOX_SETTLE_SECONDS=5`, so an upload is built seconds after its
+last file, not minutes.
 
 To test an image as built, without the repo mounted (what CI does on main; see
 [Image mode](#image-mode-run-from-the-images-files)):

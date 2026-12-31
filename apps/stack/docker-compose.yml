@@ -250,7 +250,7 @@ services:
       PRODUCTS_DIR: /stack/products
       # Sensors tick as often as the daemon loops (every 5 s), so tests don't wait on them.
       DAGSTER_SENSOR_INTERVAL_SECONDS: "1"
-      # inbox_uploads collects an upload once no file of it is newer than this: seconds, not
+      # inbox_uploads builds an upload once no file of it is newer than this: seconds, not
       # production's minutes, but enough that an upload of several files is one run.
       DAGSTER_INBOX_SETTLE_SECONDS: "5"
       # auto_distribute runs: a package the package job writes goes to the stack's destinations.

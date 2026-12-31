@@ -1,0 +1,25 @@
+# Made elsewhere and handed over: the build packages projected_sea_level_rise's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: Projected Sea Level Rise
+product: projected_sea_level_rise
+version_strategy:
+  pin_to_source_dataset: projected_sea_level_rise
+inputs:
+  datasets:
+  - name: projected_sea_level_rise
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: projected_sea_level_rise, input: projected_sea_level_rise/nyc-future-high-tides-with-slr.zip, format: copy, file_id: fgdb}
+  - {dataset: projected_sea_level_rise, input: projected_sea_level_rise/slr_metadata.pdf, format: copy, file_id: metadata_pdf}

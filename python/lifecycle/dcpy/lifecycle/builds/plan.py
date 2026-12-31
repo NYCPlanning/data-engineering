@@ -150,7 +150,22 @@ def resolve_version(recipe: Recipe) -> str:
                 )
             if input.version and input.version != versions.FRESHEST:
                 return input.version
-            return freshest_version(get_recipes_default_connector(), dataset)
+            source = input.source or get_recipes_default_connector().conn_type
+            return freshest_version(connectors[source], dataset, source=source)
+
+
+def _pin_source_dataset(recipe: Recipe) -> None:
+    """The input a recipe pins its version to takes the build's version when it names none
+    itself, so a build launched with a version reads that version of it."""
+    if not isinstance(recipe.version_strategy, versions.PinToSourceDataset):
+        return
+    for ds in recipe.inputs.datasets:
+        if (
+            ds.id == recipe.version_strategy.pin_to_source_dataset
+            and ds.version in (None, versions.FRESHEST)
+            and ds.version_env_var is None
+        ):
+            ds.version = recipe.version
 
 
 def _merge_base_recipe_inputs(
@@ -194,6 +209,8 @@ def _merge_base_recipe_inputs(
     # are one list, and `defaults` already applied to them)
     if recipe.package is None:
         recipe.package = base_recipe.package
+    if "publish" not in recipe.model_fields_set:
+        recipe.publish = base_recipe.publish
     # stage_config: per stage, the child's entry (if any) replaces the base's
     recipe.stage_config = {**base_recipe.stage_config, **recipe.stage_config}
     # config: per key, the child's declaration replaces the base's
@@ -381,6 +398,7 @@ def plan_recipe(
 
     _merge_base_recipe_inputs(recipe, recipe_path, vars)
     _resolve_config(recipe, recipe_path, config_overrides)
+    _pin_source_dataset(recipe)
 
     # Fill in omitted versions
     previous_versions = {}
@@ -492,8 +510,8 @@ def _resolve_stage_config_values(
 
 
 # What a build from another build's output takes from the current recipe (plan_from_build):
-# how to package, QA and upload. Everything else in its lock file made the output.
-FROM_CURRENT_RECIPE = ("package", "stage_config")
+# how to package, QA, upload and publish. Everything else in its lock file made the output.
+FROM_CURRENT_RECIPE = ("package", "stage_config", "publish")
 
 
 def plan_from_build(

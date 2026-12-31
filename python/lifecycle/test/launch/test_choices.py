@@ -294,7 +294,7 @@ def test_no_product_grid():
 def test_validate_version(grid_templates):
     choices.validate_version("build", "pluto", "26v2.1.1")  # a patch
     with pytest.raises(ValueError, match="major_minor"):
-        choices.validate_version("collect", "pluto", "2026")
+        choices.validate_version("build", "pluto", "2026")
     choices.validate_version("build", "colp", "anything")  # no scheme declared
 
     choices.validate_version("ingest", "enrollment", "2025-26", grid_templates)

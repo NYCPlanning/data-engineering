@@ -1,0 +1,26 @@
+# Made elsewhere and handed over: the build packages building_elevation_and_subgrade's files as
+# bytes.products serves them, <version>/{dataset}/{filename}. Launch it with the
+# version. Written by dcpy.lifecycle.builds.handed_over.
+name: Building Elevation and Subgrade (BES)
+product: building_elevation_and_subgrade
+version_strategy:
+  pin_to_source_dataset: building_elevation_and_subgrade
+inputs:
+  datasets:
+  - name: building_elevation_and_subgrade
+    source: bytes.products
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+publish:
+  review: false
+package:
+  files:
+  - {dataset: building_elevation_and_subgrade, input: building_elevation_and_subgrade/bes.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: building_elevation_and_subgrade, input: building_elevation_and_subgrade/Building_Elevation_and_Subgrade-Dataset_Guidance.pdf, format: copy, file_id: readme}
+  - {dataset: building_elevation_and_subgrade, input: building_elevation_and_subgrade/Building_Elevation_and_Subgrade-Data_Dictionary.xlsx, format: copy, file_id: data_dictionary}
