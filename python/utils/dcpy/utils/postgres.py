@@ -487,6 +487,7 @@ class PostgresClient:
         *,
         query: str | None = None,
         columns: list[str] | None = None,
+        exclude_columns: list[str] | None = None,
         include_header: bool = True,
     ) -> None:
         """Write a table, or a query's results, to CSV.
@@ -495,7 +496,7 @@ class PostgresClient:
         Postgres's t/f. That doesn't apply to `query`, whose columns the caller picks.
         """
         header_clause = "WITH CSV HEADER" if include_header else "WITH CSV"
-        select = query or self._csv_select(table_name, columns)
+        select = query or self._csv_select(table_name, columns, exclude_columns)
         copy_sql = f"COPY ({select}) TO STDOUT {header_clause}"
 
         dbapi_conn = self.engine.raw_connection()
@@ -510,6 +511,7 @@ class PostgresClient:
         self,
         table_name: str,
         columns: list[str] | None,
+        exclude_columns: list[str] | None,
     ) -> str:
         full_table_name = f'"{self.schema}"."{table_name}"'
         table_columns = self.execute_select_query(
@@ -533,7 +535,11 @@ class PostgresClient:
         if missing:
             raise ValueError(f"Columns {sorted(missing)} aren't in {full_table_name}")
 
-        selected = columns or list(is_boolean.keys())
+        selected = [
+            c
+            for c in (columns or is_boolean.keys())
+            if c not in (exclude_columns or [])
+        ]
         select_list = ", ".join(
             f'"{c}"::text AS "{c}"' if is_boolean[c] else f'"{c}"' for c in selected
         )
