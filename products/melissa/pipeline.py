@@ -21,18 +21,11 @@ default) -- already-geocoded addresses are detected via an anti-join against
 what's already on disk and skipped, so at most one chunk's worth of work is
 ever lost. See _geocode_remaining.
 
-melissa_input can be loaded two ways (see run_e2e.sh for the second, wired up
-end to end):
-  1. (default) Pass --input-file; pipeline.py reads it with pandas, same as
-     db-melissa's dataloading.py did against Postgres.
-  2. Run `dcp_load_recipe` against recipe.yml in this directory first (same
-     convention as products/lift) to pull melissa_input from edm-private into
-     a DuckDB file, then pass --skip-load --db-path <that file> --schema
-     <recipe's target schema> so this script picks up the already-loaded
-     table instead of re-reading a local file.
+melissa_input normally comes from the build's load stage (transform.py runs this
+against the loaded DuckDB file); pass --input-file to read a local pipe-delimited file
+instead.
 melissa_corrections/melissa_outsideofnyc always load from local files
-(--corrections/--outside-of-nyc, defaulting to data/*.csv) regardless of
---skip-load -- they aren't in edm-private yet, only melissa_input is.
+(--corrections/--outside-of-nyc, defaulting to data/*.csv).
 
 Usage:
     python3 pipeline.py <output.csv> --input-file <melissa_input.txt>
