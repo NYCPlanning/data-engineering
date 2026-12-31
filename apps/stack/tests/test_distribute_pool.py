@@ -43,7 +43,8 @@ def _forget_runs(stack: Stack) -> None:
 # can be its first distribute runs, so create the limit first, as an earlier distribute would.
 _INIT_POOL = """
 from dagster import DagsterInstance
-DagsterInstance.get().event_log_storage.initialize_concurrency_limit_to_default("distribute")
+instance = DagsterInstance.get()  # the storage holds it by weakref
+instance.event_log_storage.initialize_concurrency_limit_to_default("distribute")
 """
 
 
