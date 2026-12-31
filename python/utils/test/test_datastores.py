@@ -94,6 +94,19 @@ def test_write_gdb_zip_writes_multiple_layers(tmp_path):
     assert list(read_table["note"]) == ["a", "b"]
 
 
+@pytest.mark.parametrize("filename", ["out.gdb.zip", "out.zip"])
+def test_write_gdb_zip_names_the_gdb_folder_once(tmp_path, filename):
+    import zipfile
+
+    out_path = tmp_path / filename
+    datastores.write_gdb_zip(
+        [("points_layer", _point_gdf([Point(0, 0)]))], out_path, tmp_path
+    )
+
+    folders = {name.split("/")[0] for name in zipfile.ZipFile(out_path).namelist()}
+    assert folders == {"out.gdb"}
+
+
 def test_write_gdb_zip_raises_on_empty_layer_by_default(tmp_path):
     empty = _point_gdf([])
     with pytest.raises(ValueError, match="No rows to export"):
