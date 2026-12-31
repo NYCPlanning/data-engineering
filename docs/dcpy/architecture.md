@@ -322,6 +322,27 @@ packaged = run.package(built.location)
 - The Dagster `build` job takes the request's `from_build` branch (apps/dagster/builds/jobs.py):
   plan, load and transform are skipped.
 
+### Products made elsewhere
+
+Products another team makes and hands over (MIH areas and zoning, drawn by GIS) are ordinary
+builds, planned, packaged, promoted, reviewed and published like any other
+(`dcpy.lifecycle.builds.handed_over`):
+
+- `recipe.yml`'s one input is named after the product: the upload, `edm.private`'s
+  `<product>/<version>/` (the inbox on Azure), laid out `{dataset}/{filename}` with product
+  metadata's filenames. `version_strategy: {pin_to_source_dataset: <product>}`: a build launched
+  with a version reads that upload, one without the freshest.
+- The transform is `dcpy.lifecycle.builds.handed_over:copy_inputs`, which copies the input's
+  files into the build output as they are; the `package` section copies each product-metadata
+  file into its dataset's package, by `file_id`.
+- `recipe-bytes.yml` (`base_recipe: recipe.yml`) reads the version from BYTES instead
+  (`bytes.products`, a `destination_files.ProductFilesConnector`: each dataset's files at its
+  `bytes` destination), until the product is uploaded to us. Launch it with `recipe_file:
+  recipe-bytes` and the version on BYTES.
+- The `inbox_uploads` sensor (Dagster) launches a build of each version uploaded.
+- `dcpy lifecycle builds handed-over recipes <product> --destination bytes=bytes.products`
+  writes both from product metadata; edit them like any recipe.
+
 ### Ingest's stages
 
 `dcpy.lifecycle.ingest.run` runs an ingest one stage at a time, as builds do, so an orchestrator

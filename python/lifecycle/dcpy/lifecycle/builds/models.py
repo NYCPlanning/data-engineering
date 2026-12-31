@@ -715,19 +715,16 @@ class Recipe(BaseModel, extra="forbid", arbitrary_types_allowed=True):
     config: dict[str, ConfigDeclaration] = {}
     # Set by planning: each declared key's value for this build, defaults plus overrides.
     resolved_config: dict[str, ConfigValue] | None = None
-    # A product made elsewhere and handed over to us (e.g. MIH areas, drawn by GIS): its build
-    # collects the files instead of running commands, and publishes them without a draft
-    # (dcpy.lifecycle.builds.collect). Such a recipe has no inputs or stages.
-    collect: bool = False
 
     @model_validator(mode="before")
     @classmethod
     def _drop_archived_acl(cls, data: Any) -> Any:
         # Lock files and build_metadata.json archived before ACLs were dropped carry
         # `acl`. Nothing is public any more, so it's ignored. Planning rejects it in a
-        # product's own recipe (see plan.plan_recipe).
-        if isinstance(data, dict) and "acl" in data:
-            data = {k: v for k, v in data.items() if k != "acl"}
+        # product's own recipe (see plan.plan_recipe). Builds collected before products
+        # made elsewhere had recipes of their own carry `collect`.
+        if isinstance(data, dict) and ("acl" in data or "collect" in data):
+            data = {k: v for k, v in data.items() if k not in ("acl", "collect")}
         return data
 
     @model_validator(mode="after")

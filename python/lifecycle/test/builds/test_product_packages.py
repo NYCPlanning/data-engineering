@@ -33,9 +33,7 @@ def _recipe_paths() -> list[Path]:
     return sorted(
         p
         for p in PRODUCTS_DIR.glob("*/recipe*.yml")
-        if not p.name.endswith(".lock.yml")
-        and not products.is_collected(p)
-        and p.parent.name not in WITHOUT_BUILD
+        if not p.name.endswith(".lock.yml") and p.parent.name not in WITHOUT_BUILD
     )
 
 

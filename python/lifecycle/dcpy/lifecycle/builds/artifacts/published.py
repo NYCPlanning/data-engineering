@@ -287,35 +287,6 @@ def publish(
     return PublishKey(product, publish_version)
 
 
-def publish_build(product: str, build_id: str, is_patch: bool = False) -> PublishKey:
-    """Publish a build straight away, with no draft: a collected product's
-    (dcpy.lifecycle.builds.collect), whose approval (the handover) its build metadata already
-    holds. The whole build, every stage folder, as a draft would be.
-
-    Published versions are immutable: an already-published version raises unless `is_patch`,
-    which publishes the next patch version."""
-    from dcpy.lifecycle.stores.models import parse_build_id
-
-    _, version = parse_build_id(build_id)
-    publish_version = validate_or_patch_version(product, version, is_patch)
-    product_versions.validate_version(product, publish_version)
-    logger.info(f"Publishing build {product}/{build_id} as version {publish_version}")
-    with TemporaryDirectory() as tmp_dir_str:
-        tmp_dir = Path(tmp_dir_str)
-        build_conns.get_builds_default_connector().pull_versioned(
-            key=product, version=build_id, destination_path=tmp_dir, stage=None
-        )
-        _push_published(
-            product,
-            tmp_dir,
-            publish_version,
-            is_patch=(version != publish_version),
-            build_id=build_id,
-        )
-    logger.info(f"Successfully published {product} version {publish_version}")
-    return PublishKey(product, publish_version)
-
-
 # File Query Functions (for QA apps)
 
 

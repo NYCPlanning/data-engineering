@@ -1,0 +1,36 @@
+# Made elsewhere and handed over: the build packages the upload as it is, from
+# edm.private, waterfront_public_access_areas/<version>/{dataset}/{filename}
+# (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Waterfront Public Access Areas
+product: waterfront_public_access_areas
+version_strategy:
+  pin_to_source_dataset: waterfront_public_access_areas
+inputs:
+  datasets:
+  - name: waterfront_public_access_areas
+    source: edm.private
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+package:
+  files:
+  - {dataset: hpb_launches, input: hpb_launches/hpb_launches.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: hpb_launches, input: hpb_launches/WAM_hpb_launches_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: nyc_saltwaterfishingsites, input: nyc_saltwaterfishingsites/nyc_saltwaterfishingsites.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: nyc_saltwaterfishingsites, input: nyc_saltwaterfishingsites/WAM_nyc_saltwaterfishingsites_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: publicly_owned_waterfront, input: publicly_owned_waterfront/publicly_owned_waterfront.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: publicly_owned_waterfront, input: publicly_owned_waterfront/WAM_nyc_saltwaterfishingsites_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: waterfront_public_access_areas, input: waterfront_public_access_areas/nycwpaas.zip, format: copy, file_id: fgdb}
+  - {dataset: waterfront_public_access_areas, input: waterfront_public_access_areas/paws_user_guide.pdf, format: copy, file_id: paws_user_guide}
+  - {dataset: waterfront_public_access_areas, input: waterfront_public_access_areas/nycwpaas_meta.zip, format: copy, file_id: meta_zip}
+  - {dataset: wpaas, input: wpaas/wpaas.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: wpaas, input: wpaas/WAM_wpaas_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: wpaas_accesspoints, input: wpaas_accesspoints/wpaas_accesspoints.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: wpaas_accesspoints, input: wpaas_accesspoints/WAM_wpaas_accesspoints_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: wpaas_footprints, input: wpaas_footprints/wpaas_footprints.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: wpaas_footprints, input: wpaas_footprints/WAM_wpaas_footprints_metadata.pdf, format: copy, file_id: readme_pdf}

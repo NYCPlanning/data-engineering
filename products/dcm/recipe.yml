@@ -1,0 +1,43 @@
+# Made elsewhere and handed over: the build packages the upload as it is, from
+# edm.private, dcm/<version>/{dataset}/{filename}
+# (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Dcm
+product: dcm
+version_strategy:
+  pin_to_source_dataset: dcm
+inputs:
+  datasets:
+  - name: dcm
+    source: edm.private
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+package:
+  files:
+  - {dataset: digital_city_map, input: digital_city_map/dcm.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: digital_city_map, input: digital_city_map/dcm.pdf, format: copy, file_id: data_dictionary_pdf}
+  - {dataset: street_center_line, input: street_center_line/StreetCenterLine.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: street_center_line, input: street_center_line/dcm_street_centerline.pdf, format: copy, file_id: data_dictionary_pdf}
+  - {dataset: city_map_alterations, input: city_map_alterations/CityMapAlterations.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: city_map_alterations, input: city_map_alterations/dcm_city_map_alterations.pdf, format: copy, file_id: data_dictionary_pdf}
+  - {dataset: street_name_changes, input: street_name_changes/StreetNameChanges_Areas.shp.zip, format: copy, file_id: areas_shapefile}
+  - {dataset: street_name_changes, input: street_name_changes/StreetNameChanges_Lines.shp.zip, format: copy, file_id: lines_shapefile}
+  - {dataset: street_name_changes, input: street_name_changes/StreetNameChanges_Points.shp.zip, format: copy, file_id: points_shapefile}
+  - {dataset: street_name_changes, input: street_name_changes/dcm_street_name_changes_areas.pdf, format: copy, file_id: areas_data_dictionary_pdf}
+  - {dataset: street_name_changes, input: street_name_changes/dcm_street_name_changes_lines.pdf, format: copy, file_id: lines_data_dictionary_pdf}
+  - {dataset: street_name_changes, input: street_name_changes/dcm_street_name_changes_points.pdf, format: copy, file_id: points_data_dictionary_pdf}
+  - {dataset: arterials_major_streets, input: arterials_major_streets/arterials_major_streets.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: arterials_major_streets, input: arterials_major_streets/dcm_arterials_major_streets.pdf, format: copy, file_id: data_dictionary_pdf}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/fgdb.zip, format: copy, file_id: fgdb}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/dcm_arterials_major_streets.pdf, format: copy, file_id: dcm_arterials_major_streets_pdf}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/dcm_city_map_alterations.pdf, format: copy, file_id: dcm_city_map_alterations_pdf}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/dcm_street_centerline.pdf, format: copy, file_id: dcm_street_centerline_pdf}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/dcm_street_name_changes_areas.pdf, format: copy, file_id: dcm_street_name_changes_areas_pdf}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/dcm_street_name_changes_lines.pdf, format: copy, file_id: dcm_street_name_changes_lines_pdf}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/dcm_street_name_changes_points.pdf, format: copy, file_id: dcm_street_name_changes_points_pdf}
+  - {dataset: digital_city_map__geodatabase, input: digital_city_map__geodatabase/dcm.pdf, format: copy, file_id: dcm_pdf}

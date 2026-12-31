@@ -1,7 +1,6 @@
 base_recipe: null
 branch: null
 build_name: null
-collect: false
 config: {}
 custom: null
 distribution: null

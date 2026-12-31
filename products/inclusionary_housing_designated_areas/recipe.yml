@@ -1,0 +1,23 @@
+# Made elsewhere and handed over: the build packages the upload as it is, from
+# edm.private, inclusionary_housing_designated_areas/<version>/{dataset}/{filename}
+# (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Inclusionary Housing Designated Areas
+product: inclusionary_housing_designated_areas
+version_strategy:
+  pin_to_source_dataset: inclusionary_housing_designated_areas
+inputs:
+  datasets:
+  - name: inclusionary_housing_designated_areas
+    source: edm.private
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+package:
+  files:
+  - {dataset: inclusionary_housing_designated_areas, input: inclusionary_housing_designated_areas/nycihda.zip, format: copy, file_id: shapefile}
+  - {dataset: inclusionary_housing_designated_areas, input: inclusionary_housing_designated_areas/nycihda_metadata.pdf, format: copy, file_id: metadata_pdf}

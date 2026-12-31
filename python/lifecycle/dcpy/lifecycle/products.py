@@ -4,9 +4,9 @@ A product's name is its folder under products/ (`pluto`, `template`). The same n
 product-metadata product (`product-metadata/products/<name>/`) and its prefix in the
 publishing store (`pluto/26v1/published/...`, `builds/pluto/<build id>/...`), and a recipe's
 `product:` is that name too. Products with metadata and no folder (built elsewhere, only
-distributed) go by their metadata name. A product made elsewhere that we collect and publish
-(e.g. MIH areas, drawn by GIS) has a folder with a recipe that says `collect: true`, and nothing
-else: it's buildable, and its build collects (dcpy.lifecycle.builds.collect).
+distributed) go by their metadata name. A product made elsewhere and handed over to us (e.g.
+MIH areas, drawn by GIS) has a folder with a recipe like any other, whose input is the upload
+(dcpy.lifecycle.builds.handed_over).
 
 The exceptions are listed here, and only here."""
 
@@ -49,12 +49,6 @@ class Product:
         return self.folder is not None and (self.folder / RECIPE_FILE).is_file()
 
     @property
-    def collected(self) -> bool:
-        """Whether it's made elsewhere: its recipe says `collect: true`, so its build collects
-        the files handed over and publishes them, with no draft."""
-        return self.buildable and is_collected(self.recipe_path)
-
-    @property
     def publishing_name(self) -> str:
         return publishing_name(self.name)
 
@@ -63,16 +57,9 @@ class Product:
         return self.name if self.has_metadata else None
 
 
-def is_collected(recipe_path: Path) -> bool:
-    """Whether a recipe says `collect: true`. Read as plain YAML, without the recipe model: a
-    collected recipe has nothing to template."""
-    recipe = yaml.safe_load(recipe_path.read_text()) or {}
-    return recipe.get("collect") is True
-
-
 def recipe_package_datasets(recipe_path: Path) -> list[str]:
     """The datasets(-variants) a recipe's `package` section packages in the build, sorted;
-    none without one. Read as plain YAML, like is_collected: only the entries' `dataset`."""
+    none without one. Read as plain YAML: only the entries' `dataset`."""
     recipe = yaml.safe_load(recipe_path.read_text()) or {}
     files = (recipe.get("package") or {}).get("files") or []
     found: set[str] = set()
@@ -152,8 +139,3 @@ def buildable(products_dir: Path = PRODUCTS_DIR) -> list[Product]:
         for name, path in _folders(products_dir).items()
         if (path / RECIPE_FILE).is_file()
     ]
-
-
-def collected(products_dir: Path = PRODUCTS_DIR) -> list[Product]:
-    """Buildable products made elsewhere, whose builds collect (Product.collected)."""
-    return [p for p in buildable(products_dir) if p.collected]

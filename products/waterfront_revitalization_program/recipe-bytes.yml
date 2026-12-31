@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Waterfront Revitalization Program (WRP) (from bytes)
+product: waterfront_revitalization_program
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: waterfront_revitalization_program
+inputs:
+  datasets:
+  - name: waterfront_revitalization_program
+    source: bytes.products
+    file_type: Other
+    destination: file

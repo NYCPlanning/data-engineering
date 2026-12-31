@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Inclusionary Housing Designated Areas (from bytes)
+product: inclusionary_housing_designated_areas
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: inclusionary_housing_designated_areas
+inputs:
+  datasets:
+  - name: inclusionary_housing_designated_areas
+    source: bytes.products
+    file_type: Other
+    destination: file

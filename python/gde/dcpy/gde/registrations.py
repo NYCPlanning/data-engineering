@@ -33,6 +33,7 @@ from dcpy.gde.connectors.web_scrapers.usps import USPSLocationsConnector
 from dcpy.lifecycle import versions
 from dcpy.lifecycle.builds import engine as build_engine
 from dcpy.lifecycle.connector_registry import connectors
+from dcpy.lifecycle.destination_files import ProductFilesConnector
 from dcpy.lifecycle.ingest.groups import IngestGroup, register_group
 from dcpy.lifecycle.launch import runs as launch_runs
 from dcpy.lifecycle.launch.runs import RunBackend
@@ -278,6 +279,15 @@ def register_connectors():
         "s3": S3Connector,
     }.items():
         _register(name, cls)
+
+    # A product made elsewhere, as BYTES serves it: each dataset's files at its `bytes`
+    # destination, `{dataset}/{filename}`, for recipe-bytes.yml's input before uploads start
+    # (dcpy.lifecycle.builds.handed_over).
+    _register(
+        "bytes.products",
+        ProductFilesConnector,
+        lambda: dict(conn_type="bytes.products", destination="bytes"),
+    )
 
     # SFTP hosts. Unset credentials fail when the connector connects, not when it's built.
     _register(

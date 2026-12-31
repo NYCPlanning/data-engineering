@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Privately Owned Public Spaces (POPS) (from bytes)
+product: pops
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: pops
+inputs:
+  datasets:
+  - name: pops
+    source: bytes.products
+    file_type: Other
+    destination: file

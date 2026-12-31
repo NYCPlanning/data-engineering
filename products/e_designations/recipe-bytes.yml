@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: E-Designations (from bytes)
+product: e_designations
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: e_designations
+inputs:
+  datasets:
+  - name: e_designations
+    source: bytes.products
+    file_type: Other
+    destination: file

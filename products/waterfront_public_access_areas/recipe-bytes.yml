@@ -1,0 +1,22 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Waterfront Public Access Areas (from bytes)
+product: waterfront_public_access_areas
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: waterfront_public_access_areas
+inputs:
+  datasets:
+  - name: waterfront_public_access_areas
+    source: bytes.products
+    file_type: Other
+    destination: file
+package:
+  files:
+  - {dataset: hpb_launches, input: hpb_launches/WAM_hpb_launches_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: nyc_saltwaterfishingsites, input: nyc_saltwaterfishingsites/WAM_nyc_saltwaterfishingsites_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: publicly_owned_waterfront, input: publicly_owned_waterfront/WAM_nyc_saltwaterfishingsites_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: waterfront_public_access_areas, input: waterfront_public_access_areas/nycwpaas.zip, format: copy, file_id: fgdb}
+  - {dataset: wpaas, input: wpaas/WAM_wpaas_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: wpaas_accesspoints, input: wpaas_accesspoints/WAM_wpaas_accesspoints_metadata.pdf, format: copy, file_id: readme_pdf}
+  - {dataset: wpaas_footprints, input: wpaas_footprints/WAM_wpaas_footprints_metadata.pdf, format: copy, file_id: readme_pdf}

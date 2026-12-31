@@ -41,10 +41,6 @@ as JSON (dcpy.lifecycle.launch), validated in the job's first op:
   BYTES) to the product metadata's destinations, each push leaving a distribution receipt;
   each one that succeeds is reported as a partition (the version) of
   `<product>/<dataset>.<destination>`, with its receipt.
-- `collect` (CollectRequest): a product we don't build (dcpy.lifecycle.builds.collect). One op
-  collects the upload (or its files at a destination, e.g. BYTES) into a build, reported as a
-  partition of `<product>/builds`; the next publishes that build with no draft, reported as a
-  partition of `<product>/published`, the upload as its approval.
 - `published_grid`: adds each product's grid (dcpy.lifecycle.product_versions.grid) as
   partitions of `<product>/published`.
 
@@ -70,7 +66,6 @@ from dagster import (
 )
 from dcpy.lifecycle.launch import (
     BuildRequest,
-    CollectRequest,
     DistributeRequest,
     PackageRequest,
     PromoteRequest,
@@ -94,7 +89,6 @@ FIRST_OPS = {
     "publish": ("publish_draft", PublishRequest),
     "package_datasets": ("package_version", PackageRequest),
     "distribute": ("distribute_version", DistributeRequest),
-    "collect": ("collect_files", CollectRequest),
 }
 
 
@@ -460,66 +454,6 @@ def package_datasets_op(context: OpExecutionContext) -> None:
 )
 def package_job():
     package_datasets_op()
-
-
-### collect
-@op(name="collect_files", config_schema=REQUEST_CONFIG, out=Out(dict))
-def collect_op(context: OpExecutionContext) -> dict:
-    use_run_dir(context)
-    from dcpy.lifecycle.builds import collect
-    from dcpy.lifecycle.builds.artifacts import builds as build_artifacts
-
-    request = _request(context, CollectRequest)
-    build_id = collect.collect(request.product, request.version, request.source)
-    context.log.info(f"Collected into build {build_id}")
-    reporting.report(
-        context,
-        [
-            reporting.build(
-                request.product,
-                build_id,
-                version=request.version,
-                source=request.source,
-                stages=["build"],
-                path=build_artifacts.build_path(request.product, build_id),
-            )
-        ],
-    )
-    return {"product": request.product, "build_id": build_id}
-
-
-@op(name="publish_build")
-def publish_build_op(context: OpExecutionContext, collected: dict) -> None:
-    """Its own op, so a failed publish re-executes without collecting again."""
-    use_run_dir(context)
-    from dcpy.lifecycle.builds import collect
-    from dcpy.lifecycle.builds.artifacts import published
-
-    product, build_id = collected["product"], collected["build_id"]
-    key = collect.publish(product, build_id)
-    approval = published.get_metadata(product, key.version).approval
-    context.log.info(f"Published {key}")
-    reporting.report(
-        context,
-        [
-            reporting.published(
-                product,
-                key.version,
-                path=key.path,
-                build_id=build_id,
-                **_approval_metadata(approval),
-            )
-        ],
-    )
-
-
-@job(
-    name="collect",
-    description="Collect a product we don't build into a build and publish it, with no "
-    "draft (dcpy.lifecycle.launch.CollectRequest).",
-)
-def collect_job():
-    publish_build_op(collect_op())
 
 
 ### distribute

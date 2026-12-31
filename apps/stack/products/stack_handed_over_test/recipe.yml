@@ -1,0 +1,23 @@
+# A product made elsewhere, for the stack's tests only (tests/test_handed_over.py): linked into
+# the stack's PRODUCTS_DIR, not the repo's. It has no product metadata, so it's packaged
+# unstamped.
+name: Stack handed-over test
+product: stack_handed_over_test
+version_strategy:
+  pin_to_source_dataset: stack_handed_over_test
+inputs:
+  datasets:
+  - name: stack_handed_over_test
+    source: edm.private
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+package:
+  files:
+  - {dataset: stack_handed_over_test, input: stack_handed_over_test/areas.csv, format: copy}
+  - {dataset: stack_handed_over_test, input: stack_handed_over_test/areas_metadata.txt, format: copy, attachment: true}

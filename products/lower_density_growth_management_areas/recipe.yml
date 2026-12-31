@@ -1,0 +1,23 @@
+# Made elsewhere and handed over: the build packages the upload as it is, from
+# edm.private, lower_density_growth_management_areas/<version>/{dataset}/{filename}
+# (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Lower Density Growth Management Areas
+product: lower_density_growth_management_areas
+version_strategy:
+  pin_to_source_dataset: lower_density_growth_management_areas
+inputs:
+  datasets:
+  - name: lower_density_growth_management_areas
+    source: edm.private
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+package:
+  files:
+  - {dataset: lower_density_growth_management_areas, input: lower_density_growth_management_areas/nycldgma.zip, format: copy, file_id: shapefile}
+  - {dataset: lower_density_growth_management_areas, input: lower_density_growth_management_areas/nycldgma_metadata.pdf, format: copy, file_id: metadata_pdf}

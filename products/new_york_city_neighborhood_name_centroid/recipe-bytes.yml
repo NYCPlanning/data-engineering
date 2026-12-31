@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: New York City Neighborhood Name Centroids (from bytes)
+product: new_york_city_neighborhood_name_centroid
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: new_york_city_neighborhood_name_centroid
+inputs:
+  datasets:
+  - name: new_york_city_neighborhood_name_centroid
+    source: bytes.products
+    file_type: Other
+    destination: file

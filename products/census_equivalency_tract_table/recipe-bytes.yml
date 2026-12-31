@@ -1,0 +1,17 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Census Equivalency Tract Table (from bytes)
+product: census_equivalency_tract_table
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: census_equivalency_tract_table
+inputs:
+  datasets:
+  - name: census_equivalency_tract_table
+    source: bytes.products
+    file_type: Other
+    destination: file
+package:
+  files:
+  - {dataset: 2010_census_tract_to_neighborhood_tabulation_area_equivalency_table, input: 2010_census_tract_to_neighborhood_tabulation_area_equivalency_table/nyc2010census_tabulation_equiv.xlsx, format: copy, file_id: dataset_xlsx}
+  - {dataset: 2020_census_tracts_to_2020_ntas_and_cdtas_equivalency, input: 2020_census_tracts_to_2020_ntas_and_cdtas_equivalency/nyc2020census_tabulation_equiv.xlsx, format: copy, file_id: dataset_xlsx}

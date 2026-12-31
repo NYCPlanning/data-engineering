@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Lower Density Growth Management Areas (from bytes)
+product: lower_density_growth_management_areas
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: lower_density_growth_management_areas
+inputs:
+  datasets:
+  - name: lower_density_growth_management_areas
+    source: bytes.products
+    file_type: Other
+    destination: file

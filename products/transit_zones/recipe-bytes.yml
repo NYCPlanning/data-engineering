@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Transit Zones (from bytes)
+product: transit_zones
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: transit_zones
+inputs:
+  datasets:
+  - name: transit_zones
+    source: bytes.products
+    file_type: Other
+    destination: file

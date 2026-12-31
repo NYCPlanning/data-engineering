@@ -14,11 +14,12 @@
   is published). "Published" is the `<product>/published` partitions. The run key is the
   draft, so each approval launches publish at most once. An approval of a version with a
   publish run in flight waits for it, one launch per version per tick.
-- `inbox_uploads`: for products we don't build (dcpy.lifecycle.builds.collect), launch
-  `collect` for each version uploaded to the inbox, `published/<product>/<version>/`, once the
-  upload has settled (no file newer than DAGSTER_INBOX_SETTLE_SECONDS) and unless the version is
-  published. The upload is the approval. The run key is the upload and its newest file's time,
-  so an upload that failed to collect launches again once it's replaced.
+- `inbox_uploads`: for products made elsewhere, whose recipe's input is their upload
+  (dcpy.lifecycle.builds.handed_over), launch `build` for each version uploaded, e.g.
+  `inbox/<product>/<version>/`, once the upload has settled (no file newer than
+  DAGSTER_INBOX_SETTLE_SECONDS) and unless the version is published. The build is then promoted,
+  reviewed and published like any other. The run key is the upload and its newest file's time,
+  so an upload whose build failed launches again once it's replaced.
 - `auto_distribute`: when a `publish` run (packages built in the build, published with the
   version) or a `package_datasets` run (packages made from BYTES) finishes, launch `distribute`
   for each package it reported, to that dataset's destinations without `auto: false`. It reads
@@ -52,7 +53,7 @@ from dagster_utils import auto_distribute_on, sensor_interval_seconds
 from . import assets, reporting
 from .jobs import (
     FIRST_OPS,
-    collect_job,
+    build_job,
     distribute_job,
     package_job,
     publish_job,
@@ -63,7 +64,7 @@ MIRROR_SENSOR = "builds_mirror"
 APPROVALS_SENSOR = "approved_drafts"
 INBOX_SENSOR = "inbox_uploads"
 AUTO_DISTRIBUTE_SENSOR = "auto_distribute"
-# An upload is collected once its newest file is this old, so a run doesn't start halfway
+# An upload is built once its newest file is this old, so a run doesn't start halfway
 # through one. The stack sets a few seconds.
 INBOX_SETTLE_ENV_VAR = "DAGSTER_INBOX_SETTLE_SECONDS"
 DEFAULT_INBOX_SETTLE_SECONDS = 600
@@ -252,30 +253,30 @@ def make_approvals_sensor(product_names: list[str]):
     return approved_drafts
 
 
-def collect_run_key(product: str, version: str, uploaded: datetime) -> str:
-    return f"collect:{product}/{version}/{uploaded.isoformat()}"
+def upload_run_key(product: str, version: str, uploaded: datetime) -> str:
+    return f"upload:{product}/{version}/{uploaded.isoformat()}"
 
 
 def _settle_seconds() -> int:
     return int(os.environ.get(INBOX_SETTLE_ENV_VAR) or DEFAULT_INBOX_SETTLE_SECONDS)
 
 
-def make_inbox_sensor(product_names: list[str]):
+def make_inbox_sensor():
     @sensor(
         name=INBOX_SENSOR,
-        job=collect_job,
+        job=build_job,
         minimum_interval_seconds=sensor_interval_seconds(),
         default_status=DefaultSensorStatus.RUNNING,
-        description="Launches collect for each version of a product we don't build uploaded "
-        "to the inbox (published/<product>/<version>/), once.",
+        description="Launches a build of each version uploaded of a product made elsewhere "
+        "(its recipe's input is its upload), once.",
     )
     def inbox_uploads(context: SensorEvaluationContext):
-        from dcpy.lifecycle.builds import collect
-        from dcpy.lifecycle.launch import CollectRequest
+        from dcpy.lifecycle.builds import handed_over
+        from dcpy.lifecycle.launch import BuildRequest
 
-        if not product_names:
-            return SkipReason("No products we don't build")
-        found = collect.uploads(product_names)
+        found = handed_over.uploads()
+        if not found:
+            return SkipReason("Nothing uploaded")
         now = datetime.now(timezone.utc)
         published: dict[str, set[str]] = {}
         requests, settling = [], 0
@@ -291,17 +292,17 @@ def make_inbox_sensor(product_names: list[str]):
             if (now - u.time).total_seconds() < _settle_seconds():
                 settling += 1
                 continue
-            request = CollectRequest(product=u.product, version=u.version)
+            request = BuildRequest(product=u.product, version=u.version)
             requests.append(
                 RunRequest(
-                    run_key=collect_run_key(u.product, u.version, u.time),
-                    run_config=run_config("collect", request),
+                    run_key=upload_run_key(u.product, u.version, u.time),
+                    run_config=run_config("build", request),
                     tags={"product": u.product, "upload": u.location},
                 )
             )
         if not requests:
             return SkipReason(
-                f"{len(found)} upload(s), none to collect ({settling} settling)"
+                f"{len(found)} upload(s), none to build ({settling} settling)"
             )
         return requests
 

@@ -4,7 +4,6 @@ launching them (requests), and the runs a registered backend starts (runs)."""
 from dcpy.lifecycle.launch.models import (
     REQUESTS,
     BuildRequest,
-    CollectRequest,
     DistributeRequest,
     IngestRequest,
     PackageRequest,
@@ -36,7 +35,6 @@ __all__ = [
     "REQUESTS",
     "REQUEST_HASH_TAG",
     "BuildRequest",
-    "CollectRequest",
     "DistributeRequest",
     "IngestRequest",
     "LaunchError",

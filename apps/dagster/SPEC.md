@@ -156,12 +156,11 @@ silent change in outputs fails the test.
   asset was materialized from it, and each destination's files pull back through the connector
   that pushed them.
 
-### Products we don't build
-- A test product (the stack's own, linked into its PRODUCTS_DIR only) whose recipe says
-  `collect: true`.
-- Upload a version to the inbox: `inbox_uploads` launches `collect` once; the build and the
-  published version hold the upload as it is, the published version's metadata has the upload as
-  its approval, `<p>/builds` and `<p>/published` are materialized, and there's no `<p>/drafts`.
+### Products made elsewhere
+- A test product (the stack's own, linked into its PRODUCTS_DIR only) whose recipe's input is
+  its upload.
+- Upload a version to the inbox: `inbox_uploads` launches `build` once; the build's output and
+  its package hold the upload as it is, and `<p>/builds` is materialized.
 
 ## Ingest
 
@@ -330,17 +329,16 @@ BYTES, SFTP, ...).
   unset or unreachable), passes with a note. Run daily after the catalog's nightly refresh, and
   on demand. Other destination types join once their live version can be read.
 
-### Products we don't build
-Some products are made by other teams, e.g. MIH areas, drawn by GIS. They have builds and
-published versions, but no drafts.
-- GIS uploads to the recipes inbox, `inbox/published/{product}/{version}/`. The upload is the
-  approval.
-- A sensor on the inbox launches the build, whose one stage collects the files; the build then
-  publishes. No QA issue.
-- Until GIS uploads to us, the build collects from BYTES and is launched from de-tools.
-- From published on, they're distributed like any product.
-- The marker is the recipe: `products/<p>/recipe.yml` with `collect: true` and nothing else. It
-  makes the product buildable (so it gets assets), and its build is the `collect` job.
+### Products made elsewhere
+Some products are made by other teams, e.g. MIH areas, drawn by GIS. They're ordinary builds
+(dcpy.lifecycle.builds.handed_over): the recipe's one input is the upload, the transform copies
+it into the build output, and the package section copies each product-metadata file.
+- GIS uploads to the recipes inbox, `inbox/{product}/{version}/{dataset}/{filename}` (the
+  private store, `edm.private`).
+- `inbox_uploads` launches the build of each version uploaded, once. It's then promoted, reviewed
+  and published like any other build.
+- Until GIS uploads to us, `recipe-bytes.yml` builds the version from its files on BYTES,
+  launched from de-tools.
 
 ### Later
 - Holding back a dataset with a line on the approval issue.

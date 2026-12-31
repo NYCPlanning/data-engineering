@@ -1,0 +1,24 @@
+# Made elsewhere and handed over: the build packages the upload as it is, from
+# edm.private, designated_areas_m_districts_appendix_j/<version>/{dataset}/{filename}
+# (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Designated_Areas_M_districts_AppendixJ
+product: designated_areas_m_districts_appendix_j
+version_strategy:
+  pin_to_source_dataset: designated_areas_m_districts_appendix_j
+inputs:
+  datasets:
+  - name: designated_areas_m_districts_appendix_j
+    source: edm.private
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+package:
+  files:
+  - {dataset: designated_areas_m_districts_appendix_j, input: designated_areas_m_districts_appendix_j/designated_areas_m_districts.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: designated_areas_m_districts_appendix_j, input: designated_areas_m_districts_appendix_j/Open-Data-Dictionary-DAWMD.xlsx, format: copy, file_id: data_dictionary_xlsx}
+  - {dataset: designated_areas_m_districts_appendix_j, input: designated_areas_m_districts_appendix_j/designated_areas_m_districts_metadata.pdf, format: copy, file_id: metadata_pdf}

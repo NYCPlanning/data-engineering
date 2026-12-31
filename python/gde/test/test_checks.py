@@ -5,7 +5,7 @@ from dcpy.connectors.checks import CheckResult, CheckStatus
 
 from .test_connectors_config import DO_ENV, registry  # noqa: F401
 
-NOT_IMPLEMENTED = {"file_download", "api", "local_file"}
+NOT_IMPLEMENTED = {"file_download", "api", "local_file", "bytes.products"}
 
 
 def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F811
@@ -28,7 +28,7 @@ def test_every_dcp_connector_implements_check(registry, monkeypatch):  # noqa: F
     monkeypatch.setenv("AXWAY_SFTP_HOST", "sftp.example.test")
 
     results = {c.name: c.result for c in checks.check_connectors(registry())}
-    assert len(results) == 30
+    assert len(results) == 31
 
     not_implemented = {
         n for n, r in results.items() if r.status is CheckStatus.NOT_IMPLEMENTED

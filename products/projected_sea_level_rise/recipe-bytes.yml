@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Projected Sea Level Rise (from bytes)
+product: projected_sea_level_rise
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: projected_sea_level_rise
+inputs:
+  datasets:
+  - name: projected_sea_level_rise
+    source: bytes.products
+    file_type: Other
+    destination: file

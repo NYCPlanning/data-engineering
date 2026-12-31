@@ -27,14 +27,14 @@ def test_doctor_passes_on_dcp_setup(env):
     result = runner.invoke(_cli.app(), ["doctor"])
     assert result.exit_code == 0, result.output
     assert "[✓] Setup (dcpy.gde)" in result.output
-    assert "[✓] Connectors (30 of 30 build)" in result.output
+    assert "[✓] Connectors (31 of 31 build)" in result.output
 
     verbose = runner.invoke(_cli.app(), ["doctor", "-v"])
     assert (
         "edm.recipes.datasets: dcpy.connectors.ingest_datastore.Connector from dcpy.gde"
         in verbose.output
     )
-    assert "[✓] Stores (9 of 9 registered)" in verbose.output
+    assert "[✓] Stores (8 of 8 registered)" in verbose.output
     assert "dcpy-gde" in verbose.output
     assert (
         "[✓] Version schemes (MajorMinor, Date, SchoolYear, CapitalBudget, GeosupportRelease)"
@@ -51,7 +51,7 @@ def test_doctor_fails_on_do_without_keys(env):
     connector_registry.reload()
     result = runner.invoke(_cli.app(), ["doctor"])
     assert result.exit_code == 1
-    assert "[✗] Connectors (27 of 30 build)" in result.output
+    assert "[✗] Connectors (28 of 31 build)" in result.output
     assert "DO_S3_ACCESS_KEY_ID isn't set" in result.output
 
 

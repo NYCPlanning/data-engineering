@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Mandatory Inclusionary Housing (from bytes)
+product: mandatory_inclusionary_housing
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: mandatory_inclusionary_housing
+inputs:
+  datasets:
+  - name: mandatory_inclusionary_housing
+    source: bytes.products
+    file_type: Other
+    destination: file

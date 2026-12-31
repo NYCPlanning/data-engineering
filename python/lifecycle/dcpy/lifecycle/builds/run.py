@@ -129,7 +129,6 @@ def plan(
             "A request with from_build isn't planned: it's built from that build (from_build)"
         )
     recipe_path = build_plan.request_recipe_path(request, products_dir)
-    _built_here(recipe_path, request.product)
     databases = engine.build_databases()
     database = databases.database(request.product) if databases else None
     recipe = build_plan.plan_recipe(
@@ -156,16 +155,6 @@ def plan(
         f"Planned {recipe.product} build {planned.build_id}: {planned.location}"
     )
     return planned
-
-
-def _built_here(recipe_path: Path, product: str) -> None:
-    from dcpy.lifecycle import products
-
-    if recipe_path.is_file() and products.is_collected(recipe_path):
-        raise ValueError(
-            f"{product} isn't built here: its build collects "
-            "(dcpy.lifecycle.builds.collect, the `collect` job)"
-        )
 
 
 def _connector(recipe: Recipe) -> str:
@@ -393,7 +382,6 @@ def from_build(request: BuildRequest, *, products_dir: Path = PRODUCTS_DIR) -> B
             f"{source} is a build of {source_recipe.product}, not {request.product}"
         )
     recipe_path = products_dir / request.product / f"{request.recipe_file}.yml"
-    _built_here(recipe_path, request.product)
     recipe = build_plan.plan_from_build(source_recipe, recipe_path)
     assert recipe.version and recipe.build_name
     if recipe.build_name == source.build_id:

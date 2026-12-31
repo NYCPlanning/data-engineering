@@ -34,8 +34,8 @@ from dcpy.utils.logging import logger
 class Approval(BaseModel, extra="forbid"):
     product: str
     version: str
-    # The draft revision's label, e.g. `1` or `2-fixes`. None on an approval that isn't a
-    # draft's: a collected product's upload (dcpy.lifecycle.builds.collect).
+    # The draft revision's label, e.g. `1` or `2-fixes`. None on an approval that wasn't a
+    # draft's: an upload published with no draft, before products made elsewhere were built.
     revision: str | None = None
     approver: str
     time: datetime

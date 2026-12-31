@@ -360,7 +360,7 @@ FILE_SECONDS: dict[str, float] = {
     "test_ingest.py": 70,
     "test_de_tools.py": 50,
     "test_grid.py": 30,
-    "test_collect.py": 30,
+    "test_handed_over.py": 30,
     "test_stack.py": 25,
     "test_app_db_schemas.py": 20,
     "test_migration.py": 20,

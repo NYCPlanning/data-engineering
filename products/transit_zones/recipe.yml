@@ -1,0 +1,23 @@
+# Made elsewhere and handed over: the build packages the upload as it is, from
+# edm.private, transit_zones/<version>/{dataset}/{filename}
+# (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: Transit Zones
+product: transit_zones
+version_strategy:
+  pin_to_source_dataset: transit_zones
+inputs:
+  datasets:
+  - name: transit_zones
+    source: edm.private
+    file_type: Other
+    destination: file
+stage_config:
+  builds.build:
+    commands:
+    - name: copy_inputs
+      run: dcpy.lifecycle.builds.handed_over:copy_inputs
+      command_type: python
+package:
+  files:
+  - {dataset: transit_zones, input: transit_zones/nyctransitzones.shp.zip, format: copy, file_id: shapefile}
+  - {dataset: transit_zones, input: transit_zones/transitzones_metadata.pdf, format: copy, file_id: readme_pdf}

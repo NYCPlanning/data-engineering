@@ -1,6 +1,6 @@
 """Pulling a product-metadata file back from a destination it's published to: packaging from
-BYTES (dcpy.lifecycle.package.assemble) and collecting a product we don't build
-(dcpy.lifecycle.builds.collect).
+BYTES (dcpy.lifecycle.package.assemble), and a product made elsewhere read from where it's
+published (ProductFilesConnector, a recipe input's source).
 
 A destination file entry names one product-metadata file. Its ``custom`` is passed to the
 destination's connector (all but the keys below), with ``file_id`` defaulting to the entry's
@@ -22,12 +22,16 @@ import zipfile
 from pathlib import Path
 
 import dcpy.product_metadata.models.metadata.product as md
+from dcpy.connectors.registry import VersionedConnector
 from dcpy.utils.logging import logger
 
 KEY = "key"
 UNZIP = "unzip"
 SHAPEFILE_LAYER = "shapefile_layer"
 _NOT_CONNECTOR_ARGS = {KEY, UNZIP, SHAPEFILE_LAYER}
+
+# Files packaging writes itself (dcpy.lifecycle.builds.packaging): never pulled or handed over
+GENERATED_FILE_TYPES = {"oti_data_dictionary"}
 
 SHAPEFILE_SUFFIXES = {"shx", "shp.xml", "shp", "sbx", "sbn", "prj", "dbf", "cpg"}
 
@@ -128,3 +132,97 @@ class Pulled:
             folder.mkdir()
             self._pulled[cache_key] = Path(pull(folder))
         return self._pulled[cache_key]
+
+
+def _destination(dataset_md, destination_id: str):
+    return next((d for d in dataset_md.destinations if d.id == destination_id), None)
+
+
+def pull_product(product: str, destination_id: str, version: str, out: Path) -> int:
+    """Each dataset's files at destination `destination_id` into `out/{dataset}/{filename}`,
+    named as product metadata names the file, the way a product made elsewhere is uploaded to
+    us. Returns how many files it pulled; raises when no dataset has the destination."""
+    from dcpy.lifecycle import product_metadata
+    from dcpy.lifecycle.connector_registry import connectors
+
+    product_md = product_metadata.load(version=version).product(product)
+    pulled = 0
+    for dataset_id in product_md.metadata.datasets:
+        dataset = product_md.dataset(dataset_id)
+        destination = _destination(dataset, destination_id)
+        if destination is None:
+            logger.info(f"{product}.{dataset_id} has no destination {destination_id}")
+            continue
+        conn = connectors[destination.type]
+        if not isinstance(conn, VersionedConnector):
+            raise TypeError(f"{destination.type} isn't versioned: can't pull {version}")
+        with Pulled() as served:
+            for f in destination.files:
+                md_file = dataset.get_file_and_overrides(f.id).file
+                if md_file.type in GENERATED_FILE_TYPES:
+                    continue
+                filename = md_file.filename
+                path = out / dataset_id / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                args = connector_args(f)
+                key = f.custom.get(KEY, f"{product}.{dataset_id}")
+
+                def pull(to: Path, key=key, args=args) -> Path:
+                    return conn.pull_versioned(
+                        key=key, version=version, destination_path=to, **args
+                    )["path"]
+
+                if is_contained(f):
+                    extract(f, served.get(key, args, pull), path)
+                else:
+                    pull(path)
+                pulled += 1
+    if not pulled:
+        raise ValueError(f"No dataset of {product} has destination {destination_id}")
+    logger.info(f"Pulled {pulled} file(s) of {product} {version} from {destination_id}")
+    return pulled
+
+
+class ProductFilesConnector(VersionedConnector):
+    """A product's files at one of its product-metadata destinations (e.g. BYTES), keyed by
+    product: pulls `{dataset}/{filename}` for every dataset published there (pull_product), so
+    a recipe input can read a product made elsewhere from where it's published before it's
+    uploaded to us. Its versions are the destination's for the product's first dataset there.
+    Read only."""
+
+    conn_type: str
+    destination: str
+
+    def _versioned_key(self, product: str) -> tuple[VersionedConnector, str]:
+        from dcpy.lifecycle import product_metadata
+        from dcpy.lifecycle.connector_registry import connectors
+
+        product_md = product_metadata.load().product(product)
+        for dataset_id in product_md.metadata.datasets:
+            destination = _destination(product_md.dataset(dataset_id), self.destination)
+            if destination is None:
+                continue
+            conn = connectors[destination.type]
+            if not isinstance(conn, VersionedConnector):
+                raise TypeError(f"{destination.type} isn't versioned")
+            keys = [f.custom[KEY] for f in destination.files if KEY in f.custom]
+            return conn, keys[0] if keys else f"{product}.{dataset_id}"
+        raise ValueError(f"No dataset of {product} has destination {self.destination}")
+
+    def pull_versioned(
+        self, key: str, version: str, destination_path: Path, **kwargs
+    ) -> dict:
+        destination_path.mkdir(parents=True, exist_ok=True)
+        pull_product(key, self.destination, version, destination_path)
+        return {"path": destination_path}
+
+    def push_versioned(self, key: str, version: str, **kwargs) -> dict:
+        raise NotImplementedError(f"{self.conn_type} is read only")
+
+    def list_versions(self, key: str, *, sort_desc: bool = True, **kwargs) -> list[str]:
+        conn, versioned_key = self._versioned_key(key)
+        return conn.list_versions(versioned_key, sort_desc=sort_desc)
+
+    def get_latest_version(self, key: str, **kwargs) -> str:
+        conn, versioned_key = self._versioned_key(key)
+        return conn.get_latest_version(versioned_key)

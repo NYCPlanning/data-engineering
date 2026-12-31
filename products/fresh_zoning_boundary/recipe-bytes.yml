@@ -1,0 +1,13 @@
+# recipe.yml, reading the version's files at destination bytes
+# instead of the upload (dcpy.lifecycle.builds.handed_over, which wrote this).
+name: FRESH Food Stores Zoning Boundaries (from bytes)
+product: fresh_zoning_boundary
+base_recipe: recipe.yml
+version_strategy:
+  pin_to_source_dataset: fresh_zoning_boundary
+inputs:
+  datasets:
+  - name: fresh_zoning_boundary
+    source: bytes.products
+    file_type: Other
+    destination: file
