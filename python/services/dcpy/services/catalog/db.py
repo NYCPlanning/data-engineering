@@ -265,6 +265,20 @@ def sync_store(
 ## Reads
 
 
+def last_refreshed(
+    domain: str | Iterable[str], *, conn_url: str | None = None
+) -> datetime | None:
+    """When any row of `domain` (or of any of several) was last refreshed; None if there are none."""
+    domains = [domain] if isinstance(domain, str) else list(domain)
+    with connect(conn_url) as conn:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT max(refreshed_at) FROM {SCHEMA}.versions WHERE domain = ANY(%s)",
+                [domains],
+            )
+            return cur.fetchone()[0]
+
+
 def query(
     domain: str | Iterable[str],
     *,

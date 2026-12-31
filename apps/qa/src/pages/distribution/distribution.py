@@ -1,3 +1,15 @@
+def _helpful_links():
+    import streamlit as st
+
+    st.subheader("Helpful links")
+    st.markdown(
+        body="""
+        - Open Data page to sign in and publish revisions: https://opendata.cityofnewyork.us/
+        - Product metadata: https://github.com/NYCPlanning/data-engineering/tree/main/product-metadata
+    """
+    )
+
+
 def distribution():
     import streamlit as st
 
@@ -15,24 +27,38 @@ def distribution():
     )
     button_get_versions = st.sidebar.button(
         label="Get versions",
-        help="Clear local cache and get versions.",
-        use_container_width=True,
-    )
-    button_get_cached_versions = st.sidebar.button(
-        "Get cached versions",
-        help="Get cached versions (if available) to avoid long-running operation.",
+        help="Read the versions from the version cache.",
         use_container_width=True,
     )
     if button_get_versions:
         st.cache_data.clear()
-    if button_get_versions or button_get_cached_versions:
         # Buttons are only True on the run that handles the click, but clicking Distribute
-        # below reruns the page — so remember that versions were asked for.
+        # below reruns the page, so remember that versions were asked for.
         st.session_state["show_versions"] = True
 
     if not st.session_state.get("show_versions"):
-        st.info("Click a button on the left to fetch and display versions.")
+        st.info("Click the button on the left to display versions.")
     else:
+        status = helpers.cache_status()
+        if status is None or not status.configured:
+            st.warning(
+                "The version cache isn't configured here (no version catalog is available), so "
+                "no versions can be shown. The nightly `destination_versions` job fills the "
+                "cache once it is."
+            )
+            _helpful_links()
+            st.stop()
+        else:
+            refreshed = (
+                status.refreshed_at.strftime("%Y-%m-%d %H:%M UTC")
+                if status.refreshed_at
+                else "never"
+            )
+            st.caption(
+                f"Versions come from the version cache, last refreshed {refreshed}. The "
+                "nightly `destination_versions` job fills it; a dataset it hasn't listed shows "
+                "as not cached."
+            )
         with st.spinner("Reading product metadata ..."):
             metadata_snapshot = helpers.get_metadata_snapshot()
         with st.spinner("Getting versions from Open Data ..."):
@@ -191,10 +217,4 @@ def distribution():
                 hide_index=True,
             )
 
-    st.subheader("Helpful links")
-    st.markdown(
-        body="""
-        - Open Data page to sign in and publish revisions: https://opendata.cityofnewyork.us/
-        - Product metadata: https://github.com/NYCPlanning/data-engineering/tree/main/product-metadata
-    """
-    )
+    _helpful_links()

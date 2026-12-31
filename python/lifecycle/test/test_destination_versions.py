@@ -82,6 +82,26 @@ def test_failing_index_lists_live(stores, monkeypatch):
     assert dv.latest_versions("bytes", [ref]) == {ref: "25v4"}
 
 
+def test_not_live_never_lists_the_store(stores, monkeypatch):
+    _with(monkeypatch, FakeIndex({("bytes", VersionRef("pluto", "pluto")): "25v5"}))
+    pluto, lion = VersionRef("pluto", "pluto"), VersionRef("lion", "lion")
+    found = dv.latest_versions("bytes", [pluto, lion], live=False)
+    assert found[pluto] == "25v5"
+    assert isinstance(found[lion], dv.NotCached)
+    assert stores["bytes"].asked == []
+
+
+def test_index_status_is_the_first_that_reports(monkeypatch):
+    class Reports(FakeIndex):
+        def status(self):
+            return dv.IndexStatus(configured=True)
+
+    _with(monkeypatch, FakeIndex(), Reports())
+    assert dv.index_status() == dv.IndexStatus(configured=True)
+    _with(monkeypatch, FakeIndex())
+    assert dv.index_status() is None
+
+
 def test_live_failures_come_back_as_exceptions(stores, monkeypatch):
     _with(monkeypatch)
     ref = VersionRef("lion", "lion", "socrata")

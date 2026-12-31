@@ -13,6 +13,7 @@ from dcpy.lifecycle.connector_registry import connectors
 from dcpy.lifecycle.destination_versions import (
     Comparison,
     FuzzyVersion,
+    NotCached,
     VersionRef,
     latest_versions,
     published_store,
@@ -122,25 +123,27 @@ def get_metadata_snapshot() -> MetadataSnapshot:
     )
 
 
-def get_open_data_versions(all_keys):
-    """{product.dataset.destination_id: version, or the exception listing it raised}."""
+def get_open_data_versions(all_keys, *, live=True):
+    """{product.dataset.destination_id: version, or the exception listing it raised}. With
+    `live=False`, only what the version cache has: the rest is a `NotCached`."""
     refs = {k: VersionRef(*k.split(".")) for k in all_keys}
-    found = latest_versions(OPEN_DATA, list(refs.values()))
+    found = latest_versions(OPEN_DATA, list(refs.values()), live=live)
     return {k: found[ref] for k, ref in refs.items()}
 
 
-def get_bytes_versions(all_keys):
-    """{product.dataset: version, or the exception listing it raised}."""
+def get_bytes_versions(all_keys, *, live=True):
+    """{product.dataset: version, or the exception listing it raised}. `live` as above."""
     bytes_keys = {k.rsplit(".", 1)[0] for k in all_keys}
     refs = {k: VersionRef(*k.split(".")) for k in bytes_keys}
-    found = latest_versions(BYTES, list(refs.values()))
+    found = latest_versions(BYTES, list(refs.values()), live=live)
     return {k: found[ref] for k, ref in refs.items()}
 
 
-def get_published_versions(all_keys):
-    """{product: its newest published version, or the exception listing it raised}."""
+def get_published_versions(all_keys, *, live=True):
+    """{product: its newest published version, or the exception listing it raised}. `live` as
+    above."""
     refs = {k.split(".", 1)[0]: None for k in all_keys}
-    found = latest_versions(published_store(), [VersionRef(p) for p in refs])
+    found = latest_versions(published_store(), [VersionRef(p) for p in refs], live=live)
     return {p: found[VersionRef(p)] for p in refs}
 
 
@@ -151,6 +154,8 @@ def render_version(value) -> str:
     version columns heterogeneous `object` columns, which Arrow cannot serialize — so anything
     rendering the frame (Streamlit, parquet) fails on a dataset we merely couldn't reach.
     """
+    if isinstance(value, NotCached):
+        return "not cached"
     if isinstance(value, Exception):
         return f"error: {type(value).__name__}"
     if value is None or isinstance(value, list) and not value:

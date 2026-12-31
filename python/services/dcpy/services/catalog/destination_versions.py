@@ -30,7 +30,11 @@ from typing import Any
 
 from dcpy.lifecycle import product_metadata, product_versions, versions
 from dcpy.lifecycle.connector_registry import connectors
-from dcpy.lifecycle.destination_versions import VersionRef, published_store
+from dcpy.lifecycle.destination_versions import (
+    IndexStatus,
+    VersionRef,
+    published_store,
+)
 from dcpy.lifecycle.distribute.live import Live
 from dcpy.product_metadata.models.metadata.product import STORAGE_DESTINATION_TYPE
 from dcpy.utils.logging import logger
@@ -184,6 +188,7 @@ def record_destinations(
             listed, key, version = _listing(dest)
         except Exception as e:
             result.errors.append(f"{dest.store} {dest.key}: {type(e).__name__}: {e}")
+            logger.warning(f"Catalog: can't list {result.errors[-1]}")
             continue
         rows += listed
         latest[key] = version
@@ -228,6 +233,7 @@ def refresh_published(
             listed = _listed(connector, product)
         except Exception as e:
             result.errors.append(f"{store} {product}: {type(e).__name__}: {e}")
+            logger.warning(f"Catalog: can't list {result.errors[-1]}")
             continue
         version = pick_latest(product, listed)
         rows += [
@@ -255,8 +261,6 @@ def _log(domain: str, result: RefreshResult) -> None:
         f"Catalog: {domain}: {result.listed} listed, {c.added} added, {c.updated} updated, "
         f"{c.unchanged} unchanged, {len(result.errors)} error(s), {result.seconds:.1f}s"
     )
-    for error in result.errors[:20]:
-        logger.warning(f"Catalog: {domain}: {error}")
 
 
 def refresh(
@@ -322,6 +326,16 @@ class CatalogDestinationIndex:
             logger.warning(f"Catalog unavailable, listing {store} instead: {e}")
             return [None] * len(refs)
         return latest_from_rows(rows, refs)
+
+    def status(self) -> IndexStatus:
+        if not (self._conn_url or db.is_configured()):
+            return IndexStatus(configured=False)
+        return IndexStatus(
+            configured=True,
+            refreshed_at=db.last_refreshed(
+                [DESTINATION, PUBLISHED], conn_url=self._conn_url
+            ),
+        )
 
 
 def live(
