@@ -30,8 +30,6 @@ Each product lives under `products/<name>/` and follows a standard pipeline from
 4. **QA** - domain experts and GIS team review; address issues and rebuild as needed
 5. **Publish** - promote approved draft to the `publish` folder for distribution
 
-[![Workflow diagram](docs/diagrams/workflow_product_build.drawio.png)](docs/diagrams/workflow_product_build.drawio.png)
-
 For the full workflow including GIS team review and issue tracking conventions, see the [Data Update Workflow wiki page](https://github.com/NYCPlanning/data-engineering/wiki/Data-Update-Workflow).
 
 ## Getting started
